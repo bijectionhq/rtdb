@@ -215,7 +215,7 @@ impl Keyset {
     pub fn precedes_row(&self, order: &[OrderKey], row: &Row) -> bool {
         if self.ties(order).is_none() { return false; }
         let ordering = Self::compare_prefix(order, order.len() + 1, |index| {
-            order.get(index).map_or(&Column::Id, |key| &key.column).value(row)
+            order.get(index).map_or(&Column::Id, |key| &key.column).read(row)
         }, self);
         page::row_follows(ordering, (row.key.prefix.as_slice(), self.place(order)), (row.valid.from, self.valid_start(order)))
     }
@@ -281,34 +281,40 @@ pub enum Filter {
     Spatial { column: String, area: crate::spatial::SpatialArea },
 }
 
-fn collect_column_field(column: &Column, out: &mut BTreeSet<String>) {
+fn collect_column_field<'a>(column: &'a Column, take: &mut impl FnMut(&'a str)) {
     if let Column::Field(name) = column {
-        out.insert(name.clone());
+        take(name);
     }
 }
 
-fn collect_filter_terms(terms: &[Filter], out: &mut BTreeSet<String>) {
+fn collect_filter_terms<'a>(terms: &'a [Filter], take: &mut impl FnMut(&'a str)) {
     for term in terms {
-        collect_filter_fields(term, out);
+        visit_filter_fields(term, take);
     }
 }
 
 /// The fields every reader decodes to evaluate `filter`, including its keyset and indexed IN residual.
 /// A reader that narrows its decoded columns keeps these, so an absent cell never reads as null.
 pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
+    visit_filter_fields(filter, &mut |name| {
+        if !out.contains(name) { out.insert(name.to_owned()); }
+    });
+}
+
+pub(crate) fn visit_filter_fields<'a>(filter: &'a Filter, take: &mut impl FnMut(&'a str)) {
     match branch(filter) {
-        Branch::Leaf(test) => collect_test_fields(test, out),
-        Branch::Terms(terms) => collect_filter_terms(terms, out),
-        Branch::Negated(term) => collect_filter_fields(term, out),
-        Branch::Membership(residual) => residual.iter().for_each(|term| collect_filter_fields(term, out)),
+        Branch::Leaf(test) => collect_test_fields(test, take),
+        Branch::Terms(terms) => collect_filter_terms(terms, take),
+        Branch::Negated(term) | Branch::Membership(Some(term)) => visit_filter_fields(term, take),
+        Branch::Membership(None) => {}
     }
 }
 
-fn collect_test_fields(test: Test<'_>, out: &mut BTreeSet<String>) {
+fn collect_test_fields<'a>(test: Test<'a>, take: &mut impl FnMut(&'a str)) {
     match test {
-        Test::Single(column, _) | Test::In(column, _) => collect_column_field(column, out),
-        Test::Spatial(name, _) => { out.insert(name.clone()); }
-        Test::Keyset(order, _) => order.iter().for_each(|key| collect_column_field(&key.column, out)),
+        Test::Single(column, _) | Test::In(column, _) => collect_column_field(column, take),
+        Test::Spatial(name, _) => take(name),
+        Test::Keyset(order, _) => order.iter().for_each(|key| collect_column_field(&key.column, take)),
     }
 }
 
@@ -977,6 +983,11 @@ mod tests {
         image.columns.insert("notes".into(), Value::Utf8("x".repeat(256 * 1024)));
         assert!(matches!(notes.read(&image), Cow::Borrowed(value) if std::ptr::eq(value, &image.columns["notes"])));
         assert!(Filter::Prefix { column: notes.clone(), prefix: Value::Utf8("x".into()) }.matches(&image));
+        let order = [OrderKey { column: notes.clone(), descending: false }];
+        let cursor = Keyset::of(&order, &image);
+        assert!(!cursor.precedes_row(&order, &image));
+        image.key.suffix.push(0);
+        assert!(cursor.precedes_row(&order, &image));
         let after = Filter::Keyset {
             order: vec![
                 OrderKey { column: Column::Field("n".into()), descending: true },

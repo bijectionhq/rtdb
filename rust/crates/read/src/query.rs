@@ -155,33 +155,63 @@ impl Projection {
     /// Columns required before evaluating the residual. Only the projection
     /// survives into the answer, even when a residual reads a private field.
     pub fn input_columns(&self, def: &TableDef, residual: Option<&crate::filter::Filter>) -> Vec<bool> {
-        let mut fields = BTreeSet::new();
+        if matches!(self, Self::All) { return vec![true; def.columns.len()]; }
+        let mut fields = BTreeSet::<&str>::new();
         if let Some(filter) = residual {
-            crate::filter::collect_filter_fields(filter, &mut fields);
+            crate::filter::visit_filter_fields(filter, &mut |name| { fields.insert(name); });
         }
-        def.columns.iter().map(|column| self.keeps(&column.name) || fields.contains(&column.name)).collect()
+        def.columns.iter().map(|column| self.keeps(&column.name) || fields.contains(column.name.as_str())).collect()
     }
 
     /// Whether the answer admits rows whose expiry has passed.
     pub fn admits_expired(&self) -> bool { matches!(self, Self::Expiry) }
 
     pub fn apply(&self, mut row: Row) -> Row {
-        row.columns.retain(|name, _| self.keeps(name));
+        match self {
+            Self::All => {}
+            Self::Expiry => row.columns.clear(),
+            Self::Columns(_) => row.columns.retain(|name, _| self.keeps(name)),
+        }
         row
+    }
+
+    /// Walk the smaller side of the intersection.
+    /// Missing cells stay absent in a sparse image.
+    fn visit_selected_fields(names: &BTreeSet<String>, row: &Row, mut take: impl FnMut(&str, &Value)) {
+        if names.len() <= row.columns.len() {
+            for name in names {
+                if let Some(value) = row.columns.get(name) { take(name, value); }
+            }
+        } else {
+            for (name, value) in &row.columns {
+                if names.contains(name) { take(name, value); }
+            }
+        }
     }
 
     /// The answer's own copy of `row`. A column it does not carry is never copied.
     pub fn copy(&self, row: &Row) -> Row {
+        if matches!(self, Self::All) { return row.clone(); }
+        let mut columns = BTreeMap::new();
+        if let Self::Columns(names) = self {
+            Self::visit_selected_fields(names, row, |name, value| { columns.insert(name.to_owned(), value.clone()); });
+        }
         Row {
             key: row.key.clone(), units: row.units.clone(), valid: row.valid, expires: row.expires,
-            columns: row.columns.iter().filter(|(name, _)| self.keeps(name)).map(|(name, value)| (name.clone(), value.clone())).collect(),
+            columns,
         }
     }
 
     /// The bytes [`Self::copy`] allocates.
     pub fn held_bytes(&self, row: &Row) -> usize {
-        row.columns.iter().filter(|(name, _)| !self.keeps(name))
-            .fold(row.held_bytes(), |bytes, (name, value)| bytes.saturating_sub(rtdb_value::model::field_bytes(name, value)))
+        if matches!(self, Self::All) { return row.held_bytes(); }
+        let mut fields = 0usize;
+        if let Self::Columns(names) = self {
+            Self::visit_selected_fields(names, row, |name, value| {
+                fields = fields.saturating_add(rtdb_value::model::field_bytes(name, value));
+            });
+        }
+        Row::image_bytes(row.key.suffix.len(), row.key.prefix.len(), &row.units, fields)
     }
 }
 
@@ -1350,6 +1380,52 @@ mod tests {
             key: rtdb_schema::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("n".into(), Value::Int64(n)), ("body".into(), Value::Utf8(body.into()))]),
         }, ())
+    }
+
+    #[test]
+    fn a_projected_image_charges_exactly_its_present_fields_and_system_cells() {
+        let (mut full, _) = row(b"a", b"home", 7, &"x".repeat(256 << 10));
+        full.expires = Some(90);
+        full.units.insert(b"tenant".to_vec());
+        full.columns.insert("nested".into(), Value::List(vec![Value::Null, Value::Binary(vec![9; 200])]));
+        full.columns.insert("empty".into(), Value::Null);
+        for project in [
+            Projection::All, Projection::Expiry, Projection::Columns(BTreeSet::new()),
+            Projection::Columns(["n".into()].into()),
+            Projection::Columns(["n", "empty", "absent", "missing", "nested"].map(String::from).into()),
+        ] {
+            let mut expected = full.clone();
+            expected.columns.retain(|name, _| project.keeps(name));
+            assert_eq!(project.held_bytes(&full), expected.held_bytes());
+            assert_eq!(project.copy(&full), expected);
+            assert_eq!(project.apply(full.clone()), expected);
+        }
+    }
+
+    #[test]
+    fn a_residual_supplies_hidden_keyset_fields_only_to_the_reader() {
+        use crate::filter::{KeyInputs, KeySource, KeysetSide};
+        let project = Projection::Columns(["n".into()].into());
+        let body = Column::Field("body".into());
+        let filter = Filter::KeyIn {
+            union: KeyInputs::new([KeySource::Literal(b"p".to_vec())]).unwrap(),
+            residual: Some(Box::new(Filter::And(vec![
+                Filter::Not(Box::new(Filter::IsNull(Column::Id))),
+                Filter::Keyset {
+                    order: vec![OrderKey { column: body, descending: true }],
+                    key: Keyset(vec![Value::Utf8("z".into()), Value::Id(b"b".to_vec())]),
+                    side: KeysetSide::After,
+                },
+            ]))),
+        };
+        assert_eq!(project.input_columns(&def(), None), [true, false]);
+        assert_eq!(project.input_columns(&def(), Some(&filter)), [true, true]);
+        assert_eq!(Projection::All.input_columns(&def(), Some(&filter)), [true, true]);
+        assert_eq!(Projection::Expiry.input_columns(&def(), Some(&filter)), [false, true]);
+        let mut needed = BTreeSet::from(["n".to_owned()]);
+        crate::filter::collect_filter_fields(&filter, &mut needed);
+        assert_eq!(needed, BTreeSet::from(["n".to_owned(), "body".to_owned()]));
+        assert_eq!(project.copy(&row(b"a", b"p", 2, "q").0).columns, BTreeMap::from([("n".into(), Value::Int64(2))]));
     }
 
     fn query(shape: Shape) -> Query {
