@@ -782,7 +782,7 @@ impl WitnessRead<'_, '_> {
 
     fn signed_changes(&self, basis: &SelectionBasis<'_>, histories: ChangedPoints<'_>, until: Option<u64>) -> Result<Changes> {
         let (defined, generation) = (basis.defined, basis.generation);
-        let histories: Vec<_> = histories.into_iter().flat_map(|(_, events)| unmasked_generation(self.view, &self.table, generation, events))
+        let histories: Vec<_> = histories.into_iter().flat_map(|(_, events)| rows::retained_generation(self.view, &self.table, generation, events))
             .filter(|event| witness_step::is_judged(event_version(event), until)).collect();
         let folded_group = self.folded_group(&basis.sections);
         let deadlines = Self::deadlines(&histories, folded_group.is_some())?;
@@ -815,15 +815,16 @@ impl WitnessRead<'_, '_> {
     fn deadlines(
         histories: &[Cow<'_, StoredEvent>], folded: bool,
     ) -> Result<BTreeMap<rtdb_index::projection::VersionId, i64>> {
-        Ok(if folded {
-            histories.iter().filter_map(|event| match &event.operation {
-                StoredOperation::Put(stored) => Some(cells::expiry(stored).map(|deadline| deadline.map(|deadline|
-                    (rtdb_fold_persisted::index::derive::version_of(event), deadline)))),
-                _ => None,
-            }).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect()
-        } else {
-            BTreeMap::new()
-        })
+        let mut deadlines = BTreeMap::new();
+        if folded {
+            for event in histories {
+                let StoredOperation::Put(stored) = &event.operation else { continue; };
+                if let Some(deadline) = cells::expiry(stored)? {
+                    deadlines.insert(rtdb_fold_persisted::index::derive::version_of(event), deadline);
+                }
+            }
+        }
+        Ok(deadlines)
     }
 
     /// Adds each carry that `transfer` finds beside the entry of the summary `section` that it moves.
@@ -1148,11 +1149,13 @@ fn history_erases<'a>(
         Ok(boundaries) => boundaries,
         Err(left) => return Ok(vec![erase_position(meta, left.issuer, left.position)]),
     };
+    let masks = erasures.table(table);
+    if boundaries.is_none() && masks.is_none() { return Ok(Vec::new()); }
     let mut told = ToldErases { view, scope, visibility, recorded: BTreeMap::new() };
     let mut erases = Vec::new();
     for key in keys {
         let iid = view.reads.binary_iid(table, key)?;
-        let found = row_erases(meta, boundaries.and_then(|rows| rows.get(&iid)), erasures.table(table), iid, since);
+        let found = row_erases(meta, boundaries.and_then(|rows| rows.get(&iid)), masks, iid, since);
         told.tell(key, found, &mut erases)?;
     }
     Ok(erases)
@@ -1186,8 +1189,23 @@ fn entry_erases(
 /// ledger entry yet.
 fn mask_erases(masks: &ErasedIids, iid: rtdb_storage_encoding::id::Iid, since: Version) -> Vec<(Option<u64>, Option<u64>)> {
     let whole = masks.mark(iid).map(|mark| mark.version);
-    let exact = masks.exact().filter(|(erased, ..)| *erased == iid).map(|(_, _, (_, at))| at);
+    let exact = masks.versions_of(iid).map(|(_, at)| at);
     whole.into_iter().chain(exact).filter(|at| witness_step::is_later(*at, since.0)).map(|at| (Some(at), Some(at))).collect()
+}
+
+#[test]
+fn only_the_selected_rows_masks_after_the_cut_are_told() {
+    use rtdb_storage_encoding::id::Iid;
+    let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+    let table = TableRef::new("app", "records");
+    let row = Iid([2; 16]);
+    for (iid, at) in [(Iid([1; 16]), 9), (row, 5), (row, 7), (Iid([3; 16]), 8)] {
+        let version = EraseMark { time: Timestamp(10), version: 1, ordinal: at };
+        masks.erase_version(&table, iid, version, (Timestamp(100), at));
+    }
+    let masks = masks.table(&table).unwrap();
+    assert_eq!(mask_erases(masks, row, Version(5)), [(Some(7), Some(7))]);
+    assert!(mask_erases(masks, row, Version(7)).is_empty());
 }
 
 /// Which erases a reader is told of, with the labels that each commit is known to have taken from readers.
@@ -1201,7 +1219,8 @@ struct ToldErases<'a, 'v> {
 impl ToldErases<'_, '_> {
     /// Adds the position of each found erase of the row at `key` that the reader is told of.
     fn tell(&mut self, key: &[u8], found: Vec<(Option<u64>, Option<u64>)>, erases: &mut Vec<Option<u64>>) -> Result<()> {
-        let place = rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| place);
+        if found.is_empty() { return Ok(()); }
+        let place = rtdb_storage_encoding::index_key::split_ordered_component_cow(key).map(|(place, _)| place);
         for (at, own) in found {
             if self.tells(place.as_deref(), own)? { erases.push(at); }
         }
@@ -1237,7 +1256,7 @@ fn membership_commits(
     let visibility = view.meta().visibility(table);
     erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if !erases.is_empty() { return Ok((BTreeMap::new(), erases)); }
-    let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect::<Vec<_>>();
+    let histories = histories.into_iter().flat_map(|(_, events)| rows::retained_events(view, table, events)).collect::<Vec<_>>();
     let label = visibility.map(|visibility| visibility.column.as_str());
     crate::typed::derive::witness_commits(defined, generation, histories, at, Some(predicate.valid), scope.access(), label, witness.footprint())
         .map(|commits| (commits, Vec::new()))
@@ -1296,6 +1315,17 @@ fn earliest(held: Option<Version>, next: Option<Version>) -> Option<Version> {
 }
 
 fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart {
+    // A single owner already supplies complete commits. Keep its buffers, applying the same cut to both maps.
+    let parts = match <[WitnessPart; 1]>::try_from(parts) {
+        Ok([mut part]) => {
+            let change = witness_line::first_change(&[part.first_change.map(|at| at.0)], through.0);
+            part.first_change = change.map(Version);
+            part.commits.retain(|at, _| witness_line::is_judged(*at, change, through.0));
+            part.kept_commits.retain(|at, _| witness_line::is_judged(*at, change, through.0));
+            return part;
+        }
+        Err(parts) => parts,
+    };
     // Either judge stops at the first unconditional change. Keep whole commits strictly before it,
     // including the corresponding kept counts. Apply the same boundary to every part.
     let changes: Vec<_> = parts.iter().map(|part| part.first_change.map(|at| at.0)).collect();
@@ -1326,6 +1356,29 @@ fn merge_commits(merged: &mut JudgedChanges, commits: impl Iterator<Item = (u64,
 
 fn merge_kept(merged: &mut BTreeMap<u64, Vec<KeptSummaryCount>>, kept: impl Iterator<Item = (u64, Vec<KeptSummaryCount>)>) {
     for (position, counts) in kept { merged.entry(position).or_default().extend(counts); }
+}
+
+#[test]
+fn one_owner_keeps_its_buffers_and_stops_both_histories_at_the_same_commit() {
+    let counts = || vec![KeptSummaryCount::new(b"here", Timestamp(40), 2)];
+    for (through, expected) in [(4, None), (5, Some(Version(5))), (6, Some(Version(5)))] {
+        let part = WitnessPart {
+            commits: [4, 5, 6].map(|at| (at, (BTreeMap::new(), true))).into(),
+            first_change: Some(Version(5)), expiry: Some(Timestamp(70)), summary_slices: Vec::new(),
+            summary_kept: counts(), kept_commits: [4, 5, 6].map(|at| (at, counts())).into(),
+            conflict: Some(Version(8)),
+        };
+        let initial = part.summary_kept.as_ptr();
+        let first = part.kept_commits.get(&4).unwrap().as_ptr();
+        let merged = merge_witness_parts(vec![part], Version(through));
+        assert_eq!(merged.first_change, expected);
+        assert_eq!(merged.commits.keys().copied().collect::<Vec<_>>(), [4]);
+        assert_eq!(merged.kept_commits.keys().copied().collect::<Vec<_>>(), [4]);
+        assert_eq!(merged.summary_kept.as_ptr(), initial);
+        assert_eq!(merged.kept_commits.get(&4).unwrap().as_ptr(), first);
+        assert_eq!(merged.conflict, Some(Version(8)));
+        assert_eq!(merged.expiry, Some(Timestamp(70)));
+    }
 }
 
 /// The first conflict of a witnessed guard at its ordered predecessor.
@@ -1394,7 +1447,7 @@ pub async fn live_witness(
     scope: &rtdb_domain::scope::ScopeFilter, now: Timestamp,
 ) -> Result<rtdb_tx_contract::premises::LiveWitness> {
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
-    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
+    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::new(), |set| {
         super::receipts::lookup_view(set, head, |view| {
             witness_part_at(view, &definitions_arc(view)?, witness, scope, Use::Live, None)
         })

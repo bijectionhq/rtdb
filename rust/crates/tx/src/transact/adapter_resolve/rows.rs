@@ -25,10 +25,16 @@ pub(super) fn unmasked<'e>(view: &View<'_>, table: &TableRef, events: &'e [Store
     retained_events(view, table, events).collect()
 }
 
-fn retained_events<'e>(
+pub(super) fn retained_events<'e>(
     view: &View<'_>, table: &TableRef, events: &'e [StoredEvent],
 ) -> impl Iterator<Item = Cow<'e, StoredEvent>> {
     let generation = rows_step::table_generation(view.meta().table(table).map(|definition| definition.generation));
+    retained_generation(view, table, generation, events)
+}
+
+pub(super) fn retained_generation<'e>(
+    view: &View<'_>, table: &TableRef, generation: u64, events: &'e [StoredEvent],
+) -> impl Iterator<Item = Cow<'e, StoredEvent>> {
     events.iter().filter_map(move |event| retained_event(view, table, generation, event))
 }
 
@@ -56,7 +62,7 @@ fn masked_event<'e>(view: &View<'_>, table: &TableRef, event: &'e StoredEvent) -
 }
 
 pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generation: u64, events: &'e [StoredEvent]) -> Vec<Cow<'e, StoredEvent>> {
-    events.iter().filter_map(|event| retained_event(view, table, generation, event)).collect()
+    retained_generation(view, table, generation, events).collect()
 }
 
 /// An exactly erased version as every read takes it: a payload-free delete over its own valid-time slice, at its own
