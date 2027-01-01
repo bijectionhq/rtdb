@@ -372,21 +372,20 @@ impl<'a> ProgramRun<'a> {
     /// evaluating its payload or choosing a CASE branch.
     fn scalar_operand_type(&self, node: &ProgramNode) -> Option<ScalarType> {
         let node = unwrap_run_const(node);
-        let ty = match node {
+        match node {
             ProgramNode::Lowered(LoweredNode::Parameter { index, data_type }) => {
-                match self.parameters.parameter_type(*index) { Some(ty) => ty, None => data_type.clone() }
+                Self::scalar_type_of(self.parameters.parameter_type(*index).as_ref().unwrap_or(data_type))
             }
             ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case { branches, otherwise, .. }
                 | SelectionNode::SimpleCase { branches, otherwise, .. })) => {
-                return self.scalar_case_operand_type(branches, otherwise);
+                self.scalar_case_operand_type(branches, otherwise)
             }
-            _ => node.data_type().clone(),
-        };
-        Self::scalar_type_of(ty)
+            _ => Self::scalar_type_of(node.data_type()),
+        }
     }
 
-    fn scalar_type_of(ty: LogicalType) -> Option<ScalarType> {
-        match ty { LogicalType::Scalar(scalar) => Some(scalar), _ => None }
+    fn scalar_type_of(ty: &LogicalType) -> Option<ScalarType> {
+        match ty { LogicalType::Scalar(scalar) => Some(scalar.clone()), _ => None }
     }
 
     fn scalar_case_operand_type(&self, branches: &[(ProgramNode, ProgramNode)], otherwise: &ProgramNode) -> Option<ScalarType> {
@@ -394,16 +393,22 @@ impl<'a> ProgramRun<'a> {
         branches.iter().all(|(_, value)| self.scalar_operand_type(value).as_ref() == Some(&ty)).then_some(ty)
     }
 
-    /// Evaluate an operand only on rows whose already evaluated selector demands it.
+    /// Only arithmetic beside a literal null needs the other operand's scalar type.
     fn binary_is_literal_null(&self, op: BinaryOp, left: &ProgramNode, right: &ProgramNode) -> bool {
+        let left_null = is_null_literal(left);
+        let right_null = is_null_literal(right);
+        if !left_null && !right_null {
+            return false;
+        }
         let is_arith = matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo);
         let is_rel_or_concat = op.relation().is_some() || op == BinaryOp::Concat;
         let is_bitwise = crate::program::binary_op_to_scalar(op).is_some_and(rtdb_lang::ScalarId::is_bitwise);
         run_step::binary_literal_null_short_circuit(
             is_arith, is_rel_or_concat, is_bitwise,
-            is_null_literal(left), is_null_literal(right),
-            self.scalar_operand_type(left).is_some(), self.scalar_operand_type(right).is_some(),
-            selects_payload(left),
+            left_null, right_null,
+            is_arith && right_null && self.scalar_operand_type(left).is_some(),
+            is_arith && left_null && self.scalar_operand_type(right).is_some(),
+            is_rel_or_concat && right_null && selects_payload(left),
         )
     }
 
@@ -553,17 +558,17 @@ impl<'a> ProgramRun<'a> {
         let left = self.eval_node_masked(left, batch, mask, ctx)?;
         let rows = present_rows(mask, &left);
         let right = self.eval_node_masked(right, batch, &rows, ctx)?;
-        self.concat_rows(kernel, &left, &right, ctx)
+        self.concat_rows(kernel, left, right, ctx)
     }
 
-    fn concat_rows(&mut self, kernel: &BoundOperator<2>, left: &[Value], right: &[Value], ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        let mut right = right.iter();
-        left.iter().map(|left| {
+    fn concat_rows(&mut self, kernel: &BoundOperator<2>, left: Vec<Value>, right: Vec<Value>, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+        let mut right = right.into_iter();
+        left.into_iter().map(|left| {
             ctx.check_cancelled()?;
-            if is_null(left) { return Ok(Value::Null); }
+            if is_null(&left) { return Ok(Value::Null); }
             let right = right.next().ok_or_else(row_missing)?;
-            if is_null(right) { return Ok(Value::Null); }
-            self.eval_binary(kernel, left, right, ctx)
+            if is_null(&right) { return Ok(Value::Null); }
+            self.eval_binary(kernel, &[left, right], ctx)
         }).collect()
     }
 
@@ -579,14 +584,14 @@ impl<'a> ProgramRun<'a> {
         } else {
             (self.eval_node_masked(left, batch, mask, ctx)?, self.eval_node_masked(right, batch, mask, ctx)?)
         };
-        self.binary_rows(kernel, &lvals, &rvals, ctx)
+        self.binary_rows(kernel, lvals, rvals, ctx)
     }
 
-    fn binary_rows(&mut self, kernel: &BoundOperator<2>, lvals: &[Value], rvals: &[Value], ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+    fn binary_rows(&mut self, kernel: &BoundOperator<2>, lvals: Vec<Value>, rvals: Vec<Value>, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
         let mut out = Vec::with_capacity(lvals.len());
-        for (i, (l, r)) in lvals.iter().zip(rvals.iter()).enumerate() {
+        for (i, (l, r)) in lvals.into_iter().zip(rvals).enumerate() {
             if run_step::cancellation_check_due(i) { ctx.check_cancelled()?; }
-            out.push(self.eval_binary(kernel, l, r, ctx)?);
+            out.push(self.eval_binary(kernel, &[l, r], ctx)?);
         }
         Ok(out)
     }
@@ -1246,6 +1251,36 @@ fn skipped_literal_null_index(policy: LiteralNull, args: &[ProgramNode]) -> Opti
 
 #[cfg(test)]
 #[test]
+fn only_null_arithmetic_probes_the_parameter_type() {
+    use rtdb_plan::{Expr, Schema, parameters::ParameterIndex};
+
+    struct Count(std::cell::Cell<usize>);
+    impl ParameterValues for Count {
+        fn parameter_value(&self, _: ParameterIndex) -> Result<Value> {
+            panic!("a type probe must leave the payload alone")
+        }
+
+        fn parameter_type(&self, _: ParameterIndex) -> Option<LogicalType> {
+            self.0.set(self.0.get() + 1);
+            Some(LogicalType::Scalar(ScalarType::I64))
+        }
+    }
+
+    let count = Count(std::cell::Cell::new(0));
+    let program = Program::bind_builtin(&Expr::Literal(Value::Null), &Schema::default()).unwrap();
+    let run = ProgramRun::with_builtins(&program, &count);
+    let arg = ProgramNode::Lowered(LoweredNode::Parameter { index: ParameterIndex(0), data_type: LogicalType::Nothing });
+    let null = ProgramNode::Lowered(LoweredNode::Literal { value: Value::Null, data_type: LogicalType::Null });
+    assert!(!run.binary_is_literal_null(BinaryOp::Add, &arg, &arg));
+    assert!(run.binary_is_literal_null(BinaryOp::Eq, &arg, &null));
+    assert_eq!(count.0.get(), 0);
+    assert!(run.binary_is_literal_null(BinaryOp::Multiply, &arg, &null));
+    assert!(run.binary_is_literal_null(BinaryOp::Subtract, &null, &arg));
+    assert_eq!(count.0.get(), 2);
+}
+
+#[cfg(test)]
+#[test]
 fn literal_null_stops_only_inside_the_selected_prefix() {
     let literal = |value: Value| ProgramNode::Lowered(LoweredNode::Literal { data_type: value.logical_type(), value });
     let args = [literal(Value::I32(1)), literal(Value::Undefined), literal(Value::Null)];
@@ -1534,11 +1569,10 @@ impl ProgramRun<'_> {
     fn eval_binary(
         &mut self,
         bound: &BoundOperator<2>,
-        left: &Value,
-        right: &Value,
+        args: &[Value; 2],
         ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        eval_bound_operator(bound, &[left.clone(), right.clone()], &mut self.late_binary, self.catalog, ctx)
+        eval_bound_operator(bound, args, &mut self.late_binary, self.catalog, ctx)
     }
 }
 

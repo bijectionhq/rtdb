@@ -113,6 +113,17 @@ impl Vector {
 }
 
 impl BatchValue {
+    /// Row kernels take a contiguous argument slice. Only column slots change after row zero.
+    fn fill_arguments(inputs: &[Self], args: &mut [Value], row: usize) -> Result<()> {
+        debug_assert_eq!(inputs.len(), args.len());
+        for (input, arg) in inputs.iter().zip(args) {
+            if row == 0 || matches!(input, Self::Array(_)) {
+                *arg = input.read(row)?;
+            }
+        }
+        Ok(())
+    }
+
     fn operand(&self) -> Operand<'_> {
         match self {
             Self::Scalar(value) => Operand::Constant(value),
@@ -601,40 +612,35 @@ impl ProgramRun<'_> {
         len: usize,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        if let ComputeDispatch::Single(handle) = dispatch {
-            let kernel = self.catalog.compute_overload(*handle)?.kernel;
-            if kernel.is_columnar() {
+        match dispatch {
+            ComputeDispatch::Single(handle) => {
+                let kernel = self.catalog.compute_overload(*handle)?.kernel;
+                if !kernel.is_columnar() {
+                    return Self::invoke_rows(inputs, ty, len, ctx, |args| kernel.eval_row(args, ty, ctx));
+                }
                 let operands = inputs.iter().map(BatchValue::operand).collect::<Vec<_>>();
                 let result = kernel.eval_column(&operands, len, ty, ctx)?;
                 let logical = ty_for_field(result.array(), ty)?;
-                return Vector::new(result, logical).map(BatchValue::Array);
+                Vector::new(result, logical).map(BatchValue::Array)
             }
+            ComputeDispatch::PerLeg(legs) => Self::invoke_rows(inputs, ty, len, ctx, |args| {
+                let handle = self.catalog.compute_leg(legs, args)?;
+                self.catalog.compute_overload(handle)?.kernel.eval_row(args, ty, ctx)
+            }),
         }
-        self.invoke_rows(dispatch, inputs, ty, len, ctx)
     }
 
     fn invoke_rows(
-        &self,
-        dispatch: &ComputeDispatch,
         inputs: &[BatchValue],
         ty: &LogicalType,
         len: usize,
         ctx: &EvalContext<'_>,
+        invoke: impl Fn(&[Value]) -> Result<Value>,
     ) -> Result<BatchValue> {
-        let mut args = Vec::with_capacity(inputs.len());
+        let mut args = vec![Value::Null; inputs.len()];
         evaluate_rows(ty, len, ctx, |row| {
-            args.clear();
-            for input in inputs {
-                args.push(input.read(row)?);
-            }
-            let handle = match dispatch {
-                ComputeDispatch::Single(handle) => *handle,
-                ComputeDispatch::PerLeg(legs) => self.catalog.compute_leg(legs, &args)?,
-            };
-            self.catalog
-                .compute_overload(handle)?
-                .kernel
-                .eval_row(&args, ty, ctx)
+            BatchValue::fill_arguments(inputs, &mut args, row)?;
+            invoke(&args)
         })
     }
 
@@ -737,18 +743,13 @@ impl ProgramRun<'_> {
     }
 
     fn eval_binary_arrow_fast_path(
-        &mut self,
         op: BinaryOp,
         predicate: bool,
-        bound: &BoundOperator<2>,
         left: &BatchValue,
         right: &BatchValue,
         len: usize,
         ctx: &EvalContext<'_>,
     ) -> Result<Option<BatchValue>> {
-        if let (BatchValue::Scalar(l), BatchValue::Scalar(r)) = (left, right) {
-            return self.eval_binary(bound, l, r, ctx).map(|v| Some(BatchValue::Scalar(v)));
-        }
         if predicate {
             if Self::null_comparison(left, right)? {
                 return Ok(Some(BatchValue::Scalar(Value::Null)));
@@ -792,8 +793,13 @@ impl ProgramRun<'_> {
         let predicate = op.relation().is_some();
         let len = mask.len();
         let _scratch = bitmap_scratch(len, ctx)?;
-        let (left, right) = self.eval_binary_operands(op, predicate, left, right, batch, mask, ctx)?;
-        if let Some(fast) = self.eval_binary_arrow_fast_path(op, predicate, bound, &left, &right, len, ctx)? {
+        let (left, right) = match self.eval_binary_operands(op, predicate, left, right, batch, mask, ctx)? {
+            (BatchValue::Scalar(l), BatchValue::Scalar(r)) => {
+                return self.eval_binary(bound, &[l, r], ctx).map(BatchValue::Scalar);
+            }
+            inputs => inputs,
+        };
+        if let Some(fast) = Self::eval_binary_arrow_fast_path(op, predicate, &left, &right, len, ctx)? {
             return Ok(fast);
         }
         self.invoke_binary(bound, predicate, left, right, ty, len, ctx)
@@ -810,7 +816,12 @@ impl ProgramRun<'_> {
         if col_ok && let Some(handle) = bound.column {
             return self.invoke_kernel(&ComputeDispatch::Single(handle), &[left, right], ty, len, ctx);
         }
-        evaluate_rows(ty, len, ctx, |row| self.eval_binary(bound, &left.read(row)?, &right.read(row)?, ctx))
+        let inputs = [left, right];
+        let mut args = [Value::Null, Value::Null];
+        evaluate_rows(ty, len, ctx, |row| {
+            BatchValue::fill_arguments(&inputs, &mut args, row)?;
+            self.eval_binary(bound, &args, ctx)
+        })
     }
 
     fn eval_demanded(
@@ -1268,4 +1279,20 @@ fn widen_array(input: &Vector, ty: &LogicalType, ctx: &EvalContext<'_>) -> Resul
     let _scratch = ctx.budget.reserve(bytes)?;
     let result = arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
     Vector::new(ChargedColumn::built(result, ctx.budget)?, ty)
+}
+
+#[cfg(test)]
+#[test]
+fn row_kernel_arguments_refresh_columns_and_keep_broadcast_storage() {
+    let column = ChargedColumn::shared(Arc::new(arrow_array::Int64Array::from(vec![Some(3), None, Some(9)])));
+    let vector = Vector::new(column, LogicalType::Scalar(ScalarType::I64).maybe()).unwrap();
+    let inputs = [BatchValue::Scalar(Value::Utf8("payload".repeat(64))), BatchValue::Array(vector)];
+    let mut args = [Value::Null, Value::Null];
+    let mut storage = None;
+    for (row, expected) in [Value::I64(3), Value::Null, Value::I64(9)].into_iter().enumerate() {
+        BatchValue::fill_arguments(&inputs, &mut args, row).unwrap();
+        let [Value::Utf8(text), cell] = &args else { panic!("broadcast text is missing"); };
+        assert_eq!(*storage.get_or_insert(text.as_ptr()), text.as_ptr());
+        assert_eq!(cell, &expected);
+    }
 }
