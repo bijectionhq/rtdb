@@ -85,7 +85,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_confirmed_prefix_covers_its_target_and_requires_an_open_seat() {
-        let cell = Cell::new();
+        // A published prefix can answer directly only while this writer holds a lease.
+        let cell = Cell::with_lease(std::time::Duration::from_secs(1));
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.options.flush_max_age = std::time::Duration::from_secs(60);
@@ -94,7 +95,8 @@ mod tests {
         let receipt = handle.transact(put(1, 1, "committed")).await.unwrap();
         handle.confirm_read().await.unwrap();
         let end = handle.log.fresh_end().await.unwrap();
-        let (head, mark) = handle.confirmed_prefix(end).await.unwrap().unwrap();
+        assert!(handle.holds_lease());
+        let (head, mark) = handle.confirmed_prefix(end).await.unwrap().expect("a leased prefix covering the committed end");
         assert_eq!(head.cut().basis, receipt.basis);
         assert_eq!(&mark, handle.snapshot.borrow().as_ref().unwrap().erasures.require_reading().unwrap().mark());
         assert!(handle.confirmed_prefix(Lsn(end.0 + 1)).await.unwrap().is_none());
