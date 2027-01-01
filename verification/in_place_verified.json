@@ -791419,11 +791419,11 @@
       }
     },
     "rust/crates/frame-evidence": {
-      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
+      "revision": "d0600b9bcfb73cb71b0345e7c4089b95dc2a7a25",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ea47eceb1d040a44560246dd87341422701155adb03fd97c754c3aebd6e8c328",
-      "interface": "0e36b98ebe97ab7c1f95233c50cb4f5104ddb23b80d8e9fdec1355d075f0333e",
-      "proof_interface": "30b510baba5adcea6013e65d584c428a72f97cc0c5fabc7b95fbc043c92cfba1",
+      "source": "544bb2880c944e2b425337cbf42fdb3257c72114ba8ba3073d984626b6efa4eb",
+      "interface": "af7af01f2bcd22b360e7ed8ca252c64f16125b911e96cf512e23f64fb8341771",
+      "proof_interface": "1c7eddb0e57a937adefd48fe6641571ed28f29d2f91ea341879ace93d48d95c0",
       "modules": {
         "audit::bound_step": {
           "body": "7344506a52b4dc8d7b31b388b3c7242e18e3f75291ae3734b9610fd84086db64",
@@ -794618,6 +794618,7 @@
           "Posting",
           "PostingBody",
           "PostingKeys",
+          "PostingTail",
           "Postings",
           "Preparation",
           "PreparedGeometry",
@@ -794800,7 +794801,6 @@
           "key",
           "key_arity",
           "key_columns",
-          "keyed",
           "known",
           "limit",
           "listed",
