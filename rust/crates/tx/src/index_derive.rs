@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{
     index::sql,
     history::DbHead,
-    live::StagedWrite,
+    live::{IndexBatch, StagedWrite},
     meta::BranchTable,
     sections::{SqlTextWriteEdit, SqlTextWriteProjections, TextEraseCorrections, TextWriteUpdates},
     snapshot::Snapshot,
@@ -205,8 +205,7 @@ fn changed_targets<'r>(
     table: &TableRef, written: &rtdb_fold_persisted::live::TableWrite, meta: &DbHead, time: i64, routers: &'r [CommittedRouter],
 ) -> Result<Option<Vec<IndexTarget<'r>>>> {
     let Some(definition) = live_definition(meta, table) else { return Ok(None); };
-    let targets: BTreeMap<_, _> = sql::maintained_targets(table, definition, time)?
-        .into_iter().map(|target| (target.key.clone(), target)).collect();
+    let targets = sql::maintained_targets(table, definition, time)?;
     if targets.is_empty() || written.batch().is_none() { return Ok(None); }
     routed_targets(table, definition, targets, routers).map(Some)
 }
@@ -219,7 +218,7 @@ fn derive_table(
     let class = written_class(table, written, snapshot);
     let Some(targets) = changed_targets(table, written, meta, system_time.0, routers)? else { return Ok(()); };
     let Some(batch) = written.batch() else { return Ok(()); };
-    let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
+    let events = sql_write_events(batch)?;
     let rows = sql::WrittenRows::read(events, system_time, |iid, from, erased| {
         let held = if erased { histories.standing(table, iid, from) } else { histories.believed(table, iid, from) };
         held.map(<[_]>::to_vec)
@@ -228,6 +227,12 @@ fn derive_table(
     derive_text(table, class, histories, snapshot, meta, at, system_time.0, rows, &targets, &table_delta, record, publication)?;
     delta.extend(table_delta);
     Ok(())
+}
+
+fn sql_write_events(batch: &IndexBatch) -> Result<Vec<StoredEvent>> {
+    let mut events = Vec::with_capacity(batch.len());
+    for row in 0..batch.len() { events.push(batch.read_event(row)?); }
+    Ok(events)
 }
 
 fn derive_text(
@@ -246,21 +251,39 @@ fn derive_text(
 }
 
 fn routed_targets<'a>(
-    table: &TableRef, definition: &BranchTable, targets: BTreeMap<SectionKey, IndexTarget<'static>>, routers: &'a [CommittedRouter],
+    table: &TableRef, definition: &BranchTable, mut targets: Vec<IndexTarget<'a>>, routers: &'a [CommittedRouter],
 ) -> Result<Vec<IndexTarget<'a>>> {
-    let mut routed = Vec::new();
+    // Two declarations can describe one section. Keep the last in declaration order.
+    targets.sort_by(|left, right| left.key.cmp(&right.key));
+    targets.dedup_by(|later, earlier| {
+        if later.key != earlier.key { return false; }
+        std::mem::swap(later, earlier);
+        true
+    });
+    let declared = targets.len();
     for router in routers {
         let scope = &router.generation.id().scope;
         if !index_derive_w41_step::serves(scope.table == *table, scope.table_generation, definition.generation) {
             continue;
         }
-        let base = SectionKey { table: table.clone(), identity: scope.projection, generation: definition.generation };
-        if let Some(target) = targets.get(&base) {
-            routed.push(target.with_router(router)?);
+        let (bases, _) = targets.split_at(declared);
+        if let Some(target) = flat_target(bases, table, &scope.projection, definition.generation) {
+            let routed = target.with_router(router)?;
+            targets.push(routed);
         }
     }
-    let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
     Ok(targets)
+}
+
+/// Search only the declared sections, in SectionKey order, without copying a table name per router.
+fn flat_target<'t, 'a>(
+    targets: &'t [IndexTarget<'a>], table: &TableRef, identity: &[u8; 32], generation: u64,
+) -> Option<&'t IndexTarget<'a>> {
+    let index = targets.binary_search_by(|target| {
+        let key = &target.key;
+        (&key.table, &key.identity, key.generation).cmp(&(table, identity, generation))
+    }).ok()?;
+    targets.get(index)
 }
 
 impl<'a> TextTable<'a> {
@@ -635,9 +658,9 @@ fn keep_table_largest(
 }
 
 /// The put in a row of the batch, if it begins at a later valid time.
-fn later_put(batch: &rtdb_fold_persisted::live::IndexBatch, row: usize, time: i64) -> Result<Option<StoredEvent>> {
-    if !derive_step::begins_later(batch.view().header(row)?.valid_time.lower().0, time) { return Ok(None); }
-    let event = batch.view().read_event(row)?;
+fn later_put(batch: &IndexBatch, row: usize, time: i64) -> Result<Option<StoredEvent>> {
+    if !derive_step::begins_later(batch.header(row)?.valid_time.lower().0, time) { return Ok(None); }
+    let event = batch.read_event(row)?;
     Ok(if matches!(event.operation, StoredOperation::Put(_)) { Some(event) } else { None })
 }
 
@@ -978,6 +1001,67 @@ mod tests {
                     Value::Binary(rtdb_storage_encoding::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
             ])),
         }
+    }
+
+    #[test]
+    fn declared_targets_keep_the_last_owner_in_section_order_and_reuse_the_input_buffer() -> Result<()> {
+        let table = TableRef::new("public", "docs");
+        let definition = BranchTable { generation: 1, ..BranchTable::default() };
+        let declaration = IndexDeclaration {
+            table: table.clone(), name: "by_text".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND,
+            columns: vec!["region".into(), "body".into()], partition_columns: vec![], generation: 1,
+            spec: b"\x01\x01\x06simple".to_vec(),
+        };
+        let mut bases = sql::targets(&declaration, 1)?;
+        bases.extend(sql::targets(&declaration, 2)?);
+        bases.reverse();
+        let last = sql::targets(&declaration, 1)?.pop().unwrap();
+        let owner = last.key.table.table.as_ptr();
+        let identity = last.key.identity;
+        bases.push(last);
+        let original = bases.as_ptr();
+        let targets = routed_targets(&table, &definition, bases, &[])?;
+        assert_eq!(targets.as_ptr(), original);
+        assert_eq!(targets.len(), 4);
+        assert!(targets.is_sorted_by(|left, right| left.key < right.key));
+        assert_eq!(flat_target(&targets, &table, &identity, 1).unwrap().key.table.table.as_ptr(), owner);
+        assert!(flat_target(&targets, &table, &identity, 2).is_some());
+        assert!(flat_target(&targets, &table, &identity, 3).is_none());
+        assert!(flat_target(&targets, &TableRef::new("other", "docs"), &identity, 1).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn sql_events_and_later_puts_leave_compact_writes_unexpanded() -> Result<()> {
+        use rtdb_fold_persisted::{head::HeadState, live::TransactionBuffer};
+        use rtdb_storage_encoding::{coord::SpaceId, position::TransactionKey};
+        use std::sync::Arc;
+
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let head = HeadState::empty(
+            SpaceId([3; 32]), DbHead::genesis([1; 16]), &rtdb_unit_store::memory::writer(),
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let mut snapshot = head.snapshot().clone();
+        let table = TableRef::new("public", "docs");
+        let valid = Interval::from_micros(20, 90)?;
+        for at in [1, 2] {
+            let key = TransactionKey { tx_id: TxId(at), system_time: Timestamp(at) };
+            let mut tx = TransactionBuffer::new(snapshot.clone(), key, Arc::clone(&budget))?;
+            let StoredOperation::Put(fields) = put(1, "east", "fox", valid).operation else { unreachable!() };
+            tx.put_ref(&table, fields, valid)?;
+            let write = tx.stage()?;
+            let batch = write.tables().get(&table).unwrap().batch().unwrap();
+            assert_eq!(batch.is_compact(), at == 2);
+            assert!(later_put(batch, 0, 20)?.is_none());
+            let later = later_put(batch, 0, 19)?.unwrap();
+            let events = sql_write_events(batch)?;
+            assert_eq!(batch.resident_view().is_none(), batch.is_compact());
+            assert_eq!(events.as_slice(), std::slice::from_ref(&later));
+            assert_eq!(later, batch.view().read_event(0)?);
+            snapshot = snapshot.with_applied_group(&[&write])?;
+        }
+        Ok(())
     }
 
     #[test]
