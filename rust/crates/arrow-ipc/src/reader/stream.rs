@@ -15,9 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and never walked")]
-
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -37,7 +35,7 @@ pub struct StreamDecoder {
     /// The schema of this decoder, if read
     schema: Option<SchemaRef>,
     /// Lookup table for dictionaries by ID
-    dictionaries: HashMap<i64, ArrayRef>,
+    dictionaries: BTreeMap<i64, ArrayRef>,
     /// The decoder state
     state: DecoderState,
     /// A scratch buffer when a read is split across multiple `Buffer`

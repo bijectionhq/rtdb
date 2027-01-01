@@ -25,7 +25,6 @@
 //! [`Seek`]: std::io::Seek
 
 #![forbid(unsafe_code)]
-#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and never walked")]
 
 mod counts;
 mod stream;
@@ -34,7 +33,7 @@ pub use stream::StreamDecoder;
 use arrow_select::concat;
 
 use flatbuffers::VerifierOptions;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -504,7 +503,7 @@ pub struct RecordBatchDecoder<'a> {
     /// The output schema
     schema: SchemaRef,
     /// Decoded dictionaries indexed by dictionary id
-    dictionaries_by_id: &'a HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &'a BTreeMap<i64, ArrayRef>,
     /// Optional compression codec
     compression: Option<CompressionCodec>,
     /// Decompression context for reusing zstd decompressor state
@@ -533,7 +532,7 @@ impl<'a> RecordBatchDecoder<'a> {
         buf: &'a Buffer,
         batch: crate::RecordBatch<'a>,
         schema: SchemaRef,
-        dictionaries_by_id: &'a HashMap<i64, ArrayRef>,
+        dictionaries_by_id: &'a BTreeMap<i64, ArrayRef>,
         metadata: &'a MetadataVersion,
     ) -> Result<Self, ArrowError> {
         let buffers = batch.buffers().ok_or_else(|| {
@@ -841,7 +840,7 @@ pub fn read_record_batch(
     buf: &Buffer,
     batch: crate::RecordBatch,
     schema: SchemaRef,
-    dictionaries_by_id: &HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &BTreeMap<i64, ArrayRef>,
     projection: Option<&[usize]>,
     metadata: &MetadataVersion,
 ) -> Result<RecordBatch, ArrowError> {
@@ -907,7 +906,7 @@ pub fn read_record_batch_funded<A: BufferAllocator>(
     buf: &Buffer,
     batch: crate::RecordBatch<'_>,
     schema: SchemaRef,
-    dictionaries_by_id: &HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &BTreeMap<i64, ArrayRef>,
     projection: Option<&[usize]>,
     metadata: &MetadataVersion,
     allocator: &mut A,
@@ -925,7 +924,7 @@ pub fn read_dictionary_values_funded<A: BufferAllocator>(
     buf: &Buffer,
     batch: crate::DictionaryBatch<'_>,
     schema: &Schema,
-    dictionaries_by_id: &HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &BTreeMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
     allocator: &mut A,
 ) -> Result<ArrayRef, ArrowError> {
@@ -966,7 +965,7 @@ pub fn read_dictionary(
     buf: &Buffer,
     batch: crate::DictionaryBatch,
     schema: &Schema,
-    dictionaries_by_id: &mut HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &mut BTreeMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
 ) -> Result<(), ArrowError> {
     read_dictionary_impl(
@@ -983,7 +982,7 @@ fn read_dictionary_impl(
     buf: &Buffer,
     batch: crate::DictionaryBatch,
     schema: &Schema,
-    dictionaries_by_id: &mut HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &mut BTreeMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
     require_alignment: bool,
 ) -> Result<(), ArrowError> {
@@ -1013,7 +1012,7 @@ fn read_dictionary_impl(
 ///   dictionary fails. This usually signals a type mismatch between the old and
 ///   new values.
 fn update_dictionaries(
-    dictionaries_by_id: &mut HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &mut BTreeMap<i64, ArrayRef>,
     is_delta: bool,
     dict_id: i64,
     dict_values: ArrayRef,
@@ -1048,7 +1047,7 @@ fn get_dictionary_values<'alloc>(
     buf: &Buffer,
     batch: crate::DictionaryBatch,
     schema: &Schema,
-    dictionaries_by_id: &mut HashMap<i64, ArrayRef>,
+    dictionaries_by_id: &mut BTreeMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
     require_alignment: bool,
     allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
@@ -1212,7 +1211,7 @@ pub fn read_footer_length(buf: [u8; 10]) -> Result<usize, ArrowError> {
 #[derive(Debug)]
 pub struct FileDecoder {
     schema: SchemaRef,
-    dictionaries: HashMap<i64, ArrayRef>,
+    dictionaries: BTreeMap<i64, ArrayRef>,
     version: MetadataVersion,
     projection: Option<Vec<usize>>,
     require_alignment: bool,
@@ -1680,7 +1679,7 @@ pub struct StreamReader<R> {
     /// Optional dictionaries for each schema field.
     ///
     /// Dictionaries may be appended to in the streaming format.
-    dictionaries_by_id: HashMap<i64, ArrayRef>,
+    dictionaries_by_id: BTreeMap<i64, ArrayRef>,
 
     /// An indicator of whether the stream is complete.
     ///
@@ -1752,7 +1751,7 @@ impl<R: Read> StreamReader<R> {
         let schema = crate::convert::checked_schema(schema)?;
 
         // Create an array of optional dictionary value arrays, one per field.
-        let dictionaries_by_id = HashMap::new();
+        let dictionaries_by_id = BTreeMap::new();
 
         let projection = match projection {
             Some(projection_indices) => {
@@ -2320,7 +2319,7 @@ mod tests {
         let batch = crate::root_as_record_batch(&batch_bytes).unwrap();
 
         let data_buffer = Buffer::from(vec![0u8; 8]);
-        let dictionaries: HashMap<i64, ArrayRef> = HashMap::new();
+        let dictionaries: BTreeMap<i64, ArrayRef> = BTreeMap::new();
         let metadata = MetadataVersion::V5;
 
         let decoder = RecordBatchDecoder::try_new(
@@ -2358,7 +2357,7 @@ mod tests {
         fbb.finish_minimal(batch);
         let batch = crate::root_as_record_batch(fbb.finished_data()).unwrap();
         let body = Buffer::from(vec![0u8; 32]);
-        super::read_record_batch(&body, batch, Arc::new(schema), &HashMap::new(), projection, &MetadataVersion::V5)
+        super::read_record_batch(&body, batch, Arc::new(schema), &BTreeMap::new(), projection, &MetadataVersion::V5)
     }
 
     #[test]
@@ -2459,7 +2458,7 @@ mod tests {
         let batch = crate::root_as_record_batch(&batch_bytes).unwrap();
 
         let body = Buffer::from(Vec::<u8>::new());
-        let dictionaries: HashMap<i64, ArrayRef> = HashMap::new();
+        let dictionaries: BTreeMap<i64, ArrayRef> = BTreeMap::new();
         let metadata = MetadataVersion::V5;
 
         let decoder =
@@ -2519,7 +2518,7 @@ mod tests {
         let batch = crate::root_as_record_batch(&batch_bytes).unwrap();
 
         let body = Buffer::from(Vec::<u8>::new());
-        let dictionaries: HashMap<i64, ArrayRef> = HashMap::new();
+        let dictionaries: BTreeMap<i64, ArrayRef> = BTreeMap::new();
         let metadata = MetadataVersion::V5;
 
         let decoder =

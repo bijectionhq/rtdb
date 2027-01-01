@@ -16,6 +16,7 @@ The reader checks the length of every required validity bitmap before constructi
 Its `MutableArrayData` extends both values and nulls at the native alignment of DayTime (4 bytes) and MonthDayNano (8 bytes), including inside `arrow-select` and Parquet list readers (Arrow #10171 and #11906).
 The IPC writer uses Arrow 60's ordered schema metadata for deterministic key order.
 `FileReader::custom_metadata` and the written dictionaries of `DictionaryTracker` are ordered maps.
+The readers keep decoded dictionaries in a `BTreeMap` by id, and `read_record_batch`, `read_dictionary` and the funded readers take that map.
 The writer uses Arrow's sliced run ends and values and validates the rebuilt array, including empty slices.
 Every buffer the message declares must lie inside its body, and a misaligned dense-union offsets buffer is copied into alignment.
 Struct and sparse-union children must match their parent's length exactly, as the checked constructors require, rather than being truncated.
