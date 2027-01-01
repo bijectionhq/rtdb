@@ -210101,6 +210101,21 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::activation_shape": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::add_agrees": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::applied_staging": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::direct_batch": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::globals_needed": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::index_cells": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::lowering_complete": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::maintenance_written": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::manifest_agrees": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::put_interval": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::put_target": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::receipt_agrees": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::row_header": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::same_float": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::utc_micros": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::decide::decide_step::bounded_write": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::dispatch_head": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::dispatch_route": "rust/crates/tx/src/decide_step.rs",
@@ -210925,6 +210940,111 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_activation_shape_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::activation_shape",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !adds && ends_only && same_table && !restaged\n",
+          "replace": "    !adds && ends_only && same_table\n",
+          "defect": "Reactivate an index still staged."
+        },
+        "tx_add_agrees_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::add_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    ordinal && delta\n",
+          "replace": "    ordinal || delta\n",
+          "defect": "Permit the wrong delta at a matching ordinal."
+        },
+        "tx_applied_staging_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::applied_staging",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !named || settled\n",
+          "replace": "    named || settled\n",
+          "defect": "Permit a publication without settlement."
+        },
+        "tx_direct_batch_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::direct_batch",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !closed && !defines\n",
+          "replace": "    !closed || !defines\n",
+          "defect": "Permit the direct path for a declaration."
+        },
+        "tx_globals_needed_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::globals_needed",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    operation || write || globals || instants\n",
+          "replace": "    operation || write || globals\n",
+          "defect": "Ignore unrequested instant edits."
+        },
+        "tx_index_cells_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::index_cells",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    id && basis && row\n",
+          "replace": "    id && basis\n",
+          "defect": "Accept a link to a different row."
+        },
+        "tx_lowering_complete_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::lowering_complete",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    (closed || !extra_row) && !extra_definition\n",
+          "replace": "    closed || (!extra_row && !extra_definition)\n",
+          "defect": "Allow an extra definition after a closure."
+        },
+        "tx_maintenance_written_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::maintenance_written",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !requested || (present && writes)\n",
+          "replace": "    !requested || present\n",
+          "defect": "Accept a refused maintenance batch."
+        },
+        "tx_manifest_agrees_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::manifest_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    ordered && matches_submit && match settlement {\n        None => true,\n        Some(refund) => refund && (named || erasure),\n    }\n",
+          "replace": "    ordered && matches_submit && match settlement {\n        None => true,\n        Some(refund) => refund,\n    }\n",
+          "defect": "Accept an unnamed refund unrelated to erasure."
+        },
+        "tx_put_interval_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::put_interval",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !empty && agrees\n",
+          "replace": "    agrees\n",
+          "defect": "Permit an empty interval."
+        },
+        "tx_put_target_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::put_target",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !expiring && schema && table\n",
+          "replace": "    schema && table\n",
+          "defect": "Bypass inherited TTL splitting."
+        },
+        "tx_receipt_agrees_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::receipt_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    principal && retry && fingerprint && evidence\n",
+          "replace": "    principal && retry && fingerprint\n",
+          "defect": "Accept evidence for a different frame."
+        },
+        "tx_row_header_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::row_header",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    id && basis && prefix && units && expiry\n",
+          "replace": "    id && basis && prefix && units\n",
+          "defect": "Ignore the expiry timestamp."
+        },
+        "tx_same_float_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::same_float",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    equal || (stored_nan && requested_nan)\n",
+          "replace": "    equal || (stored_nan || requested_nan)\n",
+          "defect": "A single NaN matches an ordinary number."
+        },
+        "tx_utc_micros_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::utc_micros",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    utc && actual == expected\n",
+          "replace": "    actual == expected\n",
+          "defect": "Accept a non-UTC timestamp."
+        },
         "wire_number_len_forgets_the_key": {
           "function": "rtdb_tx::transact::outcome::wire_step::number_len",
           "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",

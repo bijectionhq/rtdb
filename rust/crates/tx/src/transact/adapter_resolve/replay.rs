@@ -211,7 +211,7 @@ pub(in crate::transact) fn check_record_with_author(
     tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder,
     reports: Option<&crate::unexplained::Reports>, author: Option<&AuthorSubmission<'_>>,
 ) -> Result<()> {
-    let occasion = if reports.is_some() { Occasion::Recorded } else { Occasion::BeforeAppend };
+    let occasion = replay_occasion(reports.is_some());
     let head = order.head();
     let meta = &view.meta;
     if meta.placed() { return Err(rtdb_format_keys::log_record::extension_unsupported()); }
@@ -219,9 +219,6 @@ pub(in crate::transact) fn check_record_with_author(
         return check_unframed(tx);
     };
     if let Some(author) = author {
-        if tx.request.is_none() {
-            return Err(invalid_record());
-        }
         check_author_identity(tx, author, head)?;
         let adapter = SubmissionView::from_author(author, Answered::of(frame.outcome()));
         return check_submission_view(tx, view, &adapter, frame, frame_bytes, order, occasion, reports);
@@ -231,6 +228,10 @@ pub(in crate::transact) fn check_record_with_author(
     let recorded = request.submission().ok_or_else(invalid_record)?;
     let adapter = SubmissionView::from_recorded(recorded);
     check_submission_view(tx, view, &adapter, frame, frame_bytes, order, occasion, reports)
+}
+
+fn replay_occasion(recorded: bool) -> Occasion {
+    if recorded { Occasion::Recorded } else { Occasion::BeforeAppend }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -250,6 +251,7 @@ fn check_submission_view(
 }
 
 fn check_author_identity(tx: &ResolvedTransact, author: &AuthorSubmission<'_>, head: Cut) -> Result<()> {
+    tx.request.as_ref().ok_or_else(invalid_record)?;
     if !submission_step::author_matches(
         super::receipt_admission::check_seat(head, &author.principal, author.submit, author.key).is_ok(),
         same_slot(author.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace),
@@ -291,27 +293,25 @@ fn check_receipt_image(
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     check_manifest(tx, adapter, frame, order)?;
-    if frame.principal() != principal || frame.retry_key() != &submit.retry_key
-        || frame.fingerprint() != &tx.fingerprint
-        || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
-    {
-        return Err(invalid_record());
-    }
-    Ok(())
+    require_record(record_step::receipt_agrees(
+        frame.principal() == principal, frame.retry_key() == &submit.retry_key,
+        frame.fingerprint() == &tx.fingerprint, receipt.adapter == Some(frame.evidence(adapter::batch_digest(frame_bytes))),
+    ))
+}
+
+fn require_record(valid: bool) -> Result<()> {
+    if valid { Ok(()) } else { Err(invalid_record()) }
 }
 
 fn check_manifest(tx: &ResolvedTransact, adapter: &SubmissionView<'_>, frame: &SubmitFrame, order: crate::model::RecordOrder) -> Result<()> {
     let manifest = adapter.publication_manifest;
-    if !frame.matches_order(&order)
-        || frame.publication_manifest() != manifest
-        || tx.staging_settlement().is_some_and(|edit| {
-            !record_step::gives_back(edit.decision_time().is_some(), edit.next.charged_bytes(), edit.predecessor.charged_bytes())
-                || (manifest.is_none() && !tx.has_erasure_staging_release())
-        })
-    {
-        return Err(invalid_record());
-    }
-    Ok(())
+    let refund = tx.staging_settlement().map(|edit| record_step::gives_back(
+        edit.decision_time().is_some(), edit.next.charged_bytes(), edit.predecessor.charged_bytes(),
+    ));
+    require_record(record_step::manifest_agrees(
+        frame.matches_order(&order), frame.publication_manifest() == manifest, refund,
+        manifest.is_some(), tx.has_erasure_staging_release(),
+    ))
 }
 
 fn check_maintenance(adapter: &SubmissionView<'_>, frame: &SubmitFrame, receipt: &Receipt) -> Result<()> {
@@ -325,24 +325,20 @@ fn check_maintenance(adapter: &SubmissionView<'_>, frame: &SubmitFrame, receipt:
 }
 
 fn check_sweep_time(adapter: &SubmissionView<'_>, frame: &SubmitFrame, receipt: &Receipt) -> Result<()> {
-    let submit = adapter.submit;
-    if submit.names_sweep().is_some() && (
-        !adapter.maintenance().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
-        || !matches!(frame.outcome(), BatchOutcome::Writes { .. })
-    ) {
-        return Err(invalid_record());
-    }
-    Ok(())
+    let entries = adapter.maintenance().and_then(adapter::Submit::sweep_entries);
+    require_record(record_step::maintenance_written(
+        adapter.submit.names_sweep().is_some(),
+        entries.is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0)),
+        matches!(frame.outcome(), BatchOutcome::Writes { .. }),
+    ))
 }
 
 fn check_bound_maintenance(adapter: &SubmissionView<'_>, frame: &SubmitFrame) -> Result<()> {
-    let submit = adapter.submit;
-    if submit.names_bound_reclaim().is_some() && (
-        adapter.maintenance().and_then(adapter::Submit::bound_reclaim).is_none()
-        || !matches!(frame.outcome(), BatchOutcome::Writes { .. })
-    ) {
-        return Err(invalid_record());
-    }
+    require_record(record_step::maintenance_written(
+        adapter.submit.names_bound_reclaim().is_some(),
+        adapter.maintenance().and_then(adapter::Submit::bound_reclaim).is_some(),
+        matches!(frame.outcome(), BatchOutcome::Writes { .. }),
+    ))?;
     check_seed_frame(adapter, frame)
 }
 
@@ -358,13 +354,21 @@ fn check_seed_frame(adapter: &SubmissionView<'_>, frame: &SubmitFrame) -> Result
 }
 
 fn valid_activation(adapter: &SubmissionView<'_>, frame: &SubmitFrame) -> bool {
-    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { return false; };
+    match frame.outcome() {
+        BatchOutcome::Writes { writes, .. } => activation_writes(adapter, writes),
+        BatchOutcome::Refused(_) => false,
+    }
+}
+
+fn activation_writes(adapter: &SubmissionView<'_>, writes: &[adapter::Write]) -> bool {
     let [adapter::Write::Define {
         def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
-    }, ends @ ..] = writes.as_slice() else { return false; };
-    if !adds.is_empty() || !ends.iter().all(is_bound_end) { return false; }
-    adapter.maintenance().and_then(adapter::Submit::index_activation).is_some_and(|expiry|
-        expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))
+    }, ends @ ..] = writes else { return false; };
+    let Some(expiry) = adapter.maintenance().and_then(adapter::Submit::index_activation) else { return false; };
+    record_step::activation_shape(
+        !adds.is_empty(), ends.iter().all(is_bound_end), expiry.table == def.table,
+        staged.iter().any(|stage| stage.index.name == expiry.name),
+    )
 }
 
 fn is_bound_end(write: &adapter::Write) -> bool {
@@ -378,9 +382,7 @@ fn check_applied(
 ) -> Result<()> {
     let receipt = &tx.receipt;
     let manifest = adapter.publication_manifest;
-    if manifest.is_some() && tx.staging_settlement().is_none() {
-        return Err(invalid_record());
-    }
+    require_record(record_step::applied_staging(manifest.is_some(), tx.staging_settlement().is_some()))?;
     let ops = submission_step::applied_ops(adapter.answered, adapter.kept_ops()).ok_or_else(invalid_record)?;
     let unexplained = check_changes(
         adapter.sole(), ops, writes, receipt.system_time, occasion,
@@ -404,41 +406,26 @@ fn check_ordinals(ops: &[adapter::Mutation], added: &[adapter::AddResult], erasu
     for (ordinal, op) in ops.iter().enumerate() {
         if let adapter::Mutation::AtomicAdd(spec) = op {
             let add = adds.next().ok_or_else(invalid_record)?;
-            if !record_step::answers_operation(add.mutation_ordinal, ordinal)
-                || spec.delta != add.effective_delta
-            {
-                return Err(invalid_record());
-            }
+            require_record(record_step::add_agrees(
+                record_step::answers_operation(add.mutation_ordinal, ordinal), spec.delta == add.effective_delta,
+            ))?;
         }
         if let adapter::Mutation::Erase(_) = op {
             erased = erasures::take(erased, applied.cut.through, ordinal).ok_or_else(invalid_record)?;
         }
     }
-    if !replay_w50_step::ordinals_complete(adds.next().is_some(), erased.len()) {
-        return Err(invalid_record());
-    }
-    Ok(())
+    require_record(replay_w50_step::ordinals_complete(adds.next().is_some(), erased.len()))
 }
 
 fn check_counter(tx: &ResolvedTransact, view: &HeadState, adapter: &SubmissionView<'_>, ops: &[adapter::Mutation]) -> Result<()> {
-    let (meta, receipt, submit) = (&view.meta, &tx.receipt, adapter.submit);
-    let owner = submit.owner_counter_settlement()
-        .map_or(HOME_OWNER, |settlement| settlement.serving_owner);
+    let owner = adapter.submit.owner_counter_settlement().map_or(HOME_OWNER, |settlement| settlement.serving_owner);
     let edit = tx.metadata.owner_counter_edit();
-    if owner == HOME_OWNER {
-        let lo = counter_lower(tx);
-        let expected = super::judgment::counter_decision(ops, adapter.counter_actor, lo)?;
-        if edit.map(|edit| &edit.decision) != expected.as_ref() {
-            return Err(invalid_record());
-        }
-        if let Some(edit) = edit {
-            if !change_step::tenure_fits(edit.tenure.owner == owner, edit.tenure.database == receipt.basis.database) {
-                return Err(invalid_record());
-            }
-            meta.check_owner_counter_edit(edit, receipt.system_time)?;
-        }
-    } else if edit.is_some() {
-        return Err(invalid_record());
+    if owner != HOME_OWNER { return require_record(edit.is_none()); }
+    let expected = super::judgment::counter_decision(ops, adapter.counter_actor, counter_lower(tx))?;
+    require_record(edit.map(|edit| &edit.decision) == expected.as_ref())?;
+    if let Some(edit) = edit {
+        require_record(change_step::tenure_fits(edit.tenure.owner == owner, edit.tenure.database == tx.receipt.basis.database))?;
+        view.meta.check_owner_counter_edit(edit, tx.receipt.system_time)?;
     }
     Ok(())
 }
@@ -453,29 +440,38 @@ fn counter_lower(tx: &ResolvedTransact) -> Option<Timestamp> {
 }
 
 fn check_globals(tx: &ResolvedTransact, ops: &[adapter::Mutation], writes: &[adapter::Write]) -> Result<()> {
-    let has_op = ops.iter().any(|op| matches!(op, adapter::Mutation::SetGlobal { .. } | adapter::Mutation::InstantSeries(_)));
-    let has_write = writes.iter().any(|write| matches!(write, adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_)));
-    if !has_op && !has_write && tx.metadata.globals().is_none() && tx.metadata.instant_edits().is_empty() {
-        return Ok(());
-    }
+    if !has_global_work(tx, ops, writes) { return Ok(()); }
     let receipt = &tx.receipt;
-    let declared: BTreeMap<_, _> = ops.iter().filter_map(|op| match op {
-        adapter::Mutation::SetGlobal { key, value_digest } => Some((key.clone(), *value_digest)),
-        _ => None,
-    }).collect();
+    let declared = declared_globals(ops);
     let mut applied_globals = super::super::Metadata::default();
     applied_globals.set_globals(writes);
     applied_globals.set_instant_series(receipt.basis.version(), writes);
-    let requested = ops.iter().filter_map(|op| match op {
-        adapter::Mutation::InstantSeries(edit) => Some(edit.at_commit(receipt.system_time.0)),
-        _ => None,
-    });
-    if !applied_globals.same_instant_series(&tx.metadata)
-        || !requested.eq(tx.metadata.instant_edits().iter().cloned().map(Some))
-    {
-        return Err(invalid_record());
-    }
+    require_record(applied_globals.same_instant_series(&tx.metadata))?;
+    require_record(instant_edits_agree(tx, ops))?;
     check_global_values(tx, &applied_globals, &declared)
+}
+
+fn has_global_work(tx: &ResolvedTransact, ops: &[adapter::Mutation], writes: &[adapter::Write]) -> bool {
+    record_step::globals_needed(
+        ops.iter().any(|op| matches!(op, adapter::Mutation::SetGlobal { .. } | adapter::Mutation::InstantSeries(_))),
+        writes.iter().any(|write| matches!(write, adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_))),
+        tx.metadata.globals().is_some(), !tx.metadata.instant_edits().is_empty(),
+    )
+}
+
+fn declared_globals(ops: &[adapter::Mutation]) -> BTreeMap<Vec<u8>, [u8; 32]> {
+    ops.iter().filter_map(|op| {
+        let adapter::Mutation::SetGlobal { key, value_digest } = op else { return None; };
+        Some((key.clone(), *value_digest))
+    }).collect()
+}
+
+fn instant_edits_agree(tx: &ResolvedTransact, ops: &[adapter::Mutation]) -> bool {
+    let requested = ops.iter().filter_map(|op| {
+        let adapter::Mutation::InstantSeries(edit) = op else { return None; };
+        Some(edit.at_commit(tx.receipt.system_time.0))
+    });
+    requested.eq(tx.metadata.instant_edits().iter().cloned().map(Some))
 }
 
 fn check_global_values(
@@ -489,15 +485,23 @@ fn check_global_values(
     Ok(())
 }
 
+fn is_definition(write: &adapter::Write) -> bool {
+    matches!(write, adapter::Write::Define { .. })
+}
+
 fn check_definitions(tx: &ResolvedTransact, writes: &[adapter::Write]) -> Result<()> {
-    if !writes.iter().any(|write| matches!(write, adapter::Write::Define { .. })) { return Ok(()); }
+    if !writes.iter().any(is_definition) { return Ok(()); }
+    check_definition_images(tx, writes)
+}
+
+fn check_definition_images(tx: &ResolvedTransact, writes: &[adapter::Write]) -> Result<()> {
     let grounds = definition_grounds(tx);
     for write in writes {
         if let adapter::Write::Define { def, uncovered_fields, .. } = write {
             let id = cells::definition_id(&def.table);
             let ground = grounds.get(id.as_slice()).ok_or_else(invalid_record)?;
             let stored = cells::decode_definition(ground)?;
-            if &stored.uncovered_fields != uncovered_fields { return Err(invalid_record()); }
+            require_record(&stored.uncovered_fields == uncovered_fields)?;
         }
         check_visibility(tx, write)?;
     }
@@ -531,27 +535,35 @@ fn check_lowering(tx: &ResolvedTransact, view: &HeadState, ops: &[adapter::Mutat
     // Match deletes over their exact valid-time interval as well as their keys.
     let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
     let closed = closed_units(ops);
-    if closed.is_empty()
-        && tx.metadata.defines().is_empty()
-        && check_plain_puts_fast(tx, view, writes, cut, from_commit, applied.cut.through.0)?
+    if record_step::direct_batch(!closed.is_empty(), !tx.metadata.defines().is_empty())
+        && check_plain_puts_fast(tx, view, writes, cut, from_commit, applied.cut.through.0)
     {
         return Ok(());
     }
+    check_lowered_rows(tx, view, writes, applied, from_commit, &closed)
+}
+
+fn check_lowered_rows(
+    tx: &ResolvedTransact, view: &HeadState, writes: &[adapter::Write], applied: Head,
+    from_commit: Interval, closed: &BTreeSet<Vec<u8>>,
+) -> Result<()> {
+    let receipt = &tx.receipt;
+    let cut = receipt.timed_cut();
     let placed = |table: &TableRef| view.snapshot().placement(table).placed_by_key_place();
-    let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
+    let lowered = lower(writes, closed, applied.cut.through.0, receipt.system_time, &placed)?;
     // Candidate::write may split a lowered put at the inherited table TTL.
-    let mut rows = tx.effects.iter().filter(|effect| effect.written_table().is_some());
+    let mut rows = tx.effects.iter().filter(|effect| effect.written_table().is_some()).peekable();
     let mut replay = RowReplay { view, cut, from_commit, declared: BTreeMap::new(), storage: BTreeMap::new() };
     let mut definitions = tx.metadata.defines().iter();
     for op in lowered {
         if replay.apply_definition(&op, &mut definitions)? { continue; }
         replay.check_op(op, &mut rows)?;
     }
-    if closed.is_empty() && rows.next().is_some() || definitions.next().is_some() { return Err(invalid_record()); }
+    require_record(record_step::lowering_complete(!closed.is_empty(), rows.peek().is_some(), definitions.next().is_some()))?;
     // An erase by unit also takes the learned models that a closed unit trained. The frame names none of them.
     let models = view.snapshot().iids(&rtdb_index::generation::router_models_table());
     crate::transact::decide::router::check_erased_models(rows, receipt.basis.version(), |id| models.of(id))?;
-    check_remainders(tx, writes, &closed)?;
+    check_remainders(tx, writes, closed)?;
     check_applied_folds(tx, writes, &replay.declared)
 }
 
@@ -570,51 +582,63 @@ fn same_units_list(stored: &Value, expected: &BTreeSet<Vec<u8>>) -> bool {
 }
 
 fn same_typed_cell(stored: &Value, expected: &typed::Value) -> Result<bool> {
-    Ok(match expected {
-        typed::Value::Bool(b) => matches!(stored, Value::Bool(s) if s == b),
-        typed::Value::Int64(n) => matches!(stored, Value::I64(s) if s == n),
-        typed::Value::Float64(f) => matches!(stored, Value::F64(s) if *s == f.0 || (s.is_nan() && f.0.is_nan())),
-        typed::Value::Utf8(u) => matches!(stored, Value::Utf8(s) if s == u),
-        typed::Value::Binary(b) | typed::Value::Id(b) | typed::Value::Geometry(b) => {
-            matches!(stored, Value::Binary(s) if s == b)
-        }
-        typed::Value::Timestamp(t) => matches!(
-            stored,
-            Value::Timestamp { value, unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some(tz), .. }
-                if *value == *t && tz.as_str() == "UTC"
-        ),
-        _ => same_cell(stored, Some(&cells::stored(expected)?)),
-    })
+    match expected {
+        typed::Value::Bool(_) | typed::Value::Int64(_) | typed::Value::Float64(_) => Ok(same_number(stored, expected)),
+        typed::Value::Utf8(s) => Ok(text_cell(stored, s)),
+        typed::Value::Binary(b) | typed::Value::Id(b) | typed::Value::Geometry(b) => Ok(binary_cell(Some(stored), b)),
+        typed::Value::Timestamp(t) => Ok(timestamp_cell(Some(stored), *t)),
+        typed::Value::Null | typed::Value::Vector(_) | typed::Value::Point { .. } | typed::Value::List(_)
+        | typed::Value::Struct(_) | typed::Value::Decimal { .. } => Ok(same_cell(stored, Some(&cells::stored(expected)?))),
+    }
+}
+
+fn text_cell(stored: &Value, expected: &str) -> bool {
+    matches!(stored, Value::Utf8(actual) if actual.as_str() == expected)
+}
+
+fn same_number(stored: &Value, expected: &typed::Value) -> bool {
+    match (stored, expected) {
+        (Value::Bool(a), typed::Value::Bool(b)) => a == b,
+        (Value::I64(a), typed::Value::Int64(b)) => a == b,
+        (Value::F64(a), typed::Value::Float64(b)) => record_step::same_float(*a == b.0, a.is_nan(), b.0.is_nan()),
+        _ => false,
+    }
+}
+
+fn binary_cell(stored: Option<&Value>, expected: &[u8]) -> bool {
+    matches!(stored, Some(Value::Binary(bytes)) if bytes.as_slice() == expected)
+}
+
+fn timestamp_cell(stored: Option<&Value>, expected: i64) -> bool {
+    use rtdb_storage_encoding::logical::TimeUnit;
+    let Some(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(zone), .. }) = stored else {
+        return false;
+    };
+    record_step::utc_micros(*value, expected, zone.as_str() == "UTC")
 }
 
 fn same_row_put_direct(
     stored: &StructFields<Value>, row: &typed::Row, key: &[u8], basis_bytes: &[u8],
 ) -> Result<bool> {
-    let written_basis = SystemColumn::WrittenBasis.name();
-    let Some(Value::Binary(stored_id)) = stored.get("_id") else { return Ok(false) };
-    if stored_id.as_slice() != key { return Ok(false); }
-    let Some(Value::Binary(stored_basis)) = stored.get(written_basis) else { return Ok(false) };
-    if stored_basis.as_slice() != basis_bytes { return Ok(false); }
-    let Some(Value::Binary(stored_prefix)) = stored.get(typed::KEY_PREFIX) else { return Ok(false) };
-    if stored_prefix.as_slice() != row.key.prefix.as_slice() { return Ok(false); }
-    let Some(stored_units) = stored.get(typed::UNITS) else { return Ok(false) };
-    if !same_units_list(stored_units, &row.units) { return Ok(false); }
-    if let Some(expires) = row.expires {
-        let Some(stored_expires) = stored.get(typed::EXPIRES) else { return Ok(false) };
-        if !matches!(
-            stored_expires,
-            Value::Timestamp { value, unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some(tz), .. }
-                if *value == expires && tz.as_str() == "UTC"
-        ) {
-            return Ok(false);
-        }
+    if !record_step::row_header(
+        binary_cell(stored.get("_id"), key),
+        binary_cell(stored.get(SystemColumn::WrittenBasis.name()), basis_bytes),
+        binary_cell(stored.get(typed::KEY_PREFIX), &row.key.prefix),
+        stored.get(typed::UNITS).is_some_and(|units| same_units_list(units, &row.units)),
+        row.expires.is_none_or(|at| timestamp_cell(stored.get(typed::EXPIRES), at)),
+    ) {
+        return Ok(false);
     }
+    same_columns(stored, row)
+}
+
+fn same_columns(stored: &StructFields<Value>, row: &typed::Row) -> Result<bool> {
     let mut non_null = 0usize;
     for (name, val) in &row.columns {
         if val.is_null() { continue; }
-        non_null += 1;
         let Some(actual) = stored.get(name) else { return Ok(false) };
         if !same_typed_cell(actual, val)? { return Ok(false); }
+        non_null += 1;
     }
     Ok(record_step::typed_row_width(stored.len(), row.expires.is_some(), non_null))
 }
@@ -627,129 +651,148 @@ fn check_index_entry_put(
     let Some(Effect::Put { table: put, valid, cells: stored }) = actual else {
         return false;
     };
-    let holds = |name: &str, expected: &[u8]| matches!(stored.get(name), Some(Value::Binary(held)) if held.as_slice() == expected);
+    let holds = |name: &str, expected: &[u8]| binary_cell(stored.get(name), expected);
     record_step::index_entry_agrees(
-        view.meta.definition(put, basis).is_some_and(|d| d.ttl_micros.is_some()),
+        inherits_ttl(view, put, basis),
         table_matches_index(put, table, index) && *valid == from_commit,
         stored.len(),
-        holds("_id", expected_id) && holds(SystemColumn::WrittenBasis.name(), basis_bytes) && holds(index::ROW_CELL, expected_row),
+        record_step::index_cells(
+            holds("_id", expected_id), holds(SystemColumn::WrittenBasis.name(), basis_bytes), holds(index::ROW_CELL, expected_row),
+        ),
         is_placed.then(|| holds(typed::KEY_PREFIX, place)),
     )
 }
 
-/// Zero-allocation streaming verification for pure non-bound `Write::Put` batches without TTLs.
-/// Returns `Ok(true)` only when every effect is proven identical to the `lower` path;
-/// returns `Ok(false)` on any discrepancy or non-plain shape so the caller always falls back
-/// to the authoritative `lower` verifier (never false-rejects).
+fn inherits_ttl(view: &HeadState, table: &TableRef, basis: Basis) -> bool {
+    view.meta.definition(table, basis).is_some_and(|d| d.ttl_micros.is_some())
+}
+
+fn plain_write(write: &adapter::Write) -> bool {
+    let adapter::Write::Put { table, row } = write else { return false; };
+    record_step::plain_put(rtdb_bounds::bound::is_bound_table(table), row.columns.keys().any(|k| k.starts_with('_')))
+}
+
+fn valid_put(row: &typed::Row, valid: Interval) -> bool {
+    let end = match row.valid.to { Some(end) => end, None => i64::MAX };
+    let Ok(expected) = Interval::from_micros(row.valid.from, end) else { return false; };
+    record_step::put_interval(expected.is_empty(), valid == expected)
+}
+
+fn direct_row<'a>(
+    actual: Option<&'a Effect>, view: &HeadState, basis: Basis, table: &TableName, row: &typed::Row,
+) -> Option<(&'a TableRef, &'a StructFields<Value>)> {
+    let Effect::Put { table: put, valid, cells } = actual? else { return None; };
+    if !record_step::put_target(inherits_ttl(view, put, basis), put.schema == table.schema, put.table == table.name) {
+        return None;
+    }
+    valid_put(row, *valid).then_some((put, cells))
+}
+
+/// Any discrepancy sends the entire batch to the authoritative lowering path.
 fn check_plain_puts_fast(
     tx: &ResolvedTransact, view: &HeadState, writes: &[adapter::Write],
     cut: Cut, from_commit: Interval, position: u64,
-) -> Result<bool> {
-    for write in writes {
-        match write {
-            adapter::Write::Put { table, row } => {
-                let reserved = row.columns.keys().any(|k| k.starts_with('_'));
-                if !record_step::plain_put(rtdb_bounds::bound::is_bound_table(table), reserved) {
-                    return Ok(false);
-                }
-            }
-            _ => return Ok(false),
-        }
-    }
-    let basis_bytes = cut.basis.to_bytes();
-    let snapshot = view.snapshot();
+) -> bool {
+    if !writes.iter().all(plain_write) { return false; }
     let mut rows = tx.effects.iter().filter(|effect| effect.written_table().is_some());
-    let mut key_buf = Vec::new();
-    let mut entry_buf = Vec::new();
+    if !direct_rows(view, writes, cut, from_commit, position, &mut rows) { return false; }
+    direct_tail(tx, writes, rows.next().is_some())
+}
+
+fn direct_tail(tx: &ResolvedTransact, writes: &[adapter::Write], extra: bool) -> bool {
+    !extra && check_remainders(tx, writes, &BTreeSet::new()).is_ok()
+        && check_applied_folds(tx, writes, &BTreeMap::new()).is_ok()
+}
+
+fn direct_rows<'a>(
+    view: &HeadState, writes: &[adapter::Write], cut: Cut, from_commit: Interval, position: u64,
+    rows: &mut impl Iterator<Item = &'a Effect>,
+) -> bool {
+    let snapshot = view.snapshot();
     let mut cached_table: Option<(&TableName, bool)> = None;
-    for write in writes {
-        let adapter::Write::Put { table, row } = write else { return Ok(false) };
-        let Some(Effect::Put { table: put, valid, cells: stored }) = rows.next() else {
-            return Ok(false);
-        };
-        if view.meta.definition(put, cut.basis).is_some_and(|d| d.ttl_micros.is_some()) {
-            return Ok(false);
-        }
-        if put.schema != table.schema || put.table != table.name {
-            return Ok(false);
-        }
-        let is_placed = match cached_table {
-            Some((t, p)) if t == table => p,
-            _ => {
-                let p = snapshot.placement(put).placed_by_key_place();
-                cached_table = Some((table, p));
-                p
-            }
-        };
-        let Ok(expected_valid) = Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX)) else {
-            return Ok(false);
-        };
-        if expected_valid.is_empty() || *valid != expected_valid {
-            return Ok(false);
-        }
-        key_buf.clear();
-        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut key_buf);
-        key_buf.extend_from_slice(&row.key.suffix);
-        if same_row_put_direct(stored, row, &key_buf, &basis_bytes).ok() != Some(true) {
-            return Ok(false);
-        }
-        // 1. Places index entry
-        entry_buf.clear();
-        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
-        if !check_index_entry_put(
-            rows.next(), view, cut.basis, table, Index::Places, from_commit,
-            &entry_buf, &entry_buf, &row.key.prefix, is_placed, &basis_bytes,
-        ) {
-            return Ok(false);
-        }
-        // 2. Changes index entry
-        entry_buf.clear();
-        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
-        entry_buf.extend_from_slice(&position.to_be_bytes());
-        entry_buf.extend_from_slice(&row.key.suffix);
-        if !check_index_entry_put(
-            rows.next(), view, cut.basis, table, Index::Changes, from_commit,
-            &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
-        ) {
-            return Ok(false);
-        }
-        // 3. Units index entries
-        for unit in &row.units {
-            let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
-            entry_buf.clear();
-            entry_buf.extend_from_slice(&digest);
-            entry_buf.extend_from_slice(&key_buf);
-            if !check_index_entry_put(
-                rows.next(), view, cut.basis, table, Index::Units, from_commit,
-                &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
-            ) {
-                return Ok(false);
-            }
-        }
-        // 4. Expires index entry
-        if let Some(at) = row.expires {
-            entry_buf.clear();
-            rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
-            entry_buf.extend_from_slice(&rtdb_storage_encoding::signed_word::ordered_instant(at));
-            entry_buf.extend_from_slice(&row.key.suffix);
-            if !check_index_entry_put(
-                rows.next(), view, cut.basis, table, Index::Expires, from_commit,
-                &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
-            ) {
-                return Ok(false);
-            }
-        }
+    let mut buffers = PutBuffers { key: Vec::new(), entry: Vec::new() };
+    let basis_bytes = cut.basis.to_bytes();
+    writes.iter().all(|write| {
+        let adapter::Write::Put { table, row } = write else { return false; };
+        let Some((put, stored)) = direct_row(rows.next(), view, cut.basis, table, row) else { return false; };
+        let placed = table_placement(&mut cached_table, table, || snapshot.placement(put).placed_by_key_place());
+        let index = PutIndex { view, basis: cut.basis, table, from_commit, row, placed, basis_bytes: &basis_bytes };
+        buffers.check(stored, index, position, rows)
+    })
+}
+
+fn table_placement<'a>(
+    cached: &mut Option<(&'a TableName, bool)>, table: &'a TableName, lookup: impl FnOnce() -> bool,
+) -> bool {
+    if let Some((name, placed)) = *cached && name == table { return placed; }
+    let placed = lookup();
+    *cached = Some((table, placed));
+    placed
+}
+
+struct PutIndex<'a> {
+    view: &'a HeadState,
+    basis: Basis,
+    table: &'a TableName,
+    from_commit: Interval,
+    row: &'a typed::Row,
+    placed: bool,
+    basis_bytes: &'a [u8],
+}
+
+impl PutIndex<'_> {
+    fn accepts(&self, effect: Option<&Effect>, index: Index, entry: &[u8], row: &[u8]) -> bool {
+        check_index_entry_put(
+            effect, self.view, self.basis, self.table, index, self.from_commit,
+            entry, row, &self.row.key.prefix, self.placed, self.basis_bytes,
+        )
     }
-    if rows.next().is_some() {
-        return Ok(false);
+}
+
+struct PutBuffers {
+    key: Vec<u8>,
+    entry: Vec<u8>,
+}
+
+impl PutBuffers {
+    fn check<'a>(
+        &mut self, stored: &StructFields<Value>, index: PutIndex<'_>, position: u64,
+        rows: &mut impl Iterator<Item = &'a Effect>,
+    ) -> bool {
+        let row = index.row;
+        self.key.clear();
+        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut self.key);
+        self.key.extend_from_slice(&row.key.suffix);
+        if !matches!(same_row_put_direct(stored, row, &self.key, index.basis_bytes), Ok(true)) { return false; }
+        if !self.primary_indexes(&index, position, rows) { return false; }
+        self.secondary_indexes(&index, rows)
     }
-    let empty_closed = BTreeSet::new();
-    if check_remainders(tx, writes, &empty_closed).is_err()
-        || check_applied_folds(tx, writes, &BTreeMap::new()).is_err()
-    {
-        return Ok(false);
+
+    fn primary_indexes<'a>(
+        &mut self, index: &PutIndex<'_>, position: u64, rows: &mut impl Iterator<Item = &'a Effect>,
+    ) -> bool {
+        self.entry.clear();
+        rtdb_storage_encoding::index_key::ordered_bytes(&index.row.key.prefix, &mut self.entry);
+        if !index.accepts(rows.next(), Index::Places, &self.entry, &self.entry) { return false; }
+        self.entry.extend_from_slice(&position.to_be_bytes());
+        self.entry.extend_from_slice(&index.row.key.suffix);
+        index.accepts(rows.next(), Index::Changes, &self.entry, &self.key)
     }
-    Ok(true)
+
+    fn secondary_indexes<'a>(&mut self, index: &PutIndex<'_>, rows: &mut impl Iterator<Item = &'a Effect>) -> bool {
+        for unit in &index.row.units {
+            self.entry.clear();
+            self.entry.extend_from_slice(&rtdb_storage_encoding::key_id::KeyId::of(unit).0);
+            self.entry.extend_from_slice(&self.key);
+            if !index.accepts(rows.next(), Index::Units, &self.entry, &self.key) { return false; }
+        }
+        let Some(at) = index.row.expires else { return true; };
+        self.entry.clear();
+        rtdb_storage_encoding::index_key::ordered_bytes(&index.row.key.prefix, &mut self.entry);
+        self.entry.extend_from_slice(&rtdb_storage_encoding::signed_word::ordered_instant(at));
+        self.entry.extend_from_slice(&index.row.key.suffix);
+        index.accepts(rows.next(), Index::Expires, &self.entry, &self.key)
+    }
 }
 
 fn entity_id_matches_value(id: &EntityId, value: &Value) -> bool {
@@ -766,11 +809,14 @@ fn same_put_image(stored: &StructFields<Value>, cells: &StructFields<Value>, id:
     let written_basis = SystemColumn::WrittenBasis.name();
     let Some(stored_id) = stored.get("_id") else { return false };
     if !entity_id_matches_value(id, stored_id) { return false; }
-    let Some(Value::Binary(stored_basis)) = stored.get(written_basis) else { return false };
-    if stored_basis.as_slice() != basis_bytes { return false; }
+    if !binary_cell(stored.get(written_basis), basis_bytes) { return false; }
     record_step::image_width(
         stored.len(), cells.len(), cells.contains_key("_id"), cells.contains_key(written_basis),
-    ) && stored.iter().all(|(name, value)| name == "_id" || name == written_basis || same_cell(value, cells.get(name)))
+    ) && image_cells(stored, cells, written_basis)
+}
+
+fn image_cells(stored: &StructFields<Value>, cells: &StructFields<Value>, written_basis: &str) -> bool {
+    stored.iter().all(|(name, value)| name == "_id" || name == written_basis || same_cell(value, cells.get(name)))
 }
 
 /// Whether a stored cell holds what the request wrote there. A struct compares by its image.

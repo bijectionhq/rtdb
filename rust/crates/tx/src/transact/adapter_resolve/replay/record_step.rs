@@ -163,3 +163,145 @@ mod tests {
         assert!(!image_width(1, usize::MAX, false, false));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (equal || (stored_nan && requested_nan)),
+))]
+pub(super) fn same_float(equal: bool, stored_nan: bool, requested_nan: bool) -> bool {
+    equal || (stored_nan && requested_nan)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (principal && retry && fingerprint && evidence),
+))]
+pub(super) fn receipt_agrees(principal: bool, retry: bool, fingerprint: bool, evidence: bool) -> bool {
+    principal && retry && fingerprint && evidence
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ordered && matches_submit && match settlement { None => true, Some(refund) => refund && (named || erasure) }),
+))]
+pub(super) fn manifest_agrees(ordered: bool, matches_submit: bool, settlement: Option<bool>, named: bool, erasure: bool) -> bool {
+    ordered && matches_submit && match settlement {
+        None => true,
+        Some(refund) => refund && (named || erasure),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!requested || (present && writes)),
+))]
+pub(super) fn maintenance_written(requested: bool, present: bool, writes: bool) -> bool {
+    !requested || (present && writes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!adds && ends_only && same_table && !restaged),
+))]
+pub(super) fn activation_shape(adds: bool, ends_only: bool, same_table: bool, restaged: bool) -> bool {
+    !adds && ends_only && same_table && !restaged
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (named ==> settled),
+))]
+pub(super) fn applied_staging(named: bool, settled: bool) -> bool {
+    !named || settled
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ordinal && delta),
+))]
+pub(super) fn add_agrees(ordinal: bool, delta: bool) -> bool {
+    ordinal && delta
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!(!operation && !write && !globals && !instants)),
+))]
+pub(super) fn globals_needed(operation: bool, write: bool, globals: bool, instants: bool) -> bool {
+    operation || write || globals || instants
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!closed && !defines),
+))]
+pub(super) fn direct_batch(closed: bool, defines: bool) -> bool {
+    !closed && !defines
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!extra_definition && (!extra_row || closed)),
+))]
+pub(super) fn lowering_complete(closed: bool, extra_row: bool, extra_definition: bool) -> bool {
+    (closed || !extra_row) && !extra_definition
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (id && basis && prefix && units && expiry),
+))]
+pub(super) fn row_header(id: bool, basis: bool, prefix: bool, units: bool, expiry: bool) -> bool {
+    id && basis && prefix && units && expiry
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (id && basis && row),
+))]
+pub(super) fn index_cells(id: bool, basis: bool, row: bool) -> bool {
+    id && basis && row
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (actual == expected && utc),
+))]
+pub(super) fn utc_micros(actual: i64, expected: i64, utc: bool) -> bool {
+    utc && actual == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!expiring && schema && table),
+))]
+pub(super) fn put_target(expiring: bool, schema: bool, table: bool) -> bool {
+    !expiring && schema && table
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!empty && agrees),
+))]
+pub(super) fn put_interval(empty: bool, agrees: bool) -> bool {
+    !empty && agrees
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[test]
+    fn settlement_requires_a_refund_and_a_source() {
+        assert!(manifest_agrees(true, true, None, false, false));
+        assert!(manifest_agrees(true, true, Some(true), false, true));
+        assert!(!manifest_agrees(true, true, Some(true), false, false));
+        assert!(!manifest_agrees(true, true, Some(false), true, false));
+        assert!(!applied_staging(true, false));
+    }
+
+    #[test]
+    fn only_closures_leave_rows_for_model_replay() {
+        assert!(lowering_complete(true, true, false));
+        assert!(!lowering_complete(false, true, false));
+        assert!(!lowering_complete(true, false, true));
+        assert!(!direct_batch(true, false));
+        assert!(!direct_batch(false, true));
+        assert!(!put_target(true, true, true));
+        assert!(!put_interval(true, true));
+    }
+
+    #[test]
+    fn direct_cells_require_exact_types_and_links() {
+        assert!(same_float(false, true, true));
+        assert!(!same_float(false, false, true));
+        assert!(!utc_micros(1, 1, false));
+        assert!(!index_cells(true, true, false));
+        assert!(!row_header(true, true, true, true, false));
+    }
+}

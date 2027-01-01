@@ -31364,7 +31364,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_op	shell	Consumes ro
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_ordinals	shell	Matches adds and erase tokens to their operation ordinals through answers_operation and erasures::take.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_place	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_placed_erases	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_plain_puts_fast	shell	Walks the puts that record_step::plain_put admits beside the recorded effects, and answers false at any difference so that lower decides.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_plain_puts_fast	shell	Runs plain_write, direct_rows and direct_tail, leaving any mismatch to full lowering.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_put	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_put_images	shell	consumes one ordered put stream and checks plain images with replay_w49_step::accept_put and additions with check_added_row
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_receipt_image	shell	Checks record framing and binds the submitted request, receipt image and publication manifest.
@@ -31417,8 +31417,8 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	replay_interval	shell	proj
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	retracts	shell	looks for a retract that covers the span
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_cell	shell	Compares two structs by record_effect::same_image and other values by equality or is_same; a cell that the request lacks never matches.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_put_image	shell	Compares the id, the written basis and through same_cell every other cell; record_step::image_width decides whether the cells are all that the request accounts for.
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_row_put_direct	shell	Looks up and compares each expected cell of a stored row; record_step::typed_row_width decides that no other cell stands beside them.
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_typed_cell	shell	Compares a stored cell with the storage form of a typed value, and passes the types without a direct form to same_cell.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_row_put_direct	shell	Projects stored system cells into row_header before checking user columns.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_typed_cell	shell	Dispatches scalar comparisons and converts compound cells through stored.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_units_list	shell	Compares a stored binary list with the expected units, element by element in set order.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	seed_advances	shell	compares a seed with its page; change_step::seed_fits decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	seeds_only	shell	reads the seed and walks the ledger writes
@@ -31426,6 +31426,32 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	sole	shell	Projects the an
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	storage_edit	shell	Tracks the table definition and placement in force at each lowered operation.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	table_matches_index	shell	Compares a stored table name with the schema, name and index suffix of the expected index table.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	valid_activation	shell	Routes maintenance evidence through sweep, reclaim, seed and activation checks.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	accepts	shell	Passes the row and its placement to check_index_entry_put.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	activation_writes	shell	Projects the evolving definition and bound ends into activation_shape.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	binary_cell	shell	Compares a stored binary field with its expected bytes.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check	shell	Encodes the row key and compares its cells before reading index effects.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_definition_images	shell	Reads the catalog images and compares uncovered fields and visibility.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_lowered_rows	shell	Streams lowered rows through RowReplay and checks lowering_complete before model replay.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	declared_globals	shell	Collects the submitted keys and digests in mutation order.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	direct_row	shell	Projects the put effect into put_target and valid_put.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	direct_rows	shell	Streams put rows through direct_row and the reusable index buffers.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	direct_tail	shell	Checks for leftover effects, remainders and applied folds.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	has_global_work	shell	Projects submission and metadata presence into globals_needed.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	image_cells	shell	Compares each non-system cell to its submitted image.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	inherits_ttl	shell	Reads the TTL at the recorded basis.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	instant_edits_agree	shell	Compares the ordered instant edits after binding their commit time.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	is_definition	shell	Recognizes a definition write.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	plain_write	shell	Projects the table and column names into plain_put.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	primary_indexes	shell	Encodes the places and changes keys in effect order.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	replay_occasion	shell	Maps report availability to the replay occasion.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	require_record	shell	Maps a failed predicate to the invalid record anomaly.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_columns	shell	Checks each non-null column and delegates the final count to typed_row_width.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_number	shell	Compares same-type scalars using same_float for NaNs.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	secondary_indexes	shell	Streams unit keys and the optional expiry key through the index comparison.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	table_placement	shell	Caches the snapshot placement of the last table.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	text_cell	shell	Compares the stored UTF-8 field with the supplied text.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	timestamp_cell	shell	Projects the timestamp unit and zone into utc_micros.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	valid_put	shell	Constructs the requested interval and checks put_interval.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	add_row	shell	Use first_after and first_of to record the earliest selected erase, then pass the version history and gap_covered result to row_images.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address_after	shell	Splits the place, position and id of a changes key; rows_step::change_valid refuses it and rows_step::in_suffix selects it before the row key is built.
