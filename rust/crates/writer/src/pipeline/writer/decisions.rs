@@ -2551,6 +2551,19 @@ pub(super) mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "release throughput measurement"]
     async fn disjoint_writer_throughput() {
+        measure_disjoint_writes(None).await;
+    }
+
+    // Keep every client, the writer and the in-process keepers on the measured
+    // thread. This also keeps simulated keeper clock samples in delivery order.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    #[ignore = "release thread CPU measurement"]
+    async fn disjoint_writer_thread_cpu() {
+        measure_disjoint_writes(Some(&rtdb_effects::system::ThreadCpu)).await;
+    }
+
+    async fn measure_disjoint_writes(meter: Option<&dyn rtdb_effects::CpuMeter>) {
         use rtdb_submit::submit::{Evidence, Mutation};
         use std::time::Instant;
 
@@ -2594,11 +2607,16 @@ pub(super) mod tests {
                 }));
             }
             barrier.wait().await;
+            let cpu = meter.map(|meter| (meter, meter.thread_cpu().unwrap()));
             let start = Instant::now();
             barrier.wait().await;
             let mut times = Vec::with_capacity(TOTAL);
             let samples = bijection_effects::join_all(tasks).await;
             let elapsed = start.elapsed();
+            if let Some((meter, before)) = cpu {
+                let used = meter.thread_cpu().unwrap() - before;
+                println!("clients={clients} cpu_ns_per_write={}", used.as_nanos() / TOTAL as u128);
+            }
             for sample in samples { times.extend(sample.unwrap()); }
             writer.end().await.unwrap();
             times.sort_unstable();
