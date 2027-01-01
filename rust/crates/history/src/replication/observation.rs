@@ -485,14 +485,29 @@ pub trait PublicationSource {
 
 pub const MAX_WIRE_BYTES: usize = 2 << 20;
 
+/// One bounded JSON response. A large string fragment can skip several growth steps.
+struct WireBuffer(Vec<u8>);
+
+impl std::io::Write for WireBuffer {
+    fn write(&mut self, input: &[u8]) -> std::io::Result<usize> {
+        let end = self.0.len().saturating_add(input.len());
+        if !step::within(end, MAX_WIRE_BYTES) { return Err(std::io::ErrorKind::WriteZero.into()); }
+        if end > self.0.capacity() {
+            let capacity = end.max(64).next_power_of_two().min(MAX_WIRE_BYTES);
+            self.0.reserve_exact(capacity - self.0.len());
+        }
+        self.0.extend_from_slice(input);
+        Ok(input.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
 /// Stop serialization at the wire bound, including JSON byte expansion.
 pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, Refusal> {
-    let mut bytes = vec![0; MAX_WIRE_BYTES];
-    let mut out = bytes.as_mut_slice();
+    let mut out = WireBuffer(Vec::new());
     serde_json::to_writer(&mut out, value).map_err(|_| Refusal::TooLarge)?;
-    let len = MAX_WIRE_BYTES - out.len();
-    bytes.truncate(len);
-    Ok(bytes)
+    Ok(out.0)
 }
 
 pub fn from_wire<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Refusal> {
@@ -759,6 +774,30 @@ impl<C: Capture> Replay<'_, C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_capacity_tracks_json_bytes_and_stops_at_the_last_escaped_byte() {
+        use std::io::Write;
+        let small = encode(&Request::Standing).unwrap();
+        assert_eq!(small, serde_json::to_vec(&Request::Standing).unwrap());
+        assert!(small.capacity() <= 64);
+        let mut text = "é".repeat((MAX_WIRE_BYTES - 8) / 2);
+        text.push('\0');
+        let exact = encode(&text).unwrap();
+        assert_eq!(exact.len(), MAX_WIRE_BYTES);
+        assert_eq!(exact.capacity(), MAX_WIRE_BYTES);
+        assert_eq!(exact, serde_json::to_vec(&text).unwrap());
+        assert_eq!(from_wire::<String>(&exact).unwrap(), text);
+        text.push('x');
+        assert_eq!(encode(&text), Err(Refusal::TooLarge));
+        let mut out = WireBuffer(Vec::new());
+        out.write_all(&exact[..MAX_WIRE_BYTES - 1]).unwrap();
+        assert_eq!(out.write_all(b"xy").unwrap_err().kind(), std::io::ErrorKind::WriteZero);
+        assert_eq!(out.0.len(), MAX_WIRE_BYTES - 1);
+        out.write_all(b"x").unwrap();
+        assert_eq!(out.0.capacity(), MAX_WIRE_BYTES);
+    }
+
     #[test]
     fn a_prefix_keeps_its_admitting_head_and_cannot_skip_a_quiet_turn() {
         use rtdb_storage_encoding::coord::Cut;
