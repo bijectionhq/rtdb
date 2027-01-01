@@ -147,11 +147,24 @@ impl LeafColumns {
 impl LeafStatistics<'_> {
     /// The bounds of the leaf's times. Reads skip pages by them, and a rewrite holds the rows to them.
     pub fn times(&self) -> crate::LeafTimes {
-        let least = |name| self.root_column(name).and_then(|column| column.min_timestamp());
-        let most = |name| self.root_column(name).and_then(|column| column.max_timestamp());
+        let (mut from, mut to, mut system) = (None, None, None);
+        for column in self.columns() {
+            let slot = match column.name() {
+                Some("_valid_from") => &mut from,
+                Some("_valid_to") => &mut to,
+                Some("_system_from") => &mut system,
+                _ => continue,
+            };
+            if slot.is_none() && column.flag("root-col?") == Some(true) {
+                *slot = Some(column);
+                if from.is_some() && to.is_some() && system.is_some() { break; }
+            }
+        }
         crate::LeafTimes {
-            least_valid_from: least("_valid_from"), most_valid_to: most("_valid_to"),
-            least_system_from: least("_system_from"), most_system_from: most("_system_from"),
+            least_valid_from: from.and_then(ColumnStatistics::min_timestamp),
+            most_valid_to: to.and_then(ColumnStatistics::max_timestamp),
+            least_system_from: system.and_then(ColumnStatistics::min_timestamp),
+            most_system_from: system.and_then(ColumnStatistics::max_timestamp),
         }
     }
 
@@ -208,9 +221,9 @@ impl LeafStatistics<'_> {
     /// distance, so a column whose last child stands elsewhere answers nothing.
     pub fn list_element_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
         let (position, column) = self.placed_root(name)?;
-        self.column_at(element_place::element_place(
-            position, self.base_offset(), column.last_child()?, column.child_index("list"), column.child_index("set"),
-        )?)
+        let (list, set) = (column.child_index("list"), column.child_index("set"));
+        let last = column.last_child(list.max(set))?;
+        self.column_at(element_place::element_place(position, self.base_offset(), last, list, set)?)
     }
 
     /// Whether a column other than `_iid`, whose bloom every leaf carries, carries one: whether the leaf's writer
@@ -363,20 +376,23 @@ impl<'a> ColumnStatistics<'a> {
 
     /// The greatest place among the children's summaries. `None` where a child may be missing from them: a struct
     /// without fields hides the fields of another one before it.
-    fn last_child(self) -> Option<i32> {
-        let element = [self.child_index("list"), self.child_index("set")].into_iter().flatten().max();
+    fn last_child(self, element: Option<i32>) -> Option<i32> {
+        fn greatest(mut places: impl Iterator<Item = Option<i32>>) -> Option<i32> {
+            let first = places.next()??;
+            places.try_fold(first, |last, place| Some(last.max(place?)))
+        }
         if !self.any_kind(|kind| kind == "struct") { return element; }
-        let fields = match self.0.field("struct")? {
-            StatisticCell::Value(Value::List(places)) => places.iter().map(|place| match place.as_ref() {
+        let last = match self.0.field("struct")? {
+            StatisticCell::Value(Value::List(places)) => greatest(places.iter().map(|place| match place.as_ref() {
                 Value::I32(place) => Some(*place),
                 _ => None,
-            }).collect::<Option<Vec<_>>>()?,
-            StatisticCell::Arrow(cell) => cell.sequence()?.map(|place| {
+            }))?,
+            StatisticCell::Arrow(cell) => greatest(cell.sequence()?.map(|place| {
                 StatisticCell::Arrow(place).primitive::<arrow_array::Int32Array>().map(|(values, row)| values.value(row))
-            }).collect::<Option<Vec<_>>>()?,
+            }))?,
             _ => return None,
         };
-        fields.into_iter().max().map(|last| element.map_or(last, |element| element.max(last)))
+        Some(element.map_or(last, |element| element.max(last)))
     }
 }
 
@@ -2287,6 +2303,65 @@ mod metadata_wave_tests {
             }
         }
 
+    }
+
+    #[test]
+    fn time_lookup_uses_the_first_root_even_when_one_bound_is_missing() {
+        let time = |name: &str, root, value| Value::Struct(StructFields::from([
+            ("col-name".to_owned(), Value::Utf8(name.to_owned())),
+            ("root-col?".to_owned(), Value::Bool(root)),
+            ("date-times".to_owned(), Value::Struct(StructFields::from([
+                ("min".to_owned(), value), ("max".to_owned(), Value::F64(13.0)),
+            ]))),
+        ]));
+        let rows = [
+            time("_system_from", false, Value::F64(3.0)),
+            time("_valid_to", true, Value::F64(7.0)),
+            time("_system_from", true, Value::Null),
+            time("_system_from", true, Value::F64(11.0)),
+            time("_valid_from", false, Value::F64(8.0)),
+            time("_valid_from", true, Value::F64(9.0)),
+            time("_valid_from", true, Value::F64(12.0)),
+        ];
+        for end in 0..=rows.len() {
+            let columns = LeafColumns::new(rows[..end].to_vec());
+            let statistics = columns.statistics().unwrap();
+            let system = statistics.root_column("_system_from");
+            let expected = crate::LeafTimes {
+                least_valid_from: statistics.root_column("_valid_from").and_then(ColumnStatistics::min_timestamp),
+                most_valid_to: statistics.root_column("_valid_to").and_then(ColumnStatistics::max_timestamp),
+                least_system_from: system.and_then(ColumnStatistics::min_timestamp),
+                most_system_from: system.and_then(ColumnStatistics::max_timestamp),
+            };
+            assert_eq!(statistics.times(), expected);
+            assert_eq!(expected.least_system_from, None);
+        }
+    }
+
+    #[test]
+    fn a_struct_must_account_for_every_child_before_its_list_can_prune() {
+        let column = |name: &str| Value::Struct(StructFields::from([
+            ("col-name".to_owned(), Value::Utf8(name.to_owned())),
+            ("root-col?".to_owned(), Value::Bool(false)),
+        ]));
+        for (places, present) in [
+            (vec![Value::I32(2), Value::I32(1)], true),
+            (vec![Value::I32(1), Value::I32(2)], true),
+            (vec![Value::I32(2), Value::Null], false),
+            (vec![Value::Null, Value::I32(2)], false),
+            (vec![Value::I32(1)], false),
+            (vec![], false),
+        ] {
+            let root = Value::Struct(StructFields::from([
+                ("col-name".to_owned(), Value::Utf8("c".to_owned())),
+                ("root-col?".to_owned(), Value::Bool(true)),
+                ("list".to_owned(), Value::I32(0)),
+                ("struct".to_owned(), Value::list(places)),
+            ]));
+            let columns = LeafColumns::new(vec![column("element"), column("a"), column("b"), root]);
+            let statistics = columns.statistics().unwrap();
+            assert_eq!(statistics.list_element_column("c").and_then(ColumnStatistics::name), present.then_some("element"));
+        }
     }
 
     #[test]
