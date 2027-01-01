@@ -126938,6 +126938,9 @@
         "rtdb_maintenance::merge::layout::layout_step::include_recency": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::path_fits": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::vacant_child": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::change_cell": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::needs_replay": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::replay_full": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::stands_at": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::turn": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::split_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
@@ -129767,6 +129770,27 @@
           "find": "Some(rows) => rows == 0",
           "replace": "Some(rows) => rows <= 1",
           "defect": "Overwrite a bucket holding one leaf."
+        },
+        "maintenance_layout_change_cell": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::change_cell",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    scheduled != current\n",
+          "replace": "    scheduled == current\n",
+          "defect": "Split visits to the same cell."
+        },
+        "maintenance_layout_needs_replay": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::needs_replay",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    high > boundary\n",
+          "replace": "    high >= boundary\n",
+          "defect": "Reserve a replay slot for a leaf ending at the boundary."
+        },
+        "maintenance_layout_replay_full": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::replay_full",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    waiting == reserved\n",
+          "replace": "    waiting > reserved\n",
+          "defect": "Allow the first unfunded visit."
         },
         "c04_x1_layout_stands_at": {
           "function": "rtdb_maintenance::merge::layout::layout_step::stands_at",

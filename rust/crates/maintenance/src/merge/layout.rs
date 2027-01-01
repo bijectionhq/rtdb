@@ -782,7 +782,7 @@ fn replay_cells(
     let mut children = Vec::new();
     while let Some(mut head) = pending.visits.peek_mut() {
         let Reverse((boundary, index)) = *head;
-        if boundary != cell.boundary {
+        if layout_step::change_cell(cell.boundary.0, boundary.0) {
             children.push((cell.boundary, cell.trie.finish(output)?));
             cell = start(boundary)?;
         }
@@ -814,12 +814,12 @@ impl Cell {
     fn first_pass(
         &mut self, output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf],
     ) -> Result<PendingCells> {
-        let later = leaves.iter().filter(|leaf| leaf.recency.is_some_and(|(_, high)| high > self.boundary)).count();
+        let later = leaves.iter().filter(|leaf| leaf.recency.is_some_and(|(_, high)| layout_step::needs_replay(high.0, self.boundary.0))).count();
         let charge = output.memory.reserve(later.saturating_mul(size_of::<Reverse<(Timestamp, usize)>>()))?;
         let mut waiting = Vec::with_capacity(later);
         for (index, leaf) in leaves.iter().enumerate() {
             if let Some(next) = self.add_leaf(output, read, leaf)? {
-                if waiting.len() == later { return Err(crate::invalid("Historical spill exceeds its leaf recency bounds")); }
+                if layout_step::replay_full(waiting.len(), later) { return Err(crate::invalid("Historical spill exceeds its leaf recency bounds")); }
                 waiting.push(Reverse((next, index)));
             }
         }

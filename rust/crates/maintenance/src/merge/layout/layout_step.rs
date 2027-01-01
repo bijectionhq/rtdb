@@ -45,6 +45,27 @@ pub(crate) fn holds_erase(prior: bool, erase: bool) -> bool {
     prior || erase
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> scheduled != current,
+))]
+pub(crate) fn change_cell(current: i64, scheduled: i64) -> bool {
+    scheduled != current
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> high > boundary,
+))]
+pub(crate) fn needs_replay(high: i64, boundary: i64) -> bool {
+    high > boundary
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> waiting == reserved,
+))]
+pub(crate) fn replay_full(waiting: usize, reserved: usize) -> bool {
+    waiting == reserved
+}
+
 /// Whether every row so far is of one unit.
 pub(crate) enum Owner {
     One,
