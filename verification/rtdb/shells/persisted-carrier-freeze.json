@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/tx/src/replay/schema_admission_tests.rs"
       ],
       "require": {
         "the frozen standalone Stage fixture proves time advances without a root change": "fn frozen_singleton_stage_clock_advances_time_with_an_unchanged_root\\(\\)[\\s\\S]*?assert_eq!\\(meta\\.staging_root\\(\\), &StagingRoot::EMPTY\\);\\s*assert_eq!\\(meta\\.publication_order_time\\(\\), Timestamp\\(40\\)\\);"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/tests.rs"
+        "rust/crates/tx/src/transact/tests/receipt_wire_tests.rs"
       ],
       "require": {
         "receipt freeze compares the stored bytes and checks redacted key occupancy": "fn\\s*frozen_stored_receipt_bytes_always_carry_their_fingerprint\\(\\)[\\s\\S]*?assert_eq!\\(original\\.encode\\(\\)\\?,\\s*frozen\\);\\s*assert_eq!\\(StoredReceipt::decode\\(&frozen,\\s*original\\.anchor\\)\\?\\.receipt,\\s*original\\.receipt\\);[\\s\\S]*?assert_eq!\\(StoredReceipt::decode\\(&fingerprintless,\\s*original\\.anchor\\)\\.unwrap_err\\(\\)\\.code,\\s*invalid_record\\(\\)\\.code,[\\s\\S]*?assert_eq!\\(redacted\\.body\\(\\)\\.unwrap_err\\(\\)\\.code,\\s*crate::ledger::retry_unverifiable\\(3\\)\\.code,"

@@ -21,7 +21,7 @@ pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bo
 }
 
 // lean-link: pin_charge = RTDB.Core.PinCharge.countStep
-pub closed spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
+pub open spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
     count as int + if selected && charged { 1int } else { 0int }
 }
 

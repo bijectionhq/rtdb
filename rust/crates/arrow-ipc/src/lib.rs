@@ -176,7 +176,7 @@ impl Buffer {
 }
 
 const ARROW_MAGIC: [u8; 6] = [b'A', b'R', b'R', b'O', b'W', b'1'];
-const CONTINUATION_MARKER: [u8; 4] = [0xff; 4];
+const CONTINUATION_MARKER: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 
 #[cfg(not(ipc_wire_rules))]
 impl Endianness {
@@ -206,8 +206,8 @@ fn prefix_width(legacy: bool) -> usize {
     requires 0 < alignment <= 64,
     ensures
         out < alignment,
-        len % (alignment as int) == 0 ==> out == 0,
-        len % (alignment as int) != 0 ==> out + len % (alignment as int) == alignment,
+        (len as int) % (alignment as int) == 0 ==> out == 0,
+        (len as int) % (alignment as int) != 0 ==> out + (len as int) % (alignment as int) == alignment,
 ))]
 fn pad_to_alignment(alignment: u8, len: usize) -> usize {
     let width = alignment as usize;
