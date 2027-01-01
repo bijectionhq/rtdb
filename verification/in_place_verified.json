@@ -255032,11 +255032,11 @@
       }
     },
     "rust/crates/cli": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9d695e3d4f8187a3263ee85f955ba03bb1ec1fc49f4ef2f10a1a6489f8f35826",
-      "interface": "9f413741a154b92a5d425fd1ccdddde8aa17dced39e0b22835c386dd29cf6f3b",
-      "proof_interface": "eadbb6004951d7c316d4a409c811ec950ec2402b15faaf7fff0ea6aeaf744613",
+      "source": "60a087850b9da013dbcefe2124aae4d96a3236cc6c5565ad50f968edc36e4913",
+      "interface": "9f9f3115d9da67823ea744a24b4f59247188834d9b876209be02e99bfe853c23",
+      "proof_interface": "9b6d17c23e09c0ae774278f9c70d8c145763e03263b63580569faf66eea8804a",
       "modules": {
         "cli_step": {
           "body": "8695e146e8c7eec28ee851da180b10e0b27f16bb855659276f9694f47fd8d90e",
@@ -283075,6 +283075,7 @@
           "Cause",
           "Cell",
           "CellHeadsCollaborators",
+          "CellMedia",
           "CellName",
           "CellStandings",
           "CellTrustRoots",
@@ -283095,6 +283096,7 @@
           "ComponentEnd",
           "ComponentEnded",
           "Components",
+          "Consultation",
           "ContinuedLoss",
           "ControlHandler",
           "ControlKeyBirths",
@@ -283116,6 +283118,7 @@
           "Db",
           "Dedicated",
           "Desk",
+          "DeterministicEffects",
           "Dialer",
           "Directory",
           "DiskCache",
@@ -283151,6 +283154,8 @@
           "Failed",
           "Failures",
           "FaultKind",
+          "FaultPlan",
+          "FaultyNetwork",
           "Fixed",
           "FixedWall",
           "FollowedSuccessors",
@@ -283349,6 +283354,7 @@
           "Principal",
           "Probe",
           "Process",
+          "ProcessIdentity",
           "ProcessKind",
           "ProcessLogs",
           "ProcessSpec",
@@ -283400,6 +283406,7 @@
           "SealedChangesReader",
           "SecondBucketSilence",
           "SecondKeyBucket",
+          "Seed",
           "Series",
           "ServedClaims",
           "ServedLogWatch",
@@ -283453,6 +283460,7 @@
           "Timestamp",
           "Tla",
           "Total",
+          "TraceEntry",
           "UnavailableKind",
           "Unexplained",
           "Unheld",
@@ -283518,6 +283526,7 @@
           "counts",
           "create",
           "database_runtime",
+          "decorate",
           "dedicated",
           "differs",
           "direction",
@@ -405720,11 +405729,11 @@
       }
     },
     "rust/crates/deploy": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "17e7103b74a629214acc8f1ede7f0ce38affa2c240f3457b605f226b8caa014a",
-      "interface": "1219b4d1bbc9a30c854ea6f851893f0f2fde12c671af1a2718c1705e0f85c7d3",
-      "proof_interface": "9e6259beb502248acf28f8255359aad6e4586e5f8ae2a9065c57667a2ed1b0da",
+      "source": "816a6f762b9bfdc57c2f1ba21a66a6e53ebb504e074929c178be9806b667a3ee",
+      "interface": "56d069b47221eb42b13d22f5dee006c9d765d303e2e0e17cacdf71e884bb6c5e",
+      "proof_interface": "764e6214216af574ced1883e3f30ae11043658862990b2d48db3c16d9337b3c1",
       "modules": {
         "aws_dr::key_bucket_step": {
           "body": "d1025806a637c9a86a65a0d8649c63ac98ed0a14741bb044aaec828a95f69824",
@@ -545688,11 +545697,11 @@
       }
     },
     "rust/crates/engine": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a7cdae302540de507e65af5748ed00c02415b1b177b1bffcceb19b25706bdfcc",
-      "interface": "f8a19a0af1c4e4080a2bef5a408cff3da52e0b517c21d8e9d03cc9a1d6ffc2ec",
-      "proof_interface": "f94de94a720558b1cab24903ccd1b645a6a0ebc5b539f6b91f6df09afeb35077",
+      "source": "7fda1b5663b41a0574aebf0a6c38db30131c16dc3c7f5bfbcd3acf1578858321",
+      "interface": "7e8ef5cd815c79da04a76f6965d01d7db8c3fe28c143aa5fbdc41b04adee589f",
+      "proof_interface": "91346bccb9e457b8681bc48bce4949dbfd3c6263afb58949617a604fc5ef36d4",
       "modules": {
         "node_assembly::node_assembly_step": {
           "body": "d8f485f250a4c4f0f97d6dbeac694ea97d812c754fdb083c68d32e51c109b39b",
@@ -664693,11 +664702,11 @@
       }
     },
     "rust/crates/flight-sql": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9dc9eea3c1b6a78038ee4d57d79af6ab5593affc93d09d2e424cefefef789a1e",
-      "interface": "754d9f6dc74ad232f6238dd404dc7f4db790f7d676fb666da8d235e29f895291",
-      "proof_interface": "45b9c720de674257d3b2f3cb65bd92acbaa49dec997bdd922eb7cb57854e72a6",
+      "source": "2631f60d3505aa5624f56521ab4c82d999514d9e8347d19ab2b2c43e6ab19f12",
+      "interface": "355c63becffab6f4696197e4a7e0e83c270a38bb29b3b39281d92690b0520c76",
+      "proof_interface": "fad18ace136737c23ab8a1ea33525e19cb68962168aa60882619982d864c06e2",
       "modules": {
         "action_step": {
           "body": "e8797d149888431d38ddb0e4386d8ef7d3ededf2bcd7b28c9e9a8a31760a72a5",
@@ -815278,11 +815287,11 @@
       }
     },
     "rust/crates/host": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "36bb46f7d3912a0055e4a6fac9be1a13a6489decd4ac1a49b4e11f1ae9756e3f",
-      "interface": "742a73368e64edb18c513d4d66d579e50253f7c475ebcc3d72c1147874e5f8a5",
-      "proof_interface": "d578a09330ddb7043bf6ae1122e5274cf04201776f79fcaaffd213135c4f36c6",
+      "source": "18cb45834385e6f941940759433a497e197ca32de000b637fdfd2b36306087d6",
+      "interface": "1bb1a870f1d2a56c3ee92af0fe3e734fe4d122367c12367458a9649d404d4304",
+      "proof_interface": "b4efa828a4a03a82331b9627c695c4ac1b3319b4364489921502fdd805c8ffa7",
       "modules": {
         "assemble_step": {
           "body": "806e3c43f09bd0f48fd12059f16af34a9f572000f2049b6c26baaf8ed86e5ef2",
@@ -876260,11 +876269,11 @@
       }
     },
     "rust/crates/host-config": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "823c4635dc4316be0ed8110cea04516d01c8911110a5946f0bbfb50637b97df0",
-      "interface": "2c1f47e7d4a51e80a721a80deacdd0c76d3e09c2221feac49d00b044c5cb1ab6",
-      "proof_interface": "82bd7af1d8883d8d60530d114dcc76c23b5f74e513b6cdee440512b5619213af",
+      "source": "f127d96ddf50093e08b329dd0be55f0dce5c58c411f3d3f246da182fc225d9ce",
+      "interface": "cacd5b780dce9d928c6e00a3f2ef7c0ca45a2ee8ca65c5876c7b53c125807079",
+      "proof_interface": "c1dbc5db9c54e786df560309a9afa34a716170f6e4f8f1020b046fc300aac8fe",
       "modules": {
         "config::authentication_step": {
           "body": "390a7cb3b0e35af6db0d84a1d4381601ff12830825b67562d53210f28317e51c",
@@ -1048158,11 +1048167,11 @@
       }
     },
     "rust/crates/native-api": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a1d8ecaac7ab120c92041f60720e26b53f2a073c11037079e454e39e61022d2f",
-      "interface": "80818e418ac09dab49bc243818c0ca53cb8f55ec8056ffa5529400a9240fc910",
-      "proof_interface": "92efa90ef88df634d56a4a89bbfaceb5610d8b89b56f1d5aa6e0e90edf2026f1",
+      "source": "861acd39cce2fb5eb0463b356ee9728590bfeb95c28002c0ae12d2be6ceb16bc",
+      "interface": "7b785612a607bf8f28296ad8e78c4c97e04df025c1b30bfaadc555b0186b8bbb",
+      "proof_interface": "89aaf20c6fe617ef34ba15458f44c53fd65253413075b58b9dd855c270c2fa85",
       "modules": {
         "grpc::capabilities_step": {
           "body": "94fdd9f39bbc5a2c0c2f468c9680d649e04f41f2a96b5346aea93767f7d94a10",
@@ -1118088,11 +1118097,11 @@
       }
     },
     "rust/crates/pgwire": {
-      "revision": "34cec5e2c01932dde723dd7c1edafab9407c305d",
+      "revision": "94f72c5bf5e08e132d1411b71d1ab41d6fcfa256",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ab61a3e4791f890828ddf2c824fcf5df9d85f9ad89ee21d8cef31579e9ac90d7",
-      "interface": "d644e2ad7999874a410dd8ef953c64bc388deb932f64444f6c6105c9bb5d810f",
-      "proof_interface": "cd14a3e5dc608231c91f8f42b2718a2b298fa65a524e947df07b826072c74d80",
+      "source": "24a85a375a8ece58f22ca8197f4af58ee2757fb688df0f80cc5690daa899abd3",
+      "interface": "cc79ed77ce85f94f1e577996a8247a9e2a8ae0be00aa2238594cb5f83a54445d",
+      "proof_interface": "9f676fb763218fe54eefd9f8a7b0f07181128e425fced596e5e3f694d3c4adc8",
       "modules": {
         "codec::argument_step": {
           "body": "c5deaf6097f1e520f8c0e9e2bd3e42fe8c1adfcaf5348a679de2d6da0225e668",
