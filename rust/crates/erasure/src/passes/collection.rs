@@ -68,7 +68,7 @@ use uuid::Uuid;
 use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, images::holder, upload_claim}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, ContinuedLoss, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, PublishedRoot, RegisteredRoot,
-    Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
+    RetiredObject, Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
 };
 use rtdb_unit_contract::writer_kind::EndMark;
 use rtdb_unit_store::{ending, publication::claims::{ClaimName, Claimant}};
@@ -1611,15 +1611,16 @@ struct Retiring<'r> {
     /// adds is under the custody of the publication that took it, so it is not here.
     objects: Vec<ObjectKey>,
     seals: Vec<(ObjectKey, UnitSeal)>,
-    walked: Walked<super::erasure::Replaced, Anomaly>,
+    links: Vec<(ObjectKey, ObjectKey)>,
+    unfollowed: Vec<ObjectKey>,
     /// Whether the walk named everything.
     whole: bool,
 }
 
 impl<'r> Retiring<'r> {
     fn of(
-        db: Uuid, record_database: Uuid, settlement: Option<RetirementSettlement<'r>>, recorded: Vec<ObjectKey>,
-        seals: Vec<(ObjectKey, UnitSeal)>, walked: Walked<super::erasure::Replaced, Anomaly>, added: &BTreeSet<ObjectKey>,
+        db: Uuid, record_database: Uuid, settlement: Option<RetirementSettlement<'r>>, recorded: &BTreeSet<RetiredObject>,
+        seals: Vec<(ObjectKey, UnitSeal)>, mut walked: Walked<super::erasure::Replaced, Anomaly>, added: &BTreeSet<&ObjectKey>,
     ) -> Result<Self> {
         if record_database != db {
             return Err(Anomaly::from_code(
@@ -1627,11 +1628,24 @@ impl<'r> Retiring<'r> {
                 format!("Retirement record belongs to database {record_database}, not {db}"),
             ));
         }
+        let recorded = Self::take_recorded(recorded, &mut walked.seen_mut().objects)?;
         let mut objects = retirement_seals::settlement_order(recorded, &seals, &walked.seen().links);
         Self::validate_retired_owners(db, &objects)?;
         objects.retain(|key| !added.contains(key));
         let whole = names_all(db, &walked);
-        Ok(Self { settlement, objects, seals, walked, whole })
+        let super::erasure::Replaced { links, unfollowed, .. } = std::mem::take(walked.seen_mut());
+        Ok(Self { settlement, objects, seals, links, unfollowed, whole })
+    }
+
+    /// Only the starting keys are recorded.
+    /// The order of the successors comes from their captured seals and links, even after a retry.
+    fn take_recorded(recorded: &BTreeSet<RetiredObject>, walked: &mut Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
+        let mut keys = std::mem::take(walked);
+        keys.truncate(recorded.len());
+        if !keys.iter().eq(recorded.iter().map(RetiredObject::key)) {
+            return Err(Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE, "The walk did not start at the recorded objects"));
+        }
+        Ok(keys)
     }
 
     fn validate_retired_owners(db: Uuid, objects: &[ObjectKey]) -> Result<()> {
@@ -2969,10 +2983,10 @@ impl Reclamation<'_> {
         if family.root_set.holds_before(db, record.at) {
             return Ok(None);
         }
-        let recorded = record.retired_keys();
-        let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
+        let recorded = &record.retired;
+        let added = record.added.iter().map(RetiredObject::key).collect();
         let walked = super::erasure::retirement_successors(
-            store, self.storage.units(), recorded.clone(), claims, &record.recorded_seals(),
+            store, self.storage.units(), record.retired_keys(), claims, &record.recorded_seals(),
         ).await?;
         let objects = &walked.seen().objects;
         self.report_unsettled(db, &walked.seen().unfollowed);
@@ -2986,8 +3000,8 @@ impl Reclamation<'_> {
     }
 
     fn settled_record<'r>(
-        db: Uuid, record_key: &ObjectKey, settlement: RetirementSettlement<'r>, recorded: Vec<ObjectKey>,
-        walked: Walked<super::erasure::Replaced, Anomaly>, added: &BTreeSet<ObjectKey>,
+        db: Uuid, record_key: &ObjectKey, settlement: RetirementSettlement<'r>, recorded: &BTreeSet<RetiredObject>,
+        walked: Walked<super::erasure::Replaced, Anomaly>, added: &BTreeSet<&ObjectKey>,
     ) -> Result<Retiring<'r>> {
         let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(record_key, db)?.database();
         let seals = settlement.seals().to_vec();
@@ -3001,9 +3015,9 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let claims = collection.claims(db).await?;
-        let recorded = record.retired_keys();
+        let recorded = &record.retired;
         if recorded.is_empty() { return Ok(Collected::default()); }
-        let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims, &BTreeMap::new()).await?;
+        let walked = super::erasure::retirement_successors(store, self.storage.units(), record.retired_keys(), &claims, &BTreeMap::new()).await?;
         self.report_unsettled(db, &walked.seen().unfollowed);
         let seals = self.seals_of(&walked.seen().objects).await?;
         if self.lost_since(walked.seen(), &seals, &claims).await? { return Ok(Collected { pending: 1, ..Collected::default() }); }
@@ -3031,9 +3045,8 @@ impl Reclamation<'_> {
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let mut settling = Vec::with_capacity(records.len());
-        for Retiring { settlement, objects, seals, walked, whole } in &mut records {
-            let walked = &*walked;
-            let mut originals = retirement_seals::Originals::of(&walked.seen().links, &walked.seen().unfollowed);
+        for Retiring { settlement, objects, seals, links, unfollowed, whole } in &mut records {
+            let mut originals = retirement_seals::Originals::of(links, unfollowed);
             let (probed, left) = Self::probe_retired(store, objects, whole, settlement, &mut originals, claims).await?;
             settling.push(Settling { settlement: settlement.take(), originals, seals, probed, left });
         }

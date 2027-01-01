@@ -1793,11 +1793,48 @@ async fn a_retirement_of_a_foreign_database_or_object_is_refused() {
     assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign record must not delete any object");
 
+    let walked = rtdb_blob::Walked::Whole(crate::passes::erasure::Replaced {
+        objects: foreign_record.retired_keys(), ..Default::default()
+    });
     let err = super::Retiring::of(
-        CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), rtdb_blob::Walked::default(), &std::collections::BTreeSet::new(),
+        CHILD, CHILD, None, &foreign_record.retired, Vec::new(), walked, &std::collections::BTreeSet::new(),
     ).err().unwrap();
     assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
+}
+
+#[test]
+fn settlement_moves_the_recorded_prefix_and_keeps_gaps_links_and_addition_protection() {
+    use super::{RetiredObject, Retiring};
+    use crate::passes::erasure::Replaced;
+    use rtdb_blob::Walked;
+    use rtdb_keys::names::{LineageId, UnitSeal};
+
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n}", CHILD.simple())).unwrap();
+    let record = Retirement::from_keys(9, [8; 32], [key(1), key(2)], [key(4)]).unwrap();
+    let mut keys = vec![key(1), key(2), key(3), key(4)];
+    let start = keys[0].as_str().as_ptr();
+    let prefix = Retiring::take_recorded(&record.retired, &mut keys).unwrap();
+    assert!(keys.is_empty());
+    assert_eq!(prefix, record.retired_keys());
+    assert_eq!(prefix[0].as_str().as_ptr(), start);
+    for mut missing in [vec![key(1)], vec![key(2), key(1)], vec![key(1), key(3)]] {
+        let err = Retiring::take_recorded(&record.retired, &mut missing).unwrap_err();
+        assert_eq!(err.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
+    }
+
+    let links = vec![(key(1), key(3)), (key(1), key(4))];
+    let walked = Walked::Gapped(Replaced {
+        objects: vec![key(1), key(2), key(3), key(4)], links: links.clone(), unfollowed: vec![key(3)], ..Default::default()
+    }, rtdb_value::error::Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE, "missing replacement"));
+    let seal = |object| UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [1; 16], object };
+    let seals = vec![(key(3), seal(3)), (key(4), seal(4))];
+    let added = record.added.iter().map(RetiredObject::key).collect();
+    let retiring = Retiring::of(CHILD, CHILD, None, &record.retired, seals, walked, &added).unwrap();
+    assert_eq!(retiring.objects, [key(3), key(1), key(2)]);
+    assert!(!retiring.whole);
+    assert_eq!(retiring.links, links);
+    assert_eq!(retiring.unfollowed, [key(3)]);
 }
 
 /// A retired object that is gone answers for its replacements only where its removal is on record. Until then the record
