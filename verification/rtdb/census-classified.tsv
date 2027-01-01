@@ -1855,6 +1855,8 @@ rust/crates/embedded/src/site.rs	claim_error	shell	Maps standalone lock contenti
 rust/crates/embedded/src/site.rs	directory_layout	shell	Feeds directory sightings to observe and returns layout_of.
 rust/crates/fold-persisted/src/census.rs	measure_compact_batch_put	shell	Reads compact cells through the batch schema and applies census_step field and index predicates and the existing value size codecs.
 rust/crates/fold-persisted/src/census/fold.rs	check_advance_at	shell	Maps fold_step::check_clocks to the typed cut and commit time anomalies.
+rust/crates/fold-persisted/src/live/rows.rs	from_page	shell	Rebinds Arrow custody and reserves headers, then caches decoded rows using row_rank::precedes and rows_step::extend_page_order for adjacent ranks.
+rust/crates/fold-persisted/src/live/rows.rs	known_ordered	shell	Borrows the cached page order when present and delegates the evidence check to rows_step::known_page_order.
 rust/crates/fold-persisted/src/live/rows.rs	append_one	shell	Applies append_extent to the physical batch length and hands nonempty groups to relation::add_group.
 rust/crates/fold-persisted/src/live/rows.rs	approx_array_memory_size	shell	Dispatches to Arrow array accounting or compact size estimation.
 rust/crates/fold-persisted/src/live/rows.rs	as_slice	shell	Borrows the same header sequence from the inline array or heap allocation.
@@ -17642,6 +17644,10 @@ rust/crates/fold-persisted/src/persisted/open_basis.rs	retention_version_at	shel
 rust/crates/fold-persisted/src/persisted/open_basis.rs	surviving_data_time	shell	Selects the latest applicable restore and requests its surviving data time.
 rust/crates/fold-persisted/src/persisted/open_basis.rs	trailing_data_time	shell	one time for each answer of `trailing_time`
 rust/crates/fold-persisted/src/persisted/open_basis.rs	undone_before_birth	shell	Applies local precedence and attaches the recorded cap time to the inherited refusal.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	narrow_scan	shell	Hashes the selected names under reader_step::ProjectionKind::ScanColumns and stores the digest and its lookup word beside the borrowed projection.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	reserve_scan_copy	shell	Obtains the wire copy charge from BlockCopies and tries the cache budget only when reader_step::scan_copy_fits admits it.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_page	shell	Probes the held cache with reader_step::resident_page_hit over lease and identity comparisons and records successful hits.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	scan_cache_hint	shell	Uses reader_step::page_cache_reusable before asking the decoder for the scan projection and probing storage for a candidate fingerprint.
 rust/crates/fold-persisted/src/persisted/page_reader.rs	absorb	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	add_builder_bound	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	admit_event_batch	shell	gives back what `admit_event_batch_with_order` answers for its own arguments and fields

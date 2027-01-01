@@ -7,6 +7,7 @@ use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageS
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_step;
+use reader_step::ProjectionKind;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -180,11 +181,11 @@ fn membership_cache_fingerprint(object_digest: &[u8; 32], page: usize, range: &s
         ^ 0x0505_0505_0505_0505
 }
 
-fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> [u8; 32] {
+fn projection_fingerprint(kind: ProjectionKind, columns: Option<&[String]>) -> [u8; 32] {
     use sha2::{Digest, Sha256};
 
     let mut hasher = Sha256::new();
-    hasher.update([kind_tag]);
+    hasher.update([reader_step::projection_tag(kind)]);
     if let Some(cols) = columns {
         hasher.update((cols.len() as u64).to_le_bytes());
         for col in cols {
@@ -198,8 +199,8 @@ fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> [u8; 32] 
 fn data_projection_fingerprint(projection: DataProjection<'_>) -> [u8; 32] {
     static FULL: OnceLock<[u8; 32]> = OnceLock::new();
     match projection {
-        DataProjection::Full => *FULL.get_or_init(|| projection_fingerprint(0x01, None)),
-        DataProjection::PutColumns(columns) => projection_fingerprint(0x02, Some(columns)),
+        DataProjection::Full => *FULL.get_or_init(|| projection_fingerprint(ProjectionKind::Full, None)),
+        DataProjection::PutColumns(columns) => projection_fingerprint(ProjectionKind::PointColumns, Some(columns)),
     }
 }
 
@@ -298,7 +299,7 @@ impl<'a> PreparedProjection<'a> {
     /// The selected decode bound excludes the separately funded wire bytes.
     /// Keep it distinct from the full decode bound used by point visitors.
     fn narrow_scan(columns: &'a [String]) -> Self {
-        let identity = projection_fingerprint(0x03, Some(columns));
+        let identity = projection_fingerprint(ProjectionKind::ScanColumns, Some(columns));
         let (fp, _) = digest_words(&identity);
         Self { projection: DataProjection::PutColumns(columns), identity, fp }
     }
@@ -761,9 +762,12 @@ mod decoding {
             &self, page: usize, prepared: PreparedProjection<'_>, digest: Option<[u8; 32]>,
         ) -> Option<(Arc<ResidentPage>, Arc<MemoryReservation>)> {
             let held = self.storage.get_decoded_held::<ResidentPage>(&self.key, page, prepared.fp, |cached| {
-                cached.lease.admits(&self.storage, &self.key)
-                    && cached.projection == prepared.identity && cached.digest == digest
-                    && cached.object == self.published_digest()
+                reader_step::resident_page_hit(
+                    cached.lease.admits(&self.storage, &self.key),
+                    cached.projection == prepared.identity,
+                    cached.digest == digest,
+                    cached.object == self.published_digest(),
+                )
             })?;
             self.storage.record_decoded_hit();
             Some(held)
@@ -902,7 +906,7 @@ mod decoding {
                 }
                 let prepared = match opened.layout.decoder.narrow_put_projection(columns) {
                     Some(PageProjection::PutColumns(names)) => PreparedProjection::narrow_scan(names),
-                    _ => PreparedProjection::new(DataProjection::Full),
+                    Some(PageProjection::Iid) | None => PreparedProjection::new(DataProjection::Full),
                 };
                 Some(prepared.fp)
             });
@@ -987,7 +991,7 @@ mod decoding {
         fn reserve_scan_copy(&self, length: usize) -> Option<Arc<MemoryReservation>> {
             let bytes = rtdb_ipc::allocation::BlockCopies::of(length)?.total(0, false)?;
             let cache = self.storage.budget();
-            if bytes > cache.decoded_cache().max_bytes() { return None; }
+            if !reader_step::scan_copy_fits(bytes, cache.decoded_cache().max_bytes()) { return None; }
             cache.memory().try_reserve(bytes)
         }
 

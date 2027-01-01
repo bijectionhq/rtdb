@@ -319,3 +319,20 @@ pub(super) fn concat_reservation(slab: usize, bound: usize, payload: usize, head
         (None, _) | (Some(_), None) => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!prefix_ordered || inversion),
+))]
+pub(super) fn extend_page_order(prefix_ordered: bool, inversion: bool) -> bool {
+    prefix_ordered && !inversion
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> page_order == Some(true),
+))]
+pub(super) fn known_page_order(page_order: Option<bool>) -> bool {
+    match page_order {
+        Some(ordered) => ordered,
+        None => false,
+    }
+}

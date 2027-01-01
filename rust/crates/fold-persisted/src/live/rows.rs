@@ -240,7 +240,7 @@ impl IndexBatch {
                     let header = events.header(at)?;
                     system_times = Some(extend_times(system_times, header.system_from, header.system_from));
                     let rank = header.rank((0, 0, 0));
-                    if previous.is_some_and(|last| precedes(rank, last)) { ordered = false; }
+                    ordered = rows_step::extend_page_order(ordered, previous.is_some_and(|last| precedes(rank, last)));
                     previous = Some(rank);
                     rows.push(header);
                 }
@@ -253,7 +253,10 @@ impl IndexBatch {
 
     /// Whether a stored page has already been checked in IID and descending system-position order.
     pub fn known_ordered(&self) -> bool {
-        matches!(&self.headers.0, Headers::Page(page) if page.ordered)
+        rows_step::known_page_order(match &self.headers.0 {
+            Headers::Page(page) => Some(page.ordered),
+            Headers::One(_) | Headers::Many(_) => None,
+        })
     }
     /// As `from_funded`, for `funded` written from events whose headers are `headers`, in row order: the writer stores each
     /// header's fields as they are, so decoding them again gives the same headers.

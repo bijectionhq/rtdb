@@ -71016,6 +71016,11 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::live::rows::rows_step::extend_page_order": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::known_page_order": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::projection_tag": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::resident_page_hit": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::scan_copy_fits": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
         "rtdb_fold_persisted::live::state::layout_step::absorption": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
         "rtdb_fold_persisted::live::state::table_step::entry_order": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::typed_definition::envelope::fingerprint": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
@@ -73103,6 +73108,41 @@
         "rtdb_fold_persisted::snapshot::snapshot_step::unmasked_puts": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs"
       },
       "controls": {
+        "fold_persisted_extend_page_order_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::extend_page_order",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "prefix_ordered && !inversion",
+          "replace": "prefix_ordered || !inversion",
+          "defect": "Allow a later sorted pair to erase an earlier inversion."
+        },
+        "fold_persisted_known_page_order_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::known_page_order",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "Some(ordered) => ordered,\n        None => false,",
+          "replace": "Some(ordered) => ordered,\n        None => true,",
+          "defect": "Treat missing page evidence as sorted."
+        },
+        "fold_persisted_projection_tag_mutant": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::projection_tag",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "ProjectionKind::ScanColumns => 0x03",
+          "replace": "ProjectionKind::ScanColumns => 0x02",
+          "defect": "Share the point decode cache key with a narrow scan."
+        },
+        "fold_persisted_resident_page_hit_mutant": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::resident_page_hit",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    leased && same_projection && same_page && same_object\n",
+          "replace": "    leased && same_projection && same_object\n",
+          "defect": "Reuse a resident page despite a different page digest."
+        },
+        "fold_persisted_scan_copy_fits_mutant": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::scan_copy_fits",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    bytes < limit\n",
+          "defect": "Reject a scan copy that exactly fits the cache."
+        },
         "column_absorption_nothing": {
           "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
           "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",

@@ -518,3 +518,38 @@ pub(super) fn block_meets(within: Option<bool>) -> bool {
 pub(super) fn searchable_keys<K>(sorted: bool, keys: Option<K>) -> Option<K> {
     if sorted { keys } else { None }
 }
+
+/// Point and scan decodes of the same columns carry different reservation bounds.
+pub(super) enum ProjectionKind {
+    Full,
+    PointColumns,
+    ScanColumns,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        kind is Full ==> out == 1,
+        kind is PointColumns ==> out == 2,
+        kind is ScanColumns ==> out == 3,
+))]
+pub(super) fn projection_tag(kind: ProjectionKind) -> u8 {
+    match kind {
+        ProjectionKind::Full => 0x01,
+        ProjectionKind::PointColumns => 0x02,
+        ProjectionKind::ScanColumns => 0x03,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> leased && same_projection && same_page && same_object,
+))]
+pub(super) fn resident_page_hit(leased: bool, same_projection: bool, same_page: bool, same_object: bool) -> bool {
+    leased && same_projection && same_page && same_object
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> bytes > limit,
+))]
+pub(super) fn scan_copy_fits(bytes: usize, limit: usize) -> bool {
+    bytes <= limit
+}
