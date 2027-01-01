@@ -24178,6 +24178,13 @@ rust/crates/maintenance/src/job.rs	split_target	shell	Finds the live current fil
 rust/crates/maintenance/src/job.rs	cheapest_window	shell	Takes the eligible run of the least historical_window_cost, the earliest of equals.
 rust/crates/maintenance/src/job.rs	readable_inputs	shell	Collects the files that the mask allows in name order.
 rust/crates/maintenance/src/job.rs	has_historical_window	shell	Counts the historical files up to four.
+rust/crates/maintenance/src/job.rs	alone	shell	Reads the root files once, keeps one roll-up for each through version and passes the roots at that version to roll_up.
+rust/crates/maintenance/src/job.rs	can_have_caps	shell	Passes the fork edge and the fork caps of a head to head_may_cap.
+rust/crates/maintenance/src/job.rs	live_inputs	shell	Looks the inputs up by name in catalog order; every_input_live decides. More names than files return early with the same answer.
+rust/crates/maintenance/src/job.rs	open	shell	Reads one file as an input and marks its descriptor as validated.
+rust/crates/maintenance/src/job.rs	roll_up_inputs	shell	rolls_up, joins_roll_up and at_roll_up_root decide on each readable file; collects the inputs and the roots.
+rust/crates/maintenance/src/job.rs	root_files	shell	at_roll_up_root selects the files; validates each descriptor and projects its placement.
+rust/crates/maintenance/src/job.rs	root_placement	shell	at_roll_up_root decides; projects the through version, epoch and ordinal of a trie key.
 rust/crates/maintenance/src/jobs.rs	affinity	shell	encodes the database and table affinity key
 rust/crates/maintenance/src/jobs.rs	answering	shell	check_request decides
 rust/crates/maintenance/src/jobs.rs	around	shell	serializes the held keys and compaction inputs

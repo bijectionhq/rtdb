@@ -224,6 +224,24 @@ pub fn file_is_inherited_capped(
     has_inherited_cap || (has_fork_edge && admitted_version == 0)
 }
 
+/// Whether a head can cap any file: without a fork edge and without fork caps, no file is capped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (has_fork_edge || has_fork_caps),
+))]
+pub(super) fn head_may_cap(has_fork_edge: bool, has_fork_caps: bool) -> bool {
+    has_fork_edge || has_fork_caps
+}
+
+/// Whether the live files found account for every input named. A repeated name finds one file, so it leaves one short.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> found == named,
+))]
+pub(super) fn every_input_live(found: usize, named: usize) -> bool {
+    found == named
+}
+
 /// Whether a table qualifies to attempt a full-table raised-floor pruning job.
 #[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
     ensures

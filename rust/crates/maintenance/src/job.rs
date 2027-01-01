@@ -350,7 +350,9 @@ fn cap_rewrite_outputs_compatible(files: &[&CatalogFile], outputs: &[publication
     Ok(compatible)
 }
 
-fn can_have_caps(meta: &DbHead) -> bool { meta.fork_edge().is_some() || !meta.fork_caps().is_empty() }
+fn can_have_caps(meta: &DbHead) -> bool {
+    job_plan_step::head_may_cap(meta.fork_edge().is_some(), !meta.fork_caps().is_empty())
+}
 
 /// Return live inputs in catalog order. Repeated names cannot make up for a missing file.
 fn live_inputs<'a>(tries: &'a TableTries, inputs: &[ObjectName]) -> Option<Vec<&'a CatalogFile>> {
@@ -363,7 +365,7 @@ fn live_inputs<'a>(tries: &'a TableTries, inputs: &[ObjectName]) -> Option<Vec<&
         names.sort_unstable();
         files.extend(tries.files().iter().filter(|file| names.binary_search(&&file.meta.object.name).is_ok()));
     }
-    (files.len() == inputs.len()).then_some(files)
+    job_plan_step::every_input_live(files.len(), inputs.len()).then_some(files)
 }
 
 /// The live files that `inputs` names, if every one is live and a cap covers at least one of them.
@@ -1058,7 +1060,8 @@ fn plan_apart_jobs(
 
 fn root_placement(key: &TrieKey, stays: bool) -> Option<(Version, Met)> {
     let met = Met { epoch: key.epoch(), ordinal: key.ordinal(), stays };
-    (key.level() == 1 && key.part().is_empty()).then_some((key.through(), met))
+    let at_root = u32::try_from(key.level()).is_ok_and(|level| job_plan_step::at_roll_up_root(level, key.part().is_empty()));
+    at_root.then_some((key.through(), met))
 }
 
 /// Validate the remaining root descriptors in catalog order, even those left out of the roll-up.

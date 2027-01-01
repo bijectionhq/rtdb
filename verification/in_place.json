@@ -126606,6 +126606,8 @@
         "rtdb_maintenance::job_plan_step::at_roll_up_root": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::rolls_up": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::joins_roll_up": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::head_may_cap": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::every_input_live": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::joins_window": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::merge_step::after_refusal": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::merge_step::stays_in_memory": "rust/crates/maintenance/src/merge_step.rs",
@@ -129299,6 +129301,20 @@
           "find": "fn rolls_up_alone(level_zero: bool, idle: bool, tainted: bool, masked: bool) -> bool {\n    level_zero && !idle && (masked || !tainted)\n}",
           "replace": "fn rolls_up_alone(level_zero: bool, idle: bool, tainted: bool, masked: bool) -> bool {\n    level_zero && (masked || !tainted)\n}",
           "defect": "Roll up a file that is held idle."
+        },
+        "restored_head_caps_nothing": {
+          "function": "rtdb_maintenance::job_plan_step::head_may_cap",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn head_may_cap(has_fork_edge: bool, has_fork_caps: bool) -> bool {\n    has_fork_edge || has_fork_caps\n}",
+          "replace": "fn head_may_cap(has_fork_edge: bool, has_fork_caps: bool) -> bool {\n    has_fork_edge\n}",
+          "defect": "Leave the files that only a fork cap covers out of every cap rewrite."
+        },
+        "missing_input_counts_as_live": {
+          "function": "rtdb_maintenance::job_plan_step::every_input_live",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn every_input_live(found: usize, named: usize) -> bool {\n    found == named\n}",
+          "replace": "fn every_input_live(found: usize, named: usize) -> bool {\n    found <= named\n}",
+          "defect": "Rank a publication as a cap rewrite although an input is not live."
         },
         "roll_up_root_ignores_the_partition": {
           "function": "rtdb_maintenance::job_plan_step::at_roll_up_root",
