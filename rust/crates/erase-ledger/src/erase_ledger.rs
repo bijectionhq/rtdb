@@ -2208,21 +2208,33 @@ impl ErasureReader {
         if let Some(ledger) = cached && newest <= ledger.newest() {
             return Ok(Arc::clone(ledger));
         }
-        let mut ledger = self.ledger_before(*db, retired, relied, cached).await?;
-        let start = positions.partition_point(|position| Some(*position) <= ledger.newest());
-        let suffix: Vec<u64> = positions.into_iter().skip(start).collect();
-        self.apply_suffix_entries(db, &mut ledger, &suffix).await?;
+        let (mut ledger, start) = self.ledger_before(*db, retired, relied, cached, positions).await?;
+        self.apply_suffix_entries(db, &mut ledger, start).await?;
         Ok(Arc::new(ledger))
     }
 
-    /// The ledger that the next suffix is read onto: the `cached` one, or one that holds no entry yet.
+    /// Reuse the validated listing for the next private capture and return the first entry still to read.
+    /// The prefix belongs to the cached masks, even if a later listing differs below their endpoint.
     async fn ledger_before(
         &self, db: Uuid, retired: Option<u64>, relied: Option<Relied>, cached: Option<&Arc<CapturedLedger>>,
-    ) -> Result<CapturedLedger> {
-        match cached {
-            Some(ledger) => Ok(ledger.as_ref().clone()),
-            None => self.empty_captured_ledger(db, retired, relied).await,
+        mut positions: Vec<u64>,
+    ) -> Result<(CapturedLedger, usize)> {
+        // A mostly retired listing need not keep its original capacity for the lifetime of the reader.
+        if positions.capacity() > positions.len().saturating_mul(2) { positions.shrink_to_fit(); }
+        let Some(ledger) = cached else {
+            let mut empty = self.empty_captured_ledger(db, retired, relied).await?;
+            empty.positions = positions;
+            return Ok((empty, 0));
+        };
+        let start = positions.partition_point(|position| Some(*position) <= ledger.newest());
+        if positions.get(..start) != Some(ledger.positions.as_slice()) {
+            drop(positions.splice(..start, ledger.positions.iter().copied()));
         }
+        let next = CapturedLedger {
+            positions, retired: ledger.retired, masks: ledger.masks.clone(), left: ledger.left,
+            relied: ledger.relied, runs: ledger.runs.clone(),
+        };
+        Ok((next, ledger.positions.len()))
     }
 
     async fn empty_captured_ledger(
@@ -2235,8 +2247,9 @@ impl ErasureReader {
         Ok(CapturedLedger { positions: Vec::new(), retired, masks, left: None, relied, runs: None })
     }
 
-    async fn apply_suffix_entries(&self, db: &Uuid, ledger: &mut CapturedLedger, suffix: &[u64]) -> Result<()> {
+    async fn apply_suffix_entries(&self, db: &Uuid, ledger: &mut CapturedLedger, start: usize) -> Result<()> {
         let (store, domain) = (self.store.as_ref(), self.domain.as_str());
+        let suffix = ledger.positions.iter().skip(start);
         let left = self.left_through(*db);
         ledger.left = opening::combined_bound(ledger.left, left);
         for &position in suffix {
@@ -2249,7 +2262,6 @@ impl ErasureReader {
             let (entry, subjects) = open_subjects(store, domain, *db, position).await?;
             entry.read_into(&mut ledger.masks, *db, position, &subjects)?;
         }
-        ledger.positions.extend_from_slice(suffix);
         Ok(())
     }
 
@@ -3346,6 +3358,9 @@ mod tests {
             for other in [Some(root(2)), None] {
                 let (reader, short) = open(8, Ok(true)).await;
                 assert_eq!(short.left_out(None).len(), 2);
+                for position in [4, 9] {
+                    assert!(short.table(&models).unwrap().mark(Iid([position; 16])).is_some());
+                }
                 reader.leave_settled(&[issuer], other, std::future::ready(Ok(true))).await;
                 let whole = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
                 assert!(whole.left_out(None).is_empty() && whole.table(&docs).unwrap().mark(Iid([4; 16])).is_some());
@@ -3556,6 +3571,35 @@ mod tests {
                 Err(corrupt("the chain could not be read"))
             }, AncestorMarks::Fresh).await;
             assert_eq!(refused.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn a_refresh_reuses_the_listing_and_only_adopts_positions_above_its_capture() -> Result<()> {
+        crate::run(async {
+            let db = Uuid::from_u128(77);
+            let reader = ErasureReader::new(rtdb_unit_store::memory::writer(), "test".into(), db, None);
+            let first = vec![2, 4, 8];
+            let allocation = first.as_ptr().addr();
+            let (cached, start) = reader.ledger_before(db, None, None, None, first).await?;
+            assert_eq!((cached.positions.as_ptr().addr(), start), (allocation, 0));
+            let cached = Arc::new(cached);
+            for listing in [vec![2, 4, 8, 11], vec![1, 4, 8, 11], vec![2, 8, 11], vec![2, 4, 7, 8, 11]] {
+                let allocation = listing.as_ptr().addr();
+                let same_length = listing.len() == 4;
+                let (next, start) = reader.ledger_before(db, None, None, Some(&cached), listing).await?;
+                assert_eq!(start, 3);
+                assert_eq!(next.positions, [2, 4, 8, 11]);
+                if same_length { assert_eq!(next.positions.as_ptr().addr(), allocation); }
+            }
+            assert_eq!(cached.positions, [2, 4, 8]);
+            let mut trimmed = Vec::with_capacity(4096);
+            trimmed.push(9);
+            let (next, start) = reader.ledger_before(db, Some(8), None, None, trimmed).await?;
+            assert_eq!(start, 0);
+            assert_eq!(next.positions, [9]);
+            assert!(next.positions.capacity() < 4096);
             Ok(())
         })
     }
