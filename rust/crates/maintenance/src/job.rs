@@ -17,6 +17,7 @@ use {
 };
 
 use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_fold_core::temporal::time_map::is_receipts_table;
 
 use crate::compact::cold_tier::{ColdTierPolicy, DEFAULT_TARGET_COLD_FILE_BYTES, partition_ceiling};
 use crate::compact::archive_step::cold_eligible;
@@ -241,43 +242,41 @@ impl CompactionJob {
 
     /// Whether this job rewrites one quiet `rtdb$receipts` file alone to reclaim expired bounded receipts.
     pub fn is_receipt_reclamation_rewrite(&self) -> bool {
-        let single_above_l0 = matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1);
+        let [input] = self.inputs.as_slice() else { return false };
         job_plan_step::is_receipt_reclamation_rule(
-            self.table == rtdb_fold_core::temporal::time_map::receipts_table(),
+            is_receipts_table(&self.table),
             self.retry_floor.is_some(),
             self.absorbs_erase.is_some(),
             self.purge.is_some(),
             self.horizon.is_some(),
             self.is_cap_rewrite(),
-            single_above_l0,
+            input.meta.level >= 1,
         )
     }
 
     /// Whether this job rewrites one quiet file alone to leave out the rows that a drop of its table hides.
     pub fn is_drop_rewrite(&self) -> bool {
-        let single_above_l0 = matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1);
+        let [input] = self.inputs.as_slice() else { return false };
         job_plan_step::is_drop_rewrite_rule(
             self.dropped_below.is_some(),
             self.absorbs_erase.is_some(),
             self.purge.is_some(),
             self.horizon.is_some(),
             self.is_cap_rewrite(),
-            single_above_l0,
+            input.meta.level >= 1,
         )
     }
 
     /// Whether this job rewrites one aged warm historical (`r<date>`) Arrow IPC file alone
     /// to graduate it into cold Parquet.
     pub fn is_cold_graduation_rewrite(&self) -> bool {
-        let single_warm_historical = match self.inputs.as_slice() {
-            [input] => job_plan_step::is_warm_run(
-                input.meta.class == FileClass::Historical,
-                input.meta.level,
-                input.trie.key.recency().is_some(),
-                input.trie.run_index.is_some(),
-            ),
-            _ => false,
-        };
+        let [input] = self.inputs.as_slice() else { return false };
+        let single_warm_historical = job_plan_step::is_warm_run(
+            input.meta.class == FileClass::Historical,
+            input.meta.level,
+            input.trie.key.recency().is_some(),
+            input.trie.run_index.is_some(),
+        );
         job_plan_step::is_cold_graduation_rule(
             self.absorbs_erase.is_some(),
             self.purge.is_some(),
@@ -526,7 +525,7 @@ impl TableFollowups {
         table: &TableRef, tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
         meta: &Option<DbHead>, idle: &BTreeSet<ObjectName>, turn: u64, mut planned: Vec<CompactionJob>,
     ) -> Result<Vec<CompactionJob>> {
-        if *table != rtdb_fold_core::temporal::time_map::receipts_table() { return Ok(planned); }
+        if !is_receipts_table(table) { return Ok(planned); }
         let retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
         if let Some(floor) = retry_floor {
             let taken = taken(&planned, &idle);
@@ -1056,7 +1055,7 @@ pub fn plan_receipt_reclamation_jobs(
     fold: Option<&DbHead>,
     retry_floor: Timestamp, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
-    if *tries.table() != rtdb_fold_core::temporal::time_map::receipts_table() {
+    if !is_receipts_table(tries.table()) {
         return Ok(Vec::new());
     }
     let expired = |file: &CatalogFile| rtdb_domain::retry_identity::expired(file_horizon(file), Some(retry_floor));
@@ -1615,6 +1614,36 @@ pub(crate) mod tests {
         assert_eq!(job.names().map(|name| name.seq).collect::<Vec<_>>(), vec![3, 4, 5, 6]);
         assert_eq!(job.inputs[0], original);
         assert_eq!((job.output.through(), job.output.epoch(), job.output.recency()), (Version(6), 1, Some(day)));
+    }
+
+    #[test]
+    fn single_file_ranks_do_not_apply_to_a_merge_or_hide_a_whole_slot_cap() {
+        let day = rtdb_storage_encoding::calendar::CivilDate::from_epoch_day(2).unwrap();
+        let mut warm = input(1, FileClass::Historical, None);
+        warm.trie.key = TrieKey::new(1, Some(day), vec![], Version(1)).unwrap();
+        warm.trie.run_index = Some(rtdb_format::run_index::RunIndexRef { prefix_length: 64 });
+        let mut work = job("logs", vec![warm], None, None);
+        work.table = rtdb_fold_core::temporal::time_map::receipts_table();
+        work.output = work.inputs[0].trie.key.renewed().unwrap();
+        assert_eq!(work.rank(false), JobRank::ColdGraduation);
+        work.dropped_below = Some(DroppedBelow(Version(2)));
+        assert_eq!(work.rank(false), JobRank::DroppedTable);
+        work.retry_floor = Some(RetryFloor(Timestamp(7)));
+        assert_eq!(work.rank(false), JobRank::ReceiptReclamation);
+        work.table.schema.push('x');
+        assert_eq!(work.rank(false), JobRank::DroppedTable);
+        assert_eq!(work.table.schema.pop(), Some('x'));
+
+        let mut other = input(2, FileClass::Current, None);
+        other.trie.key = TrieKey::new(1, None, vec![], Version(1)).unwrap();
+        work.inputs.push(other);
+        assert_eq!(work.rank(false), JobRank::Compaction);
+        work.retry_floor = None;
+        assert!(!work.is_cold_graduation_rewrite());
+        work.inputs[1].trie.fork_cap = Some(ForkCap { at: 2, position: 1, system_time: Timestamp(1), valid_time: None });
+        assert_eq!(work.rank(true), JobRank::RestoreIndexes);
+        work.inputs.clear();
+        assert_eq!(work.rank(true), JobRank::Compaction);
     }
 
     #[test]
