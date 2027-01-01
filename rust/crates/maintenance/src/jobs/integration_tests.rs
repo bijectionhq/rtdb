@@ -570,6 +570,35 @@ fn refused_files(withheld: impl IntoIterator<Item = u64>, due: impl IntoIterator
 }
 
 #[tokio::test]
+async fn separate_roll_ups_seek_only_their_root_slot_and_skip_duplicate_outputs_without_spending_a_trial() {
+    let shard = |seq, bucket| publication::File {
+        trie_key: Some(TrieKey::l0_in(vec![bucket], Version(3)).unwrap().to_string()), ..file(seq, 0, &[])
+    };
+    let dated = TrieKey::new(1, Some(rtdb_storage_encoding::calendar::CivilDate::from_epoch_day(2).unwrap()), vec![], Version(3))
+        .unwrap().at_ordinal(7);
+    let before = catalog(vec![
+        shard(1, 0), shard(2, 1), file(3, 0, &[]), file(4, 0, &[]), file(5, 0, &[]), file(6, 0, &[]),
+        slot_file(7, 1, None, 3), publication::File { trie_key: Some(dated.to_string()), ..file(8, 1, &[]) },
+        slot_file(9, 1, None, 5), slot_file(10, 2, None, 4),
+    ]);
+    let mut held = refused_files([], 1..=6);
+    let trials = planned_around(&before, &held, 0).await;
+    let slots = |jobs: &[crate::CompactionJob]| jobs.iter().map(|job| {
+        let key = job.output();
+        (key.through().0, key.epoch(), key.ordinal())
+    }).collect::<Vec<_>>();
+    let raised = before.at().0 + 1;
+    assert_eq!(slots(&trials), [(3, raised, 8), (4, 0, 0), (5, raised, 1), (6, 0, 0)]);
+    held.apart.insert(TableRef::new("public", "foo"));
+    held.due.clear();
+    assert_eq!(planned_around(&before, &held, 0).await, trials);
+    held.due.extend([name(1), name(2), name(6)]);
+    let mixed = planned_around(&before, &held, 0).await;
+    assert_eq!(taken(&mixed), [vec![3], vec![4], vec![5], vec![6]]);
+    assert_eq!(slots(&mixed), slots(&trials));
+}
+
+#[tokio::test]
 async fn refused_files_are_tried_alone_after_the_roll_up_of_the_good_ones() {
     let files = (1..=4).map(|seq| file(seq, 2, &[0])).chain((5..=9).map(|seq| file(seq, 0, &[]))).collect();
     let catalog = catalog(files);

@@ -831,12 +831,14 @@ fn table_jobs(
     horizon: Option<Timestamp>, fold: Option<&DbHead>, held: &HeldFiles, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
     let idle = held.idle();
+    let mut rolls = SingleRollUps::new(tries, base, fold);
     let mut jobs = if held.apart.contains(tries.table()) {
-        plan_apart_jobs(tries, base, &idle, witness.is_some(), fold)?
+        plan_apart_jobs(&mut rolls, &idle, witness.is_some())?
     } else {
         plan_compaction_jobs(tries, base, witness.is_some(), fold, &idle, turn, target)?
     };
-    jobs.extend(plan_trial_jobs(tries, base, held, &jobs, witness.is_some(), fold, turn)?);
+    jobs.extend(plan_trial_jobs(&mut rolls, held, &jobs, witness.is_some(), turn)?);
+    drop(rolls);
     let taken = taken(&jobs, &idle);
     jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold, turn)?);
     attach_table_job_context(&mut jobs, tries, witness, mask, horizon);
@@ -859,21 +861,54 @@ fn trial_slot_free(
     Ok(!jobs.iter().any(|job| same_slot(&job.output, &input.trie.key)) && slot_is_free(&slot, blocked, masked))
 }
 
-/// The roll-up of one level-0 file alone, unless another job already writes its output.
-fn trial_roll_up(
-    tries: &TableTries, input: CompactionInput, base: Version, planned: &[CompactionJob], jobs: &[CompactionJob], fold: Option<&DbHead>,
-) -> Result<Option<CompactionJob>> {
-    let job = roll_up(tries, base, vec![input], fold)?;
-    Ok(planned.iter().chain(jobs).all(|other| other.output != job.output).then_some(job))
+/// A roll-up of one level-0 file leaves every level-1 file live.
+/// For a fixed table and base its output therefore depends only on the input's through version.
+struct SingleRollUps<'a> {
+    tries: &'a TableTries,
+    base: Version,
+    fold: Option<&'a DbHead>,
+    attempted: BTreeSet<Version>,
+    slots: Vec<(Version, Met)>,
+    met: Vec<Met>,
 }
 
-#[expect(clippy::too_many_arguments, reason = "pure single trial job builder")]
-fn plan_one_trial(
-    tries: &TableTries, file: &CatalogFile, base: Version, planned: &[CompactionJob], jobs: &[CompactionJob],
-    blocked: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+impl<'a> SingleRollUps<'a> {
+    fn new(tries: &'a TableTries, base: Version, fold: Option<&'a DbHead>) -> Self {
+        Self { tries, base, fold, attempted: BTreeSet::new(), slots: Vec::new(), met: Vec::new() }
+    }
+
+    fn alone(&mut self, input: CompactionInput) -> Result<Option<CompactionJob>> {
+        let output = TrieKey::compacted(1, None, Vec::new(), [&input.trie.key])?;
+        if self.attempted.is_empty() {
+            for root in root_files(self.tries, self.fold) {
+                let (_, key) = root?;
+                self.slots.push((key.through(), Met { epoch: key.epoch(), ordinal: key.ordinal(), stays: true }));
+            }
+            self.slots.sort_unstable_by_key(|(through, _)| *through);
+        }
+        if !self.attempted.insert(output.through()) { return Ok(None); }
+        let start = self.slots.partition_point(|(through, _)| *through < output.through());
+        self.met.clear();
+        self.met.extend(self.slots.iter().skip(start).take_while(|(through, _)| *through == output.through()).map(|(_, met)| *met));
+        roll_up(self.tries, self.base, vec![input], output, &self.met).map(Some)
+    }
+}
+
+/// The roll-up of one level-0 file alone, unless another job already writes its output.
+fn trial_roll_up(
+    rolls: &mut SingleRollUps<'_>, input: CompactionInput, planned: &BTreeSet<&TrieKey>, jobs: &[CompactionJob],
 ) -> Result<Option<CompactionJob>> {
+    let Some(job) = rolls.alone(input)? else { return Ok(None) };
+    Ok((!planned.contains(&job.output) && jobs.iter().all(|other| other.output != job.output)).then_some(job))
+}
+
+fn plan_one_trial(
+    rolls: &mut SingleRollUps<'_>, file: &CatalogFile, planned: &BTreeSet<&TrieKey>, jobs: &[CompactionJob],
+    blocked: &BTreeSet<ObjectName>, masked: bool,
+) -> Result<Option<CompactionJob>> {
+    let (tries, base, fold) = (rolls.tries, rolls.base, rolls.fold);
     let input = CompactionInput::from_file(file, tries.table(), fold)?;
-    if file.meta.class == FileClass::L0 { return trial_roll_up(tries, input, base, planned, jobs, fold); }
+    if file.meta.class == FileClass::L0 { return trial_roll_up(rolls, input, planned, jobs); }
     if !trial_slot_free(tries, &input, jobs, blocked, masked, fold)? { return Ok(None); }
     let output = input.trie.key.renewed()?;
     Ok(Some(CompactionJob {
@@ -883,14 +918,19 @@ fn plan_one_trial(
 }
 
 fn plan_trial_jobs(
-    tries: &TableTries, base: Version, held: &HeldFiles, planned: &[CompactionJob], masked: bool, fold: Option<&DbHead>, turn: u64,
+    rolls: &mut SingleRollUps<'_>, held: &HeldFiles, planned: &[CompactionJob], masked: bool, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
-    let blocked = taken(planned, &held.withheld);
-    let mut jobs: Vec<CompactionJob> = Vec::new();
+    if held.due.is_empty() { return Ok(Vec::new()); }
     let due = |file: &&CatalogFile| job_plan_step::trial_due(held.due.contains(&file.meta.object.name), file.tainted, masked);
-    for file in planning_order(tries.files(), turn).filter(due) {
+    let tries = rolls.tries;
+    let mut files = planning_order(tries.files(), turn).filter(due).peekable();
+    if files.peek().is_none() { return Ok(Vec::new()); }
+    let blocked = taken(planned, &held.withheld);
+    let outputs = planned.iter().map(CompactionJob::output).filter(|key| key.level() == 1).collect();
+    let mut jobs: Vec<CompactionJob> = Vec::new();
+    for file in files {
         if jobs.len() == TRIALS_PER_PLAN { break; }
-        let trial = plan_one_trial(tries, file, base, planned, &jobs, &blocked, masked, fold)?;
+        let trial = plan_one_trial(rolls, file, &outputs, &jobs, &blocked, masked)?;
         jobs.extend(trial);
     }
     Ok(jobs)
@@ -899,26 +939,34 @@ fn plan_trial_jobs(
 /// The compaction of a table whose files are refused together: each level-0 file outside `idle` rolls up alone, which frees
 /// its level-0 place, and nothing splits or consolidates.
 fn plan_apart_jobs(
-    tries: &TableTries, base: Version, idle: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+    rolls: &mut SingleRollUps<'_>, idle: &BTreeSet<ObjectName>, masked: bool,
 ) -> Result<Vec<CompactionJob>> {
     let mut jobs: Vec<CompactionJob> = Vec::new();
     let alone = |file: &&CatalogFile| job_plan_step::rolls_up_alone(
         file.meta.class == FileClass::L0, idle.contains(&file.meta.object.name), file.tainted, masked,
     );
+    let (tries, fold) = (rolls.tries, rolls.fold);
     for file in tries.files().iter().filter(alone) {
-        let job = roll_up(tries, base, vec![CompactionInput::from_file(file, tries.table(), fold)?], fold)?;
-        if jobs.iter().all(|other| other.output != job.output) { jobs.push(job); }
+        let input = CompactionInput::from_file(file, tries.table(), fold)?;
+        jobs.extend(rolls.alone(input)?);
     }
     Ok(jobs)
+}
+
+/// Validate every root descriptor in catalog order, including tainted files and files left out of the roll-up.
+fn root_files<'a>(tries: &'a TableTries, fold: Option<&'a DbHead>) -> impl Iterator<Item = Result<(ObjectName, TrieKey)>> + 'a {
+    tries.files().iter().filter(|file| job_plan_step::at_roll_up_root(file.meta.level, file.meta.part.is_empty()))
+        .map(move |file| CompactionInput::from_file(file, tries.table(), fold).map(|input| (input.name(), input.trie.key)))
+        .filter(|root| !matches!(root, Ok((_, key)) if key.level() != 1 || !key.part().is_empty()))
 }
 
 /// The live files at the root of level 1 that share the slot of `output`, each with whether the merge of `inputs` leaves it live.
 fn met_files(tries: &TableTries, inputs: &[CompactionInput], output: &TrieKey, fold: Option<&DbHead>) -> Result<Vec<Met>> {
     let mut met = Vec::new();
-    for file in tries.files().iter().filter(|file| job_plan_step::at_roll_up_root(file.meta.level, file.meta.part.is_empty())) {
-        let key = CompactionInput::from_file(file, tries.table(), fold)?.trie.key;
+    for root in root_files(tries, fold) {
+        let (name, key) = root?;
         if !same_slot(&key, output) { continue; }
-        let stays = !inputs.iter().any(|input| input.name() == file.meta.object.name);
+        let stays = !inputs.iter().any(|input| input.name() == name);
         met.push(Met { epoch: key.epoch(), ordinal: key.ordinal(), stays });
     }
     Ok(met)
@@ -929,10 +977,8 @@ fn met_files(tries: &TableTries, inputs: &[CompactionInput], output: &TrieKey, f
 /// A roll-up that takes a file an earlier one went past ends where that one ended. Its outputs would have the keys of the
 /// earlier outputs. Some are archived, so it takes an epoch above them all, as a slot rewrite does ([`redate_capped`]). Some
 /// stay live, and a table's view holds one file at a position whatever its epoch, so it counts on from their ordinals.
-fn roll_up(tries: &TableTries, base: Version, inputs: Vec<CompactionInput>, fold: Option<&DbHead>) -> Result<CompactionJob> {
-    let mut output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
-    let met = met_files(tries, &inputs, &output, fold)?;
-    let place = place_beside(&met, base.0).ok_or_else(|| crate::invalid("The ordinals of a slot are at their limit"))?;
+fn roll_up(tries: &TableTries, base: Version, inputs: Vec<CompactionInput>, mut output: TrieKey, met: &[Met]) -> Result<CompactionJob> {
+    let place = place_beside(met, base.0).ok_or_else(|| crate::invalid("The ordinals of a slot are at their limit"))?;
     if let Some(epoch) = place.after { output = output.after_epoch(epoch)?; }
     let output = output.at_ordinal(place.ordinal);
     Ok(CompactionJob {
@@ -1308,12 +1354,14 @@ fn plan_l0_rollup(
         .filter(|file| job_plan_step::rolls_up(file.meta.class == FileClass::L0, withheld.contains(&file.name())))
         .cloned().collect();
     if l0.is_empty() { return Ok(None); }
-    let inputs = files.iter()
+    let inputs: Vec<_> = files.iter()
         .filter(|file| job_plan_step::joins_roll_up(
             file.meta.class == FileClass::Current, file.meta.level, file.meta.part.is_empty(), withheld.contains(&file.name()),
         ))
         .cloned().chain(l0).collect();
-    Ok(Some(roll_up(tries, base, inputs, fold)?))
+    let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
+    let met = met_files(tries, &inputs, &output, fold)?;
+    roll_up(tries, base, inputs, output, &met).map(Some)
 }
 
 /// The files of `tries` that an ordinary job can read, in name order.
