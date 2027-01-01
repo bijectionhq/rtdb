@@ -14,6 +14,7 @@ use arrow_array::types::{
 use arrow_array::{Array, ArrayRef, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::paid::PaidVec;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
@@ -465,17 +466,14 @@ impl GroupTable {
         Ok(())
     }
 
-    /// The key columns of `batch`, or `None` when one of them does not have the layout of this table.
-    fn bind<'b>(&self, batch: &'b ColumnBatch, positions: &[usize]) -> Option<Vec<KeyColumn<'b>>> {
-        if !group_table_step::batch_positions_match(positions.len(), self.kinds.len()) { return None; }
-        positions.iter().zip(&self.kinds).map(|(&position, &wanted)| {
-            let (kind, column) = KeyColumn::bind(batch.columns.get(position)?, batch.len)?;
-            group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)).then_some(column)
-        }).collect()
+    fn bind(batch: &ColumnBatch, position: usize, wanted: KeyKind) -> Option<KeyColumn<'_>> {
+        let (kind, column) = KeyColumn::bind(batch.columns.get(position)?, batch.len)?;
+        group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)).then_some(column)
     }
 
     pub(crate) fn can_bind_batch(&self, batch: &ColumnBatch, positions: &[usize]) -> bool {
-        self.bind(batch, positions).is_some()
+        group_table_step::batch_positions_match(positions.len(), self.kinds.len())
+            && positions.iter().zip(&self.kinds).all(|(&at, &kind)| Self::bind(batch, at, kind).is_some())
     }
 
     /// The number here of group `group` of a table with the same key kinds.
@@ -500,9 +498,23 @@ impl GroupTable {
         work: &impl BatchWork,
         admit: impl FnMut(usize, usize, bool) -> Result<bool>,
     ) -> Result<bool> {
-        let Some(bound) = self.bind(batch, positions) else { return Ok(false) };
+        if !group_table_step::batch_positions_match(positions.len(), self.kinds.len()) { return Ok(false); }
         let (rows, memory) = (batch.len, &self.memory);
-        match (&mut self.groups, bound.as_slice()) {
+        let mut inline = [KeyColumn::Nulls; 2];
+        let mut wide;
+        let bound = match inline.get_mut(..positions.len()) {
+            Some(keys) => keys,
+            None => {
+                wide = PaidVec::with_capacity(memory, positions.len())?;
+                wide.fill_to(positions.len(), KeyColumn::Nulls)?;
+                &mut wide[..]
+            }
+        };
+        for ((key, &at), &kind) in bound.iter_mut().zip(positions).zip(&self.kinds) {
+            let Some(column) = Self::bind(batch, at, kind) else { return Ok(false) };
+            *key = column;
+        }
+        match (&mut self.groups, &*bound) {
             (KeyGroups::Integers(groups), [column]) => admit_integers_batch(groups, column, rows, memory, work, admit)?,
             (KeyGroups::Bools(groups), [column]) => admit_bools_batch(groups, column, rows, memory, work, admit)?,
             (KeyGroups::Texts(groups), [column]) => admit_texts_batch(groups, column, rows, memory, work, admit)?,
@@ -761,6 +773,31 @@ mod tests {
         let Column::Arrow { array, .. } = &output.columns[1] else { panic!() };
         assert_eq!(array.nulls().unwrap().validity().as_ptr(), validity);
         assert!(array.as_any().downcast_ref::<StringArray>().unwrap().iter().eq([Some(""), None, Some("nine")]));
+    }
+
+    #[test]
+    fn binding_checks_every_key_before_admission_even_outside_inline_storage() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = Work(Arc::clone(&memory));
+        let key = LogicalType::Scalar(ScalarType::I64);
+        let schema = schema(&[key.clone(), key.clone(), key]);
+        let page = batch(&schema, (0..3).map(|_| Arc::new(Int64Array::from(vec![1])) as ArrayRef).collect(), &memory);
+        for width in 1..=3 {
+            let keys = Schema::new(schema.fields()[..width].to_vec()).unwrap();
+            let mut table = GroupTable::try_new(&keys, &memory).unwrap().unwrap();
+            let baseline = memory.used_bytes();
+            let mut positions = (0..width).collect::<Vec<_>>();
+            positions[width - 1] = 3;
+            for wrong in [&positions[..width - 1], positions.as_slice()] {
+                assert!(!table.can_bind_batch(&page, wrong));
+                assert!(!table.try_admit_batch(&page, wrong, &work, |_, _, _| panic!()).unwrap());
+            }
+            assert_eq!(memory.used_bytes(), baseline);
+            positions[width - 1] = width - 1;
+            assert!(table.can_bind_batch(&page, &positions));
+            assert!(table.try_admit_batch(&page, &positions, &work, |_, _, _| Ok(true)).unwrap());
+            assert_eq!(table.len(), 1);
+        }
     }
 
     #[test]
