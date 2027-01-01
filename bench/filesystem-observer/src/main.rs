@@ -134,13 +134,13 @@ fn main()->Result<(),Error> {
         // It only stores to a static lock-free atomic, which is async-signal-safe.
         unsafe {libc::signal(libc::SIGTERM,stop as libc::sighandler_t);libc::signal(libc::SIGINT,stop as libc::sighandler_t);}
         let finished=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let signal_token=token.clone(); let done=finished.clone();
+        let signal_token=token.clone(); let done=finished.clone();let runner=std::thread::current();
         let signals=std::thread::spawn(move||while !done.load(std::sync::atomic::Ordering::Acquire) {
-            if STOP.load(std::sync::atomic::Ordering::Acquire) {signal_token.store(true,std::sync::atomic::Ordering::Release);break;}
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            if STOP.load(std::sync::atomic::Ordering::Acquire) {signal_token.store(true,std::sync::atomic::Ordering::Release);runner.unpark();break;}
+            std::thread::park_timeout(std::time::Duration::from_millis(10));
         });
         let result=driver::run(config,token);
-        finished.store(true,std::sync::atomic::Ordering::Release);
+        finished.store(true,std::sync::atomic::Ordering::Release);signals.thread().unpark();
         let joined=signals.join().map_err(|_|"signal observer panicked");
         result?; joined?; Ok(())
     }

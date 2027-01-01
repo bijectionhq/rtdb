@@ -138,20 +138,3 @@ pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,
     status_from_external, status_from_refusal, status_with_metadata,
 };
-#[cfg(test)]
-pub(crate) struct TestClock;
-
-#[cfg(test)]
-impl bijection_effects::Monotonic for TestClock {
-    fn now(&self) -> bijection_effects::Tick { bijection_effects::Tick::from_std((tokio::time::Instant::now()).into_std()) }
-    fn sleep_until(&self, deadline: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
-        Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
-    }
-    fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-    fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
-}
-
-#[cfg(test)]
-impl bijection_effects::WallClock for TestClock {
-    fn now(&self) -> bijection_effects::WallTime { bijection_effects::WallTime::from_system_time(std::time::SystemTime::now()) }
-}

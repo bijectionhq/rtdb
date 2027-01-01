@@ -4,7 +4,7 @@ use std::{
     pin::pin,
     sync::{Arc, OnceLock},
     task::{Context, Poll, Waker},
-    time::{Duration, Instant as WallInstant},
+    time::Duration,
 };
 
 use rtdb_guidance::{
@@ -657,10 +657,11 @@ impl Universe {
     fn fork_snapshot(&self) -> (Self, Duration, usize) {
         let mut new_branches = Vec::with_capacity(self.branches.len());
         let mut fork_dur = Duration::ZERO;
+        let host = rtdb_effects::system::monotonic();
         for slot in &self.branches {
-            let start = WallInstant::now();
+            let start = host.now();
             let db = slot.db.fork_snapshot();
-            fork_dur += start.elapsed();
+            fork_dur += host.now().duration_since(start);
 
             new_branches.push(BranchSlot { db, oracle: slot.oracle.clone() });
         }
@@ -2819,7 +2820,8 @@ fn maybe_insert_frontier(
 }
 
 fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
-    let start = WallInstant::now();
+    let host = rtdb_effects::system::monotonic();
+    let start = host.now();
     let mut freq = [0u64; FEATURE_COUNT];
     let mut global_edges = EdgeBitmap::new();
     let mut extremities = ExtremityTracker::new();
@@ -2867,7 +2869,7 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
         cow_forks: 0,
         total_fork_dur: Duration::ZERO,
         median_fork_us: 0.0,
-        wall_dur: start.elapsed(),
+        wall_dur: host.now().duration_since(start),
         feature_freqs: freq,
         final_state_hash: state_hash,
         max_tree_depth_reached: 0,
@@ -2888,7 +2890,8 @@ fn run_cow_tree_explorer_with_options(
     max_tree_depth: u32,
     frontier_file: Option<&std::path::Path>,
 ) -> RunStats {
-    let start = WallInstant::now();
+    let host = rtdb_effects::system::monotonic();
+    let start = host.now();
     let mut freq = [0u64; FEATURE_COUNT];
     let mut global_edges = EdgeBitmap::new();
     let mut extremities = ExtremityTracker::new();
@@ -3262,7 +3265,7 @@ fn run_cow_tree_explorer_with_options(
         cow_forks,
         total_fork_dur,
         median_fork_us,
-        wall_dur: start.elapsed(),
+        wall_dur: host.now().duration_since(start),
         feature_freqs: freq,
         final_state_hash: state_hash,
         max_tree_depth_reached,

@@ -1,4 +1,4 @@
-use std::{ffi::CString, fs::{self, File, OpenOptions}, io::{self, Read, Write}, net::{TcpListener, TcpStream}, os::unix::{ffi::OsStrExt, fs::MetadataExt}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, thread, time::{Duration, Instant}};
+use std::{ffi::CString, fs::{self, File, OpenOptions}, io::{self, Read, Write}, net::{TcpListener, TcpStream}, os::unix::{ffi::OsStrExt, fs::MetadataExt}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, thread, time::Duration};
 use fuser::{MountOption, Session};
 use serde_json::{Value,json};
 use sha2::{Digest,Sha256};
@@ -58,15 +58,18 @@ fn snapshot(config:&Config,identity:&Value,measurements:&Measurements,proof:&Val
     object.insert("measurement_configuration_sha256".into(),json!(format!("{:x}",Sha256::digest(limits.as_bytes()))));
     Ok(value)
 }
+const CONTROL_HEADER:usize=4096;
+/// A header may take this many reads of at most `CONTROL_READ` each, so three seconds in all.
+const CONTROL_READS:usize=15;
+const CONTROL_READ:Duration=Duration::from_millis(200);
 fn control(stream:&mut TcpStream,stop:&AtomicBool,value:&Value)->io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_millis(200)))?;
+    stream.set_read_timeout(Some(CONTROL_READ))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    let deadline=Instant::now()+Duration::from_secs(3);
-    let mut header=Vec::with_capacity(4096);
-    while !header.ends_with(b"\r\n\r\n") {
-        if stop.load(Ordering::Acquire) || Instant::now()>=deadline || header.len()==4096 { return Err(io::Error::other("control request exceeded lifetime or header bound")); }
-        let mut byte=[0u8;1];
-        match stream.read(&mut byte) { Ok(0)=>return Err(io::Error::other("incomplete control request")),Ok(_)=>header.push(byte[0]),Err(e) if matches!(e.kind(),io::ErrorKind::WouldBlock|io::ErrorKind::TimedOut|io::ErrorKind::Interrupted)=>continue,Err(e)=>return Err(e) }
+    let mut header=Vec::<u8>::with_capacity(CONTROL_HEADER);let mut reads=0;
+    while !header.windows(4).any(|end|end==b"\r\n\r\n") {
+        if stop.load(Ordering::Acquire) || reads==CONTROL_READS || header.len()==CONTROL_HEADER { return Err(io::Error::other("control request exceeded lifetime or header bound")); }
+        reads+=1;let mut chunk=[0u8;CONTROL_HEADER];
+        match Read::take(&mut *stream,(CONTROL_HEADER-header.len()) as u64).read(&mut chunk) { Ok(0)=>return Err(io::Error::other("incomplete control request")),Ok(n)=>header.extend(chunk.iter().take(n)),Err(e) if matches!(e.kind(),io::ErrorKind::WouldBlock|io::ErrorKind::TimedOut|io::ErrorKind::Interrupted)=>continue,Err(e)=>return Err(e) }
     }
     let (status,body)=if header.starts_with(b"GET /__rtdb_observer__ HTTP/1.") {("200 OK",serde_json::to_vec(value)?)}
         else if header.starts_with(b"POST /__rtdb_stop__ HTTP/1.") { stop.store(true,Ordering::Release); ("200 OK",b"{}".to_vec()) }
@@ -76,7 +79,7 @@ fn control(stream:&mut TcpStream,stop:&AtomicBool,value:&Value)->io::Result<()> 
 }
 
 /// Owns the FUSE event thread until unmount and join, including failed startup.
-/// Inputs are empty caller-owned directories and a cancellation flag.
+/// Inputs are empty caller-owned directories and a cancellation flag. Unpark the calling thread to have the flag read at once.
 /// The caller must remove all container bind mounts before cancellation and retain directories until return.
 /// Readiness contains the actual mount device and binary identity.
 /// Final receipt is written only after the event thread and its file descriptors are joined and dropped.
@@ -117,7 +120,7 @@ pub fn run(config:Config,stop:Arc<AtomicBool>)->io::Result<()> {
             if worker.is_finished() {return Err(io::Error::other("FUSE event source stopped before shutdown"));}
             match listener.accept() {
                 Ok((mut stream,_))=>{ let value=snapshot(&config,&identity,&measurements,&proof)?; if control(&mut stream,&stop,&value).is_err() { measurements.rejected(); } },
-                Err(e) if e.kind()==io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(10)),
+                Err(e) if e.kind()==io::ErrorKind::WouldBlock=>thread::park_timeout(Duration::from_millis(10)),
                 Err(e) if e.kind()==io::ErrorKind::Interrupted=>continue,
                 Err(e)=>return Err(e),
             }

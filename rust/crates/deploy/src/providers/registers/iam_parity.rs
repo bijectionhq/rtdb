@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, SystemTime}};
+use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
 use rtdb_unit_contract::ObjectKey;
@@ -102,7 +102,7 @@ async fn capture(name_key: &str) -> Vec<SignedRequest> {
         NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         PoolAddress::new("c1", "s3").unwrap(),
     );
-    let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+    let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), effects.wall().now().to_system_time().unwrap()).await.unwrap();
     let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
     let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
     let mut listener = network.bind(NetAddress::memory("s3.example.test:443")).await.unwrap();

@@ -105,7 +105,7 @@ The `run` JSON object contains exactly these fields:
 
 The listener binds `127.0.0.1` on an ephemeral port reported in readiness.
 `GET /__rtdb_observer__` returns a cumulative snapshot; `POST /__rtdb_stop__` requests shutdown.
-Control headers are limited to 4096 bytes and three seconds total, with a two-second response write timeout.
+Control headers are limited to 4096 bytes and fifteen reads of 200 milliseconds, three seconds total, with a two-second response write timeout.
 Readiness records host mountinfo, mount device, backing parent/device, host boot ID, artifact identity and settings digest.
 The settings digest hashes UTF-8 `v1:<max_inodes>:<max_handles>:<max_io_bytes>:normal_page_cache:no_passthrough`.
 Final receipts add `unmounted`, `joined` and `errors` after joining.
