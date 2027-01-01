@@ -18,7 +18,7 @@ pub open spec fn not_a_number(bits: u64) -> bool {
 }
 
 /// The bits of a float from 0, the positive zero, to 2.
-pub open spec fn a_distance(bits: u64) -> bool { bits <= 0x4000_0000_0000_0000 }
+spec fn a_distance(bits: u64) -> bool { bits <= 0x4000_0000_0000_0000 }
 
 /// The bits of a float below 0, or of the negative zero.
 pub open spec fn negative(bits: u64) -> bool { 0x8000_0000_0000_0000 <= bits <= 0xfff0_0000_0000_0000 }

@@ -447,7 +447,7 @@ pub open spec fn classes<H>(ways: Ways<H>, members: Seq<Tree<H>>) -> Seq<spec_fn
 }
 
 /// The classes of the members at the places in `rest`.
-pub open spec fn classes_at<H>(ways: Ways<H>, members: Seq<Tree<H>>, rest: Seq<usize>) -> Seq<spec_fn(Tree<H>) -> bool> {
+spec fn classes_at<H>(ways: Ways<H>, members: Seq<Tree<H>>, rest: Seq<usize>) -> Seq<spec_fn(Tree<H>) -> bool> {
     Seq::new(rest.len(), |i: int| class(ways, members[rest[i] as int]))
 }
 

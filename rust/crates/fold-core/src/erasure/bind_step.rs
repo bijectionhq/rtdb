@@ -197,7 +197,7 @@ impl<S: Fn([u8; 16]) -> Option<u64>, R: Fn([u8; 16], u64) -> Option<Version>> Bi
     }
 
     /// What one entry changes in the masks of its row.
-    pub(super) open spec fn takes_one(&self, entry: LedgerBoundary, found: bool, iid: Iid, was: ErasedIids, now: ErasedIids) -> bool {
+    spec fn takes_one(&self, entry: LedgerBoundary, found: bool, iid: Iid, was: ErasedIids, now: ErasedIids) -> bool {
         &&& forall|place: EraseMark| #[trigger] now.hides_whole(iid, place) == (was.hides_whole(iid, place) || self.hides(entry, found, place))
         &&& forall|source: EraseMark| #![trigger now.named(iid, source)] earliest(
                 was.named(iid, source), if self.names(entry, source) { Some(self.admission(entry)) } else { None }, now.named(iid, source))

@@ -28,7 +28,7 @@ pub open spec fn joined(digits: Seq<u64>) -> int
 }
 
 /// `n` is an odd number times `2^at`.
-pub open spec fn odd_at(n: int, at: nat) -> bool { exists|odd: int| #[trigger] is_odd_part(n, at, odd) }
+spec fn odd_at(n: int, at: nat) -> bool { exists|odd: int| #[trigger] is_odd_part(n, at, odd) }
 
 pub open spec fn is_odd_part(n: int, at: nat, odd: int) -> bool { odd % 2 == 1 && odd >= 0 && n == odd * pow2(at) }
 

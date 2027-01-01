@@ -66,7 +66,7 @@ impl Asked {
     }
 
     /// `found` is what the read shows of the instants from `lower` up to `upper`, which all stopped being shown at `end`.
-    pub(super) open spec fn piece_of(self, lower: i64, upper: i64, end: i64, found: Option<TemporalBounds>) -> bool {
+    spec fn piece_of(self, lower: i64, upper: i64, end: i64, found: Option<TemporalBounds>) -> bool {
         &&& found is Some <==> overlap((lower, upper), self.bounds.valid_time.ends())
             && overlap((self.from.0, end), self.bounds.system_time.ends())
         &&& found matches Some(item) ==> {
