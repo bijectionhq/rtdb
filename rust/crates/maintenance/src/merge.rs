@@ -826,7 +826,7 @@ impl SegmentCompactor {
 
     /// A section without an entry for each key that the outputs derive.
     fn empty_sections(&self, projections: &OutputProjections<'_>) -> Result<crate::key_tables::SectionRuns> {
-        let mut sections = crate::key_tables::SectionRuns::derived(&self.memory);
+        let mut sections = crate::key_tables::SectionRuns::derived(&self.memory.scope());
         for &key in &projections.keys {
             sections.extend(key.clone(), rtdb_index::section::Section::default())?;
         }
@@ -1229,9 +1229,7 @@ impl SegmentCompactor {
         output.nth = nth;
         output.label_column = first.label_column.clone();
         output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
-        if first.sections.is_some() {
-            output.sections = Some(crate::key_tables::SectionRuns::derived(&self.memory));
-        }
+        output.sections = first.sections.as_ref().map(crate::key_tables::SectionRuns::sibling);
         output.start_spill(&self.memory, cancellation)?;
         Ok(output)
     }
@@ -1332,6 +1330,9 @@ impl SegmentCompactor {
         for (index, events) in output_events {
             crate::unless_closed(cancellation)?;
             self.extend_sections(projections, table, outputs, (index, events), histories, cancellation).await?;
+            if outputs.first().and_then(|output| output.sections.as_ref()).is_some_and(crate::key_tables::SectionRuns::group_fits) {
+                continue;
+            }
             let mut held: Vec<_> = outputs.iter_mut().filter_map(|output| output.sections.as_mut()).collect();
             crate::key_tables::store_past_limit(&mut held, &self.memory, &self.store).await?;
         }

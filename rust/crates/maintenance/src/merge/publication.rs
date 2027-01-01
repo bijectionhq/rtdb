@@ -1,10 +1,11 @@
 //! Publish completed merge outputs and carry the historical sections they still need.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{Admission, PublishRecord, Rewrite, proto::publication, recorded_rows};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
+use rtdb_fold_persisted::index::{FileSection, Maintained, file_section, read_section};
 use rtdb_format::{PARQUET_FILE, catalog::entry::TableEntry, ipc::pages::ARROW_FILE};
 use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
 use rtdb_index::section::{Section, SectionKey};
@@ -135,7 +136,8 @@ impl SegmentCompactor {
     ) -> Result<()> {
         let carries = section_step::carries_on(job.horizon.is_some(), self.projections.is_some());
         let Some(primary) = step::carry_target(primary, carries) else { return Ok(()) };
-        self.carry_sections(job, files, (written, primary), names, cancellation).await.map_err(|error| repeated_version(job, error))
+        if !job.carries_sections() { return Ok(()); }
+        self.section_carry().carry_sections(job, files, (written, primary), names, cancellation).await.map_err(|error| repeated_version(job, error))
     }
 
     /// The outputs that are published, in the publication's historical-then-primary order.
@@ -224,6 +226,32 @@ impl SegmentCompactor {
         Ok((data, metadata))
     }
 
+    fn section_carry(&self) -> SectionCarry<'_> {
+        SectionCarry {
+            store: Arc::clone(&self.store), memory: self.memory.scope(),
+            projections: self.projections.as_ref().map(|(projections, _)| projections.as_ref()),
+        }
+    }
+
+    /// Only a complete, unmaintained section can ask where the merge wrote an event.
+    /// Use the same immutable descriptors and masks as publication, without opening a stored run.
+    pub(super) fn recording_for(&self, job: &CompactionJob) -> Option<Recording> {
+        if !crate::merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
+            return None;
+        }
+        self.section_carry().carried_keys(job).iter().any(|key| supplied_by_all(job, key)).then(|| Recording::new(&self.memory))
+    }
+}
+
+/// One carry shares its own memory scope across all destinations.
+/// Once a source closes, only the runs that have yet to be stored hold charges here.
+struct SectionCarry<'a> {
+    store: Arc<UnitStore>,
+    memory: Arc<MemoryBudget>,
+    projections: Option<&'a Maintained>,
+}
+
+impl SectionCarry<'_> {
     /// Only historical keys outside the maintained projection set lack a current derivation.
     /// Carry those only when every contributing input supplies all its runs.
     /// The key of an entry is content of its row, and only an occupancy posting names the units of its row.
@@ -264,6 +292,7 @@ impl SegmentCompactor {
         for object in objects {
             let Some(section) = read_section(&self.store, object, key, input.cap(), &self.memory).await? else { return Ok(false) };
             self.route_section(section, key, mask, routing, carried)?;
+            if carried.first().is_some_and(SectionRuns::group_fits) { continue; }
             store_past_limit(&mut carried.iter_mut().collect::<Vec<_>>(), &self.memory, &self.store).await?;
         }
         Ok(true)
@@ -307,16 +336,7 @@ impl SegmentCompactor {
 
     /// The keys of `table` that a merge derives again.
     fn maintained_keys(&self, table: &TableRef) -> BTreeSet<&SectionKey> {
-        self.projections.iter().flat_map(|(projections, _)| projections.keys.iter()).filter(|key| key.table == *table).collect()
-    }
-
-    /// Only a complete, unmaintained section can ask where the merge wrote an event.
-    /// Use the same immutable descriptors and masks as publication, without opening a stored run.
-    pub(super) fn recording_for(&self, job: &CompactionJob) -> Option<Recording> {
-        if !crate::merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
-            return None;
-        }
-        self.carried_keys(job).iter().any(|key| supplied_by_all(job, key)).then(|| Recording::new(&self.memory))
+        self.projections.into_iter().flat_map(|projections| projections.keys.iter()).filter(|key| key.table == *table).collect()
     }
 
     /// Every section belongs to the job's table, so identity and generation give the full key order.

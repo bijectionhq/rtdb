@@ -93,6 +93,16 @@ impl SectionRuns {
 
     pub(crate) fn carried(memory: &Arc<MemoryBudget>) -> Self { Self { carried: true, ..Self::derived(memory) } }
 
+    /// A dated output holds its runs under the same budget as the primary output.
+    pub(crate) fn sibling(&self) -> Self { Self { carried: self.carried, ..Self::derived(&self.memory) } }
+
+    /// A merge shares one scope between all outputs of a derivation or carry.
+    /// Below the limit the aggregate answers the question without gathering individual charges.
+    pub(crate) fn group_fits(&self) -> bool {
+        let limit = section_step::held_limit(HELD_SECTION_BYTES, self.memory.limit_bytes() as u64);
+        carry_step::run_to_store(&[self.memory.used_bytes() as u64], limit).is_none()
+    }
+
     /// Holds `section` for `key`. An empty one still gives the file a section of the key.
     pub(crate) fn extend(&mut self, key: SectionKey, section: Section) -> Result<()> {
         let run = match self.held.entry(key) {
@@ -300,6 +310,37 @@ mod tests {
             key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, version: version as u64, ordinal: 0 }, at: time as u64, time, sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_outputs_in_the_section_scope_count_toward_the_spill_limit() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let key = SectionKey { table: rtdb_storage_encoding::id::TableRef::new("public", "docs"), identity: [7; 32], generation: 1 };
+        let section = Section::new(vec![entry(1, 10, 10, Sign::Plus)]);
+        let bytes = section.read_bytes() as usize;
+        let parent = MemoryBudget::new(bytes * 16);
+        let _unrelated = parent.reserve(bytes * 3)?;
+        for carried in [false, true] {
+            let scope = parent.scope();
+            let mut first = if carried { SectionRuns::carried(&scope) } else { SectionRuns::derived(&scope) };
+            let mut second = first.sibling();
+            let mut third = first.sibling();
+            assert_eq!(second.carried, carried);
+            first.extend(key.clone(), section.clone())?;
+            second.extend(key.clone(), section.clone())?;
+            assert!(first.group_fits() && second.group_fits());
+            assert_eq!(scope.used_bytes(), bytes * 2);
+            third.extend(key.clone(), section.clone())?;
+            assert!(!first.group_fits() && !third.group_fits());
+            assert_eq!(parent.used_bytes(), bytes * 6);
+            store_past_limit(&mut [&mut first, &mut second, &mut third], &parent, &store).await?;
+            assert_eq!((first.stored.len(), second.stored.len(), third.stored.len()), (1, 0, 0));
+            assert!(first.group_fits() && third.group_fits());
+            assert_eq!(scope.used_bytes(), bytes * 2);
+            assert_eq!(parent.used_bytes(), bytes * 5);
+        }
+        assert_eq!(parent.used_bytes(), bytes * 3);
+        Ok(())
     }
 
     #[tokio::test]
