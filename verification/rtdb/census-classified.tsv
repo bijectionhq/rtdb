@@ -14688,6 +14688,8 @@ rust/crates/eval/src/run/arrays.rs	trim_input	shell	Applies the requested trim l
 rust/crates/eval/src/run/arrays.rs	trimmed_row	shell	materializes a prepared trim, or gives a null
 rust/crates/eval/src/run/column.rs	apply_vector_cast	shell	Runs the Arrow cast or applies the plan per row.
 rust/crates/eval/src/run/column.rs	arrow_comparable	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
+rust/crates/eval/src/run/column.rs	as_mut_slice	shell	Exposes the same argument storage for in-place row refresh through a mutable slice.
+rust/crates/eval/src/run/column.rs	as_slice	shell	Borrows inline or vector storage as a contiguous kernel argument slice.
 rust/crates/eval/src/run/column.rs	bitmap_scratch	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	boolean	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	boolean_cell	shell	Projects the admitted boolean or null and reports a typed mismatch.
@@ -14773,6 +14775,7 @@ rust/crates/eval/src/run/column.rs	run_numeric	shell	Reserves numeric scratch, i
 rust/crates/eval/src/run/column.rs	scalar_pair	shell	Identifies two scalar operands.
 rust/crates/eval/src/run/column.rs	take_positions	shell	Funds take indices and gathers non-contiguous rows.
 rust/crates/eval/src/run/column.rs	tests_conjunction	shell	Recognizes the IS TRUE conjunction form.
+rust/crates/eval/src/run/column.rs	try_map	shell	Invokes the fallible reader in kernel_args order and stores each result until the first error.
 rust/crates/eval/src/run/column.rs	try_read_direct_arrow_vector	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	ty_for_field	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	widen_array	shell	Reuses equal physical storage or funds and invokes the Arrow widening cast.

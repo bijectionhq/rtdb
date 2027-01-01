@@ -11,6 +11,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum KernelArgs<'a, T> {
+    Unary(&'a T),
+    Binary(&'a T, &'a T),
+    Variadic(&'a [T]),
+}
+
+/// Keep one and two arguments inline without changing evaluation order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        KernelArgs::Unary(one) => args@.len() == 1 && *one == args@[0],
+        KernelArgs::Binary(left, right) => args@.len() == 2
+            && *left == args@[0] && *right == args@[1],
+        KernelArgs::Variadic(all) => args@.len() != 1 && args@.len() != 2 && all@ == args@,
+    },
+))]
+pub(crate) fn kernel_args<T>(args: &[T]) -> KernelArgs<'_, T> {
+    if args.len() == 1 {
+        KernelArgs::Unary(&args[0])
+    } else if args.len() == 2 {
+        KernelArgs::Binary(&args[0], &args[1])
+    } else {
+        KernelArgs::Variadic(args)
+    }
+}
+
 /// A list has a child too, but its elements are not values of the outer column.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(crate) enum OuterLayer<T> {

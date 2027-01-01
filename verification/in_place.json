@@ -66366,6 +66366,7 @@
     },
     "rust/crates/eval": {
       "required": {
+        "rtdb_eval::run::column::column_step::kernel_args": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::layout_plan": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::outer_child": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::predicate_plan": "rust/crates/eval/src/run/column/column_step.rs",
@@ -66537,6 +66538,12 @@
           "file": "rust/crates/eval/src/run/column/column_step.rs",
           "find": "if same_physical_type { LayoutPlan::Reuse }",
           "replace": "if !same_physical_type { LayoutPlan::Reuse }"
+        },
+        "eval_column_kernel_args_mutant": {
+          "function": "rtdb_eval::run::column::column_step::kernel_args",
+          "file": "rust/crates/eval/src/run/column/column_step.rs",
+          "find": "KernelArgs::Binary(&args[0], &args[1])",
+          "replace": "KernelArgs::Binary(&args[1], &args[0])"
         },
         "eval_column_outer_child_mutant": {
           "function": "rtdb_eval::run::column::column_step::outer_child",

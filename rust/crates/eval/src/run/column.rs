@@ -41,10 +41,12 @@ enum KernelInputs<T> {
 
 impl<T> KernelInputs<T> {
     fn try_map<'a, A>(args: &'a [A], mut read: impl FnMut(&'a A) -> Result<T>) -> Result<Self> {
-        Ok(match args {
-            [one] => Self::Unary(read(one)?),
-            [left, right] => Self::Binary([read(left)?, read(right)?]),
-            _ => {
+        use column_step::KernelArgs;
+
+        Ok(match column_step::kernel_args(args) {
+            KernelArgs::Unary(one) => Self::Unary(read(one)?),
+            KernelArgs::Binary(left, right) => Self::Binary([read(left)?, read(right)?]),
+            KernelArgs::Variadic(args) => {
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args { values.push(read(arg)?); }
                 Self::Variadic(values)
