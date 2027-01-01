@@ -7,6 +7,7 @@ use {
     rtdb_storage_encoding::{id::EntityId, value::Value},
 };
 
+use crate::expr::boolean_terms;
 use crate::access_step::{
     self, ClaimScope, Coverage, PointClause, PointRead, Restriction, ScanRoute,
 };
@@ -258,23 +259,6 @@ fn selected_ids(
             if keys.len() < best.len() { best = keys; }
         }
         Some(best)
-    })
-}
-
-/// Visit the leaves of a run of one operator in written order.
-/// A failed disjunct rejects its entire bound without visiting the remaining clauses.
-fn boolean_terms(expr: &Expr, split: crate::BinaryOp) -> impl Iterator<Item = &Expr> {
-    let mut pending = Vec::new();
-    let mut next = Some(expr);
-    std::iter::from_fn(move || {
-        let mut term = next.take()?;
-        while let Expr::Binary { op, left, right } = term {
-            if *op != split { break; }
-            pending.push(right.as_ref());
-            term = left;
-        }
-        next = pending.pop();
-        Some(term)
     })
 }
 

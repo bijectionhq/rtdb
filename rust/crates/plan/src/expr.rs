@@ -653,22 +653,12 @@ impl Expr {
 
     /// Visits this expression and its subexpressions in pre-order, without recursing on the stack.
     pub fn visit(&self, f: &mut impl FnMut(&Self)) {
-        let mut stack = [None; 16];
-        let mut len = 0;
-        let mut spill = Vec::new();
+        let mut pending = PendingExpressions::default();
         let mut next = Some(self);
         while let Some(expression) = next {
             f(expression);
-            expression.for_each_child_rev(&mut |child| {
-                let action = expr_step::visit_push_action(spill.is_empty(), len, stack.len());
-                if let (VisitStackPush::Inline { next_len }, Some(slot)) = (action, stack.get_mut(len)) {
-                    *slot = Some(child);
-                    len = next_len;
-                } else {
-                    spill.push(child);
-                }
-            });
-            next = pop_child(&mut stack, &mut len, &mut spill);
+            expression.for_each_child_rev(&mut |child| pending.push_child(child));
+            next = pending.pop_child();
         }
     }
 
@@ -1008,6 +998,22 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
     LogicalType::join_all(&results)
 }
 
+/// Visit the leaves of a run of one operator in written order.
+pub(crate) fn boolean_terms(expr: &Expr, split: BinaryOp) -> impl Iterator<Item = &Expr> {
+    let mut pending = PendingExpressions::default();
+    let mut next = Some(expr);
+    std::iter::from_fn(move || {
+        let mut term = next.take()?;
+        while let Expr::Binary { op, left, right } = term {
+            if *op != split { break; }
+            pending.push_child(right);
+            term = left;
+        }
+        next = pending.pop_child();
+        Some(term)
+    })
+}
+
 /// The conjuncts of a condition in the order that they are written.
 pub fn conjuncts(predicate: Expr) -> Vec<Expr> {
     let mut atoms = Vec::new();
@@ -1136,14 +1142,33 @@ fn rewrite_case(branches: &mut [(Expr, Expr)], otherwise: &mut Expr, rewrite: &m
     otherwise.rewrite(rewrite);
 }
 
-fn pop_child<'a>(stack: &mut [Option<&'a Expr>], len: &mut usize, spill: &mut Vec<&'a Expr>) -> Option<&'a Expr> {
-    match expr_step::visit_pop_action(spill.is_empty(), *len) {
-        VisitStackPop::FromSpill => spill.pop(),
-        VisitStackPop::FromInline { next_len } => {
-            *len = next_len;
-            stack.get_mut(next_len)?.take()
+#[derive(Default)]
+struct PendingExpressions<'a> {
+    stack: [Option<&'a Expr>; 16],
+    len: usize,
+    spill: Vec<&'a Expr>,
+}
+
+impl<'a> PendingExpressions<'a> {
+    fn push_child(&mut self, child: &'a Expr) {
+        let action = expr_step::visit_push_action(self.spill.is_empty(), self.len, self.stack.len());
+        if let (VisitStackPush::Inline { next_len }, Some(slot)) = (action, self.stack.get_mut(self.len)) {
+            *slot = Some(child);
+            self.len = next_len;
+        } else {
+            self.spill.push(child);
         }
-        VisitStackPop::Done => None,
+    }
+
+    fn pop_child(&mut self) -> Option<&'a Expr> {
+        match expr_step::visit_pop_action(self.spill.is_empty(), self.len) {
+            VisitStackPop::FromSpill => self.spill.pop(),
+            VisitStackPop::FromInline { next_len } => {
+                self.len = next_len;
+                self.stack.get_mut(next_len)?.take()
+            }
+            VisitStackPop::Done => None,
+        }
     }
 }
 
@@ -1223,6 +1248,16 @@ mod tests {
         };
         assert_eq!(ids(false), [1, 3, 1]);
         assert_eq!(ids(true), [1, 2, 3, 1]);
+    }
+
+    #[test]
+    fn borrowed_terms_cross_the_inline_stack_in_order_and_stop_at_other_operators() {
+        let mut leaves = (0..40).map(|i| Expr::Literal(Value::I64(i))).collect::<Vec<_>>();
+        let pair = Expr::binary(BinaryOp::And, leaves[0].clone(), leaves[1].clone());
+        leaves.insert(17, pair);
+        let tree = leaves.iter().cloned().reduce(|a, b| Expr::binary(BinaryOp::Or, a, b)).unwrap();
+        assert!(boolean_terms(&tree, BinaryOp::Or).eq(&leaves));
+        assert!(boolean_terms(&tree, BinaryOp::And).eq([&tree]));
     }
 
     #[test]
