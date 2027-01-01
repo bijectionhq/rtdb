@@ -17,6 +17,7 @@ use crate::operators::{BatchInput, BatchProject, BatchShape, OperatorTemplate, P
 use crate::operators::batch_join::{BatchJoin, ProbeInput, Residual};
 use crate::operators::expressions::{BatchExpressions, BatchFilter, retain_batch_state};
 use crate::operators::join_key::JoinLayout;
+use crate::operators::mark::MarkPredicate;
 use crate::operators::sort::BatchSort;
 use crate::operators::theta::ThetaTests;
 use crate::operators::trace::OperatorObservation;
@@ -40,7 +41,7 @@ type Opened = Result<Option<BoxBatchCursor>>;
 #[allow(clippy::too_many_arguments)]
 fn apply_plan(
     dependent: Arc<EmittedRelation>, schema: Arc<crate::operators::RuntimeSchema>, arguments: &[(usize, Expr)],
-    kind: ApplyKind, document_field: Option<rtdb_plan::Field>, comparison: Option<(Expr, Schema)>,
+    kind: ApplyKind, document_field: Option<rtdb_plan::Field>, comparison: Option<MarkPredicate>,
     reuse: Option<ApplyReuse>, execution: Execution,
 ) -> BatchApplyPlan {
     let arguments = Arc::new(crate::execution::ApplyArguments::new(schema, arguments.to_vec()));
@@ -637,9 +638,9 @@ async fn open_mark(
     let schema = child.output();
     let dependent = runtime.child(1)?;
     let comparison = crate::operators::mark::marked_pair(condition, comparison);
-    let comparison_schema = schema.schema().concat(dependent.schema())?;
+    let predicate = MarkPredicate::new(schema.schema(), dependent.schema(), comparison)?;
     let Some(input) = open_batch_cursor(child, execution.child(0), None).await? else { return Ok(None); };
-    let plan = apply_plan(dependent, schema, arguments, ApplyKind::Mark, None, Some((comparison, comparison_schema)), None, execution);
+    let plan = apply_plan(dependent, schema, arguments, ApplyKind::Mark, None, Some(predicate), None, execution);
     Ok(Some(Box::new(BatchApply::new(input, plan))))
 }
 
@@ -682,15 +683,15 @@ fn marked_layout(
 fn open_marked_pairs(
     keys: Option<JoinLayout>, comparison: Expr, build: ProbeInput, probe: ProbeInput, execution: Execution,
 ) -> Result<BoxBatchCursor> {
-    let schema = match &keys {
-        Some(keys) => keys.right.schema.concat(&keys.left.schema)?,
-        None => probe.schema().concat(build.schema())?,
+    let predicate = match &keys {
+        Some(keys) => MarkPredicate::new(&keys.right.schema, &keys.left.schema, comparison)?,
+        None => MarkPredicate::new(probe.schema(), build.schema(), comparison)?,
     };
     let observes = crate::context::operator_evidence_enabled(&execution.context);
     let observation = execution.operator_observation();
     let expressions = execution.expressions();
     Ok(Box::new(crate::operators::mark::SharedBatchMark::new(
-        build, probe, schema, comparison, keys, execution.context.clone(), expressions, observation, observes,
+        build, probe, predicate, keys, execution.context.clone(), expressions, observation, observes,
     )))
 }
 

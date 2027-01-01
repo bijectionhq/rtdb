@@ -9,6 +9,7 @@ use rtdb_plan::{ApplyKind, Expr, Relation, RelationNode};
 use rtdb_storage_encoding::value::Value;
 
 use super::EmittedRelation;
+use super::mark::MarkPredicate;
 use super::expression_execution::{ExpressionContext, ExpressionExecution};
 use super::trace::OperatorObservation;
 use super::unnest::FilteredUnnestCounts;
@@ -453,7 +454,7 @@ pub struct BatchApplyPlan {
     bind: Box<dyn Fn(Arc<ColumnBatch>, usize) -> BoxFuture<BoundDependent> + Send + Sync>,
     kind: ApplyKind,
     document_field: Option<rtdb_plan::Field>,
-    comparison: Option<(Expr, Schema)>,
+    comparison: Option<MarkPredicate>,
     reuse: Option<ApplyReuse>,
     inner_executions: Option<AtomicU64>,
     expressions: ExpressionExecution,
@@ -464,7 +465,7 @@ impl BatchApplyPlan {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         dependent: Arc<EmittedRelation>, kind: ApplyKind, document_field: Option<rtdb_plan::Field>,
-        comparison: Option<(Expr, Schema)>, reuse: Option<ApplyReuse>, expressions: ExpressionExecution,
+        comparison: Option<MarkPredicate>, reuse: Option<ApplyReuse>, expressions: ExpressionExecution,
         observation: Arc<dyn OperatorObservation>,
         bind: impl Fn(Arc<ColumnBatch>, usize) -> BoxFuture<BoundDependent> + Send + Sync + 'static,
     ) -> Self {
@@ -611,10 +612,10 @@ impl BatchApplyPlan {
 
     /// What the dependent input says of one row: its mark, or whether the row stays.
     async fn tested_row(&self, batch: &Arc<ColumnBatch>, row: usize) -> Result<Option<bool>> {
-        if let Some((comparison, schema)) = &self.comparison {
+        if let Some(comparison) = &self.comparison {
             let bound = self.bind(batch, row).await?;
             let dependent = self.open_dependent(bound.open).await?;
-            return super::mark::correlated_batch_mark(batch, row, dependent, comparison, schema, &bound.expressions).await;
+            return comparison.correlated_batch_mark(batch, row, dependent, &bound.expressions).await;
         }
         let mut cursor = self.dependent_batches(batch, row).await?;
         let first = self.first_page(&mut cursor).await?;

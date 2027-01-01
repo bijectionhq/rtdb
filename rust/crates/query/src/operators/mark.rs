@@ -25,7 +25,7 @@ use super::join_storage::HashIndex;
 use super::mark_pairs::{Place, leaves_out};
 use super::mark_step::{self, MarkKeyTypeTag, MarkRowSide};
 use super::{
-    batch_join::{JoinWork, KeptRows, ProbeInput},
+    batch_join::{JoinWork, KeptRows, PairPredicate, ProbeInput},
     expression_execution::ExpressionExecution,
     expressions::BatchRow,
     invalid,
@@ -615,30 +615,36 @@ fn settled(mark: &Result<Option<bool>>) -> bool {
     matches!(mark, Ok(truth) if truth::absorbs(false, *truth))
 }
 
-pub async fn correlated_batch_mark(
-    batch: &ColumnBatch,
-    row: usize,
-    mut dependent: BoxBatchCursor,
-    comparison: &Expr,
-    schema: &Schema,
-    execution: &ExpressionExecution,
-) -> Result<Option<bool>> {
-    let mut mark = Ok(Some(false));
-    let probe = BatchRow { batch, row, admit_dates: true };
-    let keys = mark_keys(schema, comparison, batch.columns.len());
-    while let Some(page) = poll_nested_batch(dependent.as_mut()).await? {
-        page.validate_readable(execution.context.as_ref())?;
-        let metadata = execution.scope()?;
-        let invocation = execution.prepare_expression(comparison, schema, &metadata)?;
-        compare_page(&probe, &page, &invocation, &mut mark, keys, execution).await?;
+/// The two input layouts fix the direct key positions and program for every comparison in this mark.
+pub struct MarkPredicate {
+    predicate: PairPredicate,
+    direct: Option<(usize, usize)>,
+}
+
+impl MarkPredicate {
+    pub fn new(probe: &Schema, candidates: &Schema, comparison: Expr) -> Result<Self> {
+        let schema = probe.concat(candidates)?;
+        let direct = mark_keys(&schema, &comparison, probe.len());
+        Ok(Self { predicate: PairPredicate::new(schema, comparison), direct })
     }
-    mark
+
+    pub(super) async fn correlated_batch_mark(
+        &self, batch: &ColumnBatch, row: usize, mut dependent: BoxBatchCursor, execution: &ExpressionExecution,
+    ) -> Result<Option<bool>> {
+        let mut mark = Ok(Some(false));
+        let probe = BatchRow { batch, row, admit_dates: true };
+        while let Some(page) = poll_nested_batch(dependent.as_mut()).await? {
+            page.validate_readable(execution.context.as_ref())?;
+            let invocation = self.predicate.prepare(execution)?;
+            compare_page(&probe, &page, invocation.program(), &mut mark, self.direct, execution).await?;
+        }
+        mark
+    }
 }
 
 pub struct SharedBatchMark {
     state: SharedState,
-    schema: Schema,
-    comparison: Expr,
+    comparison: Arc<MarkPredicate>,
     keys: Option<(JoinLayout, KeyHash)>,
     /// How the build side and the probe side read dates.
     shapes: (BatchShape, BatchShape),
@@ -726,8 +732,7 @@ impl SharedBatchMark {
     pub fn new(
         build: ProbeInput,
         probe: ProbeInput,
-        schema: Schema,
-        comparison: Expr,
+        comparison: MarkPredicate,
         keys: Option<JoinLayout>,
         work: Arc<dyn JoinWork>,
         execution: ExpressionExecution,
@@ -737,8 +742,7 @@ impl SharedBatchMark {
         let candidate_replay_frames = observes.then_some(0);
         Self {
             state: SharedState::Unopened { build, probe },
-            schema,
-            comparison,
+            comparison: Arc::new(comparison),
             keys: keys.map(|layout| (layout, KeyHash::join(work.timezone()))),
             shapes: (BatchShape::Native, BatchShape::Native),
             work,
@@ -1049,9 +1053,10 @@ impl SharedBatchMark {
     /// Adds the comparisons of each row of `batch` with `candidates` to its mark.
     async fn compare(&mut self, batch: &ColumnBatch, candidates: &CandidatePages, marks: &mut Marks) -> Result<()> {
         batch.validate_readable(self.work.as_ref())?;
-        let keys = mark_keys(&self.schema, &self.comparison, batch.columns.len());
-        let metadata = self.execution.scope()?;
-        let invocation = self.execution.prepare_expression(&self.comparison, &self.schema, &metadata)?;
+        let comparison = Arc::clone(&self.comparison);
+        let keys = comparison.direct;
+        let prepared = comparison.predicate.prepare(&self.execution)?;
+        let invocation = prepared.program();
         let flat = self.keys.as_ref().and_then(|(layout, hashing)| FlatProbe::bind(batch, layout.right.key_positions(), *hashing));
         let mut spill = match candidates {
             CandidatePages::Spill { file, .. } => Some(self.work.spill_reader(file).await?),
@@ -1064,11 +1069,11 @@ impl SharedBatchMark {
             let probe = BatchRow { batch, row, admit_dates: true };
             match candidates {
                 CandidatePages::Memory { pages, places: Some(places) } =>
-                    self.compare_indexed_row(&probe, (pages, places), flat.as_ref(), &invocation, mark, keys).await?,
+                    self.compare_indexed_row(&probe, (pages, places), flat.as_ref(), invocation, mark, keys).await?,
                 CandidatePages::Memory { pages, places: None } =>
-                    self.compare_memory_pages_row(&probe, pages, &invocation, mark, keys).await?,
+                    self.compare_memory_pages_row(&probe, pages, invocation, mark, keys).await?,
                 CandidatePages::Spill { width, multiple_pages, .. } =>
-                    self.compare_spilled_row(&probe, &mut spill, &mut first_page, *width, *multiple_pages, &invocation, mark, keys).await?,
+                    self.compare_spilled_row(&probe, &mut spill, &mut first_page, *width, *multiple_pages, invocation, mark, keys).await?,
             }
         }
         Ok(())
@@ -1156,6 +1161,44 @@ mod membership_key_tests {
     use super::*;
     use arrow_array::ArrayRef;
     use arrow_schema::{DataType, Field as ArrowField};
+
+    #[tokio::test]
+    async fn a_mark_binds_at_the_first_dependent_page_and_reuses_only_the_program() {
+        use super::super::{expression_execution::OuterRows, expressions::fixtures::fixture_context, single_batch};
+        use rtdb_eval::parameters::BoundParameters;
+        use rtdb_value::timestamp::Timestamp;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let bound = |value| ExpressionExecution {
+            context: Arc::clone(&context),
+            parameters: Arc::new(BoundParameters::infer(vec![Value::Bool(value)], &memory).unwrap()),
+            outer: OuterRows::empty(&memory).unwrap(),
+        };
+        let (yes, no) = (bound(true), bound(false));
+        let probe = ColumnBatch::with_column_capacity(2, 0, &memory).unwrap();
+        let comparison = MarkPredicate::new(&Schema::default(), &Schema::default(),
+            Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Bool) }).unwrap();
+        let before = memory.used_bytes();
+        let empty = single_batch(None, Arc::clone(&context));
+        assert_eq!(comparison.correlated_batch_mark(&probe, 0, empty, &yes).await.unwrap(), Some(false));
+        assert_eq!(memory.used_bytes(), before);
+        let candidates = || single_batch(Some(ColumnBatch::with_column_capacity(1, 0, &memory).unwrap()), Arc::clone(&context));
+        assert_eq!(comparison.correlated_batch_mark(&probe, 0, candidates(), &yes).await.unwrap(), Some(true));
+        let retained = memory.used_bytes();
+        assert!(retained > before);
+        {
+            let first = comparison.predicate.prepare(&yes).unwrap();
+            assert_eq!(comparison.correlated_batch_mark(&probe, 1, candidates(), &no).await.unwrap(), Some(false));
+            let next = comparison.predicate.prepare(&no).unwrap();
+            assert!(std::ptr::eq(first.program(), next.program()));
+            assert_eq!(memory.used_bytes(), retained);
+        }
+        drop(comparison);
+        assert_eq!(memory.used_bytes(), before);
+        drop((probe, yes, no));
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn key_validity_counts_only_the_selected_window_at_the_physical_bit_offset() {
