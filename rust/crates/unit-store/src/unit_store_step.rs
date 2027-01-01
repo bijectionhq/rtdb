@@ -375,3 +375,111 @@ pub fn list_appends_manifest(has_directory: bool, has_manifest: bool) -> bool {
 pub fn valid_register_slice(start: usize, end: usize, len: usize) -> bool {
     start <= end && end <= len
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.start == 0 && out.end == 2,
+))]
+pub(crate) fn sealing_rounds() -> std::ops::Range<usize> {
+    0..2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> layout == source,
+))]
+pub(crate) fn tiles_source(layout: u64, source: u64) -> bool {
+    layout == source
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if valid && adjacent { Some(span) } else { None },
+))]
+pub(crate) fn scan_span<T>(valid: bool, adjacent: bool, span: T) -> Option<T> {
+    if valid && adjacent { Some(span) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if matches_digest { Some(bytes) } else { None },
+))]
+pub(crate) fn checked_digest<T>(matches_digest: bool, bytes: T) -> Option<T> {
+    if matches_digest { Some(bytes) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count <= limit && repeats != Some(true),
+))]
+pub(crate) fn listing_valid(count: usize, limit: usize, repeats: Option<bool>) -> bool {
+    count <= limit && match repeats { Some(same) => !same, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> length_known && !resident,
+))]
+pub(crate) fn prefetch_needed(length_known: bool, resident: bool) -> bool {
+    length_known && !resident
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> absent,
+))]
+pub(crate) fn checked_delete(absent: bool) -> Option<()> {
+    if absent { Some(()) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if verified_header == Some(false) { None } else { Some(bytes) },
+))]
+pub(crate) fn view_copy<T>(verified_header: Option<bool>, bytes: T) -> Option<T> {
+    match verified_header {
+        Some(false) => None,
+        Some(true) | None => Some(bytes),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> start <= at < end && limit - replacement == end - start,
+        out matches Some(offset) ==> offset == replacement + (at - start) && replacement <= offset < limit,
+))]
+pub(crate) fn patch_offset(start: u64, end: u64, replacement: u64, limit: u64, at: u64) -> Option<u64> {
+    if at < start || at >= end || limit < replacement || limit - replacement != end - start { return None; }
+    Some(replacement + (at - start))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> end < limit && !patched,
+))]
+pub(crate) fn coalesce_base(end: u64, limit: u64, patched: bool) -> bool {
+    end < limit && !patched
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires checked matches Err(e) ==> call_requires(mismatch, (&e,)),
+    ensures
+        checked is Ok ==> out == Ok(None),
+        checked matches Err(e) ==> {
+            ||| call_ensures(mismatch, (&e,), true) && out == Ok(Some(e))
+            ||| call_ensures(mismatch, (&e,), false) && out == Err(e)
+        },
+))]
+pub(crate) fn matching_copy<T, E>(checked: Result<T, E>, mismatch: impl FnOnce(&E) -> bool) -> Result<Option<E>, E> {
+    match checked {
+        Ok(_) => Ok(None),
+        Err(error) => match recovery_record_outcome(false, mismatch(&error)) {
+            RecoveryRecordOutcome::CheckExistingCopy => Ok(Some(error)),
+            RecoveryRecordOutcome::PropagateError | RecoveryRecordOutcome::SendCopy => Err(error),
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if claims { tag } else { None },
+))]
+pub(crate) fn claim_tag<T>(claims: bool, tag: Option<T>) -> Option<T> {
+    if sealer_needs_claim_tag(claims, tag.is_some()) { tag } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_layout { Some(header) } else { None },
+))]
+pub(crate) fn checked_layout<T>(same_layout: bool, header: T) -> Option<T> {
+    if same_layout { Some(header) } else { None }
+}

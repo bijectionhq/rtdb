@@ -225338,7 +225338,20 @@
         "rtdb_unit_store::retirement::pay_run::settlement": "rust/crates/unit-store/src/retirement/pay_run.rs",
         "rtdb_unit_store::plaintext_cache::plaintext_cache_step::vacant": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
         "rtdb_unit_store::lineage::fork_retention::fork_retention_step::visit_stamp": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
-        "rtdb_unit_store::retirement::pay_run::observation": "rust/crates/unit-store/src/retirement/pay_run.rs"
+        "rtdb_unit_store::retirement::pay_run::observation": "rust/crates/unit-store/src/retirement/pay_run.rs",
+        "rtdb_unit_store::unit_store_step::checked_delete": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::checked_digest": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::checked_layout": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::claim_tag": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::coalesce_base": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::listing_valid": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::matching_copy": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::patch_offset": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::prefetch_needed": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::scan_span": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::sealing_rounds": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::tiles_source": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::unit_store_step::view_copy": "rust/crates/unit-store/src/unit_store_step.rs"
       },
       "controls": {
         "nvme_refuses_fragment": {
@@ -228522,6 +228535,97 @@
           "find": "    if missing { Told::Missing }",
           "replace": "    if !missing { Told::Missing }",
           "defect": "Confirm absence for an object found by a fresh read."
+        },
+        "unit_store_checked_delete": {
+          "function": "rtdb_unit_store::unit_store_step::checked_delete",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    if absent { Some(()) } else { None }\n}",
+          "replace": "    if !absent { Some(()) } else { None }\n}",
+          "defect": "Confirm deletion despite a changed tag."
+        },
+        "unit_store_checked_digest": {
+          "function": "rtdb_unit_store::unit_store_step::checked_digest",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    if matches_digest { Some(bytes) } else { None }\n}",
+          "replace": "    if !matches_digest { Some(bytes) } else { None }\n}",
+          "defect": "Return bytes with a mismatched digest."
+        },
+        "unit_store_checked_layout": {
+          "function": "rtdb_unit_store::unit_store_step::checked_layout",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    if same_layout { Some(header) } else { None }\n}",
+          "replace": "    Some(header)\n}",
+          "defect": "Accept a different page layout on replay."
+        },
+        "unit_store_claim_tag": {
+          "function": "rtdb_unit_store::unit_store_step::claim_tag",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    if sealer_needs_claim_tag(claims, tag.is_some()) { tag } else { None }\n}",
+          "replace": "    tag\n}",
+          "defect": "Tag families that do not announce a claim."
+        },
+        "unit_store_coalesce_base": {
+          "function": "rtdb_unit_store::unit_store_step::coalesce_base",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    end < limit && !patched\n}",
+          "replace": "    end < limit\n}",
+          "defect": "Read a patched page from the base."
+        },
+        "unit_store_listing_valid": {
+          "function": "rtdb_unit_store::unit_store_step::listing_valid",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    count <= limit && match repeats { Some(same) => !same, None => true }\n}",
+          "replace": "    count <= limit\n}",
+          "defect": "Admit a page with a repeated continuation."
+        },
+        "unit_store_matching_copy": {
+          "function": "rtdb_unit_store::unit_store_step::matching_copy",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "RecoveryRecordOutcome::CheckExistingCopy => Ok(Some(error)),",
+          "replace": "RecoveryRecordOutcome::CheckExistingCopy => Ok(None),",
+          "defect": "Proceed with shipment when comparison failed."
+        },
+        "unit_store_patch_offset": {
+          "function": "rtdb_unit_store::unit_store_step::patch_offset",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    if at < start || at >= end || limit < replacement || limit - replacement != end - start { return None; }\n    Some(replacement + (at - start))\n}",
+          "replace": "    if at < start || at >= end || limit < replacement || limit - replacement != end - start { return None; }\n    Some(replacement)\n}",
+          "defect": "Read the beginning of a replacement page for an interior offset."
+        },
+        "unit_store_prefetch_needed": {
+          "function": "rtdb_unit_store::unit_store_step::prefetch_needed",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    length_known && !resident\n}",
+          "replace": "    length_known || !resident\n}",
+          "defect": "Prefetch a sealed object without a known length."
+        },
+        "unit_store_scan_span": {
+          "function": "rtdb_unit_store::unit_store_step::scan_span",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    if valid && adjacent { Some(span) } else { None }\n}",
+          "replace": "    if valid || adjacent { Some(span) } else { None }\n}",
+          "defect": "Coalesce nonadjacent or invalid ranges."
+        },
+        "unit_store_sealing_rounds": {
+          "function": "rtdb_unit_store::unit_store_step::sealing_rounds",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    0..2\n}",
+          "replace": "    0..3\n}",
+          "defect": "Renew a third time instead of refusing the expired lease."
+        },
+        "unit_store_tiles_source": {
+          "function": "rtdb_unit_store::unit_store_step::tiles_source",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    layout == source\n}",
+          "replace": "    layout <= source\n}",
+          "defect": "Seal a layout that omits trailing plaintext."
+        },
+        "unit_store_view_copy": {
+          "function": "rtdb_unit_store::unit_store_step::view_copy",
+          "file": "rust/crates/unit-store/src/unit_store_step.rs",
+          "find": "    match verified_header {\n        Some(false) => None,\n        Some(true) | None => Some(bytes),\n    }\n}",
+          "replace": "    Some(bytes)\n}",
+          "defect": "Serve patches placed by a stale header."
         }
       },
       "left_out": {

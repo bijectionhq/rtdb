@@ -75,7 +75,7 @@
         "rust/crates/unit-store/src/birth_records.rs"
       ],
       "require": {
-        "a destruction record covers the Cell and loss it names and no other": "if named\\.loss != lost\\.loss\\(\\) \\|\\| named\\.source_cell != lost\\.cell\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+        "a destruction record covers the Cell and loss it names and no other": "if !step::names_loss\\(named\\.loss == lost\\.loss\\(\\), named\\.source_cell == lost\\.cell\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
       }
     },
     {

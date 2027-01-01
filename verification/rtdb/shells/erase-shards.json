@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/unit-store/src/unit_store.rs"],
       "require": {
-        "the store rejects oversized pages and immediate cursor repetition": "(?s)fn list_page[(].*?page[.]entries[.]len[(][)] > limit [|][|] page[.]next[.]as_ref[(][)][.]is_some_and[(][|]next[|] Some[(]next[)] == after[)].*?return Err[(]Error::InvalidInventory"
+        "the store rejects oversized pages and immediate cursor repetition": "let page = self\\.directory_page\\(space, directory, after, limit, ctx\\)\\.await\\?;\\s*if !step::listing_valid\\(page\\.entries\\.len\\(\\), limit, page\\.next\\.as_ref\\(\\)\\.map\\(\\|next\\| Some\\(next\\) == after\\)\\) \\{\\s*return Err\\(Error::InvalidInventory \\{ key: directory\\.to_string\\(\\) \\}\\);"
       }
     },
     {

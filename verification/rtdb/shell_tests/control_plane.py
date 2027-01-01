@@ -4400,7 +4400,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a purge waits for every outstanding region and its receipt names the destroyed ones",
              "purge_standing(settled.is_some(), !lost.outstanding.is_empty())", ("purge_standing(settled.is_some(), false)",)),
             ("a destruction record covers the Cell and loss it names and no other",
-             "if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }", ("",)),
+             "if !step::names_loss(named.loss == lost.loss(), named.source_cell == lost.cell()) { return Err(malformed()); }", ("",)),
             ("a disposal names the lost regions before the sweep forgets the family",
              "collector.name_lost_regions(database).await?;", ("",)),
             ("the issuer's follow-up stays armed while a lost region is outstanding",

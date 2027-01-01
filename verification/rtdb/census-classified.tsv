@@ -37538,11 +37538,14 @@ rust/crates/keys/src/unit.rs	write	shell	hashes the bytes that one write took; o
 rust/crates/unit-store/src/unit_store.rs	abort	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	accept_same_root	shell	compares the stored root with the bytes of the put and refuses other bytes
 rust/crates/unit-store/src/unit_store.rs	announce_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	append_manifest	shell	Probes the archive manifest only when list_appends_manifest requests it.
 rust/crates/unit-store/src/unit_store.rs	append_opened	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	base_span_end	shell	Accumulates base pages up to the first patch or requested end using coalesce_base and part_end.
 rust/crates/unit-store/src/unit_store.rs	cached	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	certifies_tagged_absence	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	check_lineage	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	check_sealer_precheck	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	checked_family	shell	Translates the sealer_precheck decision into the family or its typed refusal.
 rust/crates/unit-store/src/unit_store.rs	coalesced_scan_window	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	cold_publication	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	complete	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -37557,6 +37560,7 @@ rust/crates/unit-store/src/unit_store.rs	create	shell	delegates pure storage tra
 rust/crates/unit-store/src/unit_store.rs	create_root	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	delete	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	delete_tagged	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	directory_page	shell	Dispatches the bounded request and its cursor to one storage space.
 rust/crates/unit-store/src/unit_store.rs	ephemeral_parts	shell	copies the provider, read context and entropy of the store
 rust/crates/unit-store/src/unit_store.rs	erase	shell	erases the objects, then drops their cached text whatever the answer was; open callees: erase (unit-store/src/retirement.rs), forget_objects (this file)
 rust/crates/unit-store/src/unit_store.rs	existing_stream	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -37586,11 +37590,15 @@ rust/crates/unit-store/src/unit_store.rs	list_all_spaces	shell	delegates pure st
 rust/crates/unit-store/src/unit_store.rs	list_directory_space	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	list_page	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	listing	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	local_candidate	shell	Pairs a local copy with the tier that supplied it.
+rust/crates/unit-store/src/unit_store.rs	local_matching	shell	Checks the catalog digest before returning a local tier entry and invalidates a mismatch.
 rust/crates/unit-store/src/unit_store.rs	malformed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	mutation_family	shell	maps the refusals of permanent::mutation for permanent registers and unknown families
 rust/crates/unit-store/src/unit_store.rs	namespace	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	next	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	next_retry_sequence	shell	one relaxed fetch_add of the retry counter
+rust/crates/unit-store/src/unit_store.rs	nvme_matching	shell	Checks the catalog digest before returning an NVMe entry and invalidates a mismatch.
+rust/crates/unit-store/src/unit_store.rs	nvme_whole	shell	Requests the whole sealed entry from the NVMe tier.
 rust/crates/unit-store/src/unit_store.rs	open	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_expecting	shell	tries NVMe and local disk through open_local_copy, forgets rejected copies and continues to peer and provider
 rust/crates/unit-store/src/unit_store.rs	open_expecting_beyond	shell	asks the zone peer where there is one, then the provider
@@ -37599,12 +37607,14 @@ rust/crates/unit-store/src/unit_store.rs	open_expecting_provider	shell	delegates
 rust/crates/unit-store/src/unit_store.rs	open_expecting_sealed	shell	digest_is decides over the local copy; forgets one that differs
 rust/crates/unit-store/src/unit_store.rs	open_leased	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_local_copy	shell	opens one local copy and applies stands to propagate authoritative errors before the caller evicts a miss
+rust/crates/unit-store/src/unit_store.rs	open_nvme_copy	shell	Opens the sealed candidate and forgets an untrusted entry.
 rust/crates/unit-store/src/unit_store.rs	open_provider	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_remaining_chunk	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_scan_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	open_sealed	shell	takes the plain text of open_leased; open callees: open_leased (this file)
 rust/crates/unit-store/src/unit_store.rs	open_sealed_beyond	shell	digest_is decides over the fetched copy and the copy of a peer
 rust/crates/unit-store/src/unit_store.rs	open_sealed_provider	shell	digest_is decides over the bytes of the provider; keeps those that match
+rust/crates/unit-store/src/unit_store.rs	open_until_erased	shell	Opens the surviving chunks on key puncture and preserves other answers.
 rust/crates/unit-store/src/unit_store.rs	open_what_is_left	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	opened	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	opens_to	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -37612,12 +37622,15 @@ rust/crates/unit-store/src/unit_store.rs	page_at	shell	delegates pure storage tr
 rust/crates/unit-store/src/unit_store.rs	page_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	page_reads	shell	binds the clock to the opening runtime and pairs the executor chosen by page_executor with a fresh task group
 rust/crates/unit-store/src/unit_store.rs	part_allocation	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	peer_matching	shell	Checks the catalog digest before returning a peer entry.
 rust/crates/unit-store/src/unit_store.rs	physical_size	shell	reads the size of one fresh head; open callees: head_fresh (this file)
 rust/crates/unit-store/src/unit_store.rs	plaintext_length	shell	Reads the logical length from the unit header.
 rust/crates/unit-store/src/unit_store.rs	plaintext_resident_bytes	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	prefetch_peer	shell	Reads the fixed prefix and requests a digest-checked peer fill at the stored length.
 rust/crates/unit-store/src/unit_store.rs	prefetch_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	prepare_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	prepared_patch	shell	prepares each patch unit once
+rust/crates/unit-store/src/unit_store.rs	provider_bytes	shell	Maps verify_read_outcome to the bytes or the typed failure.
 rust/crates/unit-store/src/unit_store.rs	publish_erase_closure	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	published_stream	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	puncture_object	shell	punctures the object, then drops its cached text whatever the answer was; open callees: forget_objects (this file)
@@ -37642,6 +37655,7 @@ rust/crates/unit-store/src/unit_store.rs	read_range	shell	delegates pure storage
 rust/crates/unit-store/src/unit_store.rs	read_register	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_source	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	read_uncached	shell	Dispatches fresh reads with a stated length to read_fresh_exact.
 rust/crates/unit-store/src/unit_store.rs	read_view	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	read_view_prepared	shell	uses use_tiered_view and stands, forgetting the base and patches before retrying direct
 rust/crates/unit-store/src/unit_store.rs	read_view_range	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -37665,15 +37679,20 @@ rust/crates/unit-store/src/unit_store.rs	sealer	shell	delegates pure storage tra
 rust/crates/unit-store/src/unit_store.rs	sealing_flags	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	send_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	ship_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	ship_from_provider	shell	Hands the fresh bytes to ship_recovery_loaded or reports absence.
 rust/crates/unit-store/src/unit_store.rs	ship_recovery_loaded	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	ship_recovery_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	source_layout	shell	Opens the scratch reader, rewinds it and checks complete coverage with tiles_source.
 rust/crates/unit-store/src/unit_store.rs	stage	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	start	shell	submits one read to the group on its captured executor and drops the submission result
 rust/crates/unit-store/src/unit_store.rs	store	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	stored_digest	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	stored_range	shell	tries the scoped physical range, reads the next tier or provider on a miss and passes the result to keep
+rust/crates/unit-store/src/unit_store.rs	stream_digests	shell	Updates both digests in stream order, acquiring a lease after each ciphertext read.
+rust/crates/unit-store/src/unit_store.rs	tag_upload	shell	Checks the mount and publishes the tag selected by claim_tag.
 rust/crates/unit-store/src/unit_store.rs	tiered	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	try_view_copy	shell	Passes provider header agreement to view_copy and propagates binding refusals.
 rust/crates/unit-store/src/unit_store.rs	unit_reader	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	unlike_record	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	verify_provider_read	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit

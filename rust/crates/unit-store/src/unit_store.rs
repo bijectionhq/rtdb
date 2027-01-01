@@ -50,10 +50,10 @@ fn mutation_family(key: &ObjectKey) -> Result<KeyFamily> {
 }
 use crate::unit_store_step::{
     ListDispatch, PeerCopyOutcome, PutSpace, PutSpaceAction, ReadVerifyKind, ReadVerifyOutcome,
-    RecoveryRecordOutcome, RecoveryShipGate, SealerPrecheck, chunk_open_continues,
+    self as step, RecoveryShipGate, SealerPrecheck, chunk_open_continues,
     list_appends_manifest, list_dispatch, page_executor, peer_copy_outcome, put_occupied_admitted,
-    put_space_action, read_allocation, recovery_record_outcome, recovery_ship_gate, scan_range_valid,
-    scan_ranges_contiguous, scan_window_complete, scan_window_eligible, sealer_needs_claim_tag,
+    put_space_action, read_allocation, recovery_ship_gate, scan_range_valid,
+    scan_ranges_contiguous, scan_window_complete, scan_window_eligible,
     sealer_precheck, unit_length_matches_header, use_tiered_view, valid_byte_range,
     valid_register_slice, verify_read_outcome, view_needs_header_check,
 };
@@ -89,6 +89,19 @@ struct SealedFile {
 }
 
 impl SealedFile {
+    fn source_layout(file: &rtdb_scratch::ScratchFile, name: &ObjectKey, pager: &dyn Paging)
+        -> Result<(rtdb_scratch::ScratchReader, PageLayout)>
+    {
+        let io = |error| Error::io(file.path(), error);
+        let mut reader = file.open().map_err(io)?;
+        let layout = pager.layout(&mut reader, file.len()).map_err(|error| malformed(name, error))?;
+        reader.seek(SeekFrom::Start(0)).map_err(io)?;
+        if !step::tiles_source(layout.length(), file.len()) {
+            return Err(Error::MalformedUnit { key: name.to_string(), reason: "The page layout does not tile the source".into() });
+        }
+        Ok((reader, layout))
+    }
+
     /// Seals a unit's plaintext from a scratch file. No other local file is a source, so a unit's plaintext is on the
     /// local disk only under a key that dies with the process.
     fn seal(
@@ -97,13 +110,8 @@ impl SealedFile {
     ) -> Result<std::result::Result<Self, unit::LeaseEnded>> {
         let io = |error| Error::io(file.path(), error);
         let length = file.len();
-        let reader = &mut file.open().map_err(io)?;
-        let layout = pager.layout(reader, length).map_err(|error| malformed(name, error))?;
-        reader.seek(SeekFrom::Start(0)).map_err(io)?;
-        if layout.length() != length {
-            return Err(Error::MalformedUnit { key: name.to_string(), reason: "The page layout does not tile the source".into() });
-        }
-        let reader = &mut unit::SeekableSource(reader);
+        let (mut source, layout) = Self::source_layout(file, name, pager)?;
+        let reader = &mut unit::SeekableSource(&mut source);
         if !assigned.has_live_lease() { return Ok(Err(unit::LeaseEnded)); }
         let stager = LocalArtefactStager(parent);
         let directory = stager.directory().map_err(io)?;
@@ -145,7 +153,7 @@ impl<'a> Sealer<'a> {
         let key = name.key();
         let layout = pager.layout_bytes(plaintext).map_err(|error| malformed(key, error))?;
         let mut assigned = self.keys.assign(key).await?;
-        for _ in 0..SEAL_ATTEMPTS {
+        for _ in step::sealing_rounds() {
             assigned = self.keys.renewed(key, assigned).await?;
             let seal = assigned.seal;
             let Ok(sealed) = unit::seal(&assigned, seal, key, &layout, plaintext)? else { continue };
@@ -164,16 +172,16 @@ impl<'a> Sealer<'a> {
     ) -> Result<(SealedUnit<'a>, [u8; 32])> {
         let name = self.name;
         let mut assigned = self.keys.assign(name.key()).await?;
-        for _ in 0..SEAL_ATTEMPTS {
+        for _ in step::sealing_rounds() {
             assigned = self.keys.renewed(name.key(), assigned).await?;
             let object = name.key().clone();
             let source = source.clone();
             let parent = parent.to_owned();
-            let (attempt, assignment) = io.run(ctx, move || {
-                let attempt = SealedFile::seal(&parent, &source, &object, pager, &assigned)?;
-                Ok((attempt, assigned))
+            let (sealed, assignment) = io.run(ctx, move || {
+                let sealed = SealedFile::seal(&parent, &source, &object, pager, &assigned)?;
+                Ok((sealed, assigned))
             }).await?;
-            if let Ok(SealedFile { body, stored, layout, plaintext_digest }) = attempt {
+            if let Ok(SealedFile { body, stored, layout, plaintext_digest }) = sealed {
                 return Ok((SealedUnit { name, body, stored, layout }, plaintext_digest));
             }
             assigned = assignment;
@@ -181,9 +189,6 @@ impl<'a> Sealer<'a> {
         Err(lease_ended(name.key()))
     }
 }
-
-/// How many times a unit is sealed before a keyring lease that keeps ending first refuses it.
-const SEAL_ATTEMPTS: usize = 2;
 
 /// The refusal of a seal whose publication keyring's lease ended before encryption, after it was leased again.
 fn lease_ended(key: &ObjectKey) -> Error {
@@ -425,23 +430,22 @@ impl UnitStore {
     async fn ship_recovery_loaded(&self, history: &dyn RecoveryCopies, reached: &Reached, stored: Bytes) -> Result<Shipment> {
         let Reached { key, recorded } = reached;
         let held = self.hold_to_record(key, recorded, &stored).await;
-        let (hold_ok, unlike) = match &held {
-            Ok(()) => (true, false),
-            Err(error) => (false, unlike_record(error)),
-        };
-        match (recovery_record_outcome(hold_ok, unlike), held) {
-            (RecoveryRecordOutcome::SendCopy, Ok(())) => {
-                let shipment = self.send_copy(history, key, stored).await?;
-                if matches!(shipment, Shipment::Held) { self.sent.add(reached); }
-                Ok(shipment)
-            }
-            (RecoveryRecordOutcome::CheckExistingCopy, Err(error)) => {
-                let error = self.damaged.found(key, StoredKind::Object, error.into());
-                Ok(if self.copy_is_recorded(history, key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) })
-            }
-            (_, Err(error)) => Err(error),
-            (_, Ok(())) => Err(Error::InvalidKey(key.to_string())),
+        if let Some(error) = step::matching_copy(held, unlike_record)? {
+            let error = self.damaged.found(key, StoredKind::Object, error.into());
+            return Ok(if self.copy_is_recorded(history, key, recorded).await? { Shipment::Held } else { Shipment::Missing(error) });
         }
+        let shipment = self.send_copy(history, key, stored).await?;
+        if let Shipment::Held = shipment { self.sent.add(reached); }
+        Ok(shipment)
+    }
+
+    async fn ship_from_provider(&self, history: &dyn RecoveryCopies, reached: &Reached) -> Result<Shipment> {
+        let key = &reached.key;
+        let read_ctx = self.read_ctx.current();
+        let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &read_ctx).await)? else {
+            return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
+        };
+        self.ship_recovery_loaded(history, reached, stored).await
     }
 
     pub fn ship_recovery_object<'a>(&'a self, reached: &'a Reached) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Shipment>> + Send + 'a>> {
@@ -451,13 +455,7 @@ impl UnitStore {
             match (recovery_ship_gate(self.recovery_history.is_some(), family_ships), &self.recovery_history) {
                 (RecoveryShipGate::LocalHistory, _) => self.require_local_history(key).await.map(|()| Shipment::Held),
                 (RecoveryShipGate::InvalidFamily, _) | (_, None) => Err(Error::InvalidKey(key.to_string())),
-                (RecoveryShipGate::Ship, Some(history)) => {
-                    let read_ctx = self.read_ctx.current();
-                    let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &read_ctx).await)? else {
-                        return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
-                    };
-                    self.ship_recovery_loaded(history.as_ref(), reached, stored).await
-                }
+                (RecoveryShipGate::Ship, Some(history)) => self.ship_from_provider(history.as_ref(), reached).await,
             }
         })
     }
@@ -503,26 +501,28 @@ impl UnitStore {
     async fn copy_is_recorded(&self, history: &dyn RecoveryCopies, key: &ObjectKey, recorded: &Recorded) -> Result<bool> {
         if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
         let Some(copy) = unless(history.read(key).await, withdrawn)?.flatten() else { return Ok(false) };
-        match self.hold_to_record(key, recorded, &copy).await {
-            Ok(()) => Ok(true),
-            Err(error) if unlike_record(&error) => {
-                self.damaged.found(key, StoredKind::RecoveryCopy, error.into());
-                Ok(false)
-            }
-            Err(error) => Err(error),
+        let held = self.hold_to_record(key, recorded, &copy).await;
+        if let Some(error) = step::matching_copy(held, unlike_record)? {
+            self.damaged.found(key, StoredKind::RecoveryCopy, error.into());
+            return Ok(false);
         }
+        Ok(true)
+    }
+
+    async fn open_until_erased(&self, key: &ObjectKey, stored: &[u8], digest: &[u8; 32]) -> Result<()> {
+        let opened = self.opens_to(key, stored, digest).await;
+        if let Err(Error::KeyPunctured { .. }) = &opened {
+            return self.open_what_is_left(key, stored).await;
+        }
+        opened
     }
 
     /// Holds the stored bytes of `key` to what the object that names it records of them.
     async fn hold_to_record(&self, key: &ObjectKey, recorded: &Recorded, stored: &[u8]) -> Result<()> {
         match recorded {
-            Recorded::Stored(digest) if digest_is(digest, &sha256(stored)) => Ok(()),
-            Recorded::Stored(_) => Err(digest_mismatch(key)),
+            Recorded::Stored(digest) => step::checked_digest(digest_is(digest, &sha256(stored)), ()).ok_or_else(|| digest_mismatch(key)),
             Recorded::Opened(digest) => self.opens_to(key, stored, digest).await,
-            Recorded::OpenedUntilErased(digest) => match self.opens_to(key, stored, digest).await {
-                Err(Error::KeyPunctured { .. }) => self.open_what_is_left(key, stored).await,
-                opened => opened,
-            },
+            Recorded::OpenedUntilErased(digest) => self.open_until_erased(key, stored, digest).await,
             Recorded::SealAlone => self.open_what_is_left(key, stored).await,
         }
     }
@@ -657,6 +657,10 @@ impl UnitStore {
         leased.plaintext
     }
 
+    async fn nvme_whole(&self, key: &ObjectKey) -> Option<Bytes> {
+        self.nvme.as_ref()?.get(key, None).await
+    }
+
     /// The tiers `key` is read through, when it may be read from a copy.
     fn tiers(&self, key: &ObjectKey) -> Option<&Arc<ReadTiers>> {
         self.tiers.as_ref().filter(|_| is_unit(key))
@@ -751,7 +755,12 @@ impl UnitStore {
         let is_page_view = PageView::parse(key)?.is_some();
         let (has_sealing, belongs_to_keys, lineage_matches) = self.sealing_flags();
         let family = if is_page_view { None } else { Some(KeyFamily::of(key)?) };
-        match sealer_precheck(is_page_view, has_sealing, belongs_to_keys, lineage_matches, family.is_some_and(KeyFamily::sealed)) {
+        let decision = sealer_precheck(is_page_view, has_sealing, belongs_to_keys, lineage_matches, family.is_some_and(KeyFamily::sealed));
+        Self::checked_family(key, family, decision)
+    }
+
+    fn checked_family(key: &ObjectKey, family: Option<KeyFamily>, decision: SealerPrecheck) -> Result<KeyFamily> {
+        match decision {
             SealerPrecheck::InvalidKey => Err(Error::InvalidKey(key.to_string())),
             SealerPrecheck::ForeignKeyring => Err(Error::ForeignKeyring { key: key.to_string() }),
             SealerPrecheck::UnsealedFamily => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
@@ -766,16 +775,19 @@ impl UnitStore {
         let key = name.key();
         let family = self.check_sealer_precheck(key)?;
         let Some(sealing) = &self.sealing else { return Err(Error::UntaggedUpload { key: key.to_string() }) };
-        if sealer_needs_claim_tag(matches!(announcement(family), Announcement::Claim), sealing.tag.is_some())
-            && let Some(tag) = &sealing.tag
-        {
+        self.tag_upload(key, family, sealing).await?;
+        let keys = sealing.keys.as_ref();
+        Ok(Sealer { name, keys })
+    }
+
+    async fn tag_upload(&self, key: &ObjectKey, family: KeyFamily, sealing: &Sealing) -> Result<()> {
+        if let Some(tag) = step::claim_tag(matches!(announcement(family), Announcement::Claim), sealing.tag.as_ref()) {
             if !tag.covers(self) {
                 return Err(Error::UntaggedUpload { key: key.to_string() });
             }
             tag.tag(key, sealing.keys.ring()?).await?;
         }
-        let keys = sealing.keys.as_ref();
-        Ok(Sealer { name, keys })
+        Ok(())
     }
 
     /// A collision returns the layout used for this exact sealing attempt.
@@ -917,17 +929,21 @@ impl UnitStore {
 
     async fn read_view_prepared(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<Bytes> {
         if use_tiered_view(self.keeps_scan_ranges(view.base()), fresh) {
-            match self.compose_view(view, range.clone(), false).await {
-                Ok((bytes, None)) => return Ok(bytes),
-                // Only patches opened, and the header that placed them is the copy's.
-                Ok((bytes, Some(placed_by))) => if self.header_of_source(UnitSource::View(view)).await? == placed_by { return Ok(bytes) },
-                Err(error) if stands(from_copy(&error)) => return Err(error),
-                Err(_untrusted) => {}
-            }
+            if let Some(bytes) = self.try_view_copy(view, range.clone()).await? { return Ok(bytes); }
             self.forget(view.base()).await?;
             for patch in view.pages().values() { self.forget(&patch.patch).await?; }
         }
         Ok(self.compose_view(view, range, true).await?.0)
+    }
+
+    async fn try_view_copy(&self, view: &PageView, range: Option<Range<u64>>) -> Result<Option<Bytes>> {
+        let copy = self.compose_view(view, range, false).await;
+        let Some((bytes, placed_by)) = unless(copy, |error| !stands(from_copy(error)))? else { return Ok(None) };
+        let verified = match placed_by {
+            None => None,
+            Some(header) => Some(self.header_of_source(UnitSource::View(view)).await? == header),
+        };
+        Ok(step::view_copy(verified, bytes))
     }
 
     /// `range` of `view`, and the header of its base where no page of the base opened under it.
@@ -951,12 +967,7 @@ impl UnitStore {
             let pages = page_range(&base.header, view.base(), page)?;
             match view.pages().get(&page) {
                 None => {
-                    let mut end = unit_store_w35_step::part_end(range.end, pages.end);
-                    let mut next = page + 1;
-                    while end < range.end && !view.pages().contains_key(&next) {
-                        end = range.end.min(page_range(&base.header, view.base(), next)?.end);
-                        next += 1;
-                    }
+                    let end = Self::base_span_end(base, view, page, pages.end, range.end)?;
                     append_opened(&mut bytes, &base.read(at..end).await?, most);
                     base_opened = true;
                     at = end;
@@ -965,16 +976,27 @@ impl UnitStore {
                     let end = unit_store_w35_step::part_end(range.end, pages.end);
                     let patched = self.prepared_patch(&mut patches, &patch.patch, fresh).await?;
                     let replaced = page_range(&patched.header, &patch.patch, patch.page)?;
-                    if replaced.end - replaced.start != pages.end - pages.start {
-                        return Err(Error::CorruptUnit { key: patch.patch.to_string(), reason: format!("patch page {} differs in length from page {page} of {}", patch.page, view.base()) });
-                    }
-                    let from = replaced.start + (at - pages.start);
+                    let from = step::patch_offset(pages.start, pages.end, replaced.start, replaced.end, at)
+                        .ok_or_else(|| Error::CorruptUnit {
+                            key: patch.patch.to_string(),
+                            reason: format!("patch page {} differs in length from page {page} of {}", patch.page, view.base()),
+                        })?;
                     append_opened(&mut bytes, &patched.read(from..from + (end - at)).await?, most);
                     at = end;
                 }
             }
         }
         Ok((bytes, base_opened))
+    }
+
+    fn base_span_end(base: &UnitReader<'_>, view: &PageView, page: u32, page_end: u64, limit: u64) -> Result<u64> {
+        let mut end = unit_store_w35_step::part_end(limit, page_end);
+        let mut next = page + 1;
+        while step::coalesce_base(end, limit, view.pages().contains_key(&next)) {
+            end = unit_store_w35_step::part_end(limit, page_range(&base.header, view.base(), next)?.end);
+            next += 1;
+        }
+        Ok(end)
     }
 
     /// The reader of the patch unit `key`, which a view prepares once however many of its pages it takes.
@@ -1054,24 +1076,27 @@ impl UnitStore {
 
     /// A refusal that stands stops the read. Only an untrusted copy is a cache miss.
     async fn open_local_copy(&self, key: &ObjectKey, sealed: &[u8], expected: &[u8; 32]) -> Result<Option<Leased>> {
-        match self.opened(key, sealed, expected).await {
-            Ok(Opened::Verified(plaintext)) => Ok(Some(plaintext)),
-            Err(error) if stands(from_copy(&error)) => Err(error),
-            Ok(Opened::Mismatched) | Err(_) => Ok(None),
+        let opened = self.opened(key, sealed, expected).await;
+        match unless(opened, |error| !stands(from_copy(error)))? {
+            Some(Opened::Verified(plaintext)) => Ok(Some(plaintext)),
+            Some(Opened::Mismatched) | None => Ok(None),
         }
+    }
+
+    async fn open_nvme_copy(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Option<Leased>> {
+        let Some(cache) = &self.nvme else { return Ok(None) };
+        let Some(sealed) = cache.get(key, None).await else { return Ok(None) };
+        let opened = self.open_local_copy(key, &sealed, expected).await?;
+        if opened.is_none() { cache.forget(key); }
+        Ok(opened)
     }
 
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
-        if let Some(cache) = &self.nvme && let Some(sealed) = cache.get(key, None).await {
-            if let Some(plaintext) = self.open_local_copy(key, &sealed, expected).await? {
-                return Ok(plaintext);
-            }
-            cache.forget(key);
-        }
+        if let Some(plaintext) = self.open_nvme_copy(key, expected).await? { return Ok(plaintext); }
         let tiers = self.tiers(key);
-        if let Some(tiers) = tiers && let Some(sealed) = tiers.local(key).await {
+        if let Some((tiers, sealed)) = Self::local_candidate(tiers, key).await {
             if let Some(plaintext) = self.open_local_copy(key, &sealed, expected).await? {
                 self.keep_sealed(key, &sealed);
                 return Ok(plaintext);
@@ -1079,6 +1104,11 @@ impl UnitStore {
             tiers.forget(key).await;
         }
         self.open_expecting_beyond(tiers, key, expected).await
+    }
+
+    async fn local_candidate<'a>(tiers: Option<&'a Arc<ReadTiers>>, key: &ObjectKey) -> Option<(&'a ReadTiers, Bytes)> {
+        let tiers = tiers?.as_ref();
+        Some((tiers, tiers.local(key).await?))
     }
 
     /// The tiers past this node: the zone peer where there is one, then the provider.
@@ -1094,16 +1124,29 @@ impl UnitStore {
     /// The tiered read [`ObjectRead::Sealed`] describes.
     async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
         let matches = |sealed: &Bytes| digest_is(&expected.sha256, &sha256(sealed));
-        if let Some(cache) = &self.nvme && let Some(sealed) = cache.get(key, None).await {
-            if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-            cache.forget(key);
+        if let Some(sealed) = self.nvme_matching(key, matches).await {
+            return self.open_leased(key, &sealed).await;
         }
         let Some(tiers) = self.tiers(key) else { return self.open_sealed_provider(None, key, matches).await };
-        if let Some(sealed) = tiers.local(key).await {
-            if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-            tiers.forget(key).await;
+        if let Some(sealed) = Self::local_matching(tiers, key, matches).await {
+            return self.open_leased(key, &sealed).await;
         }
         self.open_sealed_beyond(tiers, key, expected, matches).await
+    }
+
+    async fn nvme_matching(&self, key: &ObjectKey, matches: impl Fn(&Bytes) -> bool) -> Option<Bytes> {
+        let cache = self.nvme.as_ref()?;
+        let sealed = cache.get(key, None).await?;
+        if matches(&sealed) { return Some(sealed); }
+        cache.forget(key);
+        None
+    }
+
+    async fn local_matching(tiers: &ReadTiers, key: &ObjectKey, matches: impl Fn(&Bytes) -> bool) -> Option<Bytes> {
+        let sealed = tiers.local(key).await?;
+        if matches(&sealed) { return Some(sealed); }
+        tiers.forget(key).await;
+        None
     }
 
     /// [`Self::open_expecting_sealed`] past the copy of this node: a fetch of the stated length into its cache, or the copy
@@ -1114,18 +1157,21 @@ impl UnitStore {
     ) -> Result<Leased> {
         if expected.length.is_some() {
             self.prefetch_sealed(key, expected).await?;
-            if let Some(sealed) = tiers.local(key).await {
-                if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-                tiers.forget(key).await;
-            }
-        } else if let Some(sealed) = tiers.peer(key).await {
-            if matches(&sealed) {
-                tiers.keep(key, &sealed);
+            if let Some(sealed) = Self::local_matching(tiers, key, matches).await {
                 return self.open_leased(key, &sealed).await;
             }
-            tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
+        } else if let Some(sealed) = Self::peer_matching(tiers, key, matches).await {
+            tiers.keep(key, &sealed);
+            return self.open_leased(key, &sealed).await;
         }
         self.open_sealed_provider(Some(tiers), key, matches).await
+    }
+
+    async fn peer_matching(tiers: &ReadTiers, key: &ObjectKey, matches: impl Fn(&Bytes) -> bool) -> Option<Bytes> {
+        let sealed = tiers.peer(key).await?;
+        if matches(&sealed) { return Some(sealed); }
+        tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
+        None
     }
 
     /// [`Self::open_expecting_sealed`] from the provider, whose bytes `tiers` keep once they match.
@@ -1280,7 +1326,7 @@ impl UnitStore {
         }
         if let Some(view) = PageView::parse(key)? {
             let bytes = self.read_view(&view).await?;
-            return if sha256(&bytes) == *expected { Ok(bytes) } else { Err(digest_mismatch(key)) };
+            return step::checked_digest(sha256(&bytes) == *expected, bytes).ok_or_else(|| digest_mismatch(key));
         }
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Plaintext(expected))) {
             return Ok(plaintext);
@@ -1403,11 +1449,15 @@ impl UnitStore {
                 ObjectRead::Whole => self.read_whole(key).await,
                 ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
                 ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
-                ObjectRead::Fresh => self.read_fresh(key).await,
-                ObjectRead::FreshExact(length) => self.read_fresh_exact(key, length).await,
+                ObjectRead::Fresh | ObjectRead::FreshExact(_) => self.read_uncached(key, read).await,
                 ObjectRead::Range(range) => self.read_range(key, range).await,
             }
         })
+    }
+
+    async fn read_uncached(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        if let ObjectRead::FreshExact(length) = read { return self.read_fresh_exact(key, length).await; }
+        self.read_fresh(key).await
     }
 
     /// [`ObjectRead::FreshExact`]: the provider cannot check the size in the same response, so it is read first.
@@ -1554,9 +1604,8 @@ impl UnitStore {
         rtdb_unit_contract::collection_kind::require_removable(family, key)?;
         let ctx = ReadContext::foreground();
         if let Some((_, tag)) = self.inner.registers.get_tagged(key, &ctx).await? {
-            if !self.inner.registers.delete_tagged(key, &tag).await?.is_absent() {
-                return Err(Error::RegisterChanged { key: key.to_string() });
-            }
+            let deleted = self.inner.registers.delete_tagged(key, &tag).await?;
+            step::checked_delete(deleted.is_absent()).ok_or_else(|| Error::RegisterChanged { key: key.to_string() })?;
         }
         Ok(())
     }
@@ -1588,22 +1637,10 @@ impl UnitStore {
         }
     }
 
-    /// A retry from a file compares opened chunks and computes the stored receipt with bounded working buffers.
-    async fn existing_stream(&self, sealer: Sealer<'_>, layout: PageLayout, expected: [u8; 32]) -> Result<StoredUnit> {
-        let key = sealer.name.key();
+    async fn stream_digests(&self, source: ByteSource<'_>, key: &ObjectKey, header: &UnitHeader, bytes: Bytes)
+        -> Result<([u8; 32], [u8; 32])>
+    {
         const TRANSFER_TARGET: u64 = 1 << 20;
-        let ctx = self.read_ctx.current();
-        let source = ByteSource::Direct(&self.inner, &self.read_ctx);
-        let (header, bytes) = Self::read_header(source, key).await?;
-        self.check_lineage(key, header.seal)?;
-        if !header.matches_layout(&layout) {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        drop(layout);
-        let length = header.plaintext_length();
-        if self.inner.head_fresh(key, &ctx).await?.size != header.sealed_length() {
-            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
-        }
         let mut sealed_digest = Sha256::new_with_prefix(bytes);
         let mut plaintext_digest = Sha256::new();
         let mut start = 0;
@@ -1618,13 +1655,31 @@ impl UnitStore {
             start = end;
         }
         let observed: [u8; 32] = plaintext_digest.finalize().into();
+        Ok((sealed_digest.finalize().into(), observed))
+    }
+
+    /// A retry from a file compares opened chunks and computes the stored receipt with bounded working buffers.
+    async fn existing_stream(&self, sealer: Sealer<'_>, layout: PageLayout, expected: [u8; 32]) -> Result<StoredUnit> {
+        let key = sealer.name.key();
+        let ctx = self.read_ctx.current();
+        let source = ByteSource::Direct(&self.inner, &self.read_ctx);
+        let (header, bytes) = Self::read_header(source, key).await?;
+        self.check_lineage(key, header.seal)?;
+        let header = step::checked_layout(header.matches_layout(&layout), header)
+            .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
+        drop(layout);
+        let length = header.plaintext_length();
+        if !unit_length_matches_header(self.inner.head_fresh(key, &ctx).await?.size, header.sealed_length()) {
+            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
+        }
+        let (sealed_digest, observed) = self.stream_digests(source, key, &header, bytes).await?;
         if observed != expected {
             return Err(Error::ConflictingObject(key.to_string()));
         }
         let seal = sealer.keys.adopt(key, header.seal).await?;
         self.require_open_name(key).await?;
         Ok(StoredUnit {
-            sha256: sealed_digest.finalize().into(), length,
+            sha256: sealed_digest, length,
             sealed: Some(SealedPages { seal, pages: header.page_count() }),
         })
     }
@@ -1643,13 +1698,18 @@ impl UnitStore {
     /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
     pub async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
         if PageView::parse(key)?.is_some() { return Ok(()) }
-        let (Some(tiers), Some(_)) = (self.tiers(key), expected.length) else { return Ok(()) };
-        if tiers.holds(key) { return Ok(()) }
-        // A unit's stored length follows from its fixed header; the fill checks the whole copy against `expected`.
-        let Some(fixed) = tiers.peer_prefix(key, FIXED_BYTES as u64).await else { return Ok(()) };
-        let Ok(stored) = unit::stored_length(key, &fixed) else { return Ok(()) };
-        tiers.fill_from_peer(key, stored, &expected.sha256).await;
+        let Some(tiers) = self.tiers(key) else { return Ok(()) };
+        if step::prefetch_needed(expected.length.is_some(), tiers.holds(key)) {
+            Self::prefetch_peer(tiers, key, expected).await;
+        }
         Ok(())
+    }
+
+    async fn prefetch_peer(tiers: &ReadTiers, key: &ObjectKey, expected: &ExpectedObject) {
+        // A unit's stored length follows from its fixed header; the fill checks the whole copy against `expected`.
+        let Some(fixed) = tiers.peer_prefix(key, FIXED_BYTES as u64).await else { return };
+        let Ok(stored) = unit::stored_length(key, &fixed) else { return };
+        tiers.fill_from_peer(key, stored, &expected.sha256).await;
     }
 
     /// Drops this node's sealed copy of a unit from its read tiers, leaving the provider's object untouched.
@@ -1714,11 +1774,11 @@ impl UnitStore {
     ) -> Result<(RetainedBytes, Option<RangeLease>)> {
         if let Some(window) = window {
             reservation.check_range(&range)?;
-            match window.open(&store, &key, range.clone()).await {
-                Ok((bytes, lease)) => return Ok((reservation.finish(bytes)?, Some(lease))),
-                Err(error) if stands(from_copy(&error)) => return Err(error),
-                Err(_) => store.forget(&key).await?,
+            let opened = window.open(&store, &key, range.clone()).await;
+            if let Some((bytes, lease)) = unless(opened, |error| !stands(from_copy(error)))? {
+                return Ok((reservation.finish(bytes)?, Some(lease)));
             }
+            store.forget(&key).await?;
         }
         store.get_reserved_scan_range_with_length(&key, length, range, reservation).await
     }
@@ -1801,12 +1861,8 @@ fn open_remaining_chunk(
     let end = usize::try_from(physical.end).map_err(|_| corrupt_length(key))?;
     let bytes = sealed.get(start..end).ok_or_else(|| corrupt_length(key))?;
     let opened = header.open_chunks(unit::Opening::Cached(keyring, lease), key, chunks, bytes);
-    let (ok, punctured) = match &opened {
-        Ok(_) => (true, false),
-        Err(Error::KeyPunctured { .. }) => (false, true),
-        Err(_) => (false, false),
-    };
-    if chunk_open_continues(ok, punctured) { Ok(()) } else { opened.map(drop) }
+    let punctured = matches!(&opened, Err(Error::KeyPunctured { .. }));
+    if chunk_open_continues(opened.is_ok(), punctured) { Ok(()) } else { opened.map(drop) }
 }
 
 fn put_space_of(space: FamilySpace) -> PutSpace {
@@ -1821,7 +1877,7 @@ fn contiguous_scan_span(ranges: &[ScanRange], length: u64) -> Option<Range<u64>>
     let [first, .., last] = ranges else { return None };
     let valid = ranges.iter().all(|e| scan_range_valid(e.range.start, e.range.end, length));
     let contiguous = ranges.iter().zip(ranges.iter().skip(1)).all(|(a, b)| scan_ranges_contiguous(a.range.end, b.range.start));
-    (valid && contiguous).then_some(first.range.start..last.range.end)
+    step::scan_span(valid, contiguous, first.range.start..last.range.end)
 }
 
 fn verify_provider_read(key: &ObjectKey, read: ObjectRead<'_>, bytes: Bytes) -> Result<Bytes> {
@@ -1829,9 +1885,14 @@ fn verify_provider_read(key: &ObjectKey, read: ObjectRead<'_>, bytes: Bytes) -> 
         ObjectRead::Expecting(expected) => (ReadVerifyKind::Digest, sha256(&bytes) == *expected, 0),
         ObjectRead::Sealed(expected) => (ReadVerifyKind::Digest, sha256(&bytes) == expected.sha256, 0),
         ObjectRead::FreshExact(length) => (ReadVerifyKind::ExactLength, true, length),
-        _ => (ReadVerifyKind::None, true, 0),
+        ObjectRead::Fresh | ObjectRead::Whole | ObjectRead::Range(_) => (ReadVerifyKind::None, true, 0),
     };
-    match verify_read_outcome(kind, digest_ok, bytes.len(), expected_len) {
+    let outcome = verify_read_outcome(kind, digest_ok, bytes.len(), expected_len);
+    provider_bytes(key, bytes, expected_len, outcome)
+}
+
+fn provider_bytes(key: &ObjectKey, bytes: Bytes, expected_len: usize, outcome: ReadVerifyOutcome) -> Result<Bytes> {
+    match outcome {
         ReadVerifyOutcome::Ok => Ok(bytes),
         ReadVerifyOutcome::DigestMismatch => Err(digest_mismatch(key)),
         ReadVerifyOutcome::LengthMismatch => Err(Error::CorruptUnit {
@@ -1877,7 +1938,7 @@ impl ByteSource<'_> {
         match self {
             Self::Direct(store, ctx) => store.read_object(key, ObjectRead::Whole, &ctx.current()).await,
             Self::Cached(store) => {
-                if let Some(cache) = &store.nvme && let Some(hit) = cache.get(key, None).await { return Ok(hit); }
+                if let Some(hit) = store.nvme_whole(key).await { return Ok(hit); }
                 let ctx = store.read_ctx.current();
                 let bytes = match store.tiers(key) {
                     Some(tiers) => tiers.read_whole(key, &ctx).await?,
@@ -1924,10 +1985,10 @@ impl ProviderBackend {
                 let meta = self.immutable.head(key, ctx).await?;
                 Ok(StoredObject { key: meta.key, size: meta.size })
             }
-            FamilySpace::Register => match self.registers.get_tagged(key, ctx).await? {
-                Some((bytes, _)) => Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 }),
-                None => Err(Error::MissingObject(key.to_string())),
-            },
+            FamilySpace::Register => {
+                let (bytes, _) = self.registers.get_tagged(key, ctx).await?.ok_or_else(|| Error::MissingObject(key.to_string()))?;
+                Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 })
+            }
             FamilySpace::Lease => {
                 let meta = self.leases.head(key, ctx).await?;
                 Ok(StoredObject { key: meta.key, size: meta.size })
@@ -1993,11 +2054,16 @@ impl ProviderBackend {
             _ => return Ok(Vec::new()),
         };
         let mut listed: Vec<_> = entries.into_iter().map(|meta| StoredObject { key: meta.key, size: meta.size }).collect();
+        self.append_manifest(directory, ctx, &mut listed).await?;
+        Ok(listed)
+    }
+
+    async fn append_manifest(&self, directory: Option<&ObjectKey>, ctx: &ReadContext, listed: &mut Vec<StoredObject>) -> Result<()> {
         let manifest = directory.map(KeyFamily::archive_manifest_in).transpose()?.flatten();
         if list_appends_manifest(directory.is_some(), manifest.is_some()) && let Some(manifest) = manifest {
             listed.extend(found(self.head(&manifest, ctx).await)?);
         }
-        Ok(listed)
+        Ok(())
     }
 
     pub(crate) async fn list_page(
@@ -2007,17 +2073,22 @@ impl ProviderBackend {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<rtdb_blob::ListPage> {
-        let page = match KeyFamily::directory_space(directory) {
-            Some(FamilySpace::Unit) => self.units.list_page(Some(directory), after, limit, ctx).await?,
-            Some(FamilySpace::Immutable) => self.immutable.list_page(Some(directory), after, limit, ctx).await?,
-            Some(FamilySpace::Register) => self.registers.list_page(Some(directory), after, limit, ctx).await?,
-            Some(FamilySpace::Lease) => self.leases.list_page(Some(directory), after, limit, ctx).await?,
-            None => return Ok(rtdb_blob::ListPage { entries: Vec::new(), next: None }),
-        };
-        if page.entries.len() > limit || page.next.as_ref().is_some_and(|next| Some(next) == after) {
+        let Some(space) = KeyFamily::directory_space(directory) else { return Ok(rtdb_blob::ListPage { entries: Vec::new(), next: None }) };
+        let page = self.directory_page(space, directory, after, limit, ctx).await?;
+        if !step::listing_valid(page.entries.len(), limit, page.next.as_ref().map(|next| Some(next) == after)) {
             return Err(Error::InvalidInventory { key: directory.to_string() });
         }
         Ok(page)
+    }
+
+    async fn directory_page(&self, space: FamilySpace, directory: &ObjectKey, after: Option<&rtdb_blob::ListContinuation>,
+        limit: usize, ctx: &ReadContext) -> Result<rtdb_blob::ListPage> {
+        match space {
+            FamilySpace::Unit => self.units.list_page(Some(directory), after, limit, ctx).await,
+            FamilySpace::Immutable => self.immutable.list_page(Some(directory), after, limit, ctx).await,
+            FamilySpace::Register => self.registers.list_page(Some(directory), after, limit, ctx).await,
+            FamilySpace::Lease => self.leases.list_page(Some(directory), after, limit, ctx).await,
+        }
     }
 }
 
