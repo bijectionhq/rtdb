@@ -176,3 +176,24 @@ pub fn clock_before_commit(effective: i64) -> Option<i64> {
         None
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rows != 0),
+))]
+pub(super) fn member_changed(rows: i128) -> bool {
+    rows != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rows != 0 || contributors_changed),
+))]
+pub(super) fn total_changed(rows: i128, contributors_changed: bool) -> bool {
+    rows != 0 || contributors_changed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (places == 0),
+))]
+pub(super) fn watch_whole_section(places: usize) -> bool {
+    places == 0
+}

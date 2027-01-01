@@ -113884,7 +113884,10 @@
         "rtdb_index_witness::witness::witness_step::witness_payload_fits": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::witness_token_len_valid": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::written::meets": "rust/crates/index-witness/src/written.rs",
-        "rtdb_index_witness::written::totalled": "rust/crates/index-witness/src/written.rs"
+        "rtdb_index_witness::written::totalled": "rust/crates/index-witness/src/written.rs",
+        "rtdb_index_witness::witness::witness_step::member_changed": "rust/crates/index-witness/src/witness/witness_step.rs",
+        "rtdb_index_witness::witness::witness_step::total_changed": "rust/crates/index-witness/src/witness/witness_step.rs",
+        "rtdb_index_witness::witness::witness_step::watch_whole_section": "rust/crates/index-witness/src/witness/witness_step.rs"
       },
       "controls": {
         "witness_merge_loses_tail": {
@@ -114286,6 +114289,27 @@
           "find": "None => false,",
           "replace": "None => true,",
           "defect": "Say that a row left the band when its place is unknown."
+        },
+        "member_changed_mutant": {
+          "function": "rtdb_index_witness::witness::witness_step::member_changed",
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "fn member_changed(rows: i128) -> bool {\n    rows != 0\n}",
+          "replace": "fn member_changed(rows: i128) -> bool {\n    rows > 0\n}",
+          "defect": "Miss a net removal."
+        },
+        "total_changed_mutant": {
+          "function": "rtdb_index_witness::witness::witness_step::total_changed",
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "fn total_changed(rows: i128, contributors_changed: bool) -> bool {\n    rows != 0 || contributors_changed\n}",
+          "replace": "fn total_changed(rows: i128, contributors_changed: bool) -> bool {\n    rows != 0\n}",
+          "defect": "Miss changed contributors at constant count."
+        },
+        "watch_whole_section_mutant": {
+          "function": "rtdb_index_witness::witness::witness_step::watch_whole_section",
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "fn watch_whole_section(places: usize) -> bool {\n    places == 0\n}",
+          "replace": "fn watch_whole_section(places: usize) -> bool {\n    places == 1\n}",
+          "defect": "Omit the section watch on an empty partition."
         }
       }
     },

@@ -21104,6 +21104,8 @@ rust/crates/identity/src/urn.rs	certificate_role	shell	Maps the results of readi
 rust/crates/identity/src/urn.rs	decode	shell	Passes parsed SANs to peer_names, constructs the pool address from the returned cluster and group, then reads the role and placement.
 rust/crates/identity/src/urn.rs	encode	shell	Writes the names of the subject in order, with the access, placement and role URI where it has one.
 rust/crates/identity/src/urn.rs	finish_decoded_subject	shell	Parses the domain when certified_placement selects Domain and constructs the subject of the checked role.
+rust/crates/index-witness/src/footprint.rs	containing_place	shell	Decodes a place prefix and delegates enclosure admission to holding_place.
+rust/crates/index-witness/src/footprint.rs	matcher	shell	Clones the footprint and initial text statistics into the matcher.
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
 rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
 rust/crates/index-witness/src/footprint.rs	cover_places	shell	containing_place gives the cover of each range; tells whether one changed
@@ -21121,6 +21123,16 @@ rust/crates/index-witness/src/spans.rs	met_by	shell	Dispatches the write interse
 rust/crates/index-witness/src/spans.rs	paired	shell	Clones the ranges in reverse order for the cover pairing pass.
 rust/crates/index-witness/src/spans.rs	sharing	shell	Adapts the two cover search indices to a bounded range iterator.
 rust/crates/index-witness/src/spans.rs	totalled	shell	Passes nonempty inputs to the checked write tally and keeps the total otherwise.
+rust/crates/index-witness/src/witness.rs	collect_destinations	shell	Copies projected places according to the section representation.
+rust/crates/index-witness/src/witness.rs	contains_membership	shell	Compares the membership projection with the existing set.
+rust/crates/index-witness/src/witness.rs	decode_frame	shell	Dispatches length-checked token prefixes to the appropriate codec.
+rust/crates/index-witness/src/witness.rs	effect_of	shell	Maps the accumulated change bit to a matcher effect.
+rust/crates/index-witness/src/witness.rs	enqueue_stay	shell	Enqueues the start and inverse end selected by stay.
+rust/crates/index-witness/src/witness.rs	in_partition	shell	Looks up an ordered place in the partition set.
+rust/crates/index-witness/src/witness.rs	member_width	shell	Projects temporal overlap for a membership entry.
+rust/crates/index-witness/src/witness.rs	range_places	shell	Reads place components from ordered lower bounds.
+rust/crates/index-witness/src/witness.rs	visit_projection_ranges	shell	Visits the ranges carried by one projection.
+rust/crates/index-witness/src/witness.rs	visit_watch_partitions	shell	Emits watch postings with whole-section fallback for an empty set.
 rust/crates/index-witness/src/witness.rs	admit_kept	shell	Applies kept_boundary_action by returning the admitted rows or queuing the supplied count at its entry time.
 rust/crates/index-witness/src/witness.rs	advance	shell	Drains boundaries selected by clock_boundary_due in timestamp order and stops at the first matcher recheck.
 rust/crates/index-witness/src/witness.rs	changed	shell	Groups admitted membership entries by destination and rechecks on nonzero signed coverage in the valid window.

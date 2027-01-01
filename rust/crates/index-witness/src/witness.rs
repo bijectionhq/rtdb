@@ -116,6 +116,10 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
         if !witness_step::witness_token_len_valid(authenticated.len(), DerivedReadToken::MAX_BYTES) {
             return Err(DerivedReadToken::invalid());
         }
+        Self::decode_frame(authenticated)
+    }
+
+    fn decode_frame(authenticated: &[u8]) -> Result<Self> {
         if let Some(body) = authenticated.strip_prefix(Self::COMPACT_MEMBERSHIP_ENCODING) {
             return Self::decode_as(body, compact_witness_encoding(), true);
         }
@@ -220,18 +224,22 @@ impl MembershipRange {
         ordered_member(key, self.member_column, &self.family)
     }
 
+    fn member_width(&self, entry: &SignedEntry) -> i128 {
+        match self.valid {
+            Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),
+            None => 1,
+        }
+    }
+
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
         let mut delta = BTreeMap::<_, i128>::new();
         for entry in entries {
             if let Some(member) = self.member(&entry.key) {
-                let width = match self.valid {
-                    Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),
-                    None => 1,
-                };
+                let width = self.member_width(entry);
                 *delta.entry(member).or_default() += width * entry.signed_summary().rows;
             }
         }
-        if delta.values().any(|rows| *rows != 0) { Effect::Recheck } else { Effect::Stable }
+        if delta.values().copied().any(witness_step::member_changed) { Effect::Recheck } else { Effect::Stable }
     }
 }
 
@@ -279,15 +287,19 @@ impl SummaryMatch for TotalWitness {
             delta = delta.add(&entry.signed_summary());
             after_contributors = after_contributors.combine(ContributorDigest::signed(entry));
         }
-        let mut changed = delta.rows + kept_rows != 0 || after_contributors != *contributors;
+        let mut changed = witness_step::total_changed(delta.rows + kept_rows, after_contributors != *contributors);
         for (sum, delta) in sums.iter_mut().zip(delta.sums) {
             let before = Coefficient::from_le_bytes(*sum);
             let after = coefficient::add(before, delta);
             changed |= rtdb_index::total::observed_sum(before, *overflow) != rtdb_index::total::observed_sum(after, *overflow);
             *sum = after.to_le_bytes();
         }
-        if changed { Effect::Recheck } else { Effect::Stable }
+        effect_of(changed)
     }
+}
+
+fn effect_of(changed: bool) -> Effect {
+    if changed { Effect::Recheck } else { Effect::Stable }
 }
 
 fn refused() -> Anomaly { DerivedReadToken::invalid() }
@@ -330,16 +342,22 @@ impl<A: Clone> DerivedFootprint<A> {
         self.memberships().next()?;
         let mut places = BTreeSet::new();
         for projection in &self.projections {
-            match projection.sections.as_ref() {
-                Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => places.extend(
-                    projection.keys.ranges().filter_map(|(lo, _)| split_ordered_component(lo).map(|(place, _)| place)),
-                ),
-                Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
-                Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
-                Sections::Membership(_) => {}
-            }
+            Self::collect_destinations(projection, &mut places);
         }
         Some(places)
+    }
+
+    fn collect_destinations(projection: &ProjectionFootprint<A>, places: &mut BTreeSet<Vec<u8>>) {
+        match projection.sections.as_ref() {
+            Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => places.extend(Self::range_places(&projection.keys)),
+            Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
+            Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
+            Sections::Membership(_) => {}
+        }
+    }
+
+    fn range_places(keys: &Footprint) -> impl Iterator<Item = Vec<u8>> + '_ {
+        keys.ranges().filter_map(|(lo, _)| split_ordered_component(lo).map(|(place, _)| place))
     }
 
     pub fn merge_neighbours(&mut self) -> bool {
@@ -445,8 +463,9 @@ impl<A: Clone> DerivedFootprint<A> {
         mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Vec<KeptCount> where A: SummaryMatch {
         let Some((section, summary, keys)) = self.summary_projection() else { return Vec::new(); };
+        let moving_time = self.total_time.map(|time| time.frame.moving_valid_time);
         if !summary.receives_kept_counts() { return Vec::new(); }
-        let moving = self.total_time.is_some_and(|time| time.frame.moving_valid_time);
+        let moving = moving_time == Some(true);
         let mut observed = BTreeSet::new();
         writes.get(section).into_iter().flatten()
             .filter(|entry| witness_step::kept_retraction(entry.sign == Sign::Minus, entry.time, valid.to, moving))
@@ -480,16 +499,18 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     pub fn combine(mut self, other: Self) -> Self {
-        debug_assert!(self.total_time.is_none() && other.total_time.is_none());
+        debug_assert!(self.total_time.is_none());
+        debug_assert!(other.total_time.is_none());
         for projection in other.projections {
-            if let Sections::Membership(membership) = projection.sections.as_ref()
-                && self.memberships().any(|existing| existing == membership)
-            {
-                continue;
-            }
+            if self.contains_membership(&projection) { continue; }
             self.add(projection);
         }
         self
+    }
+
+    fn contains_membership(&self, projection: &ProjectionFootprint<A>) -> bool {
+        let Sections::Membership(member) = projection.sections.as_ref() else { return false };
+        self.memberships().any(|existing| existing == member)
     }
 
     /// Coarse live postings before the signed matcher. A partition can contribute
@@ -510,16 +531,21 @@ impl<A: Clone> DerivedFootprint<A> {
     ) {
         match projection.sections.as_ref() {
             Sections::Membership(member) => visit(&member.section, Some(&member.place)),
-            Sections::Partitioned(partitions) => {
-                for (section, places) in partitions {
-                    if places.is_empty() { visit(section, None); }
-                    for place in places { visit(section, Some(place)); }
-                }
-            }
+            Sections::Partitioned(partitions) => Self::visit_watch_partitions(partitions, visit),
             Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
                 Self::visit_ranged_watch_places(section, &projection.keys, visit);
             }
             Sections::Rows { .. } => {}
+        }
+    }
+
+    fn visit_watch_partitions(
+        partitions: &BTreeMap<SectionKey, BTreeSet<Vec<u8>>>,
+        visit: &mut impl FnMut(&SectionKey, Option<&[u8]>),
+    ) {
+        for (section, places) in partitions {
+            if witness_step::watch_whole_section(places.len()) { visit(section, None); }
+            for place in places { visit(section, Some(place)); }
         }
     }
 
@@ -558,14 +584,18 @@ impl<A: Clone> DerivedFootprint<A> {
     /// The selection ranges to index per projection and generation, including text statistics.
     pub fn visit_ranges(&self, mut visit: impl FnMut(&SectionKey, &KeyRange)) {
         for projection in &self.projections {
-            match projection.sections.as_ref() {
-                Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
-                    for range in projection.keys.ranges() { visit(section, range); }
-                }
-                Sections::Membership(membership) => visit(&membership.section, &membership.range),
-                Sections::Rows { .. } => {},
-                Sections::Partitioned(partitions) => Self::visit_partitioned_ranges(partitions, &projection.keys, &mut visit),
+            Self::visit_projection_ranges(projection, &mut visit);
+        }
+    }
+
+    fn visit_projection_ranges(projection: &ProjectionFootprint<A>, visit: &mut impl FnMut(&SectionKey, &KeyRange)) {
+        match projection.sections.as_ref() {
+            Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
+                for range in projection.keys.ranges() { visit(section, range); }
             }
+            Sections::Membership(membership) => visit(&membership.section, &membership.range),
+            Sections::Rows { .. } => {},
+            Sections::Partitioned(partitions) => Self::visit_partitioned_ranges(partitions, &projection.keys, visit),
         }
     }
 
@@ -662,6 +692,11 @@ impl SummaryClock {
     fn schedule(&mut self, entry: &SignedEntry, time: Timestamp) -> bool {
         if !self.keys.contains_candidate(&entry.key) { return false; }
         let Some(stay) = stay(self.valid, self.start.0, entry.temporal_bounds(), entry.time, time.0) else { return false; };
+        self.enqueue_stay(entry, stay);
+        stay.from.is_none()
+    }
+
+    fn enqueue_stay(&mut self, entry: &SignedEntry, stay: summary_stay::Stay) {
         if let Some(at) = stay.from {
             self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::Row(entry.clone()));
         }
@@ -670,7 +705,6 @@ impl SummaryClock {
             inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };
             self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::Row(inverse));
         }
-        stay.from.is_none()
     }
 
     /// The rows of `count` that count already. The others follow at the clock that admits them, and none of them leaves.
@@ -771,6 +805,10 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         matcher.commit(entries, kept_rows)
     }
 
+    fn in_partition(entry: &SignedEntry, places: &BTreeSet<Vec<u8>>) -> bool {
+        split_ordered_component(&entry.key).is_some_and(|(place, _)| places.contains(&place))
+    }
+
     fn commit_partitioned_writes(
         matcher: &mut MatchRule<A>,
         writes: &IndexDelta,
@@ -779,7 +817,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
     ) -> Effect {
         let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
             .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {
-                split_ordered_component(&entry.key).is_some_and(|(place, _)| places.contains(&place))
+                Self::in_partition(entry, places)
             }).map(move |entry| (key, entry)))
             .filter_map(|(key, entry)| admitted(key, entry).then_some(entry));
         matcher.commit(entries, 0)
@@ -807,7 +845,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         kept: Option<(&SectionKey, i128)>,
         mut admitted: impl FnMut(&SectionKey, &SignedEntry) -> bool,
     ) -> Effect {
-        let mut effect = Effect::Stable;
+        let mut recheck = false;
         for MatchedProjection { sections, rule: matcher, .. } in &mut self.projections {
             let result = match sections.as_ref() {
                 Sections::Membership(membership) => {
@@ -816,9 +854,9 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                 }
                 other => Self::commit_non_membership(other, matcher, writes, kept, &mut admitted),
             };
-            if result == Effect::Recheck { effect = result; }
+            recheck |= result == Effect::Recheck;
         }
-        effect
+        effect_of(recheck)
     }
 }
 
