@@ -459,13 +459,66 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
     }
 }
 
-/// `submit`, cloned only where a guard holds a literal union to resolve.
+fn resolved_guard(guard: &rtdb_submit::submit::Guard) -> Option<rtdb_submit::submit::Guard> {
+    use rtdb_submit::submit::Guard;
+    match guard {
+        Guard::Unchanged { predicate, since } => Some(Guard::Unchanged { predicate: predicate.literal_union()?, since: *since }),
+        Guard::Absent { predicate } => Some(Guard::Absent { predicate: predicate.literal_union()? }),
+        Guard::Witnessed { .. } | Guard::Query(_) | Guard::Global { .. } => None,
+    }
+}
+
+/// Keep the first resolved predicate and construct the submitted guards in their final form.
+/// The judge takes a complete Submit, so only a changed guard makes the operation list owned.
 fn with_resolved_unions(submit: &rtdb_submit::submit::Submit) -> std::borrow::Cow<'_, rtdb_submit::submit::Submit> {
-    let mut predicates = submit.guards.iter().filter_map(|guard| guard.predicate());
-    if !predicates.any(|predicate| predicate.literal_union().is_some()) { return std::borrow::Cow::Borrowed(submit); }
-    let mut owned = submit.clone();
-    owned.resolve_literal_unions();
-    std::borrow::Cow::Owned(owned)
+    use std::borrow::Cow;
+    let first = submit.guards.iter().enumerate().find_map(|(i, guard)| Some((i, resolved_guard(guard)?)));
+    let Some((index, first)) = first else { return Cow::Borrowed(submit); };
+    let mut guards = Vec::with_capacity(submit.guards.len());
+    guards.extend_from_slice(&submit.guards[..index]);
+    guards.push(first);
+    guards.extend(submit.guards[index + 1..].iter().map(|guard| resolved_guard(guard).unwrap_or_else(|| guard.clone())));
+    Cow::Owned(rtdb_submit::submit::Submit {
+        database_id: submit.database_id, retry_key: submit.retry_key.clone(), guards,
+        ops: submit.ops.clone(), within: submit.within, blinding: submit.blinding,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn borrowed_submissions_keep_the_original_unless_a_guard_changes_and_preserve_guard_order() {
+    use std::borrow::Cow;
+    use rtdb_read::filter::{Column, Filter, KeyInputs, KeySource, Predicate, ValidSelect};
+    use rtdb_submit::submit::{Guard, HistoryWindow, Mutation, Submit};
+    let predicate = Predicate {
+        table: rtdb_schema::model::TableName::new("app", "records").unwrap(),
+        partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::At(7),
+        filter: Some(Filter::KeyIn {
+            union: KeyInputs::new([vec![7], vec![1], vec![7]].map(KeySource::Literal)).unwrap(),
+            residual: Some(Box::new(Filter::IsNull(Column::Expires))),
+        }),
+    };
+    let mut restricted = predicate.clone();
+    restricted.partition_in.insert(vec![8]);
+    let mut submit = Submit {
+        database_id: [3; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
+        guards: vec![Guard::Absent { predicate: restricted }, Guard::Witnessed { sealed: vec![5; 256] }],
+        ops: vec![Mutation::Delete {
+            table: predicate.table.clone(),
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: BTreeSet::new(),
+        }],
+        within: Some(HistoryWindow::NotBefore(Timestamp(42))), blinding: None,
+    };
+    assert!(matches!(with_resolved_unions(&submit), Cow::Borrowed(held) if std::ptr::eq(held, &submit)));
+    submit.guards.insert(1, Guard::Unchanged { predicate: predicate.clone(), since: 9 });
+    submit.guards.push(Guard::Absent { predicate });
+    let mut expected = submit.clone();
+    expected.resolve_literal_unions();
+    let Cow::Owned(actual) = with_resolved_unions(&submit) else { panic!("expected resolved guards") };
+    assert_eq!(actual, expected);
+    assert!(submit.guards[1].predicate().unwrap().has_membership());
+    assert_eq!(actual.guards[1].predicate().unwrap().partition_in, BTreeSet::from([vec![1], vec![7]]));
+    assert!(matches!(with_resolved_unions(&actual), Cow::Borrowed(held) if std::ptr::eq(held, &actual)));
 }
 
 impl<'a, Work, Replay> GuardedWrite<Work, Replay, std::borrow::Cow<'a, rtdb_submit::submit::Submit>> {
