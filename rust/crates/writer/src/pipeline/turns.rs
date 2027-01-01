@@ -3,9 +3,11 @@
 //! The ordering authority ends a turn only on the confirmed lower bound.
 //! The caller's deadline can only shorten the attempt lease.
 
-use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
+use rtdb_fold_persisted::{head::HeadState, history::{DbHead, RestoreCoverage}};
+use rtdb_format_keys::log_record::reservation::{ReservationEvent, ReservationRecord};
+use rtdb_history::lineage::RestoreMark;
 use rtdb_tx::reservation::book::Check;
-use rtdb_tx_contract::reservation::ticket::{AfterConflict, Grant, Refusal, Succession};
+use rtdb_tx_contract::reservation::ticket::{AfterConflict, ConflictId, Grant, Refusal, Succession};
 use rtdb_tx_contract::reservation::Turn;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
@@ -66,10 +68,7 @@ impl super::WriterCore {
     pub(super) async fn redeem_local_conflict(
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
     ) -> Result<Grant> {
-        use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
-        use rtdb_tx_contract::reservation::Footprint;
-        use rtdb_fold_persisted::history::RedemptionState;
-        use rtdb_value::error::Anomaly;
+        use rtdb_format_keys::log_record::ContinuingRecord as Record;
 
         self.refresh().await?;
         self.write_view().require_adapter_epoch(epoch)?;
@@ -80,43 +79,18 @@ impl super::WriterCore {
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
         Self::require_conflict_origin(&head, &conflict, deciding)?;
-        let reservations = head.meta.reservation_register();
-        match reservations.redemption_state(deciding, conflict.principal()) {
-            RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),
-            RedemptionState::Refused => return Err(Anomaly::from_code(rtdb_tx::errors::RESERVATION_REDEEMED, "The deciding conflict was redeemed already for another caller")),
-            RedemptionState::Fresh => {}
-        }
+        if let Some(grant) = replayed_grant(&head, &conflict, deciding)? { return Ok(grant); }
 
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled))?;
         let started = self.refresh_turn_time().await?;
         let now = self.reservation_now();
-        let turns = reservations.lapsed_turns(now, incarnation).collect();
+        let turns = head.meta.reservation_register().lapsed_turns(now, head.incarnation()).collect();
         let unrecorded = self.record_conflict_lapses(turns).await?;
         let head = self.applied_head()?;
         let mut records: Vec<_> = unrecorded.into_iter().map(lapsed).collect();
         // A record that the fold refuses stops every replay, so a book too full for a root refuses the grant here.
         let judged = Self::fold_conflict_lapses(&head.meta, &records)?;
-        // From here on no clock ends a turn: every one without a recorded end is charged.
-        let reservations = judged.reservation_register();
-        let mut book = rtdb_tx::reservation::reopen_local_book(reservations, now, incarnation)?;
-        book.resume_above(head.ordering_position());
-        // An erase ordered after the decision can cover a key this footprint names, and an acknowledged erase waits only for
-        // the turns from before it. So this turn holds whole tables and names no key (spec/erasure.allium
-        // `PurgeWaitsForTurns`). Its holder loses nothing; the other writers of those tables wait until it ends or lapses.
-        let conflict = if head.reflects_erase_above(deciding.predecessor) { rtdb_tx::reservation::widen(conflict) } else { conflict };
-        let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx_contract::reservation::reservation_refused)?)
-            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
-        let principal = conflict.principal();
-        let grant = book.reserve(basis.database_id(), incarnation, conflict, started.max(now), deadline, limits)
-            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
-
-        let redeemed = ReservationRecord {
-            sequence: grant.ticket.sequence(),
-            event: ReservationEvent::Redeemed {
-                principal, lapse: grant.lapse.0, footprint, predecessor: deciding.predecessor,
-                attempt: deciding.attempt, lease_micros: grant.lease_micros,
-            },
-        };
+        let (grant, redeemed) = Redemption { deciding, basis, incarnation, started, now, deadline, limits }.reserve(&head, &judged, conflict)?;
         judged.fold_reservation(&redeemed)?;
         records.push(Record::Reservation(redeemed));
         let writer = self.authority()?;
@@ -153,16 +127,11 @@ impl super::WriterCore {
     fn require_conflict_history(
         head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_tx_contract::reservation::ticket::ConflictId,
     ) -> Result<()> {
-        let basis = head.cut().basis;
         let incarnation = head.incarnation();
         // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
         // receipt is replayed; one of no incarnation this head knows is refused as before.
         if !turns_step::current_conflict(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) {
-            return Err(match head.meta.restore_coverage(head.ordering_position()) {
-                RestoreCoverage::Last(mark) if ended_by_restore(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) =>
-                    rtdb_tx_contract::reservation::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
-                _ => rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket),
-            });
+            return Err(past_incarnation(head, conflict, deciding));
         }
         if below_floor(deciding.predecessor, head.meta.floor_version().0) {
             return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket));
@@ -271,22 +240,7 @@ impl super::WriterCore {
             TicketCheck::Judge(ticket) => ticket,
         };
         let head = self.applied_head()?;
-        let basis = head.cut().basis;
-        let history = if ticket.database() == basis.database_id() {
-            TicketHistory::Local(match head.meta.restore_coverage(head.ordering_position()) {
-                RestoreCoverage::Last(mark) => Some((mark.at, mark)),
-                RestoreCoverage::None => None,
-            })
-        } else {
-            TicketHistory::Foreign(succession(&head.meta, ticket.database()))
-        };
-        match ticket_status(history, ticket.sequence()) {
-            TicketStatus::Unfenced => Ok(()),
-            TicketStatus::Succeeded(succession) => Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),
-            TicketStatus::Restored(mark) => Err(rtdb_tx_contract::reservation::reservation_restored(
-                basis.database_id(), mark.at, mark.position, Some(mark.cap.0),
-            )),
-        }
+        unfenced(ticket_status(ticket_history(&head, ticket.database()), ticket.sequence()), head.cut().basis.database_id())
     }
 
     /// Arm new turns from the ceiling. Only a confirmed floor may end existing turns.
@@ -305,6 +259,82 @@ impl super::WriterCore {
 
     pub(super) fn reservation_now(&self) -> Timestamp {
         Timestamp(self.reservation_floor.load(std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+/// What a fresh redemption is granted under. The deciding conflict, the cut that it is redeemed at, the clock and the policy.
+struct Redemption {
+    deciding: ConflictId,
+    basis: rtdb_storage_encoding::coord::Cut,
+    incarnation: u64,
+    started: Timestamp,
+    now: Timestamp,
+    deadline: Timestamp,
+    limits: rtdb_tx_contract::reservation::Limits,
+}
+
+impl Redemption {
+    /// Reserves the turn of `conflict` above `head`, and gives the record that redeems it. `judged` holds every recorded lapse.
+    fn reserve(&self, head: &HeadState, judged: &DbHead, conflict: AfterConflict) -> Result<(Grant, ReservationRecord)> {
+        let Self { deciding, basis, incarnation, started, now, deadline, limits } = *self;
+        // From here on no clock ends a turn: every one without a recorded end is charged.
+        let mut book = rtdb_tx::reservation::reopen_local_book(judged.reservation_register(), now, incarnation)?;
+        book.resume_above(head.ordering_position());
+        // An erase ordered after the decision can cover a key this footprint names, and an acknowledged erase waits only for
+        // the turns from before it. So this turn holds whole tables and names no key (spec/erasure.allium
+        // `PurgeWaitsForTurns`). Its holder loses nothing; the other writers of those tables wait until it ends or lapses.
+        let conflict = if head.reflects_erase_above(deciding.predecessor) { rtdb_tx::reservation::widen(conflict) } else { conflict };
+        let footprint = rtdb_tx_contract::reservation::Footprint::encode_all(conflict.footprint().map_err(rtdb_tx_contract::reservation::reservation_refused)?)
+            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
+        let principal = conflict.principal();
+        let grant = book.reserve(basis.database_id(), incarnation, conflict, started.max(now), deadline, limits)
+            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
+        let event = ReservationEvent::Redeemed {
+            principal, lapse: grant.lapse.0, footprint, predecessor: deciding.predecessor,
+            attempt: deciding.attempt, lease_micros: grant.lease_micros,
+        };
+        let sequence = grant.ticket.sequence();
+        Ok((grant, ReservationRecord { sequence, event }))
+    }
+}
+
+/// The grant that the deciding conflict was redeemed for already. Refuses one that was redeemed for another caller.
+fn replayed_grant(head: &HeadState, conflict: &AfterConflict, deciding: ConflictId) -> Result<Option<Grant>> {
+    use rtdb_fold_persisted::history::RedemptionState;
+
+    match head.meta.reservation_register().redemption_state(deciding, conflict.principal()) {
+        RedemptionState::Replay(receipt) => Ok(Some(receipt.grant(head.cut().basis.database_id()))),
+        RedemptionState::Refused => Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_tx::errors::RESERVATION_REDEEMED, "The deciding conflict was redeemed already for another caller")),
+        RedemptionState::Fresh => Ok(None),
+    }
+}
+
+/// The refusal of a conflict that another incarnation decided. It names the restore that ended that incarnation, where one did.
+fn past_incarnation(head: &HeadState, conflict: &AfterConflict, deciding: ConflictId) -> rtdb_value::error::Anomaly {
+    match head.meta.restore_coverage(head.ordering_position()) {
+        RestoreCoverage::Last(mark) if ended_by_restore(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), head.incarnation()) =>
+            rtdb_tx_contract::reservation::reservation_restored(head.cut().basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
+        _ => rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket),
+    }
+}
+
+/// What the history of this database says of a ticket that `database` issued.
+fn ticket_history(head: &HeadState, database: [u8; 16]) -> TicketHistory<Succession, RestoreMark> {
+    if database != head.cut().basis.database_id() { return TicketHistory::Foreign(succession(&head.meta, database)); }
+    TicketHistory::Local(match head.meta.restore_coverage(head.ordering_position()) {
+        RestoreCoverage::Last(mark) => Some((mark.at, mark)),
+        RestoreCoverage::None => None,
+    })
+}
+
+/// Refuses a ticket that a restore or a succession fenced.
+fn unfenced(status: TicketStatus<Succession, RestoreMark>, database: [u8; 16]) -> Result<()> {
+    match status {
+        TicketStatus::Unfenced => Ok(()),
+        TicketStatus::Succeeded(succession) => Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),
+        TicketStatus::Restored(mark) =>
+            Err(rtdb_tx_contract::reservation::reservation_restored(database, mark.at, mark.position, Some(mark.cap.0))),
     }
 }
 

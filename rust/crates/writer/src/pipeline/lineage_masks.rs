@@ -83,6 +83,18 @@ impl WriterCore {
         Ok(applied)
     }
 
+    /// The earliest deadline among `earliest` and those of the erases of `database` through `through` that `head` does not reflect.
+    async fn earliest_erase(
+        &self, head: &HeadState, database: [u8; 16], through: u64, mut earliest: Option<Timestamp>,
+    ) -> Result<Option<Timestamp>> {
+        let issuer = uuid::Uuid::from_bytes(database);
+        for position in self.erasure_reader.inherited_positions(issuer, head.reflected_erase_prefix(database), through)? {
+            let entry = rtdb_erase_ledger::erase_ledger::entry(self.store.as_ref(), &self.options.domain, issuer, position).await?;
+            earliest = Some(Timestamp(step::first_deadline(earliest.map(|first| first.0), entry.erase_by.0)));
+        }
+        Ok(earliest)
+    }
+
     /// Erases models that this database trained before it knew of `erases` and that can hold a row they take, and answers
     /// whether there was one. Each of its records keeps the earliest deadline of the erases that wait for it.
     async fn erase_models_under(&mut self, erases: &[([u8; 16], u64)]) -> Result<bool> {
@@ -94,11 +106,7 @@ impl WriterCore {
         if ids.is_empty() { return Ok(false); }
         let mut erase_by = None;
         for &(database, through) in erases {
-            let issuer = uuid::Uuid::from_bytes(database);
-            for position in self.erasure_reader.inherited_positions(issuer, head.reflected_erase_prefix(database), through)? {
-                let entry = rtdb_erase_ledger::erase_ledger::entry(self.store.as_ref(), &self.options.domain, issuer, position).await?;
-                erase_by = Some(Timestamp(step::first_deadline(erase_by.map(|first: Timestamp| first.0), entry.erase_by.0)));
-            }
+            erase_by = self.earliest_erase(&head, database, through, erase_by).await?;
         }
         let (epoch, planned) = (self.authority()?.epoch.0, self.erasure_reader.require_reading()?.mark().clone());
         let change = RouterCommit { basis: head.cut().basis, change: RouterChange::Taint { ids, erase_by } };
@@ -188,6 +196,13 @@ impl WriterCore {
             "Totals that keep erased rows leave out rows that an ancestor erased, and stay too low");
     }
 
+    /// The evidence of the rows that `erases` end, within the room that a divisible or an indivisible record has.
+    async fn evidence_under(&self, head: &HeadState, erases: &[([u8; 16], u64)], divisible: bool) -> Result<MaskedEvidence> {
+        let room = step::evidence_room(divisible, EVIDENCE_BYTES, ENTRY_EVIDENCE_BYTES);
+        let masks = head.open_lineage_masks(&self.erasure_reader, erases).await?;
+        head.capture_masked_rows(&self.buffers, &masks, &rtdb_tx::typed::cells::StoredGroups, room).await
+    }
+
     /// The erases that the next mask record names, with the evidence of the rows they end whose counts a total keeps. It is
     /// read before the mask applies. A prefix of `erases` is taken where all of them end more rows than one record carries.
     async fn masked_evidence(
@@ -195,9 +210,7 @@ impl WriterCore {
     ) -> Result<(Vec<([u8; 16], u64)>, MaskedEvidence)> {
         loop {
             let shorter = self.shorter_prefix(head, &erases)?;
-            let room = step::evidence_room(shorter.is_some(), EVIDENCE_BYTES, ENTRY_EVIDENCE_BYTES);
-            let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
-            let evidence = head.capture_masked_rows(&self.buffers, &masks, &rtdb_tx::typed::cells::StoredGroups, room).await?;
+            let evidence = self.evidence_under(head, &erases, shorter.is_some()).await?;
             match step::retry_prefix(shorter, evidence.unread) {
                 Some(prefix) => erases = prefix,
                 None => return Ok((erases, evidence)),

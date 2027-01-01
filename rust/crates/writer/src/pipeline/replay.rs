@@ -32,6 +32,16 @@ fn contradicts(error: &Anomaly) -> bool {
     )
 }
 
+/// Where the replay stopped, why, and the prefix that it still holds.
+fn stopped_by(error: ReplayError) -> (Stopped, Anomaly, Option<Box<Committed>>) {
+    match error {
+        ReplayError::Extension { kind, resume, at, .. } => (Stopped::Extension, refused_at(kind.anomaly(), at), Some(resume)),
+        ReplayError::Failed { error, resume } =>
+            (Stopped::Failed { prefix: resume.is_some(), contradicts: contradicts(&error) }, error, resume),
+        ReplayError::Regressed(error) => (Stopped::Regressed, error, None),
+    }
+}
+
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
     pub(super) fn answer(self, current: &ReceiptsNow) -> Result<T> {
@@ -162,30 +172,29 @@ impl WriterCore {
     /// keys of the database, and rows that a reader already opened would outlive them. The end keeps the position of the log,
     /// so only its state tells. A writer that has the log knows that it has not ended.
     pub(super) async fn refresh_for_delivery(&mut self) -> Result<()> {
-        if self.seat.phase.serves_now().is_some() {
-            match self.db_log.led_now().await {
-                Ok(_) => {
-                    // While the serving writer's hold stands (either under its local lease or
-                    // confirmed live in the head register), no successor can have written and
-                    // the log has not ended, so the applied prefix is already current.
-                    self.require_locally_clear()?;
-                    self.erasure_work().refresh_ledgers_now().await?;
-                    return Ok(());
-                }
-                Err(refused) if refused.code == rtdb_log::errors::no_writer().code => {
-                    // Writer was fenced or log ended; fall through to refresh/withdraw via fresh_end.
-                }
-                Err(refused) => return Err(refused),
-            }
+        if self.still_serves().await? {
+            // While the serving writer's hold stands (either under its local lease or confirmed live in the head register),
+            // no successor can have written and the log has not ended, so the applied prefix is already current.
+            self.require_locally_clear()?;
+            return self.erasure_work().refresh_ledgers_now().await;
         }
         let end = self.db_log.fresh_end().await?;
         if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
         if self.seat.phase.writer().is_none() {
             self.current_receipts().await?;
-            self.erasure_work().refresh_ledgers_now().await?;
-            return Ok(());
+            return self.erasure_work().refresh_ledgers_now().await;
         }
         self.refresh_log_at_marks(end, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
+    }
+
+    /// Whether this writer serves and still has the log. A writer that was fenced, or whose log ended, goes on to the fresh end.
+    async fn still_serves(&self) -> Result<bool> {
+        if self.seat.phase.serves_now().is_none() { return Ok(false); }
+        match self.db_log.led_now().await {
+            Ok(_) => Ok(true),
+            Err(refused) if refused.code == rtdb_log::errors::no_writer().code => Ok(false),
+            Err(refused) => Err(refused),
+        }
     }
 
     async fn refresh_log_at_marks(
@@ -208,15 +217,7 @@ impl WriterCore {
     async fn replay_with_known_tip(&mut self, known_end: Lsn) -> Result<Option<LogEnd>> {
         Box::pin(async move {
             self.require_locally_clear()?;
-            if self.seat.phase.serving().is_some()
-                && let Some(state) = self.seat.phase.prefix()
-            {
-                match state.verify_unchanged_head_at(self.db_log.log().as_ref(), self.db_log.codec(), known_end).await {
-                    Ok(Some(end)) => return Ok(Some(LogEnd::answered(self.db_log.database_id(), end))),
-                    Ok(None) => (),
-                    Err(error) => return Err(self.refused_tip(error)),
-                }
-            }
+            if let Some(end) = self.unchanged_end(Some(known_end)).await? { return Ok(Some(end)); }
             let (previous, occupant) = self.seat.phase.take_prefix();
             self.replay_from(None, previous, occupant).await
         }).await
@@ -230,20 +231,24 @@ impl WriterCore {
     async fn replay(&mut self, end: Option<Lsn>) -> Result<Option<LogEnd>> {
         Box::pin(async move {
         self.require_locally_clear()?;
-        if end.is_none()
-            && self.seat.phase.serving().is_some()
-            && let Some(state) = self.seat.phase.prefix()
-        {
-            match state.verify_unchanged_head(self.db_log.log().as_ref(), self.db_log.codec()).await {
-                Ok(Some(end)) => return Ok(Some(LogEnd::answered(self.db_log.database_id(), end))),
-                Ok(None) => (),
-                Err(error) => return Err(self.refused_tip(error)),
-            }
-        }
+        if end.is_none() && let Some(end) = self.unchanged_end(None).await? { return Ok(Some(end)); }
         // A cancelled replay drops the prefix and its writer together.
         let (previous, occupant) = self.seat.phase.take_prefix();
         self.replay_from(end, previous, occupant).await
         }).await
+    }
+
+    /// The end of the log, where it still is the applied head of a serving writer. `known_end` saves the question for the tip.
+    async fn unchanged_end(&mut self, known_end: Option<Lsn>) -> Result<Option<LogEnd>> {
+        if self.seat.phase.serving().is_none() { return Ok(None); }
+        let Some(state) = self.seat.phase.prefix() else { return Ok(None) };
+        let (log, codec) = (self.db_log.log().as_ref(), self.db_log.codec());
+        let verified = match known_end {
+            Some(end) => state.verify_unchanged_head_at(log, codec, end).await,
+            None => state.verify_unchanged_head(log, codec).await,
+        };
+        let end = verified.map_err(|error| self.refused_tip(error))?;
+        Ok(end.map(|end| LogEnd::answered(self.db_log.database_id(), end)))
     }
 
     /// The refusal of the held tip. A log that contradicts it withdraws the writer for good.
@@ -305,13 +310,7 @@ impl WriterCore {
     }
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
-        let (stopped, error, resume) = match error {
-            ReplayError::Extension { kind, resume, at, .. } => (Stopped::Extension, refused_at(kind.anomaly(), at), Some(resume)),
-            ReplayError::Failed { error, resume } => {
-                (Stopped::Failed { prefix: resume.is_some(), contradicts: contradicts(&error) }, error, resume)
-            }
-            ReplayError::Regressed(error) => (Stopped::Regressed, error, None),
-        };
+        let (stopped, error, resume) = stopped_by(error);
         // Without a prefix the writer is not put back.
         self.seat.phase.fail(|_| resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume)));
         match kept(stopped) {

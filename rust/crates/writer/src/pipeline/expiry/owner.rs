@@ -60,6 +60,10 @@ impl WriterCore {
         self.row_expiry.next
     }
 
+    fn row_expiry_has_come(&self, now: i64) -> bool {
+        self.row_expiry_due().is_some_and(|next| owner_step::has_come(next, now))
+    }
+
     pub(in crate::pipeline) fn row_expiry_delay(&self) -> Option<Duration> {
         if !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
             return None;
@@ -122,9 +126,8 @@ impl WriterCore {
     pub(in crate::pipeline) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
         self.require_admitted(RequestKind::Write)?;
         self.settled_prefix()?;
-        let Some(next) = self.row_expiry_due() else { return Ok(false); };
         let now = self.options.wall.now().as_micros();
-        if !owner_step::has_come(next, now) { return Ok(false); }
+        if !self.row_expiry_has_come(now) { return Ok(false); }
 
         let through = self.keeper_time().await?.lower().timestamp().0;
         let mut deadlines = self.expiry_page(through, self.row_expiry.stuck.as_ref()).await?;
@@ -134,47 +137,60 @@ impl WriterCore {
             return Ok(false);
         }
         let Some(wrote) = self.sweep_deadlines(&mut deadlines).await? else { return Ok(false); };
+        self.observe_next_expiry(through, now).await?;
+        Ok(wrote)
+    }
+
+    /// Reads the next due row behind a sweep through `through`, and waits where only the keepers' clock holds it back.
+    async fn observe_next_expiry(&mut self, through: i64, now: i64) -> Result<()> {
         let next = self.expiry_page(i64::MAX, None).await?.first().map(|entry| entry.at_micros);
         self.row_expiry.observed(next);
-        if owner_step::waits_for_keepers(next, through, now) {
-            self.defer_row_expiry();
-        }
-        Ok(wrote)
+        if owner_step::waits_for_keepers(next, through, now) { self.defer_row_expiry(); }
+        Ok(())
     }
 
     /// Whether the sweep of `deadlines` wrote a record, or none if it waits before it goes on.
     async fn sweep_deadlines(&mut self, deadlines: &mut Vec<ExpiryDeadline>) -> Result<Option<bool>> {
         if deadlines.is_empty() { return Ok(Some(false)); }
-        let basis = self.applied_head()?.cut().basis.position();
+        let basis = self.applied_head()?.cut().basis;
         let Some(receipt) = self.order_fitting_page(deadlines).await? else { return Ok(None); };
+        self.swept(basis, receipt)
+    }
+
+    /// Whether the sweep that was ordered at `basis` wrote. `None` where it came too early, and the sweep waits.
+    fn swept(&mut self, basis: rtdb_storage_encoding::coord::Cut, receipt: Receipt) -> Result<Option<bool>> {
         match receipt.adapter {
             Some(Evidence::Applied { .. }) => Ok(Some(true)),
-            Some(Evidence::Validated { .. }) => {
-                Ok(Some(false))
-            }
+            Some(Evidence::Validated { .. }) => Ok(Some(false)),
             Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => {
                 self.defer_row_expiry();
                 Ok(None)
             }
-            other => Err(sweep_error(format!("Expiry sweep at {basis} answered {other:?}"))),
+            other => Err(sweep_error(format!("Expiry sweep at {} answered {other:?}", basis.position()))),
         }
     }
 
     /// Orders the page, and a smaller one while it is refused for its size. None if one entry alone does not fit.
     /// The size of a page is known only once it is decided. What a smaller one leaves stays due.
-    async fn order_fitting_page(&mut self, deadlines: &mut Vec<ExpiryDeadline>) -> Result<Option<Receipt>> {
+    async fn order_fitting_page(&mut self, page: &mut Vec<ExpiryDeadline>) -> Result<Option<Receipt>> {
         loop {
-            let refused = match self.order_expiry_sweep(nominated(deadlines)?).await {
+            let refused = match self.order_expiry_sweep(nominated(page)?).await {
                 Ok(receipt) => return Ok(Some(receipt)),
                 Err(refused) => never_fits(refused)?,
             };
-            if let Some(kept) = fewer_rows(deadlines.len()) {
-                deadlines.truncate(kept);
-            } else if let Some(entry) = deadlines.pop() {
-                self.pass_stuck_expiry(entry, &refused);
-                return Ok(None);
-            }
+            if self.passes_stuck(page, &refused) { return Ok(None); }
         }
+    }
+
+    /// Shrinks a page that does not fit. A page of one row is given up, and the sweep goes on behind it.
+    fn passes_stuck(&mut self, page: &mut Vec<ExpiryDeadline>, refused: &Anomaly) -> bool {
+        if let Some(kept) = fewer_rows(page.len()) {
+            page.truncate(kept);
+            return false;
+        }
+        let Some(entry) = page.pop() else { return false };
+        self.pass_stuck_expiry(entry, refused);
+        true
     }
 
 }

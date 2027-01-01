@@ -162,13 +162,7 @@ impl WriteView<'_> {
         if !read_frontier::needs_scan(from.0, through.0) { return Ok(Some(SuspendedReading::Erasure)); }
         let stream = &self.database.require_prefix()?.stream;
         let (after, end) = (stream.version(from)?.0, stream.version(through)?.0);
-        let scan = match self.erasures_only_between(after, end).await {
-            Ok(Some(read)) => Scan::Through(read),
-            Err(error) if error.has_detail(public::NON_ERASE_RECORD) => {
-                Scan::Breach(error.context.get("position").and_then(|at| at.as_u64()))
-            }
-            Ok(None) | Err(_) => Scan::Unavailable,
-        };
+        let scan = self.erasures_only_between(after, end).await.map_or_else(failed_scan, read_scan);
         Ok(Some(read_frontier::assess_scan(scan, end, through.0)))
     }
 
@@ -198,42 +192,55 @@ impl WriteView<'_> {
         // Below the stream's first record, the read starts at its first log position.
         let from = Lsn(step::scan_predecessor(state.stream.lsn(Version(after)).map(|at| at.0))).next().ok_or_else(rtdb_log::errors::exhausted)?;
         if !step::retained(from.0, floor.0) { return Ok(None); }
-        match self.first_non_erase(state, from, head).await {
-            Ok(Scanned::Erasure) => Ok(Some(read)),
-            Ok(Scanned::Lacks) => Ok(None),
-            Ok(Scanned::Commits(lsn)) => {
-                self.database.options.incidents.record(rtdb_observe::Incident::new(
-                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
-                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,
-                    format!("The record at {} commits more than erasure under a suspension", lsn.0),
-                ).with_database(self.database.options.database.to_string()));
-                tracing::error!(metric = crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
-                    database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
-                Err(Anomaly::from_code(crate::errors::SUSPENSION_NON_ERASE_RECORD,
-                    format!("The record at {} commits more than erasure under a suspension", lsn.0))
-                    .with_context("position", lsn.0.into()))
-            }
-            Err(error) => Err(error),
+        self.scanned_through(self.first_non_erase(state, from, head).await?, read)
+    }
+
+    /// `read` where the scan found erasure alone, and `None` where the log lacks a record of it.
+    fn scanned_through(&self, scanned: Scanned<Lsn>, read: u64) -> Result<Option<u64>> {
+        match scanned {
+            Scanned::Erasure => Ok(Some(read)),
+            Scanned::Lacks => Ok(None),
+            Scanned::Commits(at) => Err(self.report_non_erase(at)),
         }
     }
 
+    /// Tells an operator that the record at `at` breaks the suspension, and gives the refusal that names it.
+    fn report_non_erase(&self, at: Lsn) -> Anomaly {
+        let database = self.database.options.database;
+        let breach = format!("The record at {} commits more than erasure under a suspension", at.0);
+        self.database.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD.name, breach.clone(),
+        ).with_database(database.to_string()));
+        tracing::error!(metric = crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
+            %database, position = at.0, "A record past a suspension's fence commits more than erasure");
+        Anomaly::from_code(crate::errors::SUSPENSION_NON_ERASE_RECORD, breach).with_context("position", at.0.into())
+    }
+
     async fn first_non_erase(&self, state: &rtdb_tx::replay::Committed, from: Lsn, head: Lsn) -> Result<Scanned<Lsn>> {
-        let log = &self.database.db_log;
-        let facts = log.codec().record_facts();
-        if let Some(entries) = state.retained_entries(from, head) {
-            for (offset, (record, sections)) in entries.enumerate() {
-                if commits_beyond_erasure(record, sections, facts)? { return Ok(Scanned::Commits(Lsn(from.0 + offset as u64))); }
-            }
-            return Ok(Scanned::Erasure);
+        let Some(entries) = state.retained_entries(from, head) else { return self.scan_log(from, head).await };
+        let facts = self.database.db_log.codec().record_facts();
+        for (offset, (record, sections)) in entries.enumerate() {
+            if commits_beyond_erasure(record, sections, facts)? { return Ok(Scanned::Commits(Lsn(from.0 + offset as u64))); }
         }
+        Ok(Scanned::Erasure)
+    }
+
+    /// Whether the record in `frame` commits more than erasure. A record whose key is gone cannot say what it committed.
+    async fn frame_commits(&self, at: Lsn, frame: &rtdb_log::Frame) -> Result<Option<bool>> {
+        let codec = self.database.db_log.codec();
+        let Some(entry) = rtdb_tx::log_entry::decode(codec, at, frame, OpeningPurpose::Read).await? else { return Ok(None) };
+        commits_beyond_erasure(&entry.entry.record, &entry.entry.sections, codec.record_facts()).map(Some)
+    }
+
+    /// The first record of the stored log between `from` and `head` that commits more than erasure.
+    async fn scan_log(&self, from: Lsn, head: Lsn) -> Result<Scanned<Lsn>> {
+        let log = &self.database.db_log;
         let mut frames = log.log().read(log.database_id(), from, head).map_err(StorageRefusal::anomaly)?;
         let mut next = from;
         while let Some(read) = frames.next().await {
             let (at, frame) = read.map_err(StorageRefusal::anomaly)?;
             if at != next { return Ok(Scanned::Lacks); }
-            // A record whose key is gone cannot say what it committed.
-            let Some(entry) = rtdb_tx::log_entry::decode(log.codec(), at, &frame, OpeningPurpose::Read).await? else { return Ok(Scanned::Lacks) };
-            if commits_beyond_erasure(&entry.entry.record, &entry.entry.sections, facts)? { return Ok(Scanned::Commits(at)); }
+            if let Some(found) = step::scanned_record(self.frame_commits(at, &frame).await?, at) { return Ok(found); }
             next = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
         }
         Ok(step::scan_end_step(next.0, head.0))
@@ -251,10 +258,22 @@ pub(super) fn require_append_admitted(
     if admission.allows_commit(false) { return Ok(()); }
     // The control plane admitted this restore over the suspension, and its record ends it.
     if sections.section(<rtdb_history::lineage::Restored as rtdb_storage_encoding::schema::Schema>::NAME).is_some() { return Ok(()); }
-    let erasure = !commits_beyond_erasure(record, sections, codec.record_facts())?
-        && (LAPSES_COUNT_AS_ERASURE_EVERYWHERE || !commits_beyond_erasure_to_an_older_server(record, sections)?);
-    if admission.allows_commit(erasure) { return Ok(()); }
+    if admission.allows_commit(commits_erasure_alone(codec, record, sections)?) { return Ok(()); }
     admission.require_unsuspended(place)
+}
+
+/// Whether every server that can seat this database counts the record as erasure.
+fn commits_erasure_alone(codec: &RecordCodec, record: &Record, sections: &rtdb_history::Entry) -> Result<bool> {
+    Ok(!commits_beyond_erasure(record, sections, codec.record_facts())?
+        && (LAPSES_COUNT_AS_ERASURE_EVERYWHERE || !commits_beyond_erasure_to_an_older_server(record, sections)?))
+}
+
+fn read_scan(read: Option<u64>) -> Scan { read.map_or(Scan::Unavailable, Scan::Through) }
+
+/// A failed scan says something only where it names a record that is no erasure.
+fn failed_scan(error: Anomaly) -> Scan {
+    if !error.has_detail(public::NON_ERASE_RECORD) { return Scan::Unavailable; }
+    Scan::Breach(error.context.get("position").and_then(|at| at.as_u64()))
 }
 
 impl WriteView<'_> {

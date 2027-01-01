@@ -96,6 +96,29 @@ fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<bo
     Ok(evidence_step::born_above_version(version.0, state.stream.version(BIRTH)?.0))
 }
 
+/// The cut that the birth in `packet` was imported at. `None` where there is no birth or no import.
+fn imported_from(packet: Option<&CommittedPacket>) -> Result<Option<Cut>> {
+    Ok(packet.map(forked).transpose()?.flatten()
+        .filter(|birth| birth.import_cut().is_some()).and_then(ForkedBirth::point).map(|point| point.cut.basis))
+}
+
+/// The holder that `named` says, as a database. `source` is the one behind the listed ancestors.
+fn named_holder(named: Named, listed: &[Ancestor], source: Option<DatabaseId>) -> Result<PositionHolder> {
+    Ok(match named {
+        Named::Own => PositionHolder::Own,
+        Named::Listed(at) => PositionHolder::Ancestor(Some(DatabaseId(listed.get(at).ok_or_else(invalid_evidence)?.database_id))),
+        Named::Source => PositionHolder::Ancestor(source),
+        Named::Unknown => PositionHolder::Ancestor(None),
+    })
+}
+
+fn births_refusal(refusal: births_run::Refusal<Anomaly>) -> Anomaly {
+    match refusal {
+        births_run::Refusal::Failed(error) => error,
+        births_run::Refusal::Foreign => invalid_evidence(),
+    }
+}
+
 /// The database that the birth record in `packet` was born of. `None` where the database began its own history.
 pub(super) fn forked(packet: &CommittedPacket) -> Result<Option<ForkedBirth>> {
     let frame = packet.frame(BIRTH).ok_or_else(invalid_evidence)?;
@@ -103,10 +126,15 @@ pub(super) fn forked(packet: &CommittedPacket) -> Result<Option<ForkedBirth>> {
     Ok(birth.forked())
 }
 
+/// The version through which `child` began with the history of the database that it was born of.
+fn inherited_through(birth: &CommittedPacket, child: DatabaseId) -> Result<Version> {
+    let born = forked(birth)?.filter(|fork| fork.child() == child).ok_or_else(invalid_evidence)?;
+    Ok(born.point().map_or(Version(0), |point| point.cut.basis.version()))
+}
+
 /// What `birth` says of a cut below the record: it states the cut, or a later one.
 fn opens_inherited_cut(birth: CommittedPacket, cut: Cut) -> Result<CutOpening> {
-    let born = forked(&birth)?.filter(|fork| fork.child() == cut.database).ok_or_else(invalid_evidence)?;
-    let inherited = born.point().map_or(Version(0), |point| point.cut.basis.version());
+    let inherited = inherited_through(&birth, cut.database)?;
     let birth = Box::new(birth);
     match own_birth::says(inherited.0, cut.version().0) {
         BirthWord::States => Ok(CutOpening::Birth(birth)),
@@ -172,12 +200,8 @@ impl WriteView<'_> {
             BirthAt::Own => (Some(self.succeeding_birth(position).await?), Behind::Nobody),
             BirthAt::Nowhere => (None, Behind::Nobody),
         };
-        let point = birth.as_ref().map(forked).transpose()?.flatten()
-            .filter(|birth| birth.import_cut().is_some()).and_then(ForkedBirth::point);
-        Ok(match point {
-            Some(point) => (Some(DatabaseId(point.cut.basis.database_id())), Behind::Source { through: point.cut.basis.position() }),
-            None => (None, behind),
-        })
+        Ok(imported_from(birth.as_ref())?.map_or((None, behind), |cut|
+            (Some(DatabaseId(cut.database_id())), Behind::Source { through: cut.position() })))
     }
 
     /// Whose line held `position`, which this database's history covers ([`Ancestor::holder`]). A chain of births names the
@@ -193,12 +217,7 @@ impl WriteView<'_> {
         } else {
             (None, Behind::Nobody)
         };
-        Ok(match holder_step::names(found, listed.len(), behind, position) {
-            Named::Own => PositionHolder::Own,
-            Named::Listed(at) => PositionHolder::Ancestor(Some(DatabaseId(listed.get(at).ok_or_else(invalid_evidence)?.database_id))),
-            Named::Source => PositionHolder::Ancestor(source),
-            Named::Unknown => PositionHolder::Ancestor(None),
-        })
+        named_holder(holder_step::names(found, listed.len(), behind, position), listed, source)
     }
 
     /// The packets of the births that lead from this database to `issuer`, one of its ancestors, the nearest first. They prove
@@ -212,11 +231,7 @@ impl WriteView<'_> {
             let told = port.tell_birth(ask).await.unwrap_or_else(births_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
-        let led = led.map_err(|refusal| match refusal {
-            births_run::Refusal::Failed(error) => error,
-            births_run::Refusal::Foreign => invalid_evidence(),
-        })?;
-        Ok(led.then_some(port.births))
+        Ok(led.map_err(births_refusal)?.then_some(port.births))
     }
 
     /// The packet of the birth of `ancestor`, from its archive.
@@ -387,14 +402,17 @@ struct BirthsPort<'r, 'a> {
 }
 
 impl BirthsPort<'_, '_> {
+    /// The packet of the birth record of `database`, which is this one or one of its ancestors.
+    async fn birth_of(&self, database: u128) -> Result<Option<CommittedPacket>> {
+        let own = self.view.database;
+        if birth_place::is_own_birth(database, own.options.database.as_u128()) {
+            return self.view.packets().birth(own.log().as_ref()).await;
+        }
+        self.view.ancestor_birth(Uuid::from_u128(database)).await
+    }
+
     async fn tell_birth(&mut self, ask: births_run::Ask) -> Result<births_run::Told<Anomaly>> {
-        let database = self.view.database;
-        let found = if birth_place::is_own_birth(ask.of, database.options.database.as_u128()) {
-            self.view.packets().birth(database.log().as_ref()).await?
-        } else {
-            self.view.ancestor_birth(Uuid::from_u128(ask.of)).await?
-        };
-        let Some(birth) = found else { return Ok(births_run::Told::Birth(None)) };
+        let Some(birth) = self.birth_of(ask.of).await? else { return Ok(births_run::Told::Birth(None)) };
         let Some(fork) = forked(&birth)? else { return Ok(births_run::Told::Birth(None)) };
         let Some(point) = fork.point() else { return Ok(births_run::Told::Birth(None)) };
         self.births.push(birth);

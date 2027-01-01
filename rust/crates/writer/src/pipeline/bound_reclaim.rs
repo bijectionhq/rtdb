@@ -48,6 +48,24 @@ struct Walk {
     from: Vec<u8>,
 }
 
+impl Walk {
+    /// Where the next page begins in a ledger whose rows of the generation begin at `first`.
+    fn start<'k>(&'k self, first: &'k [u8]) -> &'k [u8] { if self.from.is_empty() { first } else { &self.from } }
+
+    /// Goes on behind `last`, the last key of a full page, or else in the next ledger.
+    fn advance(&mut self, last: Option<&(Vec<u8>, bool)>) {
+        match last {
+            Some((last, _)) => self.from = after(last),
+            None => { self.table += 1; self.from.clear(); }
+        }
+    }
+}
+
+/// The rows of `table` whose keys are still live.
+fn live_rows(table: &TableName, keys: Vec<(Vec<u8>, bool)>) -> Vec<LedgerRow> {
+    keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| LedgerRow { table: table.clone(), key }).collect()
+}
+
 /// The tables a generation's rows lie in, each with the logical place of its rows. Every block lies at `Home`.
 fn ledgers() -> [(TableName, Vec<u8>); 4] {
     [
@@ -99,19 +117,22 @@ impl WriterCore {
             return Ok(false);
         };
         let (rows, complete) = self.read_bound_page(&mut walk).await?;
-        let page = if rows.is_empty() { Page::Empty } else {
-            let basis = self.applied_head()?.cut().basis.position();
-            match self.order_bound_reclaim(rows).await?.adapter {
-                Some(Evidence::Applied { .. }) => Page::Applied,
-                Some(Evidence::Validated { .. }) => Page::Validated,
-                other @ (None | Some(Evidence::Refused(_) | Evidence::Unrecorded(_))) => Page::Rejected((basis, other)),
-            }
-        };
-        let (next, appended) = walk_step::settle(page, complete, walk).map_err(|(basis, other)| {
-            Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))
-        })?;
+        let page = self.delete_bound_rows(rows).await?;
+        let (next, appended) = walk_step::settle(page, complete, walk)?;
         self.bound_reclaim.walk = next;
         Ok(appended)
+    }
+
+    /// Orders the deletion of `rows` and answers what became of the page.
+    async fn delete_bound_rows(&mut self, rows: Vec<LedgerRow>) -> Result<Page<Anomaly>> {
+        if rows.is_empty() { return Ok(Page::Empty); }
+        let basis = self.applied_head()?.cut().basis;
+        Ok(match self.order_bound_reclaim(rows).await?.adapter {
+            Some(Evidence::Applied { .. }) => Page::Applied,
+            Some(Evidence::Validated { .. }) => Page::Validated,
+            other @ (None | Some(Evidence::Refused(_) | Evidence::Unrecorded(_))) => Page::Rejected(Anomaly::from_code(
+                crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {} answered {other:?}", basis.position()))),
+        })
     }
 
     async fn read_bound_page(&self, walk: &mut Walk) -> Result<(Vec<LedgerRow>, bool)> {
@@ -120,13 +141,10 @@ impl WriterCore {
         let ledgers = ledgers();
         while let Some((table, place)) = ledgers.get(walk.table) && let Some(wanted) = walk_step::page_room(read, SWEEP_PAGE_SIZE) {
             let (lo, hi) = bound::generation_range(place, &walk.generation);
-            let keys = self.ledger_keys(table, if walk.from.is_empty() { &lo } else { &walk.from }, &hi, wanted).await?;
+            let keys = self.ledger_keys(table, walk.start(&lo), &hi, wanted).await?;
             read += keys.len();
-            match resume(keys.last(), keys.len(), wanted) {
-                Some((last, _)) => walk.from = after(last),
-                None => { walk.table += 1; walk.from.clear(); }
-            }
-            rows.extend(keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| LedgerRow { table: table.clone(), key }));
+            walk.advance(resume(keys.last(), keys.len(), wanted));
+            rows.extend(live_rows(table, keys));
         }
         let complete = walk_step::remove_end(walk.table, ledgers.len());
         if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
@@ -145,15 +163,20 @@ impl WriterCore {
             self.bound_reclaim.walk = Some(Walk { end: end.clone(), generation, table: 0, from: Vec::new() });
             return Ok(());
         }
-        let last = resume(keys.last(), keys.len(), SWEEP_PAGE_SIZE);
-        let first = reads_on(from.is_empty(), self.bound_reclaim.clean);
+        self.leave_ends_page(from.is_empty(), resume(keys.last(), keys.len(), SWEEP_PAGE_SIZE));
+        Ok(())
+    }
+
+    /// Moves the walk behind a page that names no ended generation. `start` says that the page began at the first key, `last` is
+    /// the last key of a full one.
+    fn leave_ends_page(&mut self, start: bool, last: Option<&(Vec<u8>, bool)>) {
+        let first = reads_on(start, self.bound_reclaim.clean);
         self.bound_reclaim.clean = first;
         match walked(last.is_some(), first) {
             Walked::On => self.bound_reclaim.ends = last.map_or_else(Vec::new, |(last, _)| after(last)),
             Walked::Again => self.bound_reclaim.ends.clear(),
             Walked::Over => self.bound_reclaim.armed = false,
         }
-        Ok(())
     }
 
     pub(super) async fn ledger_keys(&self, table: &TableName, from: &[u8], to: &[u8], wanted: usize) -> Result<Vec<(Vec<u8>, bool)>> {

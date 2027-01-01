@@ -115,6 +115,22 @@ pub(super) enum Scanned<P> {
     Lacks,
 }
 
+/// Whether the scan of the log ends at the record at `place`. `commits` says whether the record commits more than erasure, or
+/// nothing where its key is gone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> commits == Some(false),
+    out matches Some(Scanned::Commits(found)) ==> found == place && commits == Some(true),
+    out matches Some(Scanned::Lacks) ==> commits is None,
+    !(out matches Some(Scanned::Erasure)),
+))]
+pub(super) fn scanned_record<P>(commits: Option<bool>, place: P) -> Option<Scanned<P>> {
+    match commits {
+        None => Some(Scanned::Lacks),
+        Some(true) => Some(Scanned::Commits(place)),
+        Some(false) => None,
+    }
+}
+
 /// The stream must have supplied the inclusive last frame before it ran out.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Erasure <==> next > head,
@@ -127,6 +143,13 @@ pub(super) fn scan_end_step<P>(next: u64, head: u64) -> Scanned<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scan_goes_on_only_past_a_record_that_is_erasure() {
+        assert!(scanned_record(Some(false), 7).is_none());
+        assert!(matches!(scanned_record(Some(true), 7), Some(Scanned::Commits(7))));
+        assert!(matches!(scanned_record(None, 7), Some(Scanned::Lacks)));
+    }
 
     #[test]
     fn exhausting_the_stream_before_the_last_frame_leaves_a_gap() {

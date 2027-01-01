@@ -85,25 +85,30 @@ impl WriterCore {
     pub(in crate::pipeline) async fn seed_bound_page(&mut self) -> Result<bool> {
         self.require_admitted(RequestKind::Write)?;
         self.settled_prefix()?;
-        let Some(mut wanted) = step::first_request(self.bound_seed.armed, SEED_PAGE_SIZE) else { return Ok(false) };
+        let Some(wanted) = step::first_request(self.bound_seed.armed, SEED_PAGE_SIZE) else { return Ok(false) };
         self.bound_seed.retry_at = None;
         let Some((key, seed)) = self.next_seed().await? else { return Ok(false) };
+        if let Some(refused) = self.count_fitting_page(&key, &seed, wanted).await? {
+            self.pass_stuck_seed(key, &seed, &refused);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Counts the largest page that fits, of at most `wanted` rows. Answers the refusal of a row that alone does not fit.
+    async fn count_fitting_page(&mut self, key: &[u8], seed: &SeedRow, mut wanted: usize) -> Result<Option<Anomaly>> {
         // The size of a page is known only once it is decided. What a smaller one leaves is read by the next.
-        let refused = loop {
-            let refused = match self.count_seed_page(&seed, wanted).await {
+        loop {
+            let refused = match self.count_seed_page(seed, wanted).await {
                 Ok(whole) => {
-                    if whole { self.bound_seed.from = after(&key); }
-                    return Ok(true);
+                    if whole { self.bound_seed.from = after(key); }
+                    return Ok(None);
                 }
                 Err(refused) => never_fits(refused)?,
             };
-            match fewer_rows(wanted) {
-                Some(fewer) => wanted = fewer,
-                None => break refused,
-            }
-        };
-        self.pass_stuck_seed(key, &seed, &refused);
-        Ok(false)
+            let Some(fewer) = fewer_rows(wanted) else { return Ok(Some(refused)) };
+            wanted = fewer;
+        }
     }
 
     /// Goes on behind a seed whose next row alone fits no record or no memory. Its bound stays unready, and nothing is counted twice

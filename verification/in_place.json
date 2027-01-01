@@ -233025,7 +233025,9 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::of": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
         "rtdb_writer::home_log::home_log_step::admits_send": "rust/crates/writer/src/home_log_step.rs",
-        "rtdb_writer::home_log::home_log_step::owes_settlement": "rust/crates/writer/src/home_log_step.rs"
+        "rtdb_writer::home_log::home_log_step::owes_settlement": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::pipeline::kept_packets::kept_packets_step::waits_to_fill": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+        "rtdb_writer::pipeline::suspension::suspension_step::scanned_record": "rust/crates/writer/src/pipeline/suspension_step.rs"
       },
       "controls": {
         "show_unregistered_head": {
@@ -241314,6 +241316,20 @@
           "find": "    if closed { Err(StorageRefusal::Fenced) } else { Ok(unsettled) }",
           "replace": "    if closed && unsettled { Err(StorageRefusal::Fenced) } else { Ok(unsettled) }",
           "defect": "Report a closed seat as settled when it owes no verdict."
+        },
+        "writer_kept_packets_short_tail_archived": {
+          "function": "rtdb_writer::pipeline::kept_packets::kept_packets_step::waits_to_fill",
+          "file": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
+          "find": "    needs_full_pack(short, end, count) && !full(records, bytes)",
+          "replace": "    needs_full_pack(short, end, count) && full(records, bytes)",
+          "defect": "Archive a short last pack and hold back a full one."
+        },
+        "writer_suspension_scan_skips_a_lost_key": {
+          "function": "rtdb_writer::pipeline::suspension::suspension_step::scanned_record",
+          "file": "rust/crates/writer/src/pipeline/suspension_step.rs",
+          "find": "        None => Some(Scanned::Lacks),",
+          "replace": "        None => None,",
+          "defect": "Go on past a record whose key is gone."
         }
       },
       "left_out": {

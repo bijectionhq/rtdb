@@ -133,19 +133,10 @@ impl HomeArchive {
     async fn latest_home_certificate_frame(
         &self, home: &HeadState, through: Version, after: Version, idle_through: Option<Lsn>,
     ) -> Result<Option<certificate::SealedFrame>> {
-        let floor = self.collected_before().await?;
+        let sought = Sought { home, floor: self.collected_before().await?, after, through, idle_through };
         let mut next = self.log.tip(self.database()).await.map_err(StorageRefusal::anomaly)?;
         while let Some(packet) = self.newest_packet(next).await? {
-            for at in (packet.first().0..=packet.last().0.min(next.0)).rev().map(Lsn) {
-                let version = packet.frame(at).ok_or_else(super::invalid_evidence)?.cut.version();
-                // Most records are newer than the page or tell no time, so no signature is checked before the pick.
-                let Some((header, time)) = aligned_header(&packet, at)? else { continue };
-                match home_step::picks(candidate(home, at, &header, version, time, idle_through), floor.0, after.0, through.0) {
-                    Pick::Take => return Ok(aligned_frame(&packet, at)?.map(|(frame, _)| frame)),
-                    Pick::Older => {}
-                    Pick::Stop => return Ok(None),
-                }
-            }
+            if let Some((pick, at)) = sought.newest_in(&packet, next)? { return picked_frame(pick, &packet, at); }
             let Some(before) = packet.first().previous() else { break };
             next = before;
         }
@@ -161,6 +152,44 @@ impl HomeArchive {
             Some(below) => self.source.holding(log, below).await,
             None => Ok(None),
         }
+    }
+}
+
+/// The record that the search for a time wants: the newest one after `after` and at most at `through` that tells a time.
+struct Sought<'h> {
+    home: &'h HeadState,
+    /// The version below which the history was collected.
+    floor: Version,
+    after: Version,
+    through: Version,
+    idle_through: Option<Lsn>,
+}
+
+impl Sought<'_> {
+    /// The newest record of `packet` at or below `last` that ends the search, and what it says.
+    fn newest_in(&self, packet: &CommittedPacket, last: Lsn) -> Result<Option<(Pick, Lsn)>> {
+        for at in (packet.first().0..=packet.last().0.min(last.0)).rev().map(Lsn) {
+            let pick = self.pick(packet, at)?;
+            if !matches!(pick, Pick::Older) { return Ok(Some((pick, at))); }
+        }
+        Ok(None)
+    }
+
+    /// What the record at `at` says of the search. A birth record says nothing.
+    fn pick(&self, packet: &CommittedPacket, at: Lsn) -> Result<Pick> {
+        let version = packet.frame(at).ok_or_else(super::invalid_evidence)?.cut.version();
+        // Most records are newer than the page or tell no time, so no signature is checked before the pick.
+        let Some((header, time)) = aligned_header(packet, at)? else { return Ok(Pick::Older) };
+        let record = candidate(self.home, at, &header, version, time, self.idle_through);
+        Ok(home_step::picks(record, self.floor.0, self.after.0, self.through.0))
+    }
+}
+
+/// The checked certificate of the record that the search took.
+fn picked_frame(pick: Pick, packet: &CommittedPacket, at: Lsn) -> Result<Option<certificate::SealedFrame>> {
+    match pick {
+        Pick::Take => Ok(aligned_frame(packet, at)?.map(|(frame, _)| frame)),
+        Pick::Older | Pick::Stop => Ok(None),
     }
 }
 

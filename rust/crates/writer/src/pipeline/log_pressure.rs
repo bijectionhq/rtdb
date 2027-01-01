@@ -39,6 +39,14 @@ impl LogPressure {
         self.covered = Some((state.floor, end, below));
         below
     }
+
+    /// Forgets the noted pressure that `load` shows to be relieved.
+    fn clear_relieved(&mut self, load: &mut LogLoad) {
+        if self.noted.is_some_and(|noted| relieved(noted.retained, load.retained, load.facts())) {
+            self.noted = None;
+            load.noted = false;
+        }
+    }
 }
 
 /// The log when pressure was noted.
@@ -156,10 +164,7 @@ impl super::WriterCore {
             live: state.transactions.head().live().latest_completed_tx().is_some(),
             noted: pressure.noted.is_some(),
         };
-        if pressure.noted.is_some_and(|noted| relieved(noted.retained, retained, load.facts())) {
-            pressure.noted = None;
-            load.noted = false;
-        }
+        pressure.clear_relieved(&mut load);
         Some(load)
     }
 

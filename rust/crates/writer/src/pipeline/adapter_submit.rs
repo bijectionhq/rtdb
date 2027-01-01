@@ -185,14 +185,7 @@ impl WriteView<'_> {
     /// The position alone is already the definite answer, so a packet that cannot be read is left out and never fails it. A
     /// decision of an in-process caller states no commitment and has nothing to show.
     async fn erased_decision(&self, position: rtdb_storage_encoding::coord::Version) -> Option<CommittedPacket> {
-        let found = async {
-            let at = self.cut_lsn(position)?;
-            let Some(packet) = self.applied_packet(at).await? else { return Ok(None) };
-            let frame = packet.frame(at).ok_or_else(frame_unavailable)?;
-            let decided = StoredFrame::decode(&frame.body)?.opening.header.decision_digest().is_some();
-            Ok(decided.then_some(packet))
-        }.await;
-        found.unwrap_or_else(|error: Anomaly| {
+        self.decided_packet(position).await.unwrap_or_else(|error| {
             tracing::debug!(target: "rtdb::writer::commit", position = position.0, code = error.code.name, "An erased answer goes out without its frame");
             None
         })
@@ -229,18 +222,27 @@ impl WriteView<'_> {
         if !receipt.adapter.as_ref().is_none_or(|answer| answer.matches_recorded_head(head)) {
             return Err(super::missing_receipt().into());
         }
-        let packet = match self.timed_packet(receipt).await {
-            Ok(Some(packet)) => Some(packet),
-            missing => {
-                // Below the floor a missing packet is a collected one, whichever way the lookup noticed.
-                rtdb_fold_persisted::read::require_retained_cut(
-                    self.database.require_prefix()?.transactions.head(),
-                    rtdb_storage_encoding::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
-                )?;
-                missing?
-            }
-        };
-        checked_packet(packet, requirement, receipt.replayed)
+        checked_packet(self.retained_packet(receipt).await?, requirement, receipt.replayed)
+    }
+
+    /// The packet at the cut of `receipt`. Below the floor a missing packet is a collected one, whichever way the lookup noticed.
+    async fn retained_packet(&self, receipt: &Receipt) -> Result<Option<CommittedPacket>> {
+        let found = self.timed_packet(receipt).await;
+        if let Ok(Some(_)) = &found { return found; }
+        rtdb_fold_persisted::read::require_retained_cut(
+            self.database.require_prefix()?.transactions.head(),
+            rtdb_storage_encoding::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
+        )?;
+        found
+    }
+
+    /// The packet at `position`, where its frame records a decision.
+    async fn decided_packet(&self, position: rtdb_storage_encoding::coord::Version) -> Result<Option<CommittedPacket>> {
+        let at = self.cut_lsn(position)?;
+        let Some(packet) = self.applied_packet(at).await? else { return Ok(None) };
+        let frame = packet.frame(at).ok_or_else(frame_unavailable)?;
+        let decided = StoredFrame::decode(&frame.body)?.opening.header.decision_digest().is_some();
+        Ok(decided.then_some(packet))
     }
 
     /// The packet at the cut of `receipt`, whose frame has to state the time that the receipt states.

@@ -404,6 +404,34 @@ pub(in crate::pipeline) struct StoredBirthCensus {
     gone: u64,
 }
 
+fn census_overtaken(text: &'static str) -> Anomaly { Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, text) }
+
+impl WriterOptions {
+    /// The reader of the erase ledgers of the database and its ancestors.
+    fn ledger_reader(&self, store: &Arc<UnitStore>) -> rtdb_erase_ledger::erase_ledger::ErasureReader {
+        rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(store), self.domain.clone(), self.database, self.masking_marks.clone())
+            .charged_to(Arc::clone(&self.ledger_memory))
+    }
+
+    /// What a replay opens the stored roots and the records of the log with.
+    fn replay_catalogs(
+        &self, store: &Arc<UnitStore>, erasure_reader: &Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
+    ) -> rtdb_tx::replay::ReplayCatalogs {
+        rtdb_tx::replay::ReplayCatalogs {
+            reports: Arc::clone(&self.reports),
+            roots: Catalogs {
+                head_extension: self.head_extension,
+                monotonic: Arc::clone(&self.monotonic),
+                store: Arc::clone(store), cache: Arc::clone(&self.page_cache), memory: Arc::clone(&self.memory),
+                head_memory: Arc::clone(&self.ledger_memory),
+                erase_reader: Arc::clone(erasure_reader),
+                fold_meta_limits: self.fold_meta_limits, lineage_keys: self.lineage_keys.clone(),
+                successors: self.successors.followed_successors(Arc::clone(store), self.units.units().clone(), self.database),
+            },
+        }
+    }
+}
+
 impl WriterCore {
     pub fn options(&self) -> &WriterOptions { &self.options }
 
@@ -431,24 +459,8 @@ impl WriterCore {
         let tokens: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(
             Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone(),
         ));
-        let erasure_reader = Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(
-            Arc::clone(&store),
-            options.domain.clone(),
-            options.database,
-            options.masking_marks.clone(),
-        ).charged_to(Arc::clone(&options.ledger_memory)));
-        let catalogs = rtdb_tx::replay::ReplayCatalogs {
-            reports: Arc::clone(&options.reports),
-            roots: Catalogs {
-                head_extension: options.head_extension,
-                monotonic: Arc::clone(&options.monotonic),
-                store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
-                head_memory: Arc::clone(&options.ledger_memory),
-                erase_reader: Arc::clone(&erasure_reader),
-                fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-                successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
-            },
-        };
+        let erasure_reader = Arc::new(options.ledger_reader(&store));
+        let catalogs = options.replay_catalogs(&store, &erasure_reader);
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
         let write_state = writer::WriteState::new(unpublished, &options.memory);
@@ -545,24 +557,22 @@ impl WriterCore {
         keys_ring.publish().await?;
         let ring = keys_ring.ring()?;
         if !self.flush_read().has_upload_lease_margin(upload_expires).await? {
-            return Err(Anomaly::from_code(
-                crate::errors::ROOT_OVERTAKEN,
-                "The census upload lease is too close to expiry to commit; retry with a fresh upload",
-            ));
+            return Err(census_overtaken("The census upload lease is too close to expiry to commit; retry with a fresh upload"));
         }
+        let stored = StoredCensus { digest, keys, ring, at };
+        self.claim_census_tail(&stored, upload_expires).await?;
+        tag.release_objects(&stored.keys.iter().cloned().collect()).await?;
+        Ok(stored)
+    }
+
+    /// Claims the objects of `stored` for the log tail. The claim is withdrawn where the upload lease lost its margin meanwhile.
+    async fn claim_census_tail(&self, stored: &StoredCensus, upload_expires: u64) -> Result<()> {
+        let (database, ring) = (self.options.database, Some(stored.ring));
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref());
-        records
-            .claim_log_tail_with_ring(self.options.database, at, Some(ring), &keys)
-            .await?;
-        if !self.flush_read().has_upload_lease_margin(upload_expires).await? {
-            let _ = records.withdraw_log_tail(self.options.database, at, Some(ring), &keys).await;
-            return Err(Anomaly::from_code(
-                crate::errors::ROOT_OVERTAKEN,
-                "The census upload lease lost its margin while claiming the log tail; retry with a fresh upload",
-            ));
-        }
-        tag.release_objects(&keys.iter().cloned().collect()).await?;
-        Ok(StoredCensus { digest, keys, ring, at })
+        records.claim_log_tail_with_ring(database, stored.at, ring, &stored.keys).await?;
+        if self.flush_read().has_upload_lease_margin(upload_expires).await? { return Ok(()); }
+        drop(records.withdraw_log_tail(database, stored.at, ring, &stored.keys).await);
+        Err(census_overtaken("The census upload lease lost its margin while claiming the log tail; retry with a fresh upload"))
     }
 
     /// Promotes `census`'s log-tail claim to record its committed projection `version` once the record naming it
@@ -747,41 +757,36 @@ impl WriterCore {
         self.assign_follower(owner).await?;
         let state = self.follower_state(owner)?;
         let target_head = state.head;
-        let mut catalogs = self.catalogs.clone();
-        catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_blob::ReadContext::new(rtdb_blob::IoClass::Replay)));
-        let (log, codec) = (Arc::clone(self.log()), Arc::new(self.db_log.codec().clone()));
-        let mut follower = match &self.seat.opening_root {
-            Some(opening) => rtdb_tx::follower::Follower::from_cold(
-                &opening.root,
-                log,
-                codec,
-                catalogs,
-                self.options.adapter_receipt_retention,
-            )
-            .await?,
-            None => rtdb_tx::follower::Follower::new(
-                log,
-                codec,
-                catalogs,
-                self.options.adapter_receipt_retention,
-            ),
-        };
+        let mut follower = self.new_follower().await?;
         if pipeline_step::follower_behind(follower.position().0, target_head.0) {
             follower.catch_up_to(target_head).await?;
         }
-        Ok(FollowerSeed {
-            follower,
-            services: Arc::new(FollowedServices {
-                archive: self.archive_source(),
-                codec: self.db_log.codec().clone(),
-                monotonic: self.monotonic(),
-                buffers: self.buffers(),
-                memory: self.options.memory.clone(),
-                unpublished_bytes: self.options.limits.unpublished_bytes,
-                erasure_reader: self.erasure_reader.clone(),
-                domain_objects: Arc::clone(&self.options.domain_objects),
-            }),
-        })
+        Ok(FollowerSeed { follower, services: Arc::new(self.followed_services()) })
+    }
+
+    /// A follower at the root that the seat opened, or else at the start of the log.
+    async fn new_follower(&self) -> Result<rtdb_tx::follower::Follower> {
+        let mut catalogs = self.catalogs.clone();
+        catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_blob::ReadContext::new(rtdb_blob::IoClass::Replay)));
+        let (log, codec) = (Arc::clone(self.log()), Arc::new(self.db_log.codec().clone()));
+        let retention = self.options.adapter_receipt_retention;
+        match &self.seat.opening_root {
+            Some(opening) => rtdb_tx::follower::Follower::from_cold(&opening.root, log, codec, catalogs, retention).await,
+            None => Ok(rtdb_tx::follower::Follower::new(log, codec, catalogs, retention)),
+        }
+    }
+
+    fn followed_services(&self) -> FollowedServices {
+        FollowedServices {
+            archive: self.archive_source(),
+            codec: self.db_log.codec().clone(),
+            monotonic: self.monotonic(),
+            buffers: self.buffers(),
+            memory: self.options.memory.clone(),
+            unpublished_bytes: self.options.limits.unpublished_bytes,
+            erasure_reader: self.erasure_reader.clone(),
+            domain_objects: Arc::clone(&self.options.domain_objects),
+        }
     }
 
 
@@ -890,20 +895,20 @@ impl WriterCore {
     /// record moved on from `standing`.
     pub(crate) async fn put_floor(&self, standing: &DatabaseStanding, floor: RestorableFloor) -> Result<Option<RestorableFloor>> {
         let in_force = floor_of(standing);
-        if !pipeline_step::restorable_floor_advances(floor.position, in_force.position) {
-            if let Some(raised) = &standing.floor { self.raised_restorable_floor(raised); }
-            return Ok(Some(in_force));
-        }
+        if !pipeline_step::restorable_floor_advances(floor.position, in_force.position) { return Ok(Some(self.noted_floor(standing))); }
         let position = Version(floor.position);
         let raise = RaisedFloor { position, time_micros: floor.time_micros, frame: self.require_prefix()?.floor_lsn(position)? };
         match self.options.standings.raise_floor(self.options.database, standing.revision, raise, None).await {
-            Ok(standing) => {
-                if let Some(raised) = &standing.floor { self.raised_restorable_floor(raised); }
-                Ok(Some(floor_of(&standing)))
-            }
+            Ok(standing) => Ok(Some(self.noted_floor(&standing))),
             Err(MutationError::Refused(StorageRefusal::Changed)) => Ok(None),
             Err(error) => Err(error.anomaly()),
         }
+    }
+
+    /// The floor in force in `standing`, which this process then knows of.
+    fn noted_floor(&self, standing: &DatabaseStanding) -> RestorableFloor {
+        if let Some(raised) = &standing.floor { self.raised_restorable_floor(raised); }
+        floor_of(standing)
     }
 
     /// Takes the root that the log goes on from now, and lets go of the records below it.

@@ -96,18 +96,11 @@ impl SeatLifecycle<'_> {
         let Prepared { root, end, due, owes_maintenance, non_erase_at, admission } = prepared;
         let store = std::sync::Arc::clone(&self.database.store);
         let stored = root.store(store.as_ref(), self.database.options.database, writer_epoch).await?;
-        if let Some(reporter) = self.database.options.due_reporter.clone() {
-            let position = ReportPosition::before_park(writer_epoch.epoch.0);
-            reporter.report(self.database.options.database, position, &due).await?;
-        }
+        self.report_due(writer_epoch, &due).await?;
         let seat = std::sync::Arc::clone(self.database.db_log.seat().ok_or_else(no_writer)?);
         let generation = seat.generation();
         let parked = seat.park(end.through, stored.image.digest()).await;
-        let rest = park_step::rest(match &parked {
-            Ok(()) => park_step::Reply::Parked,
-            Err(MutationError::Unknown) => park_step::Reply::Unknown,
-            Err(MutationError::Refused(why)) => park_step::Reply::Refused { ends: ends_writer(*why) },
-        });
+        let rest = park_step::rest(reply_of(&parked));
         if let (Rest::Stays, Err(refused)) = (rest, parked) { return Err(refused.anomaly()); }
         let last = seat.last_append();
         self.withdraw().await;
@@ -120,13 +113,7 @@ impl SeatLifecycle<'_> {
     /// Everything of a park that can still be refused without a trace in the log.
     async fn prepare_rest(&mut self, writer_epoch: AppendAuthority, opened: Lsn) -> Result<Prepared> {
         self.database.erasure_work().finish_owed_erasure().await?;
-        let needs_masks = self.database.erasure_reader.reading().is_some_and(|read| {
-            read.erasures().has_unresolved()
-                || self.database.unapplied_lineage_masks(read.mark()).map_or(false, |erases| !erases.is_empty())
-        });
-        if needs_masks {
-            self.database.apply_lineage_masks().await?;
-        }
+        if self.owes_masks() { self.database.apply_lineage_masks().await?; }
         let owes_maintenance = self.database.flush_writer().flush_down(writer_epoch).await?;
         self.database.refresh().await?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -144,6 +131,21 @@ impl SeatLifecycle<'_> {
         self.archive_through(writer_epoch, end).await?;
         let (root, end, due) = self.park_root(writer_epoch, opened, end).await?;
         Ok(Prepared { root, end, due, owes_maintenance, non_erase_at, admission })
+    }
+
+    /// Whether an ancestor's erase is unresolved, or no record of this database names it yet.
+    fn owes_masks(&self) -> bool {
+        self.database.erasure_reader.reading().is_some_and(|read| {
+            read.erasures().has_unresolved()
+                || self.database.unapplied_lineage_masks(read.mark()).map_or(false, |erases| !erases.is_empty())
+        })
+    }
+
+    /// Tells the control plane what the parked database will owe, where one listens.
+    async fn report_due(&self, writer_epoch: AppendAuthority, due: &DueSet) -> Result<()> {
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(()) };
+        reporter.report(self.database.options.database, ReportPosition::before_park(writer_epoch.epoch.0), due).await?;
+        Ok(())
     }
 
     /// Stores the proofs that only this writer holds. A gap that an earlier writer left does not hold up the park. It keeps the
@@ -178,5 +180,14 @@ impl SeatLifecycle<'_> {
         self.database.flush_read().register_parked_root(writer_epoch, &installed, admission, stored).await?;
         let _ = self.database.write_view().drop_parked_history(log.as_ref(), &installed).await;
         Ok(())
+    }
+}
+
+/// What the log said of the park, as the verdict on the writer reads it.
+fn reply_of(parked: &std::result::Result<(), MutationError>) -> park_step::Reply {
+    match parked {
+        Ok(()) => park_step::Reply::Parked,
+        Err(MutationError::Unknown) => park_step::Reply::Unknown,
+        Err(MutationError::Refused(why)) => park_step::Reply::Refused { ends: ends_writer(*why) },
     }
 }

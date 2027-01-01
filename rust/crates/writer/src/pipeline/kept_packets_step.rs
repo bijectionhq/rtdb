@@ -85,6 +85,14 @@ pub(super) fn archive_frontier(archived: u64, through: u64) -> u64 { if through 
 ))]
 pub(super) fn needs_full_pack(short: bool, end: usize, count: usize) -> bool { !short && end == count }
 
+/// Only the last pack can wait for more packets, and only where a short one is not asked for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!(short || end != count || records >= PACK_RECORDS || bytes >= PACK_BYTES)),
+))]
+pub(super) fn waits_to_fill(short: bool, end: usize, count: usize, records: u64, bytes: usize) -> bool {
+    needs_full_pack(short, end, count) && !full(records, bytes)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires first <= last, last - first < u64::MAX,
     ensures out as int == last - first + 1,

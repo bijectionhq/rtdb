@@ -45,6 +45,12 @@ struct Held {
 impl Commit {
     fn records(&self) -> u64 { step::record_count(self.first.0, self.last.0) }
 
+    /// Whether the archive lacks the commit, where it retired everything through `retired` and indexed the ranges in `indexed`.
+    fn needs_index(&self, retired: Lsn, indexed: &[(Lsn, Lsn)]) -> bool {
+        let covered = indexed.iter().any(|(start, end)| step::covered(self.first.0, self.last.0, start.0, end.0));
+        step::needs_index(self.last.0, retired.0, covered)
+    }
+
     /// The packet, with its frames read back from the log where memory let them go.
     async fn packet(&self, log: &dyn RtdbLog, database: DatabaseId) -> Result<CommittedPacket> {
         if let Some(held) = &self.held { return Ok(held.packet.clone()); }
@@ -204,10 +210,7 @@ impl ArchiveFeed {
         let archive = Archive::new(&self.store, &self.domain, self.database, self.log.as_ref());
         // An earlier attempt can have indexed a pack and lost the answer.
         let (retired, indexed) = archive.certified_ranges().await?;
-        owed.retain(|commit| {
-            let covered = indexed.iter().any(|(start, end)| step::covered(commit.first.0, commit.last.0, start.0, end.0));
-            step::needs_index(commit.last.0, retired.0, covered)
-        });
+        owed.retain(|commit| commit.needs_index(retired, &indexed));
         if owed.is_empty() { self.kept.archived(end); return Ok(()); }
         self.archive_packs(&archive, &owed, short).await
     }
@@ -216,10 +219,8 @@ impl ArchiveFeed {
         for pack in packs(owed) {
             let Some(commits) = owed.get(pack.clone()) else { continue };
             let Some(last) = commits.last().map(|commit| commit.last) else { continue };
-            if step::needs_full_pack(short, pack.end, owed.len())
-                && !step::full(commits.iter().map(Commit::records).sum(), commits.iter().map(|commit| commit.bytes).sum()) {
-                break;
-            }
+            let (records, bytes) = (commits.iter().map(Commit::records).sum(), commits.iter().map(|commit| commit.bytes).sum());
+            if step::waits_to_fill(short, pack.end, owed.len(), records, bytes) { break; }
             self.archive_pack(archive, commits).await?;
             self.kept.archived(last);
         }

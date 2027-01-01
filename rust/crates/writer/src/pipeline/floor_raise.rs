@@ -36,10 +36,7 @@ impl WriterCore {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
         let head = self.require_prefix()?.transactions.head().clone();
-        if !raise_step::within_head(requested, head.cut().basis.position()) {
-            return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head")
-                .with_remedy(Remedy::CutPastHead { greatest: Some(head.cut().basis.position()) }));
-        }
+        require_within_head(requested, head.cut().basis)?;
         let candidate = self.floor_clamp(&head).await?;
         let (clamp, raised_to) = raise_step::clamp_step(requested, candidate.map(|held| (held.at, held)));
         let pins = match clamp {
@@ -48,14 +45,20 @@ impl WriterCore {
         };
         let in_force = self.floor_in_force().await?.position;
         if needs_record(raised_to, in_force, head.meta.raised_floor().map(|raised| raised.position)) {
-            let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, Version(raised_to)).await?;
-            let section = rtdb_storage_encoding::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?;
-            head.meta.fold_control(&section, head.meta.head().basis.position())?;
-            self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
+            self.order_raise(writer_epoch, &head, raised_to).await?;
         }
         // The raise is recorded, here or earlier. A later writer or a repeat finishes it, so an error does not undo it.
         let floor = self.finish_ordered_raise(writer_epoch, raised_to).await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(FloorRaise { requested, raised_to, floor, clamp, pins })
+    }
+
+    /// Records the raise to `raised_to`, once the head can fold it.
+    async fn order_raise(&mut self, writer_epoch: AppendAuthority, head: &HeadState, raised_to: u64) -> Result<()> {
+        let time = rtdb_fold_persisted::persisted::batch_time(head, &self.buffers, Version(raised_to)).await?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?;
+        head.meta.fold_control(&section, head.meta.head().basis.position())?;
+        self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
+        Ok(())
     }
 
     /// Supersedes an unpublished cut that was made before the raise, whose root the floor makes unreadable.
@@ -72,7 +75,7 @@ impl WriterCore {
     async fn finish_ordered_raise(&mut self, writer_epoch: AppendAuthority, raised_to: u64) -> Result<RestorableFloor> {
         if let Err(refused) = self.flush_writer().finish_raised_floor(writer_epoch).await {
             self.cut_for_raise(writer_epoch, refused).await?;
-            let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
+            self.flush_writer().finish_raised_floor(writer_epoch).await?;
         }
         let standing = self.standing().await?;
         let floor = super::floor_of(&standing);
@@ -112,23 +115,24 @@ impl WriterCore {
     pub(super) async fn floor_clamp_with_pin(
         &self, head: &HeadState, pinned_floor_time: Option<Timestamp>,
     ) -> Result<Option<FloorClamp>> {
-        let mut lowest = None::<FloorClamp>;
-        let mut hold = |holder, at: u64| {
-            if clamps_further(lowest.map(|clamp| clamp.at), at) {
-                lowest = Some(FloorClamp { holder, at });
-            }
-        };
-        for (_, pin) in head.meta.live_pins(None) {
-            hold(FloorHolder::Hold, self.held_at(head, pin).await?);
-        }
-        if let Some(floor) = head.meta.live_scoped_hold_floor(None) {
-            hold(FloorHolder::ScopedHold, retention_version_at(head, &self.buffers, floor).await?.0);
-        }
+        let mut lowest = self.hold_clamp(head).await?;
         if let Some(time) = pinned_floor_time {
-            hold(FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);
+            clamp_to(&mut lowest, FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);
         }
         for at in lineage::birth_cuts(self.store.as_ref(), self.options.database).await? {
-            hold(FloorHolder::ForkBirth, at);
+            clamp_to(&mut lowest, FloorHolder::ForkBirth, at);
+        }
+        Ok(lowest)
+    }
+
+    /// The lowest cut that a live pin or a scoped hold of `head` keeps.
+    async fn hold_clamp(&self, head: &HeadState) -> Result<Option<FloorClamp>> {
+        let mut lowest = None;
+        for (_, pin) in head.meta.live_pins(None) {
+            clamp_to(&mut lowest, FloorHolder::Hold, self.held_at(head, pin).await?);
+        }
+        if let Some(floor) = head.meta.live_scoped_hold_floor(None) {
+            clamp_to(&mut lowest, FloorHolder::ScopedHold, retention_version_at(head, &self.buffers, floor).await?.0);
         }
         Ok(lowest)
     }
@@ -143,6 +147,14 @@ impl WriterCore {
 
     /// The live pins that hold below `requested`, if one of them holds at `clamp`, where the raise ended.
     async fn pins_that_clamp(&self, head: &HeadState, clamp: u64, requested: u64) -> Result<Option<HoldingPins>> {
+        let (below, witnessed) = self.pins_below(head, clamp, requested).await?;
+        Ok(if witnessed { HoldingPins::of(below) } else { None })
+    }
+
+    /// The live pins that hold below `requested`, and whether one of them holds at `clamp`.
+    async fn pins_below<'h>(
+        &self, head: &'h HeadState, clamp: u64, requested: u64,
+    ) -> Result<(Vec<(u64, &'h String, HistoryPinState)>, bool)> {
         let mut below = Vec::new();
         let mut witnessed = false;
         for (name, pin) in head.meta.live_pins(None) {
@@ -154,7 +166,19 @@ impl WriterCore {
             }
             below.push((at, name, pin));
         }
-        if !witnessed { return Ok(None); }
-        Ok(HoldingPins::of(below))
+        Ok((below, witnessed))
     }
+}
+
+/// Refuses a raise past the head.
+fn require_within_head(requested: u64, head: rtdb_storage_encoding::coord::Cut) -> Result<()> {
+    let head = head.position();
+    if raise_step::within_head(requested, head) { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head")
+        .with_remedy(Remedy::CutPastHead { greatest: Some(head) }))
+}
+
+/// Takes `holder` as the one that clamps the raise, where it holds below `lowest`.
+fn clamp_to(lowest: &mut Option<FloorClamp>, holder: FloorHolder, at: u64) {
+    if clamps_further(lowest.map(|clamp| clamp.at), at) { *lowest = Some(FloorClamp { holder, at }); }
 }
