@@ -84,10 +84,10 @@ async fn load(
 }
 
 /// What a page holds once rewritten, before it is cut into pages: rows for a leaf, or child edges of one height for a
-/// branch. It keeps the memory reservations of the pages it was read from until it is cut.
+/// branch. It keeps the combined charge of the pages it was read from until it is cut.
 struct Run {
     items: Items,
-    held: Vec<Arc<MemoryReservation>>,
+    held: Option<Arc<MemoryReservation>>,
 }
 
 enum Items {
@@ -96,10 +96,6 @@ enum Items {
 }
 
 impl Run {
-    fn new(items: Items, held: impl IntoIterator<Item = Arc<MemoryReservation>>) -> Self {
-        Self { items, held: held.into_iter().collect() }
-    }
-
     /// The run's length and level as the writer's rules see it (`split_step::Shape`): 0 for rows, `h + 1` for edges
     /// to pages of height `h`.
     fn shape(&self) -> split_step::Shape {
@@ -203,12 +199,20 @@ impl Writer<'_> {
             DecodedPage::Leaf(rows) => Items::Rows(rows.into_rows(None)),
             DecodedPage::Branch(children) => Items::Edges(children.into_edges(None)),
         };
-        Ok(Run::new(items, charge))
+        Ok(Run { items, held: charge })
     }
 
     fn join_concat(left: Run, right: Run) -> Result<Run> {
-        let mut held = left.held;
-        held.extend(right.held);
+        // Every load makes a private, independent reservation on the writer's budget.
+        let held = match (left.held, right.held) {
+            (one, None) | (None, one) => one,
+            (Some(mut first), Some(mut second)) => {
+                let shared = || invalid("A rewritten page shares its reservation");
+                let destination = Arc::get_mut(&mut first).ok_or_else(shared)?;
+                destination.absorb(Arc::get_mut(&mut second).ok_or_else(shared)?)?;
+                Some(first)
+            }
+        };
         let items = match (left.items, right.items) {
             (Items::Rows(left), Items::Rows(right)) => {
                 Items::Rows(split_step::join_runs(left, right, MAX_LEAF_ROWS))
@@ -285,7 +289,7 @@ impl Writer<'_> {
     async fn publish_root(&mut self, run: Run) -> Result<Option<Edge>> {
         let mut edges = self.publish(run).await?;
         while cow_tree_step::needs_parent(edges.len()) {
-            edges = self.publish(Run::new(Items::Edges(edges), None)).await?;
+            edges = self.publish(Run { items: Items::Edges(edges), held: None }).await?;
         }
         Ok(edges.pop())
     }
@@ -344,7 +348,7 @@ impl Writer<'_> {
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
-                    return Ok(Run::new(Items::Rows(merge(&rows, edits)), charge));
+                    return Ok(Run { items: Items::Rows(merge(&rows, edits)), held: charge });
                 }
             };
             self.rewrite_edges(children, edits, charge).await
@@ -369,7 +373,7 @@ impl Writer<'_> {
                 return Ok(short);
             }
         }
-        Ok(Run::new(Items::Edges(out), charge))
+        Ok(Run { items: Items::Edges(out), held: charge })
     }
 }
 
@@ -426,7 +430,7 @@ fn fresh_edit_run(edits: Vec<Edit>) -> Run {
             Edit::Delete(_) => None,
         })
         .collect();
-    Run::new(Items::Rows(rows), None)
+    Run { items: Items::Rows(rows), held: None }
 }
 
 pub async fn apply(
@@ -1080,6 +1084,28 @@ mod tests {
         let fences = (merged[0].key.as_ptr(), merged[3].key.as_ptr());
         let (first, last) = Page::Leaf(merged).into_fences().unwrap();
         assert_eq!((first.as_ptr(), last.as_ptr()), fences);
+    }
+
+    #[test]
+    fn joined_runs_keep_one_charge_without_reacquiring_their_pages() {
+        for charges in [[0, 0, 0], [1, 0, 0], [0, 2, 0], [1, 2, 4]] {
+            let total = charges.iter().sum::<usize>();
+            let parent = MemoryBudget::new(total);
+            let memory = parent.scope();
+            let [left, middle, right] = [0, 1, 2].map(|i| Run {
+                items: Items::Rows(vec![Row { key: key(i), value: Vec::new() }]),
+                held: (charges[i] != 0).then(|| memory.reserve(charges[i]).unwrap()),
+            });
+            let first = Writer::join_concat(left, middle).unwrap();
+            assert_eq!(memory.used_bytes(), total);
+            let joined = Writer::join_concat(first, right).unwrap();
+            assert_eq!(joined.held.as_deref().map(MemoryReservation::bytes), (total != 0).then_some(total));
+            let Items::Rows(rows) = &joined.items else { panic!("expected rows") };
+            assert_eq!(rows.iter().map(|row| &row.key).collect::<Vec<_>>(), [&key(0), &key(1), &key(2)]);
+            assert_eq!((parent.used_bytes(), parent.peak_bytes()), (total, total));
+            drop(joined);
+            assert_eq!((memory.used_bytes(), parent.used_bytes()), (0, 0));
+        }
     }
 
     #[test]
