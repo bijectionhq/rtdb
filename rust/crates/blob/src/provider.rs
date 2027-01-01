@@ -287,17 +287,45 @@ async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<StageEnd> {
     }
 }
 
+/// A separate completion reads a ready record back.
+/// A fork already holds its exact bytes and checked digest.
+enum StageContent {
+    Read(Bytes),
+    VerifiedFork { bytes: Bytes, digest: [u8; 32] },
+}
+
+impl StageContent {
+    fn staged_bytes(key: &ObjectKey, ready: &Bytes) -> Result<Bytes> {
+        let start = provider_w47_step::ready_start(ready)
+            .ok_or_else(|| Error::Remote { key: key.to_string(), message: "Upload already claimed".into() })?;
+        Ok(ready.slice(start..))
+    }
+
+    fn verified_fork(key: &ObjectKey, payload: StagePayload, expected: ExpectedObject) -> Result<(Bytes, Self)> {
+        let ready = ready_body(payload.into_verified_bytes(key, expected)?)?;
+        let bytes = Self::staged_bytes(key, &ready)?;
+        Ok((ready, Self::VerifiedFork { bytes, digest: expected.sha256 }))
+    }
+
+    fn into_parts(self) -> (Bytes, [u8; 32]) {
+        match self {
+            Self::Read(bytes) => {
+                let digest = sha256(&bytes);
+                (bytes, digest)
+            }
+            Self::VerifiedFork { bytes, digest } => (bytes, digest),
+        }
+    }
+}
+
 /// Claim the observed stage before publishing and bind its terminal receipt to that claim.
 async fn finish_stage(
-    store: &dyn ObjectStore, name: &str, key: &ObjectKey, ready: Bytes, generation: Tag,
+    store: &dyn ObjectStore, name: &str, key: &ObjectKey, content: StageContent, generation: Tag,
 ) -> Result<CreateOutcome> {
-    let Some(start) = provider_w47_step::ready_start(&ready) else {
-        return Err(Error::Remote { key: key.to_string(), message: "Upload already claimed".into() });
-    };
     // Only the winner of this CAS may send the publish request.
     let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
         .map_err(|e| failure(name, e))?;
-    let (outcome, receipt) = publish_ready(store, key, ready.slice(start..)).await?;
+    let (outcome, receipt) = publish_ready(store, key, content).await?;
     store.put_if_match(name, receipt, claimed).await.map_err(|_| Error::Remote {
         key: key.to_string(), message: "Unconfirmed upload receipt".into(),
     })?;
@@ -308,8 +336,8 @@ const PART_BYTES: usize = 8 << 20;
 
 /// The stage has already been claimed.
 /// A single part needs only the conditional publication request, with the same absence guard as multipart completion.
-async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, bytes: Bytes) -> Result<(CreateOutcome, Bytes)> {
-    let digest = sha256(&bytes);
+async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, content: StageContent) -> Result<(CreateOutcome, Bytes)> {
+    let (bytes, digest) = content.into_parts();
     let result = if bytes.len() <= PART_BYTES {
         store.put_if_none_match(key.as_str(), bytes).await
     } else {
@@ -455,8 +483,8 @@ impl BlobStore for Provider {
     async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
         let upload = self.fork_upload(token)?;
         let stage = self.stage_key(&upload)?;
-        let ready = ready_body(payload.into_verified_bytes(token.key(), expected)?)?;
-        self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
+        let (ready, content) = StageContent::verified_fork(token.key(), payload, expected)?;
+        let (stage, generation) = self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
             let name = stage.as_str();
             let (body, tag) = store.get(name).await.map_err(|e| failure(name, e))?
                 .ok_or_else(|| Error::MissingObject(name.into()))?;
@@ -464,8 +492,13 @@ impl BlobStore for Provider {
                 return Err(Error::Closed("Fork allocation already used".into()));
             }
             store.put_if_match(name, ready, tag).await.map_err(|e| failure(name, e))
+                .map(|generation| (stage, generation))
         }).await?;
-        Ok(token.reply(expected, self.complete(&upload).await?))
+        let key = self.physical(upload.key())?;
+        let outcome = self.run(&ReadContext::foreground(), 0, move |store| async move {
+            finish_stage(store.as_ref(), stage.as_str(), &key, content, generation).await
+        }).await?;
+        Ok(token.reply(expected, outcome))
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
@@ -500,7 +533,8 @@ impl BlobStore for Provider {
             let name = stage.as_str();
             let (ready, generation) = store.get(name).await.map_err(|e| failure(name, e))?
                 .ok_or_else(|| Error::MissingObject(name.into()))?;
-            finish_stage(store.as_ref(), name, &key, ready, generation).await
+            let content = StageContent::Read(StageContent::staged_bytes(&key, &ready)?);
+            finish_stage(store.as_ref(), name, &key, content, generation).await
         }).await
     }
 
@@ -629,14 +663,93 @@ mod tests {
         assert_eq!(part_end(usize::MAX - 1, usize::MAX, 4), usize::MAX);
     }
 
+    #[test]
+    fn fork_content_shares_only_the_verified_ready_body() {
+        let key = ObjectKey::new("one").unwrap();
+        for bytes in [Bytes::new(), Bytes::from_static(b"Rcontent")] {
+            let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(bytes.len() as u64) };
+            for wrong in [
+                ExpectedObject { sha256: [0; 32], ..expected },
+                ExpectedObject { length: Some(1), ..expected },
+            ] {
+                assert!(matches!(
+                    StageContent::verified_fork(&key, StagePayload(bytes.clone()), wrong),
+                    Err(Error::CorruptUnit { .. }),
+                ));
+            }
+            let (ready, content) = StageContent::verified_fork(&key, StagePayload(bytes.clone()), expected).unwrap();
+            let (body, digest) = content.into_parts();
+            assert_eq!(body, bytes);
+            assert_eq!(digest, expected.sha256);
+            assert_eq!(ready.first(), Some(&b'R'));
+            if !body.is_empty() { assert_eq!(body.as_ptr(), ready[1..].as_ptr()); }
+        }
+    }
+
+    fn fork_provider(backend: Arc<dyn ObjectStore>) -> Arc<Provider> {
+        Provider::remote(Storage::Unversioned(backend), Some(ObjectKey::new("deployment").unwrap()),
+            IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
+            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) })
+    }
+
+    #[tokio::test]
+    async fn a_fork_needs_only_one_read_to_check_its_allocation() {
+        use bijection_object_store::{Fault, Faulty, Memory};
+        let schedule = std::iter::repeat_n(Fault::Pass, 6).chain([Fault::Refuse]);
+        let backend = Arc::new(Faulty::new(Memory::new(), schedule));
+        let provider = fork_provider(backend.clone());
+        let key = ObjectKey::new("one").unwrap();
+        let bytes = Bytes::from_static(b"content");
+        let size = bytes.len() as u64;
+        let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(size) };
+        let token = provider.allocate_fork(&key, ForkUploadId(uuid::Uuid::from_u128(42)), size).await.unwrap();
+        let reply = provider.transfer_fork(&token, StagePayload(bytes.clone()), expected).await.unwrap();
+        let CreateOutcome::Created(tag) = reply.open(&token, expected).unwrap() else { panic!() };
+        assert!(matches!(backend.get("deployment/one").await, Err(RegisterError::Busy)));
+        assert_eq!(backend.get("deployment/one").await.unwrap(), Some((bytes, tag.clone())));
+        let completed = fork_provider(backend).completed_fork(&token, expected).await.unwrap();
+        let meta = completed.open(&token, expected).unwrap().unwrap();
+        assert_eq!(meta.tag, tag);
+        assert_eq!(meta.sha256, Some(expected.sha256));
+    }
+
+    #[tokio::test]
+    async fn a_lost_fork_write_never_implies_a_receipt_or_a_cancellation_fence() {
+        use bijection_object_store::{Fault, Faulty, Memory};
+        let key = ObjectKey::new("one").unwrap();
+        let bytes = Bytes::from_static(b"content");
+        let size = bytes.len() as u64;
+        let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(size) };
+        for lost in 3..=6 {
+            let schedule = std::iter::repeat_n(Fault::Pass, lost - 1).chain([Fault::LoseReply]);
+            let backend = Arc::new(Faulty::new(Memory::new(), schedule));
+            let provider = fork_provider(backend.clone());
+            let token = provider.allocate_fork(&key, ForkUploadId(uuid::Uuid::from_u128(42)), size).await.unwrap();
+            let result = provider.transfer_fork(&token, StagePayload(bytes.clone()), expected).await;
+            assert!(result.unwrap_err().is_unknown_write());
+            assert_eq!(backend.get("deployment/one").await.unwrap().is_some(), lost >= 5);
+            let cancellation = provider.cancel_fork(&token).await.unwrap().open(&token, ()).unwrap();
+            let probe = provider.completed_fork(&token, expected).await;
+            if lost == 4 || lost == 5 {
+                assert_eq!(cancellation, ForkCancellation::Unconfirmed);
+                assert!(matches!(probe, Err(Error::Remote { .. })));
+            } else {
+                assert_eq!(cancellation, ForkCancellation::Fenced);
+                assert_eq!(probe.unwrap().open(&token, expected).unwrap().is_some(), lost == 6);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn cancellation_between_ready_and_claim_fences_cached_bytes() {
         let store = bijection_object_store::Memory::new();
         let key = ObjectKey::new("one").unwrap();
-        let ready = ready_body(Bytes::from_static(b"content")).unwrap();
-        let tag = store.put_if_none_match("stage", ready.clone()).await.unwrap();
+        let bytes = Bytes::from_static(b"content");
+        let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(bytes.len() as u64) };
+        let (ready, content) = StageContent::verified_fork(&key, StagePayload(bytes), expected).unwrap();
+        let tag = store.put_if_none_match("stage", ready).await.unwrap();
         assert_eq!(revoke(&store, "stage", tag.clone()).await.unwrap(), AbortOutcome::Revoked);
-        assert!(matches!(finish_stage(&store, "stage", &key, ready, tag).await, Err(Error::RegisterChanged { .. })));
+        assert!(matches!(finish_stage(&store, "stage", &key, content, tag).await, Err(Error::RegisterChanged { .. })));
         assert!(store.get(key.as_str()).await.unwrap().is_none());
         assert_eq!(store.get("stage").await.unwrap().unwrap().0, Bytes::from_static(b"A"));
     }
@@ -647,7 +760,7 @@ mod tests {
         for size in [0, 1, PART_BYTES, PART_BYTES + 1] {
             let store = bijection_object_store::Memory::new();
             let bytes = Bytes::from(vec![9; size]);
-            let (outcome, record) = publish_ready(&store, &key, bytes.clone()).await.unwrap();
+            let (outcome, record) = publish_ready(&store, &key, StageContent::Read(bytes.clone())).await.unwrap();
             let CreateOutcome::Created(tag) = outcome else { panic!() };
             let (body, current) = store.get(key.as_str()).await.unwrap().unwrap();
             assert_eq!(body, bytes);
@@ -656,7 +769,7 @@ mod tests {
             }
             let receipt = published_receipt(&key, &record).unwrap().unwrap();
             assert_eq!(receipted(&receipt, &key, &body, current).unwrap().tag, tag);
-            let (occupied, ended) = publish_ready(&store, &key, Bytes::from_static(b"rival")).await.unwrap();
+            let (occupied, ended) = publish_ready(&store, &key, StageContent::Read(Bytes::from_static(b"rival"))).await.unwrap();
             assert_eq!(occupied, CreateOutcome::Occupied);
             assert_eq!(ended, Bytes::from_static(b"A"));
             assert_eq!(store.get(key.as_str()).await.unwrap(), Some((bytes, tag)));
@@ -669,7 +782,7 @@ mod tests {
         let store = Faulty::new(Memory::new(), [Fault::LoseReply]);
         let key = ObjectKey::new("one").unwrap();
         let bytes = Bytes::from_static(b"published");
-        assert!(publish_ready(&store, &key, bytes.clone()).await.unwrap_err().is_unknown_write());
+        assert!(publish_ready(&store, &key, StageContent::Read(bytes.clone())).await.unwrap_err().is_unknown_write());
         assert_eq!(store.get(key.as_str()).await.unwrap().unwrap().0, bytes);
     }
 
