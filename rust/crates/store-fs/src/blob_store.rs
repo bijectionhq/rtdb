@@ -533,25 +533,24 @@ impl<'a> TaggedFile<'a> {
     }
 
     fn read(mut self) -> Result<(Bytes, Tag)> {
-        let bytes = read_all_interruptible(&mut self.file, self.path, self.worker)?;
+        let bytes = read_all_interruptible(&mut self.file, self.path, self.worker, self.meta.size)?;
         Ok((bytes, self.meta.tag))
     }
 }
 
-fn read_all_interruptible(file: &mut File, path: &Path, worker: &Weak<()>) -> Result<Bytes> {
-    let mut bytes = Vec::new();
-    let mut chunk = [0; 16 * 1024];
+fn read_all_interruptible(file: &mut impl Read, path: &Path, worker: &Weak<()>, length: u64) -> Result<Bytes> {
+    // Length is a reservation hint. Only EOF ends the read, including when a file has changed size.
+    let mut bytes = Vec::with_capacity(read_capacity(length).min(rtdb_blob::WHOLE_OBJECT_BYTES));
     let mut interrupt = rtdb_buggify::buggify!("store_fs::interrupt_tagged_read");
     loop {
         require_read_caller(worker)?;
         let read = if std::mem::take(&mut interrupt) {
             Err(std::io::ErrorKind::Interrupted.into())
         } else {
-            file.read(&mut chunk)
+            file.by_ref().take(16 * 1024).read_to_end(&mut bytes)
         };
         let step = read_step(read.map_err(|error| (error.kind() == std::io::ErrorKind::Interrupted, error)));
-        let Some(size) = settled::read_progress(step).map_err(|error| Error::io(path, error))? else { break };
-        bytes.extend(chunk.iter().take(size));
+        if settled::read_progress(step).map_err(|error| Error::io(path, error))?.is_none() { break; }
     }
     require_read_caller(worker)?;
     Ok(Bytes::from(bytes))
@@ -1097,6 +1096,37 @@ mod tests {
         assert!(matches!(read_step::<u8>(Ok(42)), ReadStep::Append(42)));
         assert!(matches!(read_step(Err((true, 1))), ReadStep::Interrupted));
         assert!(matches!(read_step(Err((false, 2))), ReadStep::Failed(2)));
+    }
+
+    #[test]
+    fn tagged_reads_stop_at_eof_and_check_the_caller_between_chunks() {
+        let path = Path::new("register");
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        for size in [0, 1, 16_383, 16_384, 16_385, 65_543] {
+            let bytes: Vec<_> = (0..size).map(|i| i as u8).collect();
+            for hint in [0, size, size + 8] {
+                let opened = read_all_interruptible(&mut bytes.as_slice(), path, &worker, hint).unwrap();
+                assert_eq!(opened.as_ref(), bytes.as_slice());
+            }
+        }
+
+        struct Cancel {
+            caller: Option<Arc<()>>,
+            read: usize,
+        }
+        impl Read for Cancel {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                drop(self.caller.take());
+                self.read += buf.len();
+                assert!(self.read <= 16 * 1024);
+                buf.fill(1);
+                Ok(buf.len())
+            }
+        }
+        let mut file = Cancel { caller: Some(caller), read: 0 };
+        assert!(matches!(read_all_interruptible(&mut file, path, &worker, 32_768), Err(Error::Closed(_))));
+        assert!(file.read > 0);
     }
 
     #[test]
