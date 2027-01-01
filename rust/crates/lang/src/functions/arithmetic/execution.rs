@@ -100,7 +100,7 @@ fn stored_temporal(computed: Computed) -> Value {
 /// `left op right` for two values of any type, with the type that the table gives.
 fn operate(op: Arithmetic, args: &[Value]) -> Result<Value> {
     let [left, right] = args else { return Err(type_mismatch("Binary arithmetic expects 2 arguments")); };
-    if is_null(left) || is_null(right) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(left), is_null(right)) { return Ok(Value::Null); }
     match operator_row::compute(op, left.held(), right.held()).map_err(faulted)? {
         Outcome::Done(computed) => Ok(stored(computed)),
         Outcome::Elsewhere { by, gives } => operate_elsewhere(op, by, left, right, gives),
@@ -573,7 +573,7 @@ pub(super) fn eval_sql_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<V
     match (arithmetic_step::arity_one_or_two(args.len()), args) {
         (arithmetic_step::ArityOneOrTwo::One, [_]) => whole_number(args, Toward::Nearest, f64::round_ties_even),
         (arithmetic_step::ArityOneOrTwo::Two, [value, scale]) => {
-            if is_null(value) || is_null(scale) {
+            if crate::kernel_step::strict_pair_null(is_null(value), is_null(scale)) {
                 return Ok(Value::Null);
             }
             let value = number(value).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
@@ -609,7 +609,7 @@ pub(super) fn eval_power(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
     let [a, b] = args else {
         return Err(type_mismatch("POWER expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
+    if crate::kernel_step::strict_pair_null(is_null(a), is_null(b)) {
         return Ok(Value::Null);
     }
     let (Some(x), Some(y)) = (number(a), number(b)) else {
@@ -640,7 +640,7 @@ pub(super) fn eval_log(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     match args {
         [a] => unary_f64(&[a.clone()], libm::log10),
         [base, x] => {
-            if is_null(base) || is_null(x) {
+            if crate::kernel_step::strict_pair_null(is_null(base), is_null(x)) {
                 return Ok(Value::Null);
             }
             let (Some(b), Some(v)) = (number(base), number(x)) else {

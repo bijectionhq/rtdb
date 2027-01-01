@@ -87,7 +87,7 @@ pub(super) fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Re
     let [a, b] = args else {
         return Err(search_err("COSINE_DISTANCE expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
+    if crate::kernel_step::strict_pair_null(is_null(a), is_null(b)) {
         return Ok(Value::Null);
     }
     let (Some(va), Some(vb)) = (a.list_view(), b.list_view()) else {
@@ -233,7 +233,7 @@ fn digest_text(digest: &mut Sha256, text: &str) {
 pub(super) fn eval_search_corpus_fingerprint(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let invalid = || search_err("A search fingerprint requires equally sized arrays of text ids and bodies");
     let [ids, bodies] = args else { return Err(invalid()); };
-    if is_null(ids) || is_null(bodies) {
+    if crate::kernel_step::strict_pair_null(is_null(ids), is_null(bodies)) {
         return Ok(Value::Null);
     }
     let (Some(ids), Some(bodies)) = (ids.list_view(), bodies.list_view()) else {
@@ -257,7 +257,7 @@ pub(super) fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -
     let [count, limit] = args else {
         return Err(search_err("RANK_ADMITTED_COUNT expects a count and a limit"));
     };
-    if is_null(count) || is_null(limit) {
+    if crate::kernel_step::strict_pair_null(is_null(count), is_null(limit)) {
         return Ok(Value::Null);
     }
     let nonnegative = |value| search_step::count_of(rtdb_storage_encoding::numeric::integer(value))

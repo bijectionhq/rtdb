@@ -154,7 +154,7 @@ fn source_zone(source: &Value, ctx: &EvalContext<'_>) -> Result<ZoneId> {
 
 pub(super) fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [field, source] = args else { return Err(time_err("EXTRACT expects 2 arguments")); };
-    if is_null(field) || is_null(source) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(field), is_null(source)) { return Ok(Value::Null); }
     let Value::Utf8(field_name) = field else { return Err(time_err("EXTRACT field must be text")); };
     let (local, offset_secs) = to_civil_datetime(source, source_zone(source, ctx)?)?;
     let name = field_name.to_ascii_lowercase();
@@ -545,7 +545,7 @@ pub(super) fn eval_epoch_nanos_be(args: &[Value], _ctx: &EvalContext<'_>) -> Res
 
 pub(super) fn eval_at_time_zone(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [ts, zone] = args else { return Err(time_err("AT TIME ZONE expects 2 arguments")); };
-    if is_null(ts) || is_null(zone) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(ts), is_null(zone)) { return Ok(Value::Null); }
     let Value::Utf8(z) = zone else { return Err(time_err("AT TIME ZONE requires text zone")); };
     let target = match ts {
         Value::Timestamp { unit, timezone: Some(_), .. } => {

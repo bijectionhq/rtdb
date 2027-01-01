@@ -116824,7 +116824,9 @@
         "rtdb_lang::value_ops_step::timestamp_direct_cast_eligible": "rust/crates/lang/src/value_ops_step.rs",
         "rtdb_lang::volatility::Volatility::combine": "rust/crates/lang/src/volatility.rs",
         "rtdb_lang::volatility::Volatility::is_stable_or_less": "rust/crates/lang/src/volatility.rs",
-        "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
+        "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs",
+        "rtdb_lang::kernel_step::strict_pair_null": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::strict_triple_null": "rust/crates/lang/src/kernel_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -120565,6 +120567,20 @@
           "find": "Self::Extent => AggregateId::StExtent,",
           "replace": "Self::Extent => AggregateId::StUnion,",
           "defect": "Name the extent aggregate as the union."
+        },
+        "lang_strict_pair_null_mutant": {
+          "function": "rtdb_lang::kernel_step::strict_pair_null",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "    left_null || right_null\n}",
+          "replace": "    left_null && right_null\n}",
+          "defect": "Require both operands to be missing."
+        },
+        "lang_strict_triple_null_mutant": {
+          "function": "rtdb_lang::kernel_step::strict_triple_null",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "    strict_pair_null(first_null, second_null) || third_null",
+          "replace": "    strict_pair_null(first_null, second_null)",
+          "defect": "Ignore a missing third operand."
         }
       }
     },

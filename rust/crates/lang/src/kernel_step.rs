@@ -295,9 +295,36 @@ pub(crate) fn text_scratch(bytes: usize) -> Option<usize> {
     Some(if expanded < 8 { 8 } else { expanded })
 }
 
+/// Strict scalar calls propagate a missing operand before decoding values.
+#[cfg_attr(verus_keep_ghost, verus_spec(null =>
+    ensures null == !(!left_null && !right_null),
+))]
+pub(crate) fn strict_pair_null(left_null: bool, right_null: bool) -> bool {
+    left_null || right_null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(null =>
+    ensures null == !(!first_null && !second_null && !third_null),
+))]
+pub(crate) fn strict_triple_null(first_null: bool, second_null: bool, third_null: bool) -> bool {
+    strict_pair_null(first_null, second_null) || third_null
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_calls_propagate_each_missing_position() {
+        for left in [false, true] {
+            for right in [false, true] {
+                assert_eq!(strict_pair_null(left, right), [left, right].contains(&true));
+                for last in [false, true] {
+                    assert_eq!(strict_triple_null(left, right, last), [left, right, last].contains(&true));
+                }
+            }
+        }
+    }
 
     type Example = Source<u8, u16, u32, char>;
 

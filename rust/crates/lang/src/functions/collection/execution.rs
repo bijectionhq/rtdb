@@ -36,7 +36,7 @@ fn nth_preserves_nested_elements_and_checks_null_before_invalid_operands() {
 
 pub(super) fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [list, index] = args else { return Err(col_err("NTH expects 2 arguments")); };
-    if is_null(list) || is_null(index) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(list), is_null(index)) { return Ok(Value::Null); }
     let Some(view) = list.list_view() else { return Ok(Value::Null); };
     let Some(idx) = integer(index) else { return Err(col_err("NTH index must be integer")); };
     Ok(places::element_index(idx, 0, view.len()).and_then(|index| view.get(index)).map_or(Value::Null, |v| v.into_owned()))
@@ -53,7 +53,7 @@ fn lookup_map_field(entries: &[(Value, Value)], name: &str) -> Value {
 
 pub(super) fn eval_get_field(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [record, field] = args else { return Err(col_err("GET_FIELD expects 2 arguments")); };
-    if is_null(record) || is_null(field) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(record), is_null(field)) { return Ok(Value::Null); }
     let Value::Utf8(name) = field else { return Err(col_err("GET_FIELD field name must be text")); };
     match record {
         Value::Struct(fields) => Ok(fields.get(name).cloned().unwrap_or(Value::Null)),
@@ -115,7 +115,7 @@ pub fn sql_array_bound_value(length: Option<usize>, dimension: &Value, lower: bo
 
 fn array_bound(args: &[Value], lower: bool, bound: fn(Option<usize>, &Value, bool) -> Result<Value>) -> Result<Value> {
     let [array, dimension] = args else { return Err(col_err("An array bound expects a list and a dimension")); };
-    if is_null(array) || is_null(dimension) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(array), is_null(dimension)) { return Ok(Value::Null); }
     let Value::List(array) = array else { return Err(col_err("An array bound requires an ordinary list")); };
     bound(Some(array.len()), dimension, lower)
 }
@@ -163,7 +163,7 @@ pub(super) fn eval_sql_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Resu
 
 fn trimmed_array(args: &[Value], ctx: &EvalContext<'_>, kept: fn(usize, &Value) -> Result<usize>) -> Result<Value> {
     let [arr, count] = args else { return Err(col_err("TRIM_ARRAY expects 2 arguments")); };
-    if is_null(arr) || is_null(count) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(arr), is_null(count)) { return Ok(Value::Null); }
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
     let keep = kept(view.len(), count)?;
     if !collection_step::trim_keep_fits_i32(keep) {

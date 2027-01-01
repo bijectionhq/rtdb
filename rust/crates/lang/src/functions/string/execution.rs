@@ -358,7 +358,7 @@ pub(super) fn eval_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Val
 
 pub(super) fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [needle, haystack] = args else { return Err(str_err("POSITION expects 2 arguments")); };
-    if is_null(needle) || is_null(haystack) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(needle), is_null(haystack)) { return Ok(Value::Null); }
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("POSITION requires text operands"));
     };
@@ -369,7 +369,7 @@ pub(super) fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
 
 pub(super) fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [needle, haystack] = args else { return Err(str_err("OCTET_POSITION expects 2 arguments")); };
-    if is_null(needle) || is_null(haystack) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_pair_null(is_null(needle), is_null(haystack)) { return Ok(Value::Null); }
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("OCTET_POSITION requires text operands"));
     };
@@ -379,7 +379,7 @@ pub(super) fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Res
 
 pub(super) fn eval_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [s, from, to] = args else { return Err(str_err("REPLACE expects 3 arguments")); };
-    if is_null(s) || is_null(from) || is_null(to) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_triple_null(is_null(s), is_null(from), is_null(to)) { return Ok(Value::Null); }
     let (Value::Utf8(s), Value::Utf8(from), Value::Utf8(to)) = (s, from, to) else {
         return Err(str_err("REPLACE requires text arguments"));
     };
@@ -427,7 +427,7 @@ fn split_part_lookup<'a>(s: &'a str, delim: &str, n: i128) -> &'a str {
 
 pub(super) fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [s, delim, idx] = args else { return Err(str_err("SPLIT_PART expects 3 arguments")); };
-    if is_null(s) || is_null(delim) || is_null(idx) { return Ok(Value::Null); }
+    if crate::kernel_step::strict_triple_null(is_null(s), is_null(delim), is_null(idx)) { return Ok(Value::Null); }
     let (Value::Utf8(s), Value::Utf8(delim), Some(n)) = (s, delim, integer(idx)) else {
         return Err(str_err("SPLIT_PART requires (text, text, integer)"));
     };

@@ -236,7 +236,7 @@ pub(super) fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Valu
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "compare expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
+    if crate::kernel_step::strict_pair_null(is_null(a), is_null(b)) {
         return Ok(Value::Null);
     }
     scalar_comparison(a, b, ctx).map(Value::I32)
@@ -247,7 +247,7 @@ pub(super) fn eval_sql_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "Comparison expects 2 arguments"));
     };
-    if is_null(a) || is_null(b) {
+    if crate::kernel_step::strict_pair_null(is_null(a), is_null(b)) {
         return Ok(Value::Null);
     }
     compare_sql_values(a, b, ctx.timezone).map(|order| Value::I32(signum(order)))
