@@ -9,7 +9,7 @@
 
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::settled::{self, NoOlderUploads, ReadRoots};
-use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
+use rtdb_keys::lineage::ErasedPlaces;
 use rtdb_reclaim_ledger::deadline::Observation;
 use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
@@ -488,15 +488,7 @@ impl Collector {
         let keys = self.storage.lineage_keys(member).await?;
         let Some(entries) = entries else { return Ok(ErasedPlaces::unrecorded(keys)) };
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
-        let (mut places, mut rows) = (BTreeSet::new(), BTreeSet::new());
-        for &(database, at) in entries {
-            places.extend(erase_ledger::places(store, domain, database, at).await?);
-            let (_, subjects) = erase_ledger::subjects(store, domain, database, at).await?;
-            for table in subjects.table_refs() {
-                rows.extend(subjects.reach(&table).into_iter().flat_map(BTreeMap::into_keys).map(|iid| (table.clone(), iid)));
-            }
-        }
-        Ok(ErasedPlaces::of(keys.clone(), places).with_rows(ErasedRows::of(keys, rows)))
+        erase_ledger::named_rows_and_places(store, domain, entries, keys).await
     }
 
     /// Whether the erase at `position` of `issuer` lies in the history `member` was born from, by its newest root.

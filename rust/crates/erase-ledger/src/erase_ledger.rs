@@ -24,6 +24,7 @@ pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, ended_standing, is_held, is_later, is_whole, may_enter, same_resolutions}, missing, skipped, unconfigured};
 use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_keys::keyrings::{L_KEY, KeyLeaseTime};
+use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys};
 pub use crate::entry_read::{entry, written_entry};
 pub use crate::ledger_storage::{Entry, family_mask_digest, page_key, put_once, put_unit, stored_positions};
 use crate::ledger_storage::{ENTRY, PAGE, corrupt, decode_entry, entries, entry_key, pages, parse_hex_position, stored_listing, tagged};
@@ -1075,23 +1076,70 @@ fn open_page(bytes: &[u8]) -> Result<PageSubjects> {
     })
 }
 
-/// The place of each row `issuer`'s erase at `position` names, by its table and keyed digest
-/// ([`rtdb_keys::lineage::ErasedPlaces`]).
-pub async fn places(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeSet<(TableRef, Iid)>> {
+/// Visit an entry's pages once.
+/// The caller keeps its projection private until the closing retirement check, which also takes precedence over a failed page read.
+async fn read_entry_pages(
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, mut visit: impl FnMut(&TableRef, PageSubjects),
+) -> Result<()> {
     retirement::require_entry(store, domain, issuer, position).await?;
     let read = async {
         let entry = open_entry(store, domain, issuer, position).await?;
-        let mut places = BTreeSet::new();
         for (index, (table, pages)) in entry.tables.iter().enumerate() {
             for number in 0..*pages {
                 let page = page(store, domain, issuer, position, entry.page_set, index, number).await?;
-                places.extend(page.places.into_iter().map(|place| (table.clone(), place)));
+                visit(table, page);
             }
         }
-        Ok(places)
+        Ok(())
     }.await;
     retirement::require_entry(store, domain, issuer, position).await?;
     read
+}
+
+/// The place of each row `issuer`'s erase at `position` names, by its table and keyed digest
+/// ([`rtdb_keys::lineage::ErasedPlaces`]).
+pub async fn places(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeSet<(TableRef, Iid)>> {
+    let mut places = BTreeSet::new();
+    read_entry_pages(store, domain, issuer, position, |table, page| {
+        places.extend(page.places.into_iter().map(|place| (table.clone(), place)));
+    }).await?;
+    Ok(places)
+}
+
+/// Image review needs the union of whole and exact row names, independently of the recorded places.
+/// Keep one table name per group while reading the parts, even for an erase with many versions of one row.
+#[derive(Default)]
+struct ErasedNames {
+    places: BTreeMap<TableRef, BTreeSet<Iid>>,
+    rows: BTreeMap<TableRef, BTreeSet<Iid>>,
+}
+
+impl ErasedNames {
+    fn gather_names(&mut self, table: &TableRef, page: PageSubjects) {
+        let PageSubjects { whole, exact, places } = page;
+        if !places.is_empty() { self.places.entry(table.clone()).or_default().extend(places); }
+        if !whole.is_empty() || !exact.is_empty() {
+            self.rows.entry(table.clone()).or_default().extend(
+                whole.into_iter().map(|(iid, _)| iid).chain(exact.into_iter().map(|(iid, _)| iid)),
+            );
+        }
+    }
+}
+
+fn grouped_names(groups: BTreeMap<TableRef, BTreeSet<Iid>>) -> impl Iterator<Item = (TableRef, Iid)> {
+    groups.into_iter().flat_map(|(table, names)| names.into_iter().map(move |iid| (table.clone(), iid)))
+}
+
+/// The places and row names of all the entries of a resolved erase, under the member's lineage keys.
+/// An unreadable or retired part refuses the entire projection.
+pub async fn named_rows_and_places(
+    store: &UnitStore, domain: &str, entries: &[(Uuid, u64)], keys: LineageKeys,
+) -> Result<ErasedPlaces> {
+    let mut names = ErasedNames::default();
+    for &(issuer, position) in entries {
+        read_entry_pages(store, domain, issuer, position, |table, page| names.gather_names(table, page)).await?;
+    }
+    Ok(ErasedPlaces::of(keys.clone(), grouped_names(names.places)).with_rows(ErasedRows::of(keys, grouped_names(names.rows))))
 }
 
 /// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
@@ -2909,6 +2957,57 @@ mod tests {
             assert_eq!((standing.t_e, standing.erase_by, standing.scope()), (Timestamp(60), Timestamp(95), vec![issuer]));
             assert_eq!(subjects.of(&TableRef::new("public", "docs")), Some(&BTreeMap::from([(Iid([3; 16]), 2)])));
             assert_eq!(standing.units, vec![[9; 32]], "the entry names each closed unit once, by digest");
+        })
+    }
+
+    #[test]
+    fn image_review_reads_each_part_once_and_keeps_rows_separate_from_places() -> Result<()> {
+        crate::run(async {
+            let memory = rtdb_unit_store::memory::MemoryUnits::new();
+            let probe = rtdb_blob::probe::Probe::new();
+            let store = memory.reader(|leaf| probe.decorate(leaf));
+            let (issuer, member) = (Uuid::from_u128(51), Uuid::from_u128(52));
+            let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+            let keys = LineageKeys::derive(&[0x5a; 32])?;
+            let whole = keys.binary_iid(&docs, b"whole");
+            let exact = keys.binary_iid(&docs, b"exact");
+            let mark = EraseMark { time: Timestamp(10), version: 1, ordinal: 0 };
+            let versions = [(docs.clone(), whole, mark), (docs.clone(), exact, mark), (docs.clone(), exact, EraseMark { ordinal: 1, ..mark })];
+            let at = BTreeSet::from([(docs.clone(), keys.change_place(&docs, b"here")), (notes.clone(), keys.change_place(&notes, b"there"))]);
+            write_entry(
+                memory.writer(), "test", issuer, 4, 1, Timestamp(20), Timestamp(90), &[(docs.clone(), whole, 2)], &versions, &at,
+                &[], &[], &[issuer, member], EraseInflight::DEFAULT, BTreeSet::new(), BTreeSet::new(), false, None,
+            ).await?;
+            write(memory.writer(), "test", member, 8, Timestamp(30), Timestamp(90),
+                &[], &[(docs.clone(), keys.binary_iid(&docs, b"member"), mark)], &[], &[], &[member], EraseInflight::DEFAULT).await?;
+            let entries = [(issuer, 4), (member, 8)];
+            let head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}",
+                rtdb_unit_contract::FamilySpace::Register.prefix(), member.simple()))?;
+            let named = named_rows_and_places(&store, "test", &entries, keys.clone()).await?;
+            assert_eq!(probe.reads_under(&head), 2);
+            for (db, position, pages) in [(issuer, 4, 4), (member, 8, 1)] {
+                assert_eq!(probe.reads_under(&Raw::at(&entry_key("test", db, position)?)), 1);
+                assert_eq!(probe.reads_under(&Raw::at(&page_prefix("test", db, position)?)), pages);
+            }
+            assert!(named.names(&docs, b"here") && named.names(&notes, b"there"));
+            assert!(!named.names(&docs, b"there"));
+            let rows = named.rows().unwrap();
+            assert_eq!(rows.tables().collect::<Vec<_>>(), [&docs]);
+            assert!(rows.names(&docs, b"whole") && rows.names(&docs, b"exact") && rows.names(&docs, b"member"));
+            assert!(!rows.names(&docs, b"other"));
+            let empty = named_rows_and_places(&store, "test", &[], keys.clone()).await?;
+            assert!(empty.rows().unwrap().is_empty() && !empty.names(&docs, b"here"));
+
+            let last = page_key("test", member, 8, 0, 0, 0)?;
+            probe.fail_next_read(&last.to_string(), rtdb_unit_contract::error::Error::Task("stopped".into()));
+            let refused = named_rows_and_places(&store, "test", &entries, keys.clone()).await.err().unwrap();
+            assert_eq!(refused.code, rtdb_unit_contract::error::TASK);
+            assert_eq!(probe.reads_under(&head), 4);
+            retirement::tests::plant(memory.writer(), "test", member, None,
+                retirement::Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 }).await;
+            let refused = named_rows_and_places(&store, "test", &entries, keys).await.err().unwrap();
+            assert_eq!(refused.code, crate::errors::ERASE_RETIRED);
+            Ok(())
         })
     }
 
