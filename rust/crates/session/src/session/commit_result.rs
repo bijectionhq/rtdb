@@ -66,7 +66,7 @@ fn idle_commits_succeed_and_both_submission_modes_preserve_the_writer_outcome() 
     use rtdb_value::timestamp::Timestamp;
     let tx_key = TransactionKey { tx_id: TxId(7), system_time: Timestamp(11) };
     let submitted = |result: TransactionResult| CommitResult::Submitted(SubmittedTx { database: DatabaseId([6; 16]), result });
-    assert!(matches!(CommitResult::NoTransaction.check_outcome(), Ok(CommitResult::NoTransaction)));
+    assert!(matches!(CommitResult::<RetainedAnomaly>::NoTransaction.check_outcome(), Ok(CommitResult::NoTransaction)));
     let aborted = TransactionResult::Aborted { tx_key, error: None };
     for result in [submitted(aborted.clone()), CommitResult::Executed(aborted.clone())] {
         assert_eq!(result.check_outcome().unwrap_err(), aborted);
