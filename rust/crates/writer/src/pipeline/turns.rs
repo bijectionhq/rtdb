@@ -299,7 +299,7 @@ impl super::WriterCore {
     pub(super) async fn ask_for_turn_time(&self) {
         let stored = self.applied_head().is_ok_and(|head| stores_turn(head.meta.reservation_register().reservations().next()));
         if asks_keepers(stored, self.db_log.seat().is_some()) && let Err(error) = self.refresh_turn_time().await {
-            tracing::debug!(database = %self.options.database, code = %error.code.name, "No keeper time to end turns by");
+            tracing::debug!(database = %self.options.database, code = error.code.name, "No keeper time to end turns by");
         }
     }
 

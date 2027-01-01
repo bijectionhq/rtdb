@@ -973,7 +973,7 @@ class LogShellTests(ShellCase):
         awake = (
             "self.advance_history_floor(self.database.authority()?).await?;\n"
             "        if let Err(error) = self.database.end_lapsed_answers().await {\n"
-            "            tracing::warn!(database = %self.database.options.database, code = %error.code.name, \"The answers that have lapsed stay until the next pass\");\n"
+            "            tracing::warn!(database = %self.database.options.database, code = error.code.name, \"The answers that have lapsed stay until the next pass\");\n"
             "        }\n"
             "        self.database.options.reclaim.collect(self.database.log(), self.database.options.database).await"
         )

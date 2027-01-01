@@ -1139,7 +1139,7 @@ impl WriterHandle {
             let _permit = permit;
             match work.prepare(&snapshot.decision, Some(snapshot.seat.authority().epoch), features, &buffers, &memory).await {
                 Ok(reads) => work.prefetched = Some(reads),
-                Err(error) => tracing::debug!(code = %error.code.name, "Preparation failed; refresh at the ordered predecessor"),
+                Err(error) => tracing::debug!(code = error.code.name, "Preparation failed; refresh at the ordered predecessor"),
             }
             work
         }).await.ok_or_else(pipeline_closed)
@@ -1973,7 +1973,7 @@ impl WriterDesk {
         let Self { database, status, .. } = self;
         if let Ok(observed) = observation {
             if let Err(error) = Box::pin(database.ingest_principal_revocations(epoch, &observed)).await {
-                tracing::warn!(code = %error.code, "The database will retry terminal revocation ingestion");
+                tracing::warn!(code = error.code.name, "The database will retry terminal revocation ingestion");
                 Box::pin(database.writes().recover_after_failure()).await;
             }
             status.publish(database);
@@ -2225,7 +2225,7 @@ impl WriterDesk {
     async fn recover(&mut self) {
         if !self.database.seat.phase.recovering() {
             if let Err(error) = Box::pin(self.database.erasure_work().mask_own_erase()).await {
-                tracing::warn!(code = %error.code, "The writer will retry the publication of its erase");
+                tracing::warn!(code = error.code.name, "The writer will retry the publication of its erase");
             }
             return;
         }
@@ -2252,11 +2252,11 @@ impl WriterDesk {
     async fn run_page(&mut self, page: PageUpkeep) -> Result<bool> {
         match page {
             PageUpkeep::Expiry => Box::pin(self.database.sweep_row_expiry_page()).await
-                .inspect_err(|error| tracing::warn!(code = %error.code.name, "The row expiry sweep will retry")),
+                .inspect_err(|error| tracing::warn!(code = error.code.name, "The row expiry sweep will retry")),
             PageUpkeep::SeedTurn | PageUpkeep::Seeding => Box::pin(self.database.seed_bound_page()).await
-                .inspect_err(|error| tracing::warn!(code = %error.code.name, "The seeding of a bound will retry")),
+                .inspect_err(|error| tracing::warn!(code = error.code.name, "The seeding of a bound will retry")),
             PageUpkeep::Reclaim => Box::pin(self.database.reclaim_bound_page()).await
-                .inspect_err(|error| tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry")),
+                .inspect_err(|error| tracing::warn!(code = error.code.name, "The reclamation of ended bounds will retry")),
         }
     }
 
@@ -2295,7 +2295,7 @@ impl WriterDesk {
         self.hold_retry = match gate.end_idle().await {
             Ok(()) => None,
             Err(error) => {
-                tracing::warn!(code = %error.code, "Could not end the idle family hold lease");
+                tracing::warn!(code = error.code.name, "Could not end the idle family hold lease");
                 Some(self.database.monotonic().now().saturating_add(self.database.options.hold_lease))
             }
         };
@@ -2616,7 +2616,7 @@ async fn relieve_by_publishing(database: &mut WriterCore, slot: IdleSlot<'_>, ep
 async fn end_relief(database: &mut WriterCore, step: Relief, done: Result<()>) {
     if let Some(act) = act_of(step) { database.note_space(act, done.as_ref().err()); }
     if let Err(error) = done {
-        tracing::warn!(code = %error.code.name, ?step, "The log could not release space; the writer retries");
+        tracing::warn!(code = error.code.name, ?step, "The log could not release space; the writer retries");
         Box::pin(database.writes().recover_after_failure()).await;
     }
 }
@@ -2633,7 +2633,7 @@ async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: s
         }
         Ok(None) => database.space_watch.stopped(SpaceAct::Cut),
         Err(error) => {
-            tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
+            tracing::warn!(code = error.code.name, "A flush cut did not begin; the next group retries it");
             database.note_space(SpaceAct::Cut, Some(&error));
             Box::pin(database.writes().recover_after_failure()).await;
         }
@@ -2745,7 +2745,7 @@ async fn settle_cut_step(
         return Some(task);
     }
     if let Err(error) = finished {
-        tracing::warn!(code = %error.code.name, "A flush cut did not finish; the next group resumes it");
+        tracing::warn!(code = error.code.name, "A flush cut did not finish; the next group resumes it");
     }
     if effects.recover_after_failure {
         Box::pin(database.writes().recover_after_failure()).await;
@@ -2788,7 +2788,7 @@ impl PublicationTurn<PreparedPublication> {
             Self::Catalog => {
                 if let Err(error) = Box::pin(database.flush_writer().publish_catalog(epoch)).await
                 {
-                    tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
+                    tracing::warn!(code = error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
                 }
             }
             Self::Derived(_, record, reply) => {
@@ -2823,7 +2823,7 @@ pub(super) enum DerivedClass {
 /// The deadline of an erase, or the least time where it cannot be read, so that its rewrite is due now.
 fn deadline_or_now(erase: rtdb_storage_encoding::coord::Version, deadline: Result<Timestamp>) -> Timestamp {
     deadline.unwrap_or_else(|error| {
-        tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
+        tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = error.code.name,
             "An erasure rewrite's deadline is unknown; it is admitted as due now");
         Timestamp::MIN
     })
@@ -3463,7 +3463,7 @@ impl Writes<'_> {
         let Ok(epoch) = self.database.authority() else { return Ok(()) };
         let erased = self.database.erasure_work().finish_owed_erasure().await;
         if let Err(error) = self.database.archive_feed(epoch).archive(Lsn(u64::MAX)).await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+            tracing::warn!(database = %self.database.options.database, code = error.code.name,
                 "Kept log packets were not archived on writer exit");
         }
         erased

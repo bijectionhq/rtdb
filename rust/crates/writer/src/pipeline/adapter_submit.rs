@@ -193,7 +193,7 @@ impl WriteView<'_> {
             Ok(decided.then_some(packet))
         }.await;
         found.unwrap_or_else(|error: Anomaly| {
-            tracing::debug!(target: "rtdb::writer::commit", position = position.0, code = %error.code.name, "An erased answer goes out without its frame");
+            tracing::debug!(target: "rtdb::writer::commit", position = position.0, code = error.code.name, "An erased answer goes out without its frame");
             None
         })
     }

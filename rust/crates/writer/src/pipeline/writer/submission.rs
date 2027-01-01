@@ -655,7 +655,7 @@ async fn reopen_after_refusal(
             .or(writer.hold_gate.as_ref())
         && let Err(error) = gate.settle_recovered(rtdb_storage_encoding::coord::Lsn(writer.acknowledged.0)).await
     {
-        tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
+        tracing::warn!(code = error.code.name, "Could not republish the family hold lease after a definite refusal");
     }
 }
 
@@ -1246,7 +1246,7 @@ fn rebase_untouched_receipt(
     let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
     match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
         Ok(current) => prepared.durable = current,
-        Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+        Err(error) => tracing::debug!(code = error.code.name, "Receipt preparation needs a new snapshot"),
     }
     true
 }
@@ -1369,7 +1369,7 @@ fn advance_single_receipt(
     match pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
         Ok(Some(current)) => prepared.durable = current,
         Ok(None) => {}
-        Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+        Err(error) => tracing::debug!(code = error.code.name, "Receipt preparation needs a new snapshot"),
     }
 }
 
@@ -1614,7 +1614,7 @@ async fn fail(
     if database.seat.phase.writer().is_some() {
         database.writes().recover_after_failure().await;
     } else if let Err(error) = database.refresh().await {
-        tracing::warn!(database = %database.options.database, code = %error.code.name, "Refresh after a failed write did not finish; the next read retries it");
+        tracing::warn!(database = %database.options.database, code = error.code.name, "Refresh after a failed write did not finish; the next read retries it");
     }
     status.publish(database);
 }

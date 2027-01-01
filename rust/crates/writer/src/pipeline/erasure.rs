@@ -299,7 +299,7 @@ impl ErasureWork<'_> {
         let database = self.database.options.database;
         let told = self.database.options.reclaim.owe_root(issuer, database, root, masked).await;
         if let Err(error) = &told {
-            tracing::warn!(%database, %issuer, code = %error.code,
+            tracing::warn!(%database, %issuer, code = error.code.name,
                 "A root could not be recorded as owing an erase job, so it stays unpublished until it is or the job ran for it");
         }
         told.is_ok()
@@ -510,7 +510,7 @@ impl ErasureWork<'_> {
             return false;
         }
         if let Err(error) = self.resolve_family_erasures().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code,
+            tracing::warn!(database = %self.database.options.database, code = error.code.name,
                 "A family erase met in a burst waits for the next write or flush");
         }
         true
@@ -533,7 +533,7 @@ impl ErasureWork<'_> {
         ) { return false; }
         if let Err(error) = Box::pin(self.database.apply_lineage_mask_part()).await {
             self.database.unrecorded_erase.failed(erase, clock.now());
-            tracing::warn!(database = %self.database.options.database, code = %error.code,
+            tracing::warn!(database = %self.database.options.database, code = error.code.name,
                 "An erase of an ancestor is not recorded yet; a later write or the next maintenance pass tries again");
             Box::pin(self.database.writes().recover_after_failure()).await;
         }
@@ -754,7 +754,7 @@ impl ErasureView<'_> {
             Box::pin(self.put_own_mark_back(epoch)).await
         }.await;
         compared.unwrap_or_else(|error: Anomaly| {
-            tracing::warn!(database = %self.database.options.database, code = %error.code,
+            tracing::warn!(database = %self.database.options.database, code = error.code.name,
                 "The erase ledger was not compared with the erases that the head names; the next writer compares them");
             false
         })
@@ -1261,7 +1261,7 @@ impl ErasureView<'_> {
         let overdue = match self.earliest_overdue(marks, closed).await {
             Ok(overdue) => overdue,
             Err(error) => {
-                tracing::warn!(code = %error.code, database = %options.database,
+                tracing::warn!(code = error.code.name, database = %options.database,
                     "The erase ledger did not show whether the closed erases settled, so they count as owed");
                 Some(head.meta.head().system_time)
             }
@@ -1293,7 +1293,7 @@ impl ErasureView<'_> {
         let standing = match self.database.standing().await {
             Ok(standing) => Some(standing),
             Err(error) => {
-                tracing::warn!(database = %self.database.options.database, code = %error.code,
+                tracing::warn!(database = %self.database.options.database, code = error.code.name,
                     "The floor in force could not be read, so collection stays pending");
                 None
             }
@@ -1349,7 +1349,7 @@ impl ErasureView<'_> {
     pub async fn report_due(&self) {
         if let Err(error) = self.report_owed().await {
             tracing::error!(
-                metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, code = %error.code.name,
+                metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, code = error.code.name,
                 "The control plane did not accept this database's due report",
             );
         }
@@ -1400,7 +1400,7 @@ impl ErasureView<'_> {
             Ok(()) => Arming::Armed,
             Err(error) => {
                 let refused = reporter.refuses_for_good(&error);
-                tracing::error!(code = %error.code, %issuer, database = %self.database.options.database, refused,
+                tracing::error!(code = error.code.name, %issuer, database = %self.database.options.database, refused,
                     "The erase job that this database's root owes was not armed");
                 if refused { Arming::Refused } else { Arming::Unknown }
             }

@@ -118,7 +118,7 @@ impl WriterCore {
                 step::Missing::Seat => no_writer(),
             })?;
             let observation = reader.read_principal_revocations(&cell).await.map_err(|error| {
-                tracing::warn!(code = %error.code, "Could not read the cell revocation prefix");
+                tracing::warn!(code = error.code.name, "Could not read the cell revocation prefix");
                 unavailable()
             })?;
             step::for_cell(observation.cell() == cell.as_str(), observation).ok_or_else(unavailable)

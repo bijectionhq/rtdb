@@ -1043,7 +1043,7 @@ impl PublicationBasis {
 /// The rewrite of the cap that `record` makes at `head`. One that can't be classified waits as a compaction.
 async fn cap_rewrite_at(head: &HeadState, record: &PublishRecord) -> Option<rtdb_maintenance::CapRewrite> {
     rtdb_maintenance::cap_rewrite(head.catalog(), &head.meta, record).await.unwrap_or_else(|error| {
-        tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
+        tracing::warn!(code = error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
         None
     })
 }
@@ -1210,7 +1210,7 @@ impl FlushWriter<'_> {
         if decision == Decision::Applied
             && let Err(error) = self.database.forks().settle_fork_caps().await
         {
-            tracing::warn!(code = %error.code.name, "A fork's materialization could not be recorded");
+            tracing::warn!(code = error.code.name, "A fork's materialization could not be recorded");
         }
         Ok(Some(decision))
     }
@@ -1511,11 +1511,11 @@ impl FlushWriter<'_> {
     /// writer meanwhile, so it runs a job itself only where nobody can hold its due.
     async fn follow_root(&mut self, writer_epoch: AppendAuthority, root: Named) -> bool {
         if let Err(error) = self.database.erasure_work().cover_unrooted((root.through, root.root)).await {
-            tracing::error!(code = %error.code, database = %self.database.options.database,
+            tracing::error!(code = error.code.name, database = %self.database.options.database,
                 "An erase newer than the versions a root holds has no job for it yet");
         }
         if let Err(error) = self.log_punctures(writer_epoch).await {
-            tracing::warn!(code = %error.code, database = %self.database.options.database,
+            tracing::warn!(code = error.code.name, database = %self.database.options.database,
                 "The punctures of the chain's erase jobs were not logged; the next root logs them");
         }
         if root.retires {
@@ -1831,7 +1831,7 @@ impl FlushWriter<'_> {
         if plan_step::should_eager_catalog_publish(true, writer_owned, skip_buggify)
             && let Err(error) = self.publish_catalog(writer_epoch).await
         {
-            tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
+            tracing::warn!(code = error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
         }
     }
 
@@ -1998,7 +1998,7 @@ impl FlushWriter<'_> {
         if let Some(root) = self.database.withheld_root() {
             match self.database.erasure_work().cover_while_nobody_waits(root).await {
                 Ok(()) => { self.publish_current_root(writer_epoch).await?; }
-                Err(error) => tracing::error!(code = %error.code, database = %self.database.options.database,
+                Err(error) => tracing::error!(code = error.code.name, database = %self.database.options.database,
                     "An erase job that the newest root owes failed before the park"),
             }
         }
@@ -2392,14 +2392,14 @@ impl FlushRead<'_> {
         if self.database.db_log.seat().is_none() { return Ok(()); }
         self.advance_history_floor(self.database.authority()?).await?;
         if let Err(error) = self.database.end_lapsed_answers().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name, "The answers that have lapsed stay until the next pass");
+            tracing::warn!(database = %self.database.options.database, code = error.code.name, "The answers that have lapsed stay until the next pass");
         }
         self.database.options.reclaim.collect(self.database.log(), self.database.options.database).await
     }
 
     pub(super) async fn collect_or_warn(&self) {
         if let Err(error) = self.collect().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not collect the database");
+            tracing::warn!(database = %self.database.options.database, code = error.code.name, "Could not collect the database");
         }
     }
 
@@ -2507,7 +2507,7 @@ impl FlushRead<'_> {
     /// or not the writer is still running then.
     pub(super) async fn arm_collect(&self) {
         if let Err(error) = self.report_collection().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not report the collection due item");
+            tracing::warn!(database = %self.database.options.database, code = error.code.name, "Could not report the collection due item");
         }
     }
 

@@ -484,7 +484,7 @@ impl WriterControl {
 
     async fn exec_due_report(db: &mut WriterCore, disposition: Disposition) -> Result<(ReportPosition, DueSet)> {
         if disposition == Disposition::Serving && let Err(error) = db.read_erases_once().await {
-            tracing::warn!(database = %db.options.database, code = %error.code,
+            tracing::warn!(database = %db.options.database, code = error.code.name,
                 "The erase ledgers were not read for a due report, which therefore counts an unfinished erase");
         }
         db.erasure().due_report(false, disposition).await
@@ -522,7 +522,7 @@ impl WriterControl {
         let result = db.forks().release_pin(name).await;
         status.publish(db);
         if let Err(Err(error)) = reply.send(result) {
-            tracing::warn!(code = %error.code, "Unobserved pin release failed");
+            tracing::warn!(code = error.code.name, "Unobserved pin release failed");
         }
     }
 
@@ -1214,10 +1214,10 @@ impl WriterHandle {
         let decision = self.offer_publication(request, Some((root, super::CheckpointOwner::Submitter))).await?;
         if decision == Decision::Applied {
             if let Err(error) = self.settle_job_fork().await {
-                tracing::warn!(code = %error.code.name, "Reclamation will retry fork materialization");
+                tracing::warn!(code = error.code.name, "Reclamation will retry fork materialization");
             }
             if let Err(error) = self.checkpoint_job().await {
-                tracing::warn!(code = %error.code.name, "Reclamation will retry the catalog checkpoint");
+                tracing::warn!(code = error.code.name, "Reclamation will retry the catalog checkpoint");
             }
         }
         Ok(decision)

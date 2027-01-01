@@ -173,7 +173,7 @@ impl WriterCore {
         match self.discard_over_parts().await {
             Ok(released) => publication_flow_step::discard_released_any(released),
             Err(error) => {
-                tracing::warn!(database = %self.options.database, code = %error.code,
+                tracing::warn!(database = %self.options.database, code = error.code.name,
                     "The staged parts whose lease is over were not discarded; the next flush tries again");
                 false
             }
@@ -198,7 +198,7 @@ impl WriterCore {
         let edit = edit.at_stage_decision(at, None)?;
         self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await?;
         if let Err(error) = self.retire_staged_payload_keys().await {
-            tracing::warn!(database = %self.options.database, code = %error.code,
+            tracing::warn!(database = %self.options.database, code = error.code.name,
                 "The payload keys of discarded parts stay in custody until a later retirement");
         }
         Ok(released)
@@ -339,7 +339,7 @@ impl WriterCore {
         if publication_flow_step::install_stage_retire_on_erased(is_erased)
             && let Err(error) = self.retire_staged_payload_keys().await
         {
-            tracing::warn!(database = %self.options.database, code = %error.code,
+            tracing::warn!(database = %self.options.database, code = error.code.name,
                 "A refused Stage's payload keys stay in custody until a later retirement");
         }
         installed

@@ -528,7 +528,7 @@ impl Authority {
         let Some(arming) = self.row_expiry.claim_invitation(row, self.wall.now().as_micros()) else { return };
         match reporter.arm_row_expiry(self.db_log.database(), arming.at()).await {
             Ok(()) => arming.answered(),
-            Err(error) => tracing::warn!(database = %self.db_log.database(), code = %error.code.name, "Could not arm the first row expiry of a database"),
+            Err(error) => tracing::warn!(database = %self.db_log.database(), code = error.code.name, "Could not arm the first row expiry of a database"),
         }
     }
 
@@ -621,7 +621,7 @@ impl Authority {
             Ok(GateCheck::Admitted(ticket)) => Ok(Some(ticket)),
             Err(error) => {
                 if let Some((issuer, stood)) = gate.long_standing().await {
-                    tracing::warn!(database = %self.db_log.database(), %issuer, seconds = stood.as_secs(), code = %error.code.name,
+                    tracing::warn!(database = %self.db_log.database(), %issuer, seconds = stood.as_secs(), code = error.code.name,
                         "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once RTDB has settled the end of the ancestor's log");
                 }
                 Err(error)

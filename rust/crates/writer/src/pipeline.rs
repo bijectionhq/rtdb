@@ -593,7 +593,7 @@ impl WriterCore {
         self.report_lost_counts(birth.gone, 0);
         let version = self.require_prefix()?.stream.version(at)?;
         if let Err(error) = self.claim_committed_census(version, &birth.stored).await {
-            tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a birth census at its version");
+            tracing::warn!(database = %self.options.database, code = error.code.name, "Could not claim a birth census at its version");
         }
         Ok(())
     }

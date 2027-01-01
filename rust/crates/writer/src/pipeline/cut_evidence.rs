@@ -301,7 +301,7 @@ impl super::WriterCore {
         let feed = self.archive_feed(epoch);
         self.archiving = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             if let Err(error) = feed.archive_full().await {
-                tracing::warn!(database = %feed.database, code = %error.code.name, "Full packs of the log were not archived; the writer retries");
+                tracing::warn!(database = %feed.database, code = error.code.name, "Full packs of the log were not archived; the writer retries");
             }
         })));
     }

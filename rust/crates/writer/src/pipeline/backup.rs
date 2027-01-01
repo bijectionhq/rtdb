@@ -371,7 +371,7 @@ impl Forks<'_> {
             }
             // The pin is released. Every collection advances the floor again, so what stops this advance refuses nothing.
             if let Err(error) = self.database.flush_read().advance_history_floor(writer_epoch).await {
-                tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not advance the floor past a released pin");
+                tracing::warn!(database = %self.database.options.database, code = error.code.name, "Could not advance the floor past a released pin");
             }
             Ok(())
         }).await

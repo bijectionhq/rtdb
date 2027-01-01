@@ -368,7 +368,7 @@ impl Forks<'_> {
         }
         // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
         if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
-            tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
+            tracing::warn!(code = error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
         }
         Ok(())
     }
@@ -376,7 +376,7 @@ impl Forks<'_> {
     /// Claims the census of a restore. Where that fails the restore goes on, since the claim only keeps the census from reclaim.
     async fn claim_restore_census(&self, version: Version, stored_census: &super::StoredCensus) {
         if let Err(error) = self.database.claim_committed_census(version, stored_census).await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+            tracing::warn!(database = %self.database.options.database, code = error.code.name,
                 "Could not claim a restore census at its version");
         }
     }

@@ -170,7 +170,7 @@ impl WriterCore {
         self.report_lost_counts(gone, unread);
         // The mask has committed. Promote its log-tail claim to its committed projection version.
         if let Err(error) = self.claim_committed_census(version, &census).await {
-            tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a masked census at its version");
+            tracing::warn!(database = %self.options.database, code = error.code.name, "Could not claim a masked census at its version");
         }
         Ok(true)
     }

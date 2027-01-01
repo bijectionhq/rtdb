@@ -95,7 +95,7 @@ impl super::WriterCore {
                     *stock = measured(*stock, floor.0, bytes);
                     tracing::debug!(target: "rtdb::writer::commit", %database, kept_evidence_bytes = bytes, "Measured the kept evidence");
                 }
-                Err(error) => tracing::warn!(%database, code = %error.code.name, "The kept evidence was not measured; the writer retries"),
+                Err(error) => tracing::warn!(%database, code = error.code.name, "The kept evidence was not measured; the writer retries"),
             }
         })));
     }

@@ -84,7 +84,7 @@ impl WriterHandle {
         let (mut untrained, uncounted) =
             untrained_places(head, &self.buffers, &self.memory, places, &maintained, || cancellation.is_cancelled()).await?;
         if let Some(error) = uncounted {
-            tracing::warn!(database = %uuid::Uuid::from_bytes(self.database_id), code = %error.code, "The places of a vector index could not be counted for training");
+            tracing::warn!(database = %uuid::Uuid::from_bytes(self.database_id), code = error.code.name, "The places of a vector index could not be counted for training");
             pass.failed.get_or_insert(error);
         }
         in_turn(&mut untrained, head.cut().basis.position());
@@ -224,7 +224,7 @@ impl WriterHandle {
     /// The pass goes on after a failure of one place, except where this writer has lost its seat.
     fn note_failure(&self, pass: &mut RouterPass<'_>, scope: &RouterScope, error: Anomaly) -> Result<()> {
         if !router_pass_step::keeps_seat(self.routing_epoch(), pass.epoch) { return Err(error); }
-        tracing::warn!(database = %uuid::Uuid::from_bytes(self.database_id), table = %scope.table, code = %error.code,
+        tracing::warn!(database = %uuid::Uuid::from_bytes(self.database_id), table = %scope.table, code = error.code.name,
             "Maintenance of the vector router of one place failed. A later pass tries it again");
         pass.failed.get_or_insert(error);
         Ok(())

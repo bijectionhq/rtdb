@@ -114,14 +114,14 @@ impl WriterCore {
 
     async fn wake_hold_issuer(&self, standing: Uuid, issuer: Uuid) {
         let ended = self.settle_ended_issuer(standing).await.unwrap_or_else(|error| {
-            tracing::warn!(code = %error.code, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
+            tracing::warn!(code = error.code.name, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
             false
         });
         if !ended
             && let Some(dues) = &self.options.due_reporter
             && let Err(error) = dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(standing), issuer).await
         {
-            tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
+            tracing::warn!(code = error.code.name, issuer = %standing, "A restore did not wake the standing hold's issuer");
         }
     }
 
@@ -184,7 +184,7 @@ impl RestoreHoldParty {
     /// its next hold or seat open ([`ForkFence::release_restore_party`]).
     pub async fn release(self) {
         if let Err(error) = ForkFence::release_restore_party(self.store.as_ref(), self.family, self.issuer).await {
-            tracing::warn!(code = %error.code, issuer = %self.issuer, "A restore left its retention-hold party to its issuer's next firing");
+            tracing::warn!(code = error.code.name, issuer = %self.issuer, "A restore left its retention-hold party to its issuer's next firing");
         }
     }
 }
