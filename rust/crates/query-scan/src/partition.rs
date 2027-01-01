@@ -2557,15 +2557,18 @@ mod pruning_tests {
         let memory = MemoryBudget::new(1 << 22);
         let mut scan = scan_with_groups(&memory, &[]);
         let page = |end| {
-            let events = [
-                put_event(make_iid(0, 1), 3, (4, 12), b"a", 1, &[]),
-                put_event(make_iid(0, 1), 1, (0, 11), b"a", 2, &[]),
-                put_event(make_iid(0, 2), 2, (1, end), b"a", 3, &[]),
-                put_event(make_iid(0, 3), 1, (2, 15), b"a", 4, &[]),
-            ];
-            let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &memory).unwrap();
-            let table = LiveTable::new(TableRef::new("public", "groups"), TrieConfig::default())
-                .append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(3)).unwrap();
+            let mut table = LiveTable::new(TableRef::new("public", "groups"), TrieConfig::default());
+            for (time, events) in [
+                (1, vec![
+                    put_event(make_iid(0, 1), 1, (0, 11), b"a", 2, &[]),
+                    put_event(make_iid(0, 3), 1, (2, 15), b"a", 4, &[]),
+                ]),
+                (2, vec![put_event(make_iid(0, 2), 2, (1, end), b"a", 3, &[])]),
+                (3, vec![put_event(make_iid(0, 1), 3, (4, 12), b"a", 1, &[])]),
+            ] {
+                let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &memory).unwrap();
+                table = table.append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(time)).unwrap();
+            }
             let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
             ActiveRows::Live { table: Arc::new(table), rows }
         };
