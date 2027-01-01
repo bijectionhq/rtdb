@@ -354,16 +354,21 @@ impl SharedSections {
 
 impl MetadataSections {
     pub(super) fn shared(self) -> SharedSections {
-        let empty = self.row_addresses.is_none() && self.only_addresses();
-        SharedSections((!empty).then(|| Arc::new(self)))
+        let share = entry_step::share_sections(self.row_addresses.is_some(), self.only_addresses());
+        SharedSections(share.then(|| Arc::new(self)))
     }
 
     /// True for a plain batch, including one that carries its local row slots.
     pub(super) fn only_addresses(&self) -> bool {
-        matches!(self, Self {
-            definitions: None, hold: None, staging: None, set_globals: None, instant_series: None,
-            owner_counter_edit: None, text_erase: None, text_writes: None, row_addresses: _, routed: false,
-        })
+        let Self {
+            definitions, hold, staging, set_globals, instant_series, owner_counter_edit,
+            text_erase, text_writes, row_addresses: _, routed,
+        } = self;
+        let other = entry_step::metadata_has_non_staging(
+            definitions.is_none(), hold.is_some(), set_globals.is_some(), instant_series.is_some(), owner_counter_edit.is_some(),
+        );
+        let stored = entry_step::metadata_has_stored_edits(other, staging.is_some());
+        entry_step::only_addresses(stored, text_erase.is_some(), text_writes.is_some(), *routed)
     }
 
     pub(super) fn routed(

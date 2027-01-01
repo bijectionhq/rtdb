@@ -254,7 +254,7 @@ impl ResolvedTransact {
 }
 
 fn attach_unit(entries: &mut BTreeSet<Vec<u8>>, unit: &[u8]) {
-    if !entries.contains(unit) { entries.insert(unit.to_vec()); }
+    if receipts_w35_step::needs_unit(entries.contains(unit)) { entries.insert(unit.to_vec()); }
 }
 
 /// Validate the whole attachment before inserting anything.
@@ -262,9 +262,9 @@ fn attach_unit(entries: &mut BTreeSet<Vec<u8>>, unit: &[u8]) {
 fn attach_put_units(entries: &mut BTreeSet<Vec<u8>>, cell: Option<&Value>) {
     let Some(Value::List(list)) = cell else { return };
     let view = list.view();
-    if (0..list.len()).all(|i| view.binary(i).is_some()) {
-        for unit in (0..list.len()).filter_map(|i| view.binary(i)) { attach_unit(entries, unit); }
-    }
+    let invalid = (0..list.len()).find(|&i| view.binary(i).is_none());
+    let count = receipts_w35_step::attachable_units(list.len(), invalid);
+    for unit in (0..count).filter_map(|i| view.binary(i)) { attach_unit(entries, unit); }
 }
 
 /// Adds the units of every row that `effects` write or delete.

@@ -35299,6 +35299,9 @@ rust/crates/tx/src/time_window.rs	of	shell	copies the bounds of a typed submissi
 rust/crates/tx/src/time_window.rs	window_pending	shell	Builds the pending-window anomaly with the given retry delay.
 rust/crates/tx/src/time_window.rs	unwitnessed	shell	Constructs the refusal of an erase without a witness.
 rust/crates/tx/src/time_window.rs	stamp_pending	shell	Names the wait that opening_wait gives an early erase.
+rust/crates/tx/src/transact.rs	text_writes	shell	Borrows text_writes from the optional appended record through SharedSections::deref.
+rust/crates/tx/src/transact.rs	text_erase	shell	Borrows text_erase from the optional appended record through SharedSections::deref.
+rust/crates/tx/src/transact.rs	row_addresses	shell	Borrows row_addresses from the optional appended record through SharedSections::deref.
 rust/crates/tx/src/transact.rs	anchor	shell	reads the place of the recorded request, else Home
 rust/crates/tx/src/transact.rs	answer_parts	shell	reads what a receipt says beside its rows
 rust/crates/tx/src/transact.rs	asked_parts	shell	reads what a request asks beside its rows
@@ -35464,6 +35467,8 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	take_block	shell	Decodes
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	register_parent	shell	Decodes a parent and applies admit_parent before inserting it.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	request	shell	Materializes missing index names selected by needs_index.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	table_op	shell	Maps table operations to catalog, storage and registry operations.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	new	shell	Initializes borrowed view and empty caches using view_step::predecessor_through_max and open_ancestor_flag.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	change_ranges	shell	Chains whole, listed and prefix seeks supplied by Predicate::every_place and the index range constructors.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_read_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_rows_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	answer_conflict	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -35689,6 +35694,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	put_image	shell	Borrows ta
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	recorded_fold	shell	Borrows the recorded fold image.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	requested_fold	shell	Borrows the fold image when records_fold requires it.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	rows_owed	shell	Recognizes deferred row effects.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	retained_generation	shell	Streams borrowed events through retained_event in slice order.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	add_row	shell	Use first_after and first_of to record the earliest selected erase, then pass the version history and gap_covered result to row_images.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	append_rows	shell	Passes retained_events, the cells::row decoder, destination and caller mapping to cells::append_visible, which selects visible versions and appends the mapped rows.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
@@ -36134,6 +36140,13 @@ rust/crates/tx/src/transact/dated_work.rs	unit_message	shell	Copies the unit dig
 rust/crates/tx/src/transact/dated_work.rs	unit_from_message	shell	Decodes the digests and times of the message, each refused by its own decoder, and pairs them with the basis of the receipt.
 rust/crates/tx/src/transact/dated_work.rs	states_mints	shell	Gathers the facts for mint_header.
 rust/crates/tx/src/transact/dated_work.rs	writes_mints	shell	Applies mint_member to each admission.
+rust/crates/tx/src/transact/db_writer.rs	placed_ref	shell	Borrows the placement map and projects the iid of a matching heterogeneous key, skipping empty maps.
+rust/crates/tx/src/transact/db_writer.rs	parts	shell	Borrows the table and projects the owned identity through EntityIdRef::from for tuple comparison.
+rust/crates/tx/src/transact/db_writer.rs	partial_cmp	shell	Lifts the total PlacedKey order into Some.
+rust/crates/tx/src/transact/db_writer.rs	misses	shell	Takes the accumulated read set from its RefCell at the round boundary.
+rust/crates/tx/src/transact/db_writer.rs	eq	shell	Delegates equality to the same borrowed tuple as Ord.
+rust/crates/tx/src/transact/db_writer.rs	cmp	shell	Delegates ordering to the table and EntityIdRef tuple used by the placement map.
+rust/crates/tx/src/transact/db_writer.rs	binary_iid	shell	Reads cached placement first and dispatches to lineage key constructors via binary_key_suffices.
 rust/crates/tx/src/transact/db_writer.rs	address	shell	Stages ledger and row effects in order and checks row progress and required signed addresses.
 rust/crates/tx/src/transact/db_writer.rs	address_enabled	shell	Coordinates metadata, table declarations and staging of a transaction at its ordered cut.
 rust/crates/tx/src/transact/db_writer.rs	addressed_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
@@ -36402,6 +36415,10 @@ rust/crates/tx/src/transact/ended_labels.rs	slice	shell	Passes the bounds of the
 rust/crates/tx/src/transact/ended_labels.rs	named_unknown	shell	Looks up the unknown label for a part of an erase.
 rust/crates/tx/src/transact/ended_labels.rs	standing_parts	shell	Pairs each standing event with its part.
 rust/crates/tx/src/transact/ended_labels.rs	name_replaced	shell	Names the labels of the prior images.
+rust/crates/tx/src/transact/entry.rs	shared	shell	Allocates an Arc only when entry_step::share_sections retains the batch.
+rust/crates/tx/src/transact/entry.rs	only_addresses	shell	Projects each section presence into the stored edit predicates and entry_step::only_addresses.
+rust/crates/tx/src/transact/entry.rs	edits	shell	Borrows optional edits with Arc copy-on-write.
+rust/crates/tx/src/transact/entry.rs	deref	shell	Borrows the shared sections or the lazy default for an absent allocation.
 rust/crates/tx/src/transact/entry.rs	addressed_table	shell	Projects the publication table from a retain command. A release has no publication row.
 rust/crates/tx/src/transact/entry.rs	carries_application_events	shell	Supplies the refusal, instant edits and a lazy scan of application_event_table to application_events.
 rust/crates/tx/src/transact/entry.rs	check_erasure_marker_effects	shell	Projects marker puts with is_marker_table and family erases into marker_put_admitted and family_erase_admitted.
@@ -36549,6 +36566,8 @@ rust/crates/tx/src/transact/peer.rs	decode	shell	Opens the admission and checks 
 rust/crates/tx/src/transact/peer.rs	encode	shell	Writes the digest frame, optional tag and evidence before the canonical request
 rust/crates/tx/src/transact/peer.rs	invalid	shell	Constructs the typed refusal for malformed peer encodings
 rust/crates/tx/src/transact/peer.rs	read_digest	shell	Splits the checked digest frame from the remaining request bytes
+rust/crates/tx/src/transact/receipts.rs	attach_unit	shell	Borrows the set for needs_unit and copies only a missing unit.
+rust/crates/tx/src/transact/receipts.rs	attach_put_units	shell	Scans the list view for the first nonbinary cell and inserts the count admitted by attachable_units.
 rust/crates/tx/src/transact/receipts.rs	acknowledges_only	shell	loads the selected receipt and dependencies and forwards read misses
 rust/crates/tx/src/transact/receipts.rs	anchored_receipt_iid	shell	passes slot coordinates to receipt key and iid construction
 rust/crates/tx/src/transact/receipts.rs	anchored_tx_status	shell	reads the receipt at its anchor and compares the request that the caller names, bound by anchored-receipts.json
@@ -36596,6 +36615,17 @@ rust/crates/tx/src/transact/receipts/vacant.rs	spend	shell	Projects the anchor a
 rust/crates/tx/src/transact/record_floor.rs	least_put_bytes	shell	sums the table names and plain texts of a page over proved put rows, byte sums and the final bound
 rust/crates/tx/src/transact/record_floor.rs	stated	shell	sums the lengths of the texts that the proved rule counts
 rust/crates/tx/src/transact/record_floor.rs	column_bytes	shell	Dispatches on the column type to the stated bytes.
+rust/crates/tx/src/transact/state.rs	table_epoch_reads	shell	Iterates distinct consecutive effect places and inserts ranges requested by target_needs_epoch_bootstrap.
+rust/crates/tx/src/transact/state.rs	stored_put	shell	Decodes stored cells and uses storage locality to dispatch borrowed binary or owned row key construction.
+rust/crates/tx/src/transact/state.rs	staged	shell	Applies advance_posting for a staged row and returns its decoded offset.
+rust/crates/tx/src/transact/state.rs	recorded	shell	Applies advance_posting for a recorded effect and returns its decoded offset.
+rust/crates/tx/src/transact/state.rs	rebindable_adapter_frame	shell	Borrows frame bytes, checks outcome and per-write eligibility through the adapter helpers and decodes the protobuf.
+rust/crates/tx/src/transact/state.rs	put	shell	Borrows binary locality bytes directly and delegates other identities to PrefetchRows::of.
+rust/crates/tx/src/transact/state.rs	posting	shell	Decodes change cells, strips the ordered place and original position, and borrows progress by binary search on row address.
+rust/crates/tx/src/transact/state.rs	of	shell	RebindPostings sorts decoded put and delete addresses and rejects duplicate neighbors. PrefetchRows maps storage locality to lineage iid constructors.
+rust/crates/tx/src/transact/state.rs	effect_epoch_place	shell	Splits ordered keys and applies erased_epoch_read to correction coverage and changed-row evidence.
+rust/crates/tx/src/transact/state.rs	consumed	shell	Folds posting progress into the two obligations checked by changes_consumed.
+rust/crates/tx/src/transact/state.rs	column	shell	Projects the borrowed placement name through locality_column.
 rust/crates/tx/src/transact/state.rs	adapter_frame_outcome_writes	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adapter_frame_write_rebindable	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adapter_index_delta_valid	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step

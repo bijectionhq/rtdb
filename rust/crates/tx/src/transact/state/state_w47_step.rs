@@ -186,3 +186,31 @@ mod staging_tests {
         assert_eq!(check_metadata(None, 2), 2);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if by_id { None } else { column }),
+))]
+pub(super) fn locality_column<T>(column: Option<T>, by_id: bool) -> Option<T> {
+    if by_id { None } else { column }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) <==> (coverage is None || coverage == Some(false) || changed),
+        (out == Some(true)) <==> (coverage != Some(true)),
+))]
+pub(super) fn erased_epoch_read(coverage: Option<bool>, changed: bool) -> Option<bool> {
+    match coverage {
+        None | Some(false) => Some(true),
+        Some(true) => if changed { Some(false) } else { None },
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn erase_coverage_suppresses_only_unchanged_epoch_reads() {
+    assert_eq!(erased_epoch_read(None, false), Some(true));
+    assert_eq!(erased_epoch_read(Some(false), true), Some(true));
+    assert_eq!(erased_epoch_read(Some(true), false), None);
+    assert_eq!(erased_epoch_read(Some(true), true), Some(false));
+}

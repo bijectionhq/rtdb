@@ -235,3 +235,17 @@ pub(super) fn carried_error<E>(unsupported: bool, error: E) -> Option<E> {
 pub(super) fn canonical_trust<T>(singleton_matches: bool, edit: T) -> Result<T, ()> {
     if singleton_matches { Ok(edit) } else { Err(()) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!stored && !erase && !writes && !routed),
+))]
+pub(super) fn only_addresses(stored: bool, erase: bool, writes: bool, routed: bool) -> bool {
+    !(stored || erase || writes || routed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (addresses || !plain),
+))]
+pub(super) fn share_sections(addresses: bool, plain: bool) -> bool {
+    addresses || !plain
+}

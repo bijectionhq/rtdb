@@ -49,3 +49,20 @@ pub(crate) fn attaches_put(of_receipts: bool) -> bool {
 pub(crate) fn keeps_unit(closed: bool) -> bool {
     !closed
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !present,
+))]
+pub(super) fn needs_unit(present: bool) -> bool {
+    !present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first_invalid is None { count } else { 0 }),
+))]
+pub(super) fn attachable_units(count: usize, first_invalid: Option<usize>) -> usize {
+    match first_invalid {
+        Some(_) => 0,
+        None => count,
+    }
+}

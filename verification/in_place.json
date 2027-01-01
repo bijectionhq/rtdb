@@ -223236,7 +223236,15 @@
         "rtdb_tx::transact::adapter_resolve::replay::record_step::count_field": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::member_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::db_writer::writer_step::oid_stable": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-        "rtdb_tx::transact::db_writer::writer_step::route_read_failure": "rust/crates/tx/src/transact/db_writer/writer_step.rs"
+        "rtdb_tx::transact::db_writer::writer_step::route_read_failure": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+        "rtdb_tx::transact::state::rebind_step::advance_posting": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::receipts::receipts_w35_step::attachable_units": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+        "rtdb_tx::transact::db_writer::db_writer_w50_step::binary_key_suffices": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::erased_epoch_read": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::locality_column": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::receipts::receipts_w35_step::needs_unit": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+        "rtdb_tx::transact::entry::entry_step::only_addresses": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::share_sections": "rust/crates/tx/src/transact/entry/entry_step.rs"
       },
       "controls": {
         "tx_rows_names_one_place_mutant": {
@@ -230017,6 +230025,54 @@
           "find": "if missed { Ok(key) } else { Err(error) }",
           "replace": "if !missed { Ok(key) } else { Err(error) }",
           "defect": "Retries a non-miss and propagates a prefetch miss."
+        },
+        "tx-advance-posting": {
+          "function": "rtdb_tx::transact::state::rebind_step::advance_posting",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "(Expected, Row) => Some(Staged),",
+          "replace": "(Expected, Row) => Some(Recorded),"
+        },
+        "tx-attachable-units": {
+          "function": "rtdb_tx::transact::receipts::receipts_w35_step::attachable_units",
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "find": "        Some(_) => 0,\n        None => count,",
+          "replace": "        Some(i) => i,\n        None => count,"
+        },
+        "tx-binary-key-suffices": {
+          "function": "rtdb_tx::transact::db_writer::db_writer_w50_step::binary_key_suffices",
+          "file": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs",
+          "find": "    home || by_id || (typed && by_key)",
+          "replace": "    home || by_id || by_key"
+        },
+        "tx-erased-epoch-read": {
+          "function": "rtdb_tx::transact::state::state_w47_step::erased_epoch_read",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "None | Some(false) => Some(true),",
+          "replace": "None | Some(false) => None,"
+        },
+        "tx-locality-column": {
+          "function": "rtdb_tx::transact::state::state_w47_step::locality_column",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    if by_id { None } else { column }",
+          "replace": "    if by_id { column } else { None }"
+        },
+        "tx-needs-unit": {
+          "function": "rtdb_tx::transact::receipts::receipts_w35_step::needs_unit",
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "find": "    !present\n}",
+          "replace": "    present\n}"
+        },
+        "tx-only-addresses": {
+          "function": "rtdb_tx::transact::entry::entry_step::only_addresses",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    !(stored || erase || writes || routed)",
+          "replace": "    !(stored || erase || writes)"
+        },
+        "tx-share-sections": {
+          "function": "rtdb_tx::transact::entry::entry_step::share_sections",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    addresses || !plain",
+          "replace": "    addresses && !plain"
         }
       }
     },

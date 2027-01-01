@@ -680,7 +680,7 @@ struct ExpectedChange<'a> {
     progress: ChangeProgress,
 }
 
-enum ChangeProgress { Expected, Staged, Recorded }
+use rebind_step::{ChangeProgress, PostingCopy};
 
 impl ExpectedChange<'_> {
     fn address(&self) -> (&str, &str, &[u8], &[u8]) {
@@ -725,15 +725,13 @@ impl<'a> RebindPostings<'a> {
 
     fn staged(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<usize> {
         let (progress, offset) = self.posting(table, cells)?;
-        if !matches!(progress, ChangeProgress::Expected) { return None; }
-        *progress = ChangeProgress::Staged;
+        *progress = rebind_step::advance_posting(*progress, PostingCopy::Row)?;
         Some(offset)
     }
 
     fn recorded(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<usize> {
         let (progress, offset) = self.posting(table, cells)?;
-        if !matches!(progress, ChangeProgress::Staged) { return None; }
-        *progress = ChangeProgress::Recorded;
+        *progress = rebind_step::advance_posting(*progress, PostingCopy::Effect)?;
         Some(offset)
     }
 
@@ -3039,7 +3037,7 @@ impl PrefetchRows<'_> {
     }
 
     fn column(&self) -> Option<&str> {
-        self.class.column().filter(|_| !self.class.placed_by_id())
+        state_w47_step::locality_column(self.class.column(), self.class.placed_by_id())
     }
 
     fn put(&self, id: &EntityId, held: Option<&Value>) -> Option<Iid> {
@@ -3185,8 +3183,9 @@ fn effect_epoch_place<'e>(
 ) -> Option<(std::borrow::Cow<'e, [u8]>, bool)> {
     if let Some((table, key)) = crate::text_erase::erased_epoch_key(effect) {
         let (place, _) = split_ordered_component_cow(key)?;
-        let legacy = evidence.is_none_or(|evidence| evidence.has_sources() && !evidence.covers_place(table, &place));
-        return (legacy || effect.changed_row().is_some()).then_some((place, legacy));
+        let coverage = evidence.map(|evidence| !evidence.has_sources() || evidence.covers_place(table, &place));
+        let legacy = state_w47_step::erased_epoch_read(coverage, effect.changed_row().is_some())?;
+        return Some((place, legacy));
     }
     let (_, id) = effect.changed_row()?;
     Some((split_ordered_component_cow(id)?.0, false))

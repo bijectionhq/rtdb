@@ -412,7 +412,9 @@ mod prefetched_reads {
             let id = EntityIdRef::Binary(key);
             if let Some(iid) = self.placed_ref(table, id) { return Ok(iid); }
             let class = self.catalog.placement(table);
-            if class.is_home() || class.placed_by_id() || (typed_data_table(table) && class.placed_by_key_place()) {
+            if db_writer_w50_step::binary_key_suffices(
+                class.is_home(), class.placed_by_id(), typed_data_table(table), class.placed_by_key_place(),
+            ) {
                 return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
             }
             rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, &id.into_owned(), None)

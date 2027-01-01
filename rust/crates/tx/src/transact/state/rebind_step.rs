@@ -304,3 +304,40 @@ mod rebind_evidence_tests {
         assert_eq!(known_batch_time(None, 0), 0);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChangeProgress { Expected, Staged, Recorded }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PostingCopy { Row, Effect }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == Some(ChangeProgress::Staged)) <==> (before is Expected && copy is Row),
+        (out == Some(ChangeProgress::Recorded)) <==> (before is Staged && copy is Effect),
+        out != Some(ChangeProgress::Expected),
+))]
+pub(super) fn advance_posting(before: ChangeProgress, copy: PostingCopy) -> Option<ChangeProgress> {
+    use ChangeProgress::{Expected, Recorded, Staged};
+    use PostingCopy::{Effect, Row};
+    match (before, copy) {
+        (Expected, Row) => Some(Staged),
+        (Staged, Effect) => Some(Recorded),
+        (Expected, Effect) | (Staged, Row) | (Recorded, Row) | (Recorded, Effect) => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn each_posting_accepts_exactly_one_row_then_one_effect() {
+    use ChangeProgress::{Expected, Recorded, Staged};
+    use PostingCopy::{Effect, Row};
+    assert_eq!(advance_posting(Expected, Row), Some(Staged));
+    assert_eq!(advance_posting(Expected, Effect), None);
+    assert_eq!(advance_posting(Staged, Row), None);
+    assert_eq!(advance_posting(Staged, Effect), Some(Recorded));
+    assert_eq!(advance_posting(Recorded, Row), None);
+    assert_eq!(advance_posting(Recorded, Effect), None);
+}
