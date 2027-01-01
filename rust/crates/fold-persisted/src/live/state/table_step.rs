@@ -307,3 +307,47 @@ pub(super) fn filter_action(omitted: bool, retained: usize) -> FilterAction {
     else if retained == 0 { FilterAction::Drop }
     else { FilterAction::Rebuild }
 }
+
+/// Running extrema retain the first row at each system time.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) struct PutSpan {
+    pub oldest: (usize, i64),
+    pub newest: (usize, i64),
+    pub through: u64,
+    pub distinct: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.oldest == (0usize, time), out.newest == (0usize, time),
+    out.through == 0, out.distinct,
+))]
+pub(super) fn initial_put_span(time: i64) -> PutSpan {
+    PutSpan { oldest: (0, time), newest: (0, time), through: 0, distinct: true }
+}
+
+/// The first row compares against itself and cannot introduce a duplicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (put && same_interval && order != Ordering::Less),
+    out matches Some(next) ==> {
+        &&& next.oldest == (if row.1 < span.oldest.1 { row } else { span.oldest })
+        &&& next.newest == (if row.1 > span.newest.1 { row } else { span.newest })
+        &&& next.through == (if position > span.through { position } else { span.through })
+        &&& next.distinct == (span.distinct && (row.0 == 0 || order == Ordering::Greater))
+    },
+))]
+pub(super) fn extend_put_span(
+    span: PutSpan, row: (usize, i64), position: u64, put: bool, same_interval: bool, order: Ordering,
+) -> Option<PutSpan> {
+    if !put || !same_interval { return None; }
+    let distinct = match order {
+        Ordering::Less => return None,
+        Ordering::Equal => row.0 == 0 && span.distinct,
+        Ordering::Greater => span.distinct,
+    };
+    Some(PutSpan {
+        oldest: if row.1 < span.oldest.1 { row } else { span.oldest },
+        newest: if row.1 > span.newest.1 { row } else { span.newest },
+        through: if position > span.through { position } else { span.through },
+        distinct,
+    })
+}

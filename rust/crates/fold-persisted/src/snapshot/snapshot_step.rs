@@ -277,3 +277,15 @@ pub fn same_erasures(held: Option<bool>, none_now: bool) -> bool {
         None => none_now,
     }
 }
+
+/// The cut must cover every put without a staged exception or a per-row mask check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!table_mask && !unit_columns && !(cap matches Some(limit) && limit < through)),
+))]
+pub(super) fn unmasked_puts(cap: Option<u64>, through: u64, table_mask: bool, unit_columns: bool) -> bool {
+    let covered = match cap {
+        None => true,
+        Some(limit) => through <= limit,
+    };
+    covered && !table_mask && !unit_columns
+}

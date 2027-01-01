@@ -17361,6 +17361,8 @@ rust/crates/fold-persisted/src/live/state/table.rs	shared_located_budget	shell	t
 rust/crates/fold-persisted/src/live/state/table.rs	validate_append	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	weighed	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	with_appended_schema	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
+rust/crates/fold-persisted/src/live/state/table.rs	of	shell	Iterates borrowed headers and projects IID order, interval equality and positions into initial_put_span and extend_put_span, then stores the resulting indices.
+rust/crates/fold-persisted/src/live/state/table.rs	puts	shell	Initializes the immutable OnceLock via PutBounds::of and resolves its cached extrema with checked header lookups.
 rust/crates/fold-persisted/src/live/transaction.rs	active_index_changes	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
 rust/crates/fold-persisted/src/live/transaction.rs	append	shell	gives back what `append_to` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/transaction.rs	append_assembled_put_batch	shell	gives back what `append_unpositioned_batch` answers for its own arguments and fields
@@ -18930,6 +18932,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	iids	shell	looks up the keys
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	live_batch_hint	shell	gives the last batch of the live table, if it has one; the copy checks the types itself
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	readable_system_time	shell	from_floor decides; refuses with the floor where nothing of the window is left
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	stats_seed	shell	asks the lineage keys
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	admits_unmasked_puts_through	shell	Reads the snapshot position cap, table mask and unit column requirements for snapshot_step::unmasked_puts.
 rust/crates/fold-persisted/src/snapshot_refusal.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/snapshot_refusal.rs	malformed	shell	passes the text of the decode error to invalid
 rust/crates/fold-persisted/src/table_schema.rs	schema_type	shell	puts the fixed error code and the column together; its caller has already refused

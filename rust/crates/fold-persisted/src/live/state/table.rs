@@ -319,24 +319,17 @@ pub struct LivePuts<'a> {
 impl PutBounds {
     fn of(headers: &[EventHeader]) -> Option<Self> {
         let first = headers.first()?;
-        let mut previous = None;
-        let (mut oldest, mut newest) = ((0, first), (0, first));
-        let mut through = 0;
-        let mut distinct = true;
+        let mut previous = first.iid;
+        let mut span = table_step::initial_put_span(first.system_from.0);
         for (index, header) in headers.iter().enumerate() {
-            if header.op != EventOp::Put || header.valid_time != first.valid_time { return None; }
-            if let Some(iid) = previous {
-                if header.iid < iid { return None; }
-                distinct &= header.iid != iid;
-            }
-            previous = Some(header.iid);
-            if header.system_from < oldest.1.system_from { oldest = (index, header); }
-            if header.system_from > newest.1.system_from { newest = (index, header); }
-            if let Some(position) = header.position.and_then(|p| u64::try_from(p.transaction.0).ok()) {
-                through = through.max(position);
-            }
+            let position = header.position.and_then(|p| u64::try_from(p.transaction.0).ok());
+            span = table_step::extend_put_span(
+                span, (index, header.system_from.0), position.unwrap_or(0), header.op == EventOp::Put,
+                header.valid_time == first.valid_time, header.iid.cmp(&previous),
+            )?;
+            previous = header.iid;
         }
-        Some(Self { oldest: oldest.0, newest: newest.0, through, distinct })
+        Some(Self { oldest: span.oldest.0, newest: span.newest.0, through: span.through, distinct: span.distinct })
     }
 }
 

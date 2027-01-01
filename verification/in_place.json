@@ -72872,7 +72872,10 @@
         "rtdb_fold_persisted::live::state::index_step::filtered_rows": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::history_stride": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::no_locations": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
-        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::take_count": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs"
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::take_count": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::extend_put_span": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::initial_put_span": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::unmasked_puts": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs"
       },
       "controls": {
         "column_absorption_nothing": {
@@ -87426,6 +87429,55 @@
           "find": "if wanted < available { wanted } else { available }",
           "replace": "if wanted > available { wanted } else { available }",
           "defect": "Drain the longer prefix."
+        },
+        "put_span_duplicate": {
+          "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "Ordering::Equal => row.0 == 0 && span.distinct",
+          "replace": "Ordering::Equal => span.distinct",
+          "defect": "Forget repeated IIDs."
+        },
+        "put_span_interval": {
+          "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "if !put || !same_interval",
+          "replace": "if !put && !same_interval",
+          "defect": "Allow puts with different valid intervals."
+        },
+        "put_span_position": {
+          "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "through: if position > span.through",
+          "replace": "through: if position < span.through",
+          "defect": "Lose the maximum transaction position."
+        },
+        "put_span_seed": {
+          "function": "rtdb_fold_persisted::live::state::table_step::initial_put_span",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "through: 0, distinct: true",
+          "replace": "through: 0, distinct: false",
+          "defect": "Treat a single put as a duplicate."
+        },
+        "put_span_tie": {
+          "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "newest: if row.1 > span.newest.1",
+          "replace": "newest: if row.1 >= span.newest.1",
+          "defect": "Choose the last put at a tied maximum time."
+        },
+        "puts_exclude_cut": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::unmasked_puts",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "Some(limit) => through <= limit",
+          "replace": "Some(limit) => through < limit",
+          "defect": "Exclude puts at the exact snapshot cut."
+        },
+        "puts_ignore_unit_mask": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::unmasked_puts",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "covered && !table_mask && !unit_columns",
+          "replace": "covered && !table_mask",
+          "defect": "Bypass required unit columns."
         }
       }
     },
