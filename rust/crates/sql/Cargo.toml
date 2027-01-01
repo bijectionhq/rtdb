@@ -56,5 +56,9 @@ rtdb-xtql.workspace = true
 name = "query_speed"
 harness = false
 
+[[bench]]
+name = "analytical"
+harness = false
+
 [lints]
 workspace = true
