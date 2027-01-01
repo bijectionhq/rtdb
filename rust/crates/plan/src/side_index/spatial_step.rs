@@ -239,3 +239,41 @@ fn reversal_preserves_refusals_and_never_probes_the_preserved_side() {
     assert_eq!(reverse_step(crate::JoinKind::Right, || Err::<Option<u8>, _>(9)), Err(9));
     assert_eq!(reverse_step(crate::JoinKind::Right, || Ok::<_, u8>(Some(10))), Ok(Some(10)));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if kind is Right { crate::JoinKind::Left } else { kind },
+))]
+pub(super) fn reverse_kind(kind: crate::JoinKind) -> crate::JoinKind {
+    match kind {
+        crate::JoinKind::Right => crate::JoinKind::Left,
+        other => other,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (index >= first),
+))]
+pub(super) fn captured_slot(index: usize, first: usize) -> bool {
+    index >= first
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if empty { filter } else { predicates },
+))]
+pub(super) fn claim_predicates<T>(empty: bool, predicates: T, filter: T) -> T {
+    if empty { filter } else { predicates }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (bounded && !points),
+))]
+pub(super) fn scan_bound(bounded: bool, points: bool) -> bool {
+    bounded && !points
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if positional { filter } else { None },
+))]
+pub(super) fn through_projection<T>(positional: bool, filter: Option<T>) -> Option<T> {
+    if positional { filter } else { None }
+}

@@ -128179,6 +128179,16 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::optimize::optimize_step::condition_push": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::finish_join": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::input_plan": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::origin_input": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::prefer_rewrite": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::side_index::spatial_step::captured_slot": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::claim_predicates": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::reverse_kind": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::scan_bound": "rust/crates/plan/src/side_index/spatial_step.rs",
+        "rtdb_plan::side_index::spatial_step::through_projection": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::access_step::append_array_key": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::cast_identity": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::decoded_key": "rust/crates/plan/src/access_step.rs",
@@ -128754,6 +128764,76 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_captured_slot_mutant": {
+          "function": "rtdb_plan::side_index::spatial_step::captured_slot",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "    index >= first\n}",
+          "replace": "    index > first\n}",
+          "defect": "Exclude the first bound argument."
+        },
+        "plan_claim_predicates_mutant": {
+          "function": "rtdb_plan::side_index::spatial_step::claim_predicates",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "    if empty { filter } else { predicates }\n}",
+          "replace": "    predicates\n}",
+          "defect": "Drop the nearest stable filter when the scan has no predicates."
+        },
+        "plan_condition_push_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::condition_push",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    (right, left)\n}",
+          "replace": "    (left, right)\n}",
+          "defect": "Visit the right conjunction before the left one."
+        },
+        "plan_finish_join_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::finish_join",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        (None, Some(test)) => JoinFinish::Filter(test),\n        (None, None) => JoinFinish::Done,\n    }\n}",
+          "replace": "        (None, Some(test)) => JoinFinish::Done,\n        (None, None) => JoinFinish::Done,\n    }\n}",
+          "defect": "Drop a residual filter on the only connected group."
+        },
+        "plan_input_plan_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::input_plan",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        None if reorder_without_stats(leaves) => InputPlan::Unranked,",
+          "replace": "        None if reorder_without_stats(leaves) => InputPlan::Skip,",
+          "defect": "Skip reorderable join runs without statistics."
+        },
+        "plan_origin_input_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::origin_input",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "    if has_left { left } else { right }\n}",
+          "replace": "    if has_left { right } else { left }\n}",
+          "defect": "Follow a join key through the wrong child."
+        },
+        "plan_prefer_rewrite_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::prefer_rewrite",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "        Some(found) => Ok(Some(found)),",
+          "replace": "        Some(found) => Ok(None),",
+          "defect": "Discard a successful higher priority rewrite."
+        },
+        "plan_reverse_kind_mutant": {
+          "function": "rtdb_plan::side_index::spatial_step::reverse_kind",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "        crate::JoinKind::Right => crate::JoinKind::Left,",
+          "replace": "        crate::JoinKind::Right => crate::JoinKind::Right,",
+          "defect": "Keep a right join right-preserving after swapping inputs."
+        },
+        "plan_scan_bound_mutant": {
+          "function": "rtdb_plan::side_index::spatial_step::scan_bound",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "    bounded && !points\n}",
+          "replace": "    bounded || points\n}",
+          "defect": "Offer a bounded sort on a point scan."
+        },
+        "plan_through_projection_mutant": {
+          "function": "rtdb_plan::side_index::spatial_step::through_projection",
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "    if positional { filter } else { None }\n}",
+          "replace": "    filter\n}",
+          "defect": "Push a filter through a computed projection."
+        },
         "plan_append_array_key_mutant": {
           "function": "rtdb_plan::access_step::append_array_key",
           "file": "rust/crates/plan/src/access_step.rs",

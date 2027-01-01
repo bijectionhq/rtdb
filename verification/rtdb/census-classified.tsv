@@ -24287,6 +24287,7 @@ rust/crates/plan/src/optimize.rs	build	shell	constructs the requested logical or
 rust/crates/plan/src/optimize.rs	choose_inputs	shell	applies keep_order to sorted and unknown estimates
 rust/crates/plan/src/optimize.rs	column_distinct	shell	looks up the originating column sketch
 rust/crates/plan/src/optimize.rs	column_origin	shell	traces an unchanged column to its source scan
+rust/crates/plan/src/optimize.rs	connect_group	shell	Consume connected candidates and conditions selected by connection and consume_condition.
 rust/crates/plan/src/optimize.rs	connected_groups	shell	joins each connected group and partitions its remaining predicates
 rust/crates/plan/src/optimize.rs	connection	shell	selects a direct or implied connection in rank order
 rust/crates/plan/src/optimize.rs	connects	shell	passes predicate column coverage to joins_sides
@@ -24296,6 +24297,7 @@ rust/crates/plan/src/optimize.rs	decorrelate	shell	returns the decorrelated join
 rust/crates/plan/src/optimize.rs	dependent_plans_as_joins	shell	orders dependent rewrites around applied marks
 rust/crates/plan/src/optimize.rs	direct_equijoin	shell	checks conjunctions and opposing join key placement
 rust/crates/plan/src/optimize.rs	direct_join_columns	shell	Passes the binary operator, column IDs and borrowed key types to direct_pair.
+rust/crates/plan/src/optimize.rs	estimate_cardinality	shell	Delegate reducing operators to their selectivity estimators.
 rust/crates/plan/src/optimize.rs	estimate_comparison	shell	Reads a distinct estimate only for the equality selected by selectivity and forwards the divisor to share.
 rust/crates/plan/src/optimize.rs	estimate_groups	shell	bounds group count using distinct sketches and input rows
 rust/crates/plan/src/optimize.rs	estimate_join	shell	Looks up the sketches for the keys from order_pair and passes their join_cardinality to joined_rows when literal counts are unavailable.
@@ -24304,12 +24306,16 @@ rust/crates/plan/src/optimize.rs	estimate_scan	shell	combines scan predicates an
 rust/crates/plan/src/optimize.rs	estimated_rows	shell	dispatches leaf and pass-through cardinality estimates
 rust/crates/plan/src/optimize.rs	filter_operand	shell	Projects a column ID, literal or parameter, or other expression into FilterOperand for selectivity.
 rust/crates/plan/src/optimize.rs	filtered_rows	shell	Walks conjunctions with smaller_estimate, reads the sketch requested by selectivity and rounds the selected share up.
+rust/crates/plan/src/optimize.rs	finish_groups	shell	Materialize the contracted join or residual filter.
 rust/crates/plan/src/optimize.rs	flatten	shell	collects leaves and conjuncts in traversal order
+rust/crates/plan/src/optimize.rs	flatten_conditions	shell	Visit conjuncts using the contracted stack order.
+rust/crates/plan/src/optimize.rs	fuse_child	shell	Recurse under a unary projection with stack growth.
 rust/crates/plan/src/optimize.rs	fused	shell	recurses through projections to combine adjacent bounds
 rust/crates/plan/src/optimize.rs	join	shell	moves join conditions or assembles build evidence for a joined input
 rust/crates/plan/src/optimize.rs	join_distinct	shell	Looks up the keys from order_pair in left then right input order and passes both sketches to join_cardinality.
 rust/crates/plan/src/optimize.rs	join_inputs	shell	extracts join children or ranks candidate leaves
 rust/crates/plan/src/optimize.rs	key_type	shell	Borrows the null or scalar leaf under one optional wrapper for direct_join_key and is_i64_key.
+rust/crates/plan/src/optimize.rs	linked_origin	shell	Follow the selected join input or binding to the original table.
 rust/crates/plan/src/optimize.rs	literal_column	shell	Projects each requested cell to an integer, null or other for literal_keys.
 rust/crates/plan/src/optimize.rs	literal_equijoin_rows	shell	Uses order_pair to read the two literal key columns and forwards them to literal_pairs.
 rust/crates/plan/src/optimize.rs	literal_fetch	shell	converts a literal numeric fetch to an unsigned row bound
@@ -24326,10 +24332,16 @@ rust/crates/plan/src/optimize.rs	prepare_marks	shell	Runs the mark passes select
 rust/crates/plan/src/optimize.rs	projected_column	shell	resolves a projected column reference
 rust/crates/plan/src/optimize.rs	push	shell	Passes pushdown_barrier and outer_join_run decisions to the bottom-up traversal and dispatches each visited node through push_node.
 rust/crates/plan/src/optimize.rs	push_node	shell	dispatches each relational operator to its pushdown rule
+rust/crates/plan/src/optimize.rs	push_relational	shell	Dispatch projection, aggregation and join rewrites.
 rust/crates/plan/src/optimize.rs	push_selection	shell	Provides stack space for recursive selection movement through select_at.
+rust/crates/plan/src/optimize.rs	push_to_collection	shell	Propagate admitted unnest and membership rewrites.
+rust/crates/plan/src/optimize.rs	push_to_input	shell	Dispatch selection movement by input operator.
+rust/crates/plan/src/optimize.rs	ranked_inputs	shell	Estimate stable leaves and sort chosen inputs by rank.
 rust/crates/plan/src/optimize.rs	relation_rewrite_flags	shell	Projects mark, apply and conditioned join nodes and folds merge_rewrite_flags over the children.
 rust/crates/plan/src/optimize.rs	reorder_by	shell	orders connected groups and restores the original column order
+rust/crates/plan/src/optimize.rs	restore_order	shell	Project the written field order when join reordering changes it.
 rust/crates/plan/src/optimize.rs	rewrite_dependent	shell	dispatches apply and mark rewrites according to the enclosing selection
+rust/crates/plan/src/optimize.rs	rewrite_selected_mark	shell	Apply the selected mark rewrite for the filter input.
 rust/crates/plan/src/optimize.rs	scan_origin	shell	looks up the requested field on the scanned table
 rust/crates/plan/src/optimize.rs	select_at	shell	applies constant and split rules before moving predicates
 rust/crates/plan/src/optimize.rs	select_beneath	shell	recurses beneath a successful selection rewrite
@@ -24792,31 +24804,47 @@ rust/crates/plan/src/side_index.rs	attach_claims	shell	Requests claim selection 
 rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Dispatches lexical definitions, references, eligible scans and recursive children on a grown stack.
 rust/crates/plan/src/side_index.rs	attach_claims_where	shell	Starts the traversal with the captured scan eligibility check and no enclosing order or row bound.
 rust/crates/plan/src/side_index.rs	bind_probe	shell	Rewrites outer fields into arguments starting at first_slot_step using slot_step and follows projected scan identities.
+rust/crates/plan/src/side_index.rs	bound_claim	shell	Bind probe slots before asking for the matching spatial claim.
+rust/crates/plan/src/side_index.rs	bound_condition	shell	Substitute parameter slots and projected column IDs.
+rust/crates/plan/src/side_index.rs	build_spatial_apply	shell	Materialize the admitted dependent scan and restore projection layers.
 rust/crates/plan/src/side_index.rs	can_bind_probe	shell	Inspects the predicate and source for volatile evaluation, correlated depth references and whole-row copies.
 rust/crates/plan/src/side_index.rs	captured_region	shell	Projects geometry arguments into region_step and recognizes bare outer parameter slots.
+rust/crates/plan/src/side_index.rs	check_orientation	shell	Apply inversion only for named probes.
 rust/crates/plan/src/side_index.rs	claim_scan	shell	Offers scan predicates or a reaching filter and the scan_rows bound to providers and installs only changed claims.
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
+rust/crates/plan/src/side_index.rs	covers_partition	shell	Supply declaration identity and key coverage to partition_step.
 rust/crates/plan/src/side_index.rs	fixed_operand	shell	Recognizes a literal or a parameter available when opening a probe.
+rust/crates/plan/src/side_index.rs	fixed_tail	shell	Inspect the optional trailing radius using fixed_operand.
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Projects literal and parameter fetches into positive_fetch_step, literal_rows and sort_limit_step.
+rust/crates/plan/src/side_index.rs	normalize_distance	shell	Move the distance operator into its named argument position.
+rust/crates/plan/src/side_index.rs	order_request	shell	Project sort and filter nodes onto order and filter steps.
 rust/crates/plan/src/side_index.rs	orient_match	shell	Normalizes the distance argument order and applies inverse_step when the indexed column is second.
+rust/crates/plan/src/side_index.rs	partition_column	shell	Extract a column paired with a bound parameter for key_step.
 rust/crates/plan/src/side_index.rs	partition_keys	shell	Pairs equality conjuncts with key_step slots and resolves the corresponding stored field names.
 rust/crates/plan/src/side_index.rs	plan_binding	shell	Walks the definition outside its own scope, restores the binding stack before propagating errors and applies reuse_let_step.
 rust/crates/plan/src/side_index.rs	plan_children	shell	Carries child_order, bounded_sort_step and filter_step through projections before considering a join.
 rust/crates/plan/src/side_index.rs	plan_join	shell	Tries the original orientation before reverse_step (mapping right joins to left Apply) and restores the prepared schema for a reversed probe.
 rust/crates/plan/src/side_index.rs	plan_reference	shell	Checks only the nearest same-name binding through rebind_step before rewriting its reference.
+rust/crates/plan/src/side_index.rs	plan_scan	shell	Read eligible declarations and request a scan claim.
 rust/crates/plan/src/side_index.rs	positional_base	shell	Collects positional projection layers in order until the first non-projection node.
 rust/crates/plan/src/side_index.rs	probe_call	shell	Selects the measured operand of a bounded comparison through distance_step or borrows a standalone call.
 rust/crates/plan/src/side_index.rs	probe_column	shell	Follows the first matching column identity once per positional projection.
+rust/crates/plan/src/side_index.rs	probe_region	shell	Borrow the noncolumn operand after orienting the probe.
 rust/crates/plan/src/side_index.rs	probe_source	shell	Returns the positional base and declarations only for a scan admitted by scan_step and the captured catalog.
 rust/crates/plan/src/side_index.rs	projected_filter	shell	Rewrites filter columns through the first matching expression of a positional projection.
 rust/crates/plan/src/side_index.rs	propose_join	shell	Restricts a provider without inline filtering to the joining probes.
+rust/crates/plan/src/side_index.rs	propose_spatial	shell	Submit probes and filter proposals by partition coverage.
+rust/crates/plan/src/side_index.rs	scan_predicates	shell	Supply the candidate filter slice to the predicate selection step.
 rust/crates/plan/src/side_index.rs	select_claim	shell	Requests ordinary scan proposals for selection by select_proposals.
 rust/crates/plan/src/side_index.rs	select_proposals	shell	Checks each proposal with declared_claim and applies claim_order across eligible providers.
 rust/crates/plan/src/side_index.rs	spatial_claim	shell	Submits bounded probes to the provider and checks partition_step coverage and cost_step precedence.
 rust/crates/plan/src/side_index.rs	spatial_join	shell	Builds the join_step Apply over the selected scan and exact predicate and restores positional projections.
 rust/crates/plan/src/side_index.rs	spatial_probe	shell	Projects the scalar and radius into probe_step and retains only a column paired with a captured region.
+rust/crates/plan/src/side_index.rs	spatial_source	shell	Locate a spatial provider and read the positional scan beneath a projection.
+rust/crates/plan/src/side_index.rs	substitute_container	shell	Rebuild calls, casts and lists with substituted operands.
 rust/crates/plan/src/side_index.rs	substitute_named	shell	Rebuilds unary, binary, call, cast and list sort terms in place. Column leaves use walks::find with order_source and keep the original on a miss. Other variants and selected sources are copied intact.
 rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named over the sort terms in order and carries each direction and null placement unchanged.
+rust/crates/plan/src/side_index.rs	update_claim	shell	Reuse the relation when its claim already matches.
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.

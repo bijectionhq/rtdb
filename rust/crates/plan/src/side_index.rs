@@ -153,9 +153,7 @@ struct ClaimRequest<'a> {
 }
 
 fn projected_filter(filter: Option<&Expr>, expressions: &[NamedExpr]) -> Option<Expr> {
-    let test = filter?;
-    if !expressions.iter().all(NamedExpr::is_positional) { return None; }
-    let mut test = test.clone();
+    let mut test = spatial_step::through_projection(expressions.iter().all(NamedExpr::is_positional), filter)?.clone();
     test.rewrite(&mut |expr| {
         if let Expr::Column { id, .. } = expr
             && let Some(named) = expressions.iter().find(|named| named.field.id == *id)
@@ -179,8 +177,7 @@ impl<F: Fn(&crate::Scan) -> bool> ClaimPlanner<'_, F> {
             RelationNode::Let { binding, body } => self.plan_binding(relation, binding, body),
             RelationNode::Reference { binding } => self.plan_reference(relation, binding),
             RelationNode::Scan(scan) => {
-                let declared = self.declarations.get(&scan.table.name).filter(|_| (self.eligible)(scan)).map(Vec::as_slice);
-                claim_scan(relation, scan, self.providers, declared, request)
+                self.plan_scan(relation, scan, request)
             }
             RelationNode::Sort { .. } | RelationNode::SortLimit { .. } | RelationNode::Filter { .. }
             | RelationNode::Project { .. } | RelationNode::Extend { .. } | RelationNode::Rename { .. }
@@ -193,26 +190,23 @@ impl<F: Fn(&crate::Scan) -> bool> ClaimPlanner<'_, F> {
         })
     }
 
+    fn plan_scan(&self, relation: &Arc<Relation>, scan: &crate::Scan, request: ClaimRequest<'_>) -> Result<Arc<Relation>> {
+        let declared = self.declarations.get(&scan.table.name).filter(|_| (self.eligible)(scan)).map(Vec::as_slice);
+        claim_scan(relation, scan, self.providers, declared, request)
+    }
+
     fn plan_children(&mut self, relation: &Arc<Relation>, request: ClaimRequest<'_>) -> Result<Arc<Relation>> {
         let ClaimRequest { order, bounded_sort, filter } = request;
         let translated;
         let rewritten;
         let (step, predicate) = match relation.node() {
-            RelationNode::Sort { order_by, .. } => (OrderStep::Sort(order_by.as_slice(), None), None),
-            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
-                (literal_top_k(order_by, offset.as_ref(), fetch.as_ref()), None)
-            }
-            // Offer the nearest stable filter without removing its exact evaluation.
-            RelationNode::Filter { predicate, .. } => {
-                (OrderStep::Filter, crate::bound_reach::filter_step(predicate, predicate.is_volatile()))
-            }
             RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. }
             | RelationNode::Rename { expressions, .. } => {
                 rewritten = projected_filter(filter, expressions);
                 translated = order.map(|(keys, _)| translate_order(keys, expressions));
                 (crate::bound_reach::projected_order_step(translated.as_deref()), rewritten.as_ref())
             }
-            _ => (OrderStep::Stop, None),
+            _ => order_request(relation),
         };
         let bounded_sort = crate::bound_reach::bounded_sort_step(&step, bounded_sort);
         let request = ClaimRequest { order: child_order(order, step), bounded_sort, filter: predicate };
@@ -260,7 +254,7 @@ impl<F: Fn(&crate::Scan) -> bool> ClaimPlanner<'_, F> {
             spatial_join(outer, inner, kind, condition, self.providers, self.declarations, self.eligible)
         };
         if let Some(direct) = probe(left, right, *kind)? { return Ok(direct); }
-        let reversed_kind = if *kind == JoinKind::Right { JoinKind::Left } else { *kind };
+        let reversed_kind = spatial_step::reverse_kind(*kind);
         if let Some(reversed) = spatial_step::reverse_step(*kind, || probe(right, left, reversed_kind))? {
             let outputs = planned.schema().fields().iter().map(|field| NamedExpr {
                 field: field.clone(), expr: field.expression(),
@@ -300,7 +294,8 @@ fn probe_source<'a>(
     if !spatial_step::scan_step(scan.table.source().is_stored(), scan.access.points().is_some(), !scan.nullness.is_empty()) {
         return None;
     }
-    if !declared.iter().any(|d| d.kind == provider.kind()) || !eligible(scan) { return None; }
+    declared.iter().find(|d| d.kind == provider.kind())?;
+    if !eligible(scan) { return None; }
     Some(ProbeSource { base, scan, projections, declared })
 }
 
@@ -344,15 +339,7 @@ fn bind_probe(left: &Relation, source: &ProbeSource<'_>, condition: &Expr) -> Op
             arguments.push((index, field.expression()));
         }
     }
-    let mut exact = condition.clone();
-    exact.rewrite(&mut |expr| {
-        let Expr::Column { id, data_type } = expr else { return; };
-        if let Some(&index) = slots.get(id) {
-            *expr = Expr::Parameter { index, data_type: data_type.clone() };
-        } else {
-            *id = probe_column(*id, &source.projections);
-        }
-    });
+    let exact = bound_condition(condition, &slots, &source.projections);
     Some(BoundProbe { first, arguments, exact })
 }
 
@@ -363,12 +350,7 @@ fn partition_keys<'a>(
     let mut keys = Vec::new();
     for (original, term) in crate::conjuncts(condition.clone()).iter().zip(terms) {
         if crate::key_side_of(original, left.schema(), right.schema()).is_none() { continue; }
-        let Expr::Binary { left, right, .. } = term else { return None; };
-        let id = match (left.as_ref(), right.as_ref()) {
-            (Expr::Column { id, .. }, Expr::Parameter { index, .. })
-            | (Expr::Parameter { index, .. }, Expr::Column { id, .. }) => spatial_step::key_step(*id, *index, first)?,
-            _ => return None,
-        };
+        let id = partition_column(term, first)?;
         keys.push(&base.schema().get(id)?.name);
     }
     Some(keys)
@@ -389,14 +371,7 @@ fn spatial_claim(
         table: &scan.table, columns: &scan.columns, predicates: &predicates, order_by: None,
         bounded_sort: false, top_k: None, points: false, declarations: source.declared,
     };
-    let claim = select_proposals(&[provider], &context, |provider| {
-        provider.propose_join(&context, &probes).into_iter().filter(|claim| {
-            source.declared.iter().any(|d| spatial_step::partition_step(
-                d.name == claim.declaration_name, d.generation, claim.declaration_generation,
-                || keys.iter().all(|key| d.partition_columns.contains(key)),
-            ))
-        }).collect()
-    })?;
+    let claim = propose_spatial(provider, &context, &probes, &keys)?;
     spatial_step::cost_step(scan.access.claim().map(|existing| existing.cost), claim.cost).then_some(claim)
 }
 
@@ -408,21 +383,9 @@ fn spatial_join(
     eligible: &impl Fn(&crate::Scan) -> bool,
 ) -> Result<Option<Arc<Relation>>> {
     let Some(kind) = spatial_step::join_step(kind) else { return Ok(None); };
-    let Some(provider) = providers.iter().copied().find(|p| p.kind() == KindId::literal("spatial")) else { return Ok(None); };
-    let Some(source) = probe_source(right, declarations, provider, eligible) else { return Ok(None); };
-    let Some(probe) = bind_probe(left, &source, condition) else { return Ok(None); };
-    let Some(claim) = spatial_claim(provider, &source, &probe, left, right, condition) else { return Ok(None); };
-    let mut scan = source.scan.clone();
-    scan.access.set_claim(Some(claim));
-    scan.predicates.push(probe.exact);
-    let mut dependent = Arc::new(Relation::scan(scan)?);
-    for (parent, _) in source.projections.into_iter().rev() {
-        dependent = crate::with_children(parent, |_| Ok(Arc::clone(&dependent)))?;
-    }
-    let schema = kind.result_schema(left.schema(), right.schema(), None)?;
-    Ok(Some(Arc::new(Relation::new(schema, RelationNode::Apply {
-        input: Arc::clone(left), dependent, arguments: probe.arguments, kind, output: None,
-    })?)))
+    let Some((provider, source)) = spatial_source(right, providers, declarations, eligible) else { return Ok(None); };
+    let Some((probe, claim)) = bound_claim(provider, &source, left, right, condition) else { return Ok(None); };
+    build_spatial_apply(left, right, kind, source, probe, claim).map(Some)
 }
 
 fn fixed_operand(expr: &Expr) -> bool {
@@ -431,7 +394,10 @@ fn fixed_operand(expr: &Expr) -> bool {
 
 /// A fixed constructor must depend on this outer row, even when some operands are SQL parameters.
 fn captured_region(expr: &Expr, first: usize) -> bool {
-    let captured = |expr: &Expr| matches!(expr, Expr::Parameter { index, .. } if *index >= first);
+    let captured = |expr: &Expr| match expr {
+        Expr::Parameter { index, .. } => spatial_step::captured_slot(*index, first),
+        _ => false,
+    };
     let Expr::Call { dispatch, args, .. } = expr else { return captured(expr); };
     spatial_step::region_step(dispatch.scalar_id(), args.len(), args.iter().all(fixed_operand), args.iter().any(captured))
 }
@@ -453,11 +419,9 @@ fn probe_call(term: &mut Expr) -> Option<(&mut Expr, bool)> {
 fn orient_match(a: &mut Expr, b: &mut Expr, tail: &mut [Expr]) -> Option<()> {
     use rtdb_storage_encoding::value::Value;
     let (op, rest) = tail.split_first_mut()?;
-    if matches!(b, Expr::Literal(Value::Utf8(name)) if name == "within_distance") {
-        std::mem::swap(b, op);
-    }
+    normalize_distance(b, op);
     let Expr::Literal(Value::Utf8(name)) = op else { return None; };
-    let inverse = spatial_step::inverse_step(name, rest.len(), rest.first().is_some_and(fixed_operand))?;
+    let inverse = spatial_step::inverse_step(name, rest.len(), fixed_tail(rest))?;
     if matches!(b, Expr::Column { .. }) {
         *name = inverse.to_owned();
         std::mem::swap(a, b);
@@ -466,17 +430,7 @@ fn orient_match(a: &mut Expr, b: &mut Expr, tail: &mut [Expr]) -> Option<()> {
 }
 
 fn spatial_probe(mut term: Expr, first: usize) -> Option<Expr> {
-    let (call, comparison) = probe_call(&mut term)?;
-    let Expr::Call { dispatch, args, .. } = call else { return None; };
-    let [a, b, tail @ ..] = args.as_mut_slice() else { return None; };
-    let fixed = tail.first().is_some_and(fixed_operand);
-    if let spatial_step::Probe::Named = spatial_step::probe_step(dispatch.scalar_id(), comparison, tail.len(), fixed)? {
-        orient_match(a, b, tail)?;
-    }
-    let region = match (&*a, &*b) {
-        (Expr::Column { .. }, region) | (region, Expr::Column { .. }) => region,
-        _ => return None,
-    };
+    let region = probe_region(&mut term)?;
     captured_region(region, first).then_some(term)
 }
 
@@ -485,22 +439,23 @@ fn claim_scan(
     request: ClaimRequest<'_>,
 ) -> Result<Arc<Relation>> {
     let ClaimRequest { order, bounded_sort, filter } = request;
-    let predicates = match (scan.predicates.as_slice(), filter) {
-        ([], Some(filter)) => std::slice::from_ref(filter),
-        (predicates, _) => predicates,
-    };
+    let predicates = scan_predicates(&scan.predicates, filter);
     let points = scan.access.points().is_some();
     let context = ClaimContext {
         table: &scan.table,
         columns: &scan.columns,
         predicates,
         order_by: order.map(|(keys, _)| keys),
-        bounded_sort: bounded_sort && !points,
+        bounded_sort: spatial_step::scan_bound(bounded_sort, points),
         top_k: scan_rows(predicates.len(), points, order.and_then(|(_, count)| count)),
         points,
         declarations: declarations.unwrap_or_default(),
     };
     let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
+    update_claim(relation, scan, next_claim)
+}
+
+fn update_claim(relation: &Arc<Relation>, scan: &crate::Scan, next_claim: Option<AccessClaim>) -> Result<Arc<Relation>> {
     if scan.access.claim() == next_claim.as_ref() {
         return Ok(Arc::clone(relation));
     }
@@ -530,6 +485,12 @@ fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
         Expr::Binary { op, left, right } => Expr::binary(
             *op, substitute_named(left, expressions), substitute_named(right, expressions),
         ),
+        _ => substitute_container(expr, expressions),
+    }
+}
+
+fn substitute_container(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
+    match expr {
         Expr::Call { dispatch, args, return_type } => Expr::Call {
             dispatch: dispatch.clone(),
             args: args.iter().map(|arg| substitute_named(arg, expressions)).collect(),
@@ -542,10 +503,7 @@ fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
         Expr::List(items) => Expr::List(
             items.iter().map(|item| substitute_named(item, expressions)).collect(),
         ),
-        Expr::Literal(_) | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_)
-        | Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Coalesce(_)
-        | Expr::Field { .. } | Expr::Subscript { .. } | Expr::Struct(_) | Expr::RowCopy(_)
-        | Expr::In { .. } | Expr::Like { .. } => expr.clone(),
+        _ => expr.clone(),
     }
 }
 
@@ -1165,4 +1123,134 @@ mod tests {
         assert_eq!(claim.payload, [17, 1]);
         assert!(matches!(claim.shape, ClaimShape::Ordered { descending: true, .. }));
     }
+}
+
+fn order_request(relation: &Relation) -> (OrderStep<&[SortExpr]>, Option<&Expr>) {
+    match relation.node() {
+        RelationNode::Sort { order_by, .. } => (OrderStep::Sort(order_by.as_slice(), None), None),
+        RelationNode::SortLimit { order_by, offset, fetch, .. } => {
+            (literal_top_k(order_by, offset.as_ref(), fetch.as_ref()), None)
+        }
+        // Offer the nearest stable filter without removing its exact evaluation.
+        RelationNode::Filter { predicate, .. } => {
+            (OrderStep::Filter, crate::bound_reach::filter_step(predicate, predicate.is_volatile()))
+        }
+        _ => (OrderStep::Stop, None),
+    }
+}
+
+fn bound_condition(condition: &Expr, slots: &BTreeMap<ColumnId, usize>, projections: &[Projection<'_>]) -> Expr {
+    let mut exact = condition.clone();
+    exact.rewrite(&mut |expr| {
+        let Expr::Column { id, data_type } = expr else { return; };
+        if let Some(&index) = slots.get(id) {
+            *expr = Expr::Parameter { index, data_type: data_type.clone() };
+        } else {
+            *id = probe_column(*id, projections);
+        }
+    });
+    exact
+}
+
+fn partition_column(term: &Expr, first: usize) -> Option<ColumnId> {
+    let Expr::Binary { left, right, .. } = term else { return None; };
+    match (left.as_ref(), right.as_ref()) {
+        (Expr::Column { id, .. }, Expr::Parameter { index, .. })
+        | (Expr::Parameter { index, .. }, Expr::Column { id, .. }) => spatial_step::key_step(*id, *index, first),
+        _ => None,
+    }
+}
+
+fn covers_partition(declared: &[IndexDeclaration], claim: &AccessClaim, keys: &[&String]) -> bool {
+    declared.iter().any(|d| spatial_step::partition_step(
+        d.name == claim.declaration_name, d.generation, claim.declaration_generation,
+        || keys.iter().all(|key| d.partition_columns.contains(key)),
+    ))
+}
+
+fn build_spatial_apply(
+    left: &Arc<Relation>, right: &Arc<Relation>, kind: crate::ApplyKind, source: ProbeSource<'_>, probe: BoundProbe, claim: AccessClaim,
+) -> Result<Arc<Relation>> {
+    let mut scan = source.scan.clone();
+    scan.access.set_claim(Some(claim));
+    scan.predicates.push(probe.exact);
+    let mut dependent = Arc::new(Relation::scan(scan)?);
+    for (parent, _) in source.projections.into_iter().rev() {
+        dependent = crate::with_children(parent, |_| Ok(Arc::clone(&dependent)))?;
+    }
+    let schema = kind.result_schema(left.schema(), right.schema(), None)?;
+    Ok(Arc::new(Relation::new(schema, RelationNode::Apply {
+        input: Arc::clone(left), dependent, arguments: probe.arguments, kind, output: None,
+    })?))
+}
+
+fn normalize_distance(second: &mut Expr, operator: &mut Expr) {
+    use rtdb_storage_encoding::value::Value;
+    if matches!(second, Expr::Literal(Value::Utf8(name)) if name == "within_distance") {
+        std::mem::swap(second, operator);
+    }
+}
+
+fn probe_region(term: &mut Expr) -> Option<&Expr> {
+    let (call, comparison) = probe_call(term)?;
+    let Expr::Call { dispatch, args, .. } = call else { return None; };
+    let [a, b, tail @ ..] = args.as_mut_slice() else { return None; };
+    check_orientation(dispatch.scalar_id(), comparison, a, b, tail)?;
+    let region = match (&*a, &*b) {
+        (Expr::Column { .. }, region) | (region, Expr::Column { .. }) => region,
+        _ => return None,
+    };
+    Some(region)
+}
+
+fn check_orientation(id: crate::ScalarId, comparison: bool, a: &mut Expr, b: &mut Expr, tail: &mut [Expr]) -> Option<()> {
+    let fixed = fixed_tail(tail);
+    if let spatial_step::Probe::Named = spatial_step::probe_step(id, comparison, tail.len(), fixed)? {
+        orient_match(a, b, tail)?;
+    }
+    Some(())
+}
+
+fn spatial_source<'a, 'p>(
+    right: &'a Arc<Relation>, providers: &[&'p dyn ClaimProvider],
+    declarations: &'a BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>, eligible: &impl Fn(&crate::Scan) -> bool,
+) -> Option<(&'p dyn ClaimProvider, ProbeSource<'a>)> {
+    let provider = providers.iter().copied().find(|p| p.kind() == KindId::literal("spatial"))?;
+    Some((provider, probe_source(right, declarations, provider, eligible)?))
+}
+
+fn bound_claim(
+    provider: &dyn ClaimProvider, source: &ProbeSource<'_>, left: &Relation, right: &Relation, condition: &Expr,
+) -> Option<(BoundProbe, AccessClaim)> {
+    let probe = bind_probe(left, source, condition)?;
+    let claim = spatial_claim(provider, source, &probe, left, right, condition)?;
+    Some((probe, claim))
+}
+
+fn propose_spatial(
+    provider: &dyn ClaimProvider, context: &ClaimContext<'_>, probes: &[Expr], keys: &[&String],
+) -> Option<AccessClaim> {
+    select_proposals(&[provider], context, |provider| {
+        provider.propose_join(context, probes).into_iter()
+            .filter(|claim| covers_partition(context.declarations, claim, keys)).collect()
+    })
+}
+
+fn fixed_tail(tail: &[Expr]) -> bool {
+    tail.first().is_some_and(fixed_operand)
+}
+
+fn scan_predicates<'a>(predicates: &'a [Expr], filter: Option<&'a Expr>) -> &'a [Expr] {
+    let nearest = match filter { Some(expr) => std::slice::from_ref(expr), None => &[] };
+    spatial_step::claim_predicates(predicates.is_empty(), predicates, nearest)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn point_scans_keep_their_own_predicates_and_drop_sort_bounds() {
+    assert!(!spatial_step::scan_bound(true, true));
+    assert_eq!(spatial_step::claim_predicates(false, 1, 2), 1);
+    assert_eq!(spatial_step::claim_predicates(true, 1, 2), 2);
+    assert_eq!(spatial_step::reverse_kind(JoinKind::Right), JoinKind::Left);
+    assert!(spatial_step::captured_slot(5, 5));
 }

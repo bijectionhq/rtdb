@@ -487,3 +487,68 @@ pub(super) fn stacked<F: FnOnce() -> bool>(blocked: bool, precedes: F) -> Stacke
     if blocked { return Stacked::Keep; }
     if precedes() { Stacked::Swap } else { Stacked::Merge }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first is None ==> call_requires(next, ()),
+    ensures
+        first is Some ==> out == Ok(first),
+        first is None ==> call_ensures(next, (), out),
+))]
+pub(crate) fn prefer_rewrite<T, E, F: FnOnce() -> Result<Option<T>, E>>(first: Option<T>, next: F) -> Result<Option<T>, E> {
+    match first {
+        Some(found) => Ok(Some(found)),
+        None => next(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum JoinFinish<T, C> { Cross(T), Inner(T, C), Filter(C), Done }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum InputPlan<T> { Skip, Unranked, Estimate(T) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (crossed, condition) {
+        (Some(left), Some(test)) => JoinFinish::Inner(left, test),
+        (Some(left), None) => JoinFinish::Cross(left),
+        (None, Some(test)) => JoinFinish::Filter(test),
+        (None, None) => JoinFinish::Done,
+    },
+))]
+pub(super) fn finish_join<T, C>(crossed: Option<T>, condition: Option<C>) -> JoinFinish<T, C> {
+    match (crossed, condition) {
+        (Some(left), Some(test)) => JoinFinish::Inner(left, test),
+        (Some(left), None) => JoinFinish::Cross(left),
+        (None, Some(test)) => JoinFinish::Filter(test),
+        (None, None) => JoinFinish::Done,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if has_left { left } else { right },
+))]
+pub(super) fn origin_input<T>(has_left: bool, left: T, right: T) -> T {
+    if has_left { left } else { right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == right,
+    out.1 == left,
+))]
+pub(super) fn condition_push<T>(left: T, right: T) -> (T, T) {
+    (right, left)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match stats {
+        Some(source) => InputPlan::Estimate(source),
+        None => if leaves >= 3 { InputPlan::Unranked } else { InputPlan::Skip },
+    },
+))]
+pub(super) fn input_plan<T>(leaves: usize, stats: Option<T>) -> InputPlan<T> {
+    match stats {
+        Some(source) => InputPlan::Estimate(source),
+        None if reorder_without_stats(leaves) => InputPlan::Unranked,
+        None => InputPlan::Skip,
+    }
+}
