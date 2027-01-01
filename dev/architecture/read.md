@@ -210,6 +210,9 @@ Rounded extrema tied with a strict limit require evaluation on the original cell
 
 `PartitionScan::resolve_task` resolves before winner visibility and appends each admitted fragment to its source group.
 `FilteredScan::next_batch` evaluates the bound program on referenced columns and retains handles in sequence before gathering payloads.
+When every event on a whole put page contributes, a worker can gather stored predicate inputs directly in event order.
+The parent evaluates that predicate once, applies its current prefix to the selected positions and gathers only the requested survivors.
+An empty projection needs just the selected count.
 `BatchFilter::next_batch` applies the stages after gathering, including the coordinator residual for delegated scans.
 False and unknown both drop the occurrence, leaving its effect on older versions intact.
 A mixed fragment predicate stays at the coordinator so a later portable conjunct cannot move ahead of an earlier guard.

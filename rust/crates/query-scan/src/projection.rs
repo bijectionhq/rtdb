@@ -317,7 +317,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     Ok(output)
 }
 
-fn stored_only(columns: &[Field]) -> bool {
+pub(crate) fn stored_only(columns: &[Field]) -> bool {
     columns.iter().all(|field| crate::visibility::stored_projection(SystemColumn::from_name(&field.name)))
 }
 
@@ -352,6 +352,22 @@ fn live_cells<'a>(
     Ok(PutCells::Picks { sources, cells: Arc::clone(order.positions()) })
 }
 
+fn pick_scratch(batches: usize, winners: usize) -> Result<usize> {
+    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<PutSource<'_>>();
+    let base = projection_step::reserve_bytes(batches, source_bytes, 0).ok_or_else(size_error)?;
+    projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)
+}
+
+/// The predicate has already selected admitted put positions in output order.
+pub(crate) fn gather_matching_puts<'a>(
+    count: usize, batches: usize, locations: impl Iterator<Item = Result<(u32, u32)>>,
+    source: impl Fn(usize) -> Option<&'a IndexBatch>, columns: &[Field], memory: &Arc<MemoryBudget>,
+) -> Result<ColumnBatch> {
+    let _scratch = memory.reserve(pick_scratch(batches, count)?)?;
+    let mut cells = resolve_locations(count, batches, locations, source)?;
+    gather_columns(count, columns, memory, |_, field| stored(&mut cells, &field.name, memory))
+}
+
 /// A whole admitted leaf needs no temporal fragments for stored columns. Its immutable
 /// locations already name the source batches, with each IID's winning put first.
 pub(crate) fn gather_live_puts(
@@ -362,9 +378,7 @@ pub(crate) fn gather_live_puts(
     if !projection_step::live_projection(relation.len(), winners, stored_only(columns)) {
         return Ok(None);
     }
-    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<PutSource<'_>>();
-    let base = projection_step::reserve_bytes(relation.len(), source_bytes, 0).ok_or_else(size_error)?;
-    let bytes = projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)?;
+    let bytes = pick_scratch(relation.len(), winners)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
     let headers = rows.headers();
     if winners == headers.len() && let Some(order) = rows.put_order(relation, &check)? {

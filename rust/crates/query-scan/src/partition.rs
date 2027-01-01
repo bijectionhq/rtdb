@@ -325,6 +325,7 @@ fn summary_bytes(count: usize) -> Result<usize> {
 
 /// A loaded page's rows.
 /// `Absent` is a file page whose key is lost and which the read law explains: it holds no row.
+#[derive(Clone)]
 enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>), Absent }
 struct LoadedPage { rows: ActiveRows, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
@@ -395,6 +396,7 @@ fn standing(header: EventHeader, place: (usize, usize, usize)) -> Head { Head { 
 
 enum ResolvedScanTask {
     Projected(ColumnBatch),
+    Predicate { rows: ActiveRows, input: ColumnBatch, _reservation: Arc<MemoryReservation> },
     Groups(ResolvedGroups),
 }
 
@@ -1180,6 +1182,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 None => match self.next_resolved_task().await? {
                     None => return Ok(None),
                     Some(ResolvedScanTask::Groups(task)) => (task, 0),
+                    Some(ResolvedScanTask::Predicate { rows, input, _reservation }) => {
+                        let Some(output) = self.filter_puts(&rows, input).await? else { continue; };
+                        self.read.evaluator.check_cancelled()?;
+                        return Ok(Some(output));
+                    }
                     Some(ResolvedScanTask::Projected(output)) => {
                         self.read.evaluator.check_cancelled()?;
                         return Ok(Some(output));
@@ -1409,7 +1416,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             read: Arc::clone(&self.read), visibility: self.visibility.clone(), initialized: true,
             files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            // A filtered task must return groups for the parent to evaluate, never a projected batch.
+            // A filtered task leaves evaluation and the remaining prefix to the parent.
             pending: None, filter: self.filter.clone(), prefix: self.prefix, observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
         }
@@ -2618,6 +2625,32 @@ mod pruning_tests {
         scan.set_filter(Arc::clone(&filter));
         let worker = scan.task_worker();
         assert!(Arc::ptr_eq(worker.filter.as_ref().unwrap(), &filter));
+    }
+
+    #[tokio::test]
+    async fn a_prefetched_put_predicate_uses_the_parents_remaining_prefix() {
+        use rtdb_fold_persisted::live::TableWrite;
+        let memory = MemoryBudget::new(1 << 22);
+        let mut scan = scan_with_groups(&memory, &[]);
+        scan.prefetched.clear();
+        scan.set_filter(Arc::new(TestFilter(Schema::new(scan.read.scan.columns.clone()).unwrap())));
+        let events = [3, 1, 2].map(|id| put_event(make_iid(0, id), 1, (0, 10), b"a", i64::from(id), &[]));
+        let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &memory).unwrap();
+        let table = LiveTable::new(TableRef::new("public", "groups"), Default::default())
+            .append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(1)).unwrap();
+        let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
+        let rows = ActiveRows::Live { table: Arc::new(table), rows };
+        let head = PartitionScan::<TestEval>::initial_head(&rows, Iid::MIN, Iid::MAX, 0, 0).unwrap().unwrap();
+        let ready = scan.task_worker().resolve_heads_loop(
+            &[&rows], &[PageHide::default()], Iid::MIN, Iid::MAX, Cow::Borrowed(&[head]), memory.reserve(4096).unwrap(),
+        ).unwrap();
+        assert!(matches!(ready, ResolvedScanTask::Predicate { .. }));
+        scan.prefetched.push_back(Ok(ready));
+        scan.set_prefix(NonZeroUsize::new(2).unwrap());
+        let output = scan.next_batch().await.unwrap().unwrap();
+        assert_eq!(output.len, 2);
+        assert_eq!(output.columns[0].value(0).unwrap(), Value::I64(1));
+        assert_eq!(output.columns[0].value(1).unwrap(), Value::I64(2));
     }
 
     #[test]

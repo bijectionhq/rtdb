@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_storage_encoding::time::row_rank::precedes;
 
 use super::{
-    ActiveRows, ColumnBatch, EventHeader, Head, Iid, PageHide, PartitionScan, ResolvedGroups, ResolvedRow,
+    ActiveRows, ColumnBatch, EventHeader, Field, Head, Iid, PageHide, PartitionFilter, PartitionScan, ResolvedGroups, ResolvedRow,
     ResolvedScanTask, Result, ScanEvaluator, TemporalBounds, invalid, partition_step, row_past_page,
 };
 
@@ -133,23 +133,24 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let end = end.min(run.at.saturating_add(limit));
             let (count, bytes) = partition_step::put_reservation(run.at, end, size_of::<ResolvedRow<(u32, u32)>>())
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
-            if self.filter.is_none() {
-                if self.read.scan.columns.is_empty() {
-                    let charge = self.read.evaluator.memory().reserve(256)?;
-                    return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
-                }
-                if partition_step::direct_puts(full, count, run.winners,
-                    !self.read.scan.nullness.is_empty()) && !self.observation.observes_projection() {
-                    let columns = &self.read.scan.columns;
-                    let memory = self.read.evaluator.memory();
-                    let output = match run.rows {
-                        ActiveRows::Live { rows, table } => crate::projection::gather_live_puts(
-                            table, rows, count, columns, memory, |at| self.read.evaluator.check_cancelled_at(at),
-                        )?,
-                        ActiveRows::File(batch) => crate::projection::gather_file_puts(batch, count, columns, memory)?,
-                        ActiveRows::Absent => None,
-                    };
-                    if let Some(output) = output { return Ok(ResolvedScanTask::Projected(output)); }
+            let columns = &self.read.scan.columns;
+            if partition_step::count_only(self.filter.is_some(), columns.len()) {
+                let charge = self.read.evaluator.memory().reserve(256)?;
+                return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
+            }
+            if partition_step::direct_puts(full, count, run.winners, !self.read.scan.nullness.is_empty())
+                && !self.observation.observes_projection() && crate::projection::stored_only(columns)
+            {
+                if let Some(filter) = self.filter.as_deref() {
+                    if run.every_row() && filter.text_predicate().is_none()
+                        && let Some(input) = self.put_columns(run.rows, count, filter.schema().fields())?
+                    {
+                        return Ok(ResolvedScanTask::Predicate {
+                            rows: run.rows.clone(), input, _reservation: reservation,
+                        });
+                    }
+                } else if let Some(output) = self.put_columns(run.rows, count, columns)? {
+                    return Ok(ResolvedScanTask::Projected(output));
                 }
             }
             Some((count, bytes))
@@ -167,6 +168,57 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             visited += 1;
         }
         Ok(ResolvedScanTask::Groups(task))
+    }
+
+    fn put_columns(&self, active: &ActiveRows, count: usize, columns: &[Field]) -> Result<Option<ColumnBatch>> {
+        let memory = self.read.evaluator.memory();
+        match active {
+            ActiveRows::Live { rows, table } => crate::projection::gather_live_puts(
+                table, rows, count, columns, memory, |at| self.read.evaluator.check_cancelled_at(at),
+            ),
+            ActiveRows::File(batch) => crate::projection::gather_file_puts(batch, count, columns, memory),
+            ActiveRows::Absent => Ok(None),
+        }
+    }
+
+    /// Only the parent evaluates a predicate. Every input row is an admitted winner,
+    /// so the set bits name physical events directly, even on a prefetched page.
+    pub(super) async fn filter_puts(&mut self, active: &ActiveRows, input: ColumnBatch) -> Result<Option<ColumnBatch>> {
+        let filter = self.filter.as_deref().ok_or_else(|| {
+            invalid(crate::errors::FRAGMENT_PREDICATE, "A scan lost the predicate for a prepared page")
+        })?;
+        let evaluator = &self.read.evaluator;
+        let selection = evaluator.select_filter(filter, &input).await?;
+        evaluator.check_cancelled()?;
+        selection.validate_len(active.len())?;
+        let count = selection.count().min(self.output_limit());
+        if count == 0 { return Ok(None); }
+        let columns = &self.read.scan.columns;
+        let memory = evaluator.memory();
+        if columns.is_empty() {
+            return Ok(Some(ColumnBatch::sharing(Vec::new(), count, memory.reserve(256)?)));
+        }
+        if count == selection.count() && filter.schema().fields() == columns.as_slice() {
+            return input.select_predicate(&selection, memory).map(Some);
+        }
+        drop(input);
+        if count == active.len() && let Some(output) = self.put_columns(active, count, columns)? {
+            return Ok(Some(output));
+        }
+        let positions = selection.mask().values().set_indices().take(count).enumerate().map(|(at, row)| {
+            evaluator.check_cancelled_at(at)?;
+            active.location(row)
+        });
+        let batches = match active {
+            ActiveRows::Live { table, .. } => table.relation().len(),
+            ActiveRows::File(_) => 1,
+            ActiveRows::Absent => return Err(row_past_page()),
+        };
+        crate::projection::gather_matching_puts(count, batches, positions, |slot| match active {
+            ActiveRows::Live { table, .. } => table.relation().get(slot).map(|(_, batch)| batch.as_ref()),
+            ActiveRows::File(batch) if slot == 0 => Some(batch.as_ref()),
+            _ => None,
+        }, columns, memory).map(Some)
     }
 
     pub(super) fn resolve_put_pair<'a>(
