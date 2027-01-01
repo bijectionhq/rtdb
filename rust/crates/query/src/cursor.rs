@@ -1037,14 +1037,14 @@ impl ColumnOutput {
     async fn next(
         &mut self, schema: &Schema, result_arrow: &mut Option<ResultArrowSchema>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<FundedBatch>> {
-        let (batch, offset) = match self.pending.take() {
-            Some(pending) => pending,
+        let (batch, offset, arrow) = match self.pending.take() {
+            Some((batch, offset)) => (batch, offset, ResultArrowSchema::cached(result_arrow, schema, memory)?),
             None => loop {
                 let Some(batch) = self.input.next_batch().await? else { return Ok(None); };
                 if batch.len != 0 {
                     check_output_width(schema, &batch)?;
                     let arrow = ResultArrowSchema::cached(result_arrow, schema, memory)?;
-                    break (cached_column_batch(schema, arrow, memory, batch)?, 0);
+                    break (cached_column_batch(schema, arrow, memory, batch)?, 0, arrow);
                 }
             },
         };
@@ -1052,10 +1052,20 @@ impl ColumnOutput {
         if slice.whole_batch { return Ok(Some(batch)); }
         let first = u32::try_from(offset).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row offset exceeds 32 bits"))?;
         let end = u32::try_from(slice.next_offset).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row range exceeds 32 bits"))?;
-        let _indices = memory.reserve(slice.count.checked_mul(std::mem::size_of::<u32>())
-            .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Arrow transport selection exceeds addressable memory"))?)?;
-        let selection = rtdb_columnar::Selection::Indices((first..end).collect());
-        let output = batch.select(&selection, memory)?;
+        let window = match arrow.transport_window(&batch, offset..slice.next_offset, memory) {
+            Ok(window) => window,
+            Err(error) if error.is_memory_exhausted() => None,
+            Err(error) => return Err(error),
+        };
+        let output = match window {
+            Some(output) => output,
+            None => {
+                let _indices = memory.reserve(slice.count.checked_mul(size_of::<u32>())
+                    .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Arrow transport selection exceeds addressable memory"))?)?;
+                let selection = rtdb_columnar::Selection::Indices((first..end).collect());
+                batch.select(&selection, memory)?
+            }
+        };
         if slice.has_more { self.pending = Some((batch, slice.next_offset)); }
         Ok(Some(output))
     }
@@ -1595,6 +1605,72 @@ mod tests {
             drop((first, second));
             assert_eq!((source.used_bytes(), memory.used_bytes()), (0, 0));
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn transport_splits_converted_pages_with_one_schema_and_bounded_source_retention() -> Result<()> {
+        use arrow_array::Int64Array;
+        use rtdb_columnar::{Column, ColumnBatch};
+        let relation = parameter_values()?;
+        for backing in [5, 65_536] {
+            let source = MemoryBudget::new(1 << 20);
+            let memory = MemoryBudget::new(1 << 16);
+            let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(10), "UTC",
+                rtdb_domain::scope::ScopeFilter::Database, crate::QueryOptions::default(),
+                &tokio_util::sync::CancellationToken::new())?;
+            let array = Int64Array::from_iter_values(0..backing).slice(0, 5);
+            let start = array.values().as_ptr() as usize;
+            let column = Column::Arrow {
+                array: Arc::new(array), field: Arc::new(ArrowField::new("x", DataType::Int64, false)),
+                logical: Some(LogicalType::Scalar(ScalarType::I64)),
+            };
+            let batch = ColumnBatch::settled(vec![column], 5, source.reserve(1 << 20)?)?;
+            let input = crate::operators::single_batch(Some(batch), context);
+            let mut cursor = ColumnOutput { input, limit: 2, pending: None };
+            let mut schema = None;
+            let mut pages = Vec::new();
+            while let Some(page) = cursor.next(relation.schema(), &mut schema, &memory).await? {
+                pages.push(page);
+            }
+            drop((cursor, schema));
+            assert_eq!(source.used_bytes() > 0, backing == 5);
+            assert_eq!(pages.iter().map(FundedBatch::num_rows).collect::<Vec<_>>(), [2, 2, 1]);
+            for (page, offset) in pages.iter().zip([0, 2, 4]) {
+                assert!(page.owns_schema() && Arc::ptr_eq(page.schema(), pages[0].schema()));
+                let values = page.column(0)?.array().as_any().downcast_ref::<Int64Array>().unwrap().values();
+                assert_eq!(values.as_ref(), &[0i64, 1, 2, 3, 4][offset..offset + page.num_rows()]);
+                assert_eq!(values.as_ptr() as usize == start + offset * size_of::<i64>(), backing == 5);
+            }
+            drop(pages);
+            assert_eq!((source.used_bytes(), memory.used_bytes()), (0, 0));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_transport_window_clears_text_hidden_by_nulls_and_counts_rows_without_columns() -> Result<()> {
+        use arrow_array::StringArray;
+        use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
+        let memory = MemoryBudget::new(1 << 16);
+        let logical = Schema::new(vec![rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(0), name: "s".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(),
+        }])?;
+        let arrow = ResultArrowSchema::new(&logical, 0..1, &|_| false, &memory)?;
+        let text = StringArray::new(OffsetBuffer::new(vec![0, 1, 7, 8, 9].into()),
+            Buffer::from(b"xSECRETab"), Some(NullBuffer::from(vec![true, false, true, true])));
+        let source = FundedColumn::admit_transport(Arc::new(text), memory.reserve(1024)?, None)?;
+        let batch = arrow.funded_batch(vec![source], 4)?;
+        let window = arrow.transport_window(&batch, 1..3, &memory)?.unwrap();
+        let text = window.column(0)?.array().as_any().downcast_ref::<StringArray>().unwrap();
+        assert!(text.is_null(0));
+        assert_eq!(text.value_data(), b"a");
+        let empty = ResultArrowSchema::new(&logical, 0..0, &|_| false, &memory)?;
+        let batch = empty.funded_batch(vec![], 5)?;
+        let window = empty.transport_window(&batch, 2..5, &memory)?.unwrap();
+        assert_eq!((window.num_rows(), window.num_columns()), (3, 0));
+        assert!(Arc::ptr_eq(window.schema(), empty.schema()));
         Ok(())
     }
 
