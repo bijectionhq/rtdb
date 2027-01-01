@@ -40,6 +40,33 @@ pub fn coalesce_replaces_latest(
     same_db && next_lsn > latest_lsn
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    same_db && next_lsn > latest_lsn ==> out == next,
+    !same_db || next_lsn <= latest_lsn ==> out == latest,
+))]
+pub(super) fn coalesced_batch<T>(same_db: bool, next_lsn: u64, latest_lsn: u64, next: T, latest: T) -> T {
+    if coalesce_replaces_latest(same_db, next_lsn, latest_lsn) { next } else { latest }
+}
+
+/// A renewed claim on a held head does not renew the age of its rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    held_back ==> out == shown,
+    !held_back ==> out == seen,
+))]
+pub(super) fn published_age<T>(held_back: bool, shown: T, seen: T) -> T {
+    if held_back { shown } else { seen }
+}
+
+#[cfg(test)]
+#[test]
+fn burst_and_publication_keep_the_right_snapshot() {
+    assert_eq!(coalesced_batch(false, 4, 3, 5, 6), 6);
+    assert_eq!(coalesced_batch(true, 3, 3, 5, 6), 6);
+    assert_eq!(coalesced_batch(true, 4, 3, 5, 6), 5);
+    assert_eq!(published_age(true, 4, 7), 4);
+    assert_eq!(published_age(false, 4, 7), 7);
+}
+
 /// Saturating addition of skipped push notification counts across coalesced lag events.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

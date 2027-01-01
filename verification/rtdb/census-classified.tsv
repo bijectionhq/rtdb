@@ -10552,7 +10552,7 @@ rust/crates/database/src/attached/driver.rs	channel	shell	makes the two ends of 
 rust/crates/database/src/attached/driver.rs	close	shell	refuses each command that is left, then cancels and clears the catalog
 rust/crates/database/src/attached/driver.rs	detach	shell	sends one command and waits for its reply
 rust/crates/database/src/attached/driver.rs	open_utilization	shell	takes the free permits as a share of counted_slots
-rust/crates/database/src/attached/driver.rs	refuse	shell	hands the reason to the one that waits for the command
+rust/crates/database/src/attached/driver.rs	refuse	shell	Sends the same refusal to the completion port of either command and drops undeliverable replies.
 rust/crates/database/src/attached/driver.rs	send_attach	shell	sends one command and waits for its reply
 rust/crates/database/src/attached/driver.rs	try_reserve_open	shell	one try_acquire; each answer of the semaphore keeps its meaning
 rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to read_definition; open callees: read_definition (adapter-feeds/src/feeds/adapter_read.rs)
@@ -10685,16 +10685,21 @@ rust/crates/database/src/replica.rs	cut_evidence	shell	sends one command and wai
 rust/crates/database/src/replica.rs	cut_position	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	default	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	erasure_fingerprint	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	fetch_pushed	shell	Passes a targeted fetch and sticky regression to pushed_step.
 rust/crates/database/src/replica.rs	head	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	holds_back	shell	Samples missing masks and the clock, then uses refresh_masks_due and next_pause to schedule ledger reads.
+rust/crates/database/src/replica.rs	into_answer	shell	Projects the head or typed refusal chosen by answer_at.
 rust/crates/database/src/replica.rs	is_written	shell	Projects the log query into writer_may_remain, preserving query failure as an unknown observation.
 rust/crates/database/src/replica.rs	keep	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	keep_claim	shell	Installs the standing returned by the claim keeper on success.
 rust/crates/database/src/replica.rs	let_go	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	masks_ready	shell	Clears the mask retry timer when unmasked reports no missing entries.
 rust/crates/database/src/replica.rs	new	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	of	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	progress	shell	Reads the head and writer status, renews last_seen only on progress_read Fresh and projects the committed prefix.
 rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
-rust/crates/database/src/replica.rs	publish	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	publication_candidate	shell	Samples the held or folded snapshot before the publication decision.
+rust/crates/database/src/replica.rs	publish	shell	Applies the claim decision and published_age before replacing the watched snapshot.
 rust/crates/database/src/replica.rs	publish_claimed_head	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	push_certified	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	read_cut_opening	shell	sends one command and waits for its reply
@@ -10704,6 +10709,7 @@ rust/crates/database/src/replica.rs	refresh_missing_masks	shell	thin orchestrati
 rust/crates/database/src/replica.rs	replica_closed	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	replica_unloaded	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	runtime_opening	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	schedule_mask_refresh	shell	Schedules next_pause and logs when mask_backoff_hit_ceiling first holds.
 rust/crates/database/src/replica.rs	spawn	shell	passes the call to spawn_inner without a push subscription; open callees: spawn_inner (this file)
 rust/crates/database/src/replica.rs	spawn_with_push	shell	passes the subscription to spawn_inner; open callees: spawn_inner (this file)
 rust/crates/database/src/replica.rs	subscribe	shell	subscribes once to the channel

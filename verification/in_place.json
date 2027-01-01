@@ -51073,7 +51073,9 @@
         "rtdb_database::view_cache::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
-        "rtdb_database::handle_step::delivery_deadline": "rust/crates/database/src/handle_step.rs"
+        "rtdb_database::handle_step::delivery_deadline": "rust/crates/database/src/handle_step.rs",
+        "rtdb_database::replica::replica_step::coalesced_batch": "rust/crates/database/src/replica/replica_step.rs",
+        "rtdb_database::replica::replica_step::published_age": "rust/crates/database/src/replica/replica_step.rs"
       },
       "controls": {
         "failed_read_renews_prefix": {
@@ -52006,6 +52008,20 @@
           "find": "Some(if a < b { a } else { b })",
           "replace": "Some(if a > b { a } else { b })",
           "defect": "Uses the later deadline when both ledgers constrain delivery."
+        },
+        "database_refresh_held_age": {
+          "function": "rtdb_database::replica::replica_step::published_age",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "if held_back { shown } else { seen }",
+          "replace": "seen",
+          "defect": "Renews the age of a held snapshot."
+        },
+        "database_replace_foreign_batch": {
+          "function": "rtdb_database::replica::replica_step::coalesced_batch",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "if coalesce_replaces_latest(same_db, next_lsn, latest_lsn)",
+          "replace": "if coalesce_replaces_latest(true, next_lsn, latest_lsn)",
+          "defect": "Replaces a batch with a later batch from a different database."
         }
       }
     },

@@ -217,13 +217,9 @@ impl PushSubscription {
         loop {
             match self.rx.try_recv() {
                 Ok(next) => {
-                    if replica_step::coalesce_replaces_latest(
-                        next.database() == latest.database(),
-                        next.lsn.0,
-                        latest.lsn.0,
-                    ) {
-                        latest = next;
-                    }
+                    latest = replica_step::coalesced_batch(
+                        next.database() == latest.database(), next.lsn.0, latest.lsn.0, next, latest,
+                    );
                 }
                 Err(broadcast::error::TryRecvError::Lagged(skipped)) => {
                     total_skipped = replica_step::coalesced_skipped_add(total_skipped, skipped);
@@ -320,6 +316,15 @@ impl AppliedHead {
     /// What a read that must see `min_cut` gets from this head now on `clock`.
     fn answer_at(&self, min_cut: u64, clock: &dyn Monotonic) -> Answer {
         answer(self.head.is_some(), self.fault.is_some(), self.standing.lapsed(clock), self.cut_position(), min_cut)
+    }
+
+    fn into_answer(self, min_cut: u64, clock: &dyn Monotonic) -> Result<HeadState> {
+        match self.answer_at(min_cut, clock) {
+            Answer::Head => self.head.ok_or_else(replica_unloaded),
+            Answer::Faulted => Err(self.fault.ok_or_else(replica_unloaded)?),
+            Answer::Unclaimed => Err(claim_lapsed()),
+            Answer::Behind => Err(behind(min_cut, self.cut_position())),
+        }
     }
 
     /// The basis position of the applied head; zero before the follower loaded any root or record.
@@ -495,44 +500,37 @@ impl Replica {
 
     /// Whether the folded head may not be shown yet. Asks for the missing ledger entry once its pause is over.
     async fn holds_back(&mut self) -> bool {
-        if !unmasked(&self.follower, &self.services) {
-            self.held_back = None;
-            return false;
-        }
+        if self.masks_ready() { return false; }
         let due = self.held_back.is_none_or(|held| held.ask_at <= self.monotonic.now());
         // An ended replica shows nothing new, and its holder opens the database afresh.
         if !replica_step::refresh_masks_due(due, self.ended) { return true; }
         self.refresh_missing_masks().await;
-        if !unmasked(&self.follower, &self.services) {
-            self.held_back = None;
-            return false;
-        }
+        if self.masks_ready() { return false; }
+        self.schedule_mask_refresh();
+        true
+    }
+
+    fn masks_ready(&mut self) -> bool {
+        let ready = !unmasked(&self.follower, &self.services);
+        if ready { self.held_back = None; }
+        ready
+    }
+
+    fn schedule_mask_refresh(&mut self) {
         let before = self.held_back.map(|held| held.pause);
         let pause = next_pause(before, MASKS_AGAIN_FIRST, MASKS_AGAIN_MOST);
         if replica_step::mask_backoff_hit_ceiling(pause, before, MASKS_AGAIN_MOST) {
             tracing::warn!("The replica folded an erase whose ledger entry is still missing; it goes on answering at the cut before the erase");
         }
         self.held_back = Some(HeldBack { ask_at: self.monotonic.now().saturating_add(Duration::from_millis(pause)), pause });
-        true
     }
 
     async fn publish_claimed_head(&mut self, snapshot: &mut AppliedHead) -> bool {
         let stands = self.claimed.covers(snapshot.position, self.monotonic.as_ref());
         let follows = replica_step::publish_follows_tail(self.ended, snapshot.fault.is_some());
-        let db = self.follower.codec().database_id();
         match publication(snapshot.position.0, self.claimed.position.0, stands, follows) {
             Publication::Folded => true,
-            Publication::Claimed => match Claimed::keep(&self.claims, db, snapshot.position, self.monotonic.as_ref()).await {
-                Ok(claimed) => {
-                    self.claimed = claimed;
-                    snapshot.standing = self.claimed.standing;
-                    true
-                }
-                Err(error) => {
-                    tracing::warn!(code = error.code.name, "The replica's claim could not be kept; it publishes nothing new");
-                    false
-                }
-            },
+            Publication::Claimed => self.keep_claim(snapshot).await,
             Publication::Unchanged => {
                 let (ended, fault) = (self.ended, snapshot.fault.clone());
                 self.applied.send_modify(|applied| {
@@ -544,19 +542,27 @@ impl Replica {
         }
     }
 
+    async fn keep_claim(&mut self, snapshot: &mut AppliedHead) -> bool {
+        let db = self.follower.codec().database_id();
+        match Claimed::keep(&self.claims, db, snapshot.position, self.monotonic.as_ref()).await {
+            Ok(claimed) => {
+                self.claimed = claimed;
+                snapshot.standing = self.claimed.standing;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(code = error.code.name, "The replica's claim could not be kept; it publishes nothing new");
+                false
+            }
+        }
+    }
+
     async fn publish(&mut self) {
         if rtdb_buggify::buggify!("database::stall_read_progress") {
             rtdb_effects::yield_now().await;
         }
-        // A head that is held back leaves the one before it published. Its claim is renewed as for any other head, so readers
-        // keep it, but it gets no younger: `shown` stays.
         let held_back = self.holds_back().await;
-        let mut snapshot = if held_back {
-            let shown = self.applied.borrow().clone();
-            AppliedHead { ended: self.ended, fault: self.follower.regressed().cloned(), ..shown }
-        } else {
-            AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing)
-        };
+        let mut snapshot = self.publication_candidate(held_back);
         // Once ended the replica serves nothing new and asks for no claim: its holder reopens the database, and the claim
         // it has runs out. The turn that met the end may have folded further first, or a turn before it folded a
         // position whose claim was refused, so the end alone is published over the head the claim covers. Before that, the
@@ -565,8 +571,19 @@ impl Replica {
         if snapshot.head.is_some() && !self.publish_claimed_head(&mut snapshot).await {
             return;
         }
-        if !held_back { self.shown = self.last_seen; }
-        let _ = self.applied.send_replace(snapshot);
+        self.shown = replica_step::published_age(held_back, self.shown, self.last_seen);
+        drop(self.applied.send_replace(snapshot));
+    }
+
+    fn publication_candidate(&self, held_back: bool) -> AppliedHead {
+        // A head that is held back leaves the one before it published. Its claim is renewed as for any other head, so readers
+        // keep it, but it gets no younger: `shown` stays.
+        if held_back {
+            let shown = self.applied.borrow().clone();
+            AppliedHead { ended: self.ended, fault: self.follower.regressed().cloned(), ..shown }
+        } else {
+            AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing)
+        }
     }
 
     /// Follows the log until every handle is gone or the replica is promoted: each turn waits for its next
@@ -704,17 +721,21 @@ impl Replica {
         let started = HeldSince::now(self.monotonic.as_ref());
         // A fetch up to a pushed position says nothing of what the log holds past it, such as a later erase.
         if let Some(lsn) = target.filter(|_| self.last_seen.within(HEAD_READ_EVERY, self.monotonic.as_ref())) {
-            if rtdb_buggify::buggify!("database::delay_target_fetch") {
-                rtdb_effects::yield_now().await;
-            }
-            let read = self.follower.catch_up_to(lsn).await.map(drop);
-            if replica_step::pushed_step(read, self.follower.regressed().is_some())? {
+            if self.fetch_pushed(lsn).await? {
                 return Ok(Reached::Pushed);
             }
         }
         self.follower.catch_up_head().await.map(drop)?;
         self.last_seen.saw(started);
         Ok(Reached::End)
+    }
+
+    async fn fetch_pushed(&mut self, lsn: Lsn) -> Result<bool> {
+        if rtdb_buggify::buggify!("database::delay_target_fetch") {
+            rtdb_effects::yield_now().await;
+        }
+        let read = self.follower.catch_up_to(lsn).await.map(drop);
+        replica_step::pushed_step(read, self.follower.regressed().is_some())
     }
 
     /// Catches up to the log head now and answers the prefix the follower holds then, which is the writer's head unless the
@@ -848,12 +869,7 @@ impl ReplicaHandle {
     /// `min_cut`.
     pub async fn admitted(&self, min_cut: u64, until: Tick) -> Result<HeadState> {
         let state = wait_for_cut(&self.applied, min_cut, self.monotonic.as_ref(), until).await?;
-        match state.answer_at(min_cut, self.monotonic.as_ref()) {
-            Answer::Head => state.head.ok_or_else(replica_unloaded),
-            Answer::Faulted => Err(state.fault.unwrap_or_else(replica_unloaded)),
-            Answer::Unclaimed => Err(claim_lapsed()),
-            Answer::Behind => Err(behind(min_cut, state.cut_position())),
-        }
+        state.into_answer(min_cut, self.monotonic.as_ref())
     }
 
     pub(crate) fn watch_head(&self) -> watch::Receiver<AppliedHead> {

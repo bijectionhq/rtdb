@@ -25,8 +25,8 @@ impl<A, R> LocalCatalogCommand<A, R> {
     /// Answers the caller of a command that no driver will apply.
     fn refuse(self, reason: Anomaly) {
         match self {
-            Self::Attach { completion, .. } => { let _ = completion.send(Err(reason)); }
-            Self::Detach { completion, .. } => { let _ = completion.send(Err(reason)); }
+            Self::Attach { completion, .. } => drop(completion.send(Err(reason))),
+            Self::Detach { completion, .. } => drop(completion.send(Err(reason))),
         }
     }
 }
