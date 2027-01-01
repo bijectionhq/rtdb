@@ -18,7 +18,7 @@ use tonic::{Response, Status};
 use rtdb_grpc::{attempt::AttemptError, status::{cancelled, invalid, page_status}};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::flight::arrow as wire;
-use crate::{flight_step::{self, TicketStatement}, service::{Answer, Call, Output, Service}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
+use crate::{flight_step::{self, TicketStatement}, service::{Answer, Call, Output, Service}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, SealedTicket, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
 #[path = "execute_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execute_step;
@@ -101,6 +101,27 @@ fn slice_range(confinable: bool, slice: &PartitionSlice) -> Result<Option<IidRan
         Some(false) => Ok(None),
         None => Err(invalid_ticket()),
     }
+}
+
+/// Consume the router's string on its last assignment, including the usual one URI per slice.
+fn slice_locations(slice: PartitionSlice, uris: &mut [String]) -> Vec<flight::Location> {
+    let index = slice.index as usize;
+    let slot = step::location_slot(index, uris.len());
+    let reused = (slice.count as usize).saturating_sub(index) > uris.len();
+    uris.get_mut(slot).map(|uri| flight::Location {
+        uri: if reused { uri.clone() } else { std::mem::take(uri) },
+    }).into_iter().collect()
+}
+
+fn ticket_endpoint(
+    sealed: SealedTicket, location: Vec<flight::Location>, request_bytes: usize,
+) -> Result<flight::FlightEndpoint, Status> {
+    let ticket = sealed.into_query_ticket()?;
+    // DoGet sends the handle inside `flight::Ticket`, whose field tag and length add at most 16 bytes.
+    if !step::ticket_fits(wire::add(ticket.len(), 16)?, request_bytes) {
+        return Err(Status::resource_exhausted("The query ticket exceeds the largest request this server decodes"));
+    }
+    Ok(flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), location, ..Default::default() })
 }
 
 /// The arguments that a ticket carries, decoded within `memory`.
@@ -453,17 +474,12 @@ impl Service {
         Ok((wire::OwnedSchema::empty(self.memory())?, vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }]))
     }
 
-    fn encode_endpoint(&self, call: &Call, ticket: Ticket, location: Vec<flight::Location>) -> Result<flight::FlightEndpoint, Status> {
+    fn encode_endpoint(&self, call: &Call, ticket: Ticket) -> Result<flight::FlightEndpoint, Status> {
         let fields = self.memory().reserve(ticket.fields_bound()?).map_err(status)?;
         let sealed = ticket.seal(&self.ticket_binding(call), self.memory())?;
         drop(ticket);
         drop(fields);
-        let ticket = sealed.into_query_ticket()?;
-        // DoGet sends the handle inside `flight::Ticket`, whose field tag and length add at most 16 bytes.
-        if !step::ticket_fits(wire::add(ticket.len(), 16)?, self.request_bytes()) {
-            return Err(Status::resource_exhausted("The query ticket exceeds the largest request this server decodes"));
-        }
-        Ok(flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), location, ..Default::default() })
+        ticket_endpoint(sealed, Vec::new(), self.request_bytes())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -499,27 +515,23 @@ impl Service {
         // An explicit cut must retain the erasure and principal bindings
         // even on a single reader, including schema-only results.
         if step::partition_answer(requested.is_some(), slice_count, resume_token.is_some()) {
-            return Ok((schema, self.partition_endpoints(call, &run, exact_cut, slice_count, erase_mask_digest)?));
+            return Ok((schema, self.partition_endpoints(call, run, exact_cut, slice_count, erase_mask_digest)?));
         }
         if let Some(token) = resume_token { run.basis.cut = Cut::Snapshot(token); }
-        Ok((schema, vec![self.encode_endpoint(call, Ticket::Run(run), Vec::new())?]))
+        Ok((schema, vec![self.encode_endpoint(call, Ticket::Run(run))?]))
     }
 
     /// One endpoint for each slice of `run`, at the reader that the router assigns to the slice.
     fn partition_endpoints(
-        &self, call: &Call, run: &QueryRun, exact_cut: LogCut, slice_count: u32, erase_mask_digest: [u8; 32],
+        &self, call: &Call, run: QueryRun, exact_cut: LogCut, slice_count: u32, erase_mask_digest: [u8; 32],
     ) -> Result<Vec<flight::FlightEndpoint>, Status> {
         let slices = PartitionSlice::disjoint_slices(slice_count, erase_mask_digest)?;
-        let slice_uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
-        let mut endpoints = Vec::with_capacity(slices.len());
-        for slice in slices {
-            let location = slice_uris.get(step::location_slot(slice.index as usize, slice_uris.len()))
-                .map(|uri| flight::Location { uri: uri.clone() })
-                .into_iter()
-                .collect();
-            let mut run = run.clone();
-            run.basis.partition = Some(slice);
-            endpoints.push(self.encode_endpoint(call, Ticket::PartitionRun(run), location)?);
+        let mut uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
+        let tickets = run.partition_tickets(slices, &self.ticket_binding(call), self.memory())?;
+        let mut endpoints = Vec::with_capacity(tickets.len());
+        for ticket in tickets {
+            let (slice, sealed) = ticket?;
+            endpoints.push(ticket_endpoint(sealed, slice_locations(slice, &mut uris), self.request_bytes())?);
         }
         Ok(endpoints)
     }
@@ -661,7 +673,7 @@ impl Service {
         };
         let schema = wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())?;
         let ticket = Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.into_search_path() });
-        Ok((schema, vec![self.encode_endpoint(call, ticket, Vec::new())?]))
+        Ok((schema, vec![self.encode_endpoint(call, ticket)?]))
     }
 
     async fn plan_at_cut(
@@ -785,7 +797,7 @@ impl Service {
                 columns: schema.1,
                 valid_at: hints.valid_at,
             });
-            return Ok((schema.0, vec![self.encode_endpoint(call, ticket, Vec::new())?]));
+            return Ok((schema.0, vec![self.encode_endpoint(call, ticket)?]));
         }
 
         let exact_cut = context.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?;
@@ -1355,6 +1367,32 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_endpoint_releases_the_sealed_body_and_envelope() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x53; 32]));
+        let sealed = Ticket::empty(&ring, &memory).unwrap();
+        let error = ticket_endpoint(sealed, Vec::new(), 16).unwrap_err();
+        assert_eq!(error.code(), tonic::Code::ResourceExhausted);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_short_router_list_moves_each_uri_only_on_its_last_visit() {
+        let mut uris = ["a".to_owned(), "b".to_owned()];
+        let starts = uris.each_ref().map(|uri| uri.as_ptr());
+        let slices = PartitionSlice::disjoint_slices(5, [0; 32]).unwrap();
+        let mut locations = Vec::new();
+        for slice in slices {
+            assert!(slice_locations(slice, &mut []).is_empty());
+            locations.extend(slice_locations(slice, &mut uris));
+        }
+        assert_eq!(locations.iter().map(|location| location.uri.as_str()).collect::<Vec<_>>(), ["a", "b", "a", "b", "a"]);
+        assert_eq!(locations[3].uri.as_ptr(), starts[1]);
+        assert_eq!(locations[4].uri.as_ptr(), starts[0]);
+        assert!(uris.iter().all(String::is_empty));
+    }
+
+    #[test]
     fn parallel_flight_endpoints_partition_identities_disjointly_and_enforce_erasure_digest() {
         let memory = MemoryBudget::new(4 << 20);
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x77; 32]));
@@ -1382,38 +1420,36 @@ mod tests {
         ];
 
         let slices = PartitionSlice::disjoint_slices(3, erase_digest).unwrap();
-        let mut endpoints = Vec::with_capacity(slices.len());
-        for slice in slices {
-            let run = QueryRun {
-                database: "analytics".into(),
-                sql: "SELECT id FROM events".into(),
-                search_path: vec!["public".into()],
-                basis: TicketBasis {
-                    current_time: Instant::new(1000, 0).unwrap(),
-                    timezone: "UTC".into(),
-                    snapshot_time: None,
-                    valid_at: Some(Timestamp(1_700_000_000_000_000)),
-                    valid_range: None,
-                    cut: Cut::Exact(cut),
-                    partition: Some(slice),
-                    reader_scope_digest: Some(scope_digest),
-                },
-                params: None,
-                columns: [0xcc; 32],
-            };
-            let ticket = Ticket::PartitionRun(run).seal(&binding, &memory).unwrap().into_query_ticket().unwrap();
-            endpoints.push(flight::FlightEndpoint {
-                ticket: Some(flight::Ticket { ticket }),
-                location: vec![flight::Location {
-                    uri: pool_uris[(slice.index as usize) % pool_uris.len()].clone(),
-                }],
-                ..Default::default()
-            });
+        let run = QueryRun {
+            database: "analytics".into(),
+            sql: "SELECT id FROM events".into(),
+            search_path: vec!["public".into()],
+            basis: TicketBasis {
+                current_time: Instant::new(1000, 0).unwrap(),
+                timezone: "UTC".into(),
+                snapshot_time: None,
+                valid_at: Some(Timestamp(1_700_000_000_000_000)),
+                valid_range: None,
+                cut: Cut::Exact(cut),
+                partition: None,
+                reader_scope_digest: Some(scope_digest),
+            },
+            params: Some(Bytes::from_static(b"parameters")),
+            columns: [0xcc; 32],
+        };
+        let mut uris = pool_uris.clone();
+        let starts = uris.each_ref().map(|uri| uri.as_ptr());
+        let tickets = run.partition_tickets(slices, &binding, &memory).unwrap();
+        let mut endpoints = Vec::with_capacity(tickets.len());
+        for ticket in tickets {
+            let (slice, sealed) = ticket.unwrap();
+            endpoints.push(ticket_endpoint(sealed, slice_locations(slice, &mut uris), 1 << 20).unwrap());
         }
 
         let mut ranges = Vec::new();
         for (idx, endpoint) in endpoints.iter().enumerate() {
             assert_eq!(endpoint.location[0].uri, pool_uris[idx]);
+            assert_eq!(endpoint.location[0].uri.as_ptr(), starts[idx]);
             let cmd = crate::service::command(endpoint.ticket.as_ref().unwrap().ticket.clone()).unwrap();
             let arrow_flight::sql::Command::TicketStatementQuery(stmt_ticket) = cmd else {
                 panic!("expected TicketStatementQuery");
@@ -1427,6 +1463,9 @@ mod tests {
             assert_eq!(decoded.basis.exact_cut(), Some(cut));
             assert_eq!(decoded.basis.valid_at, Some(Timestamp(1_700_000_000_000_000)));
             assert_eq!(decoded.basis.reader_scope_digest, Some(scope_digest));
+            assert_eq!(decoded.params.as_deref(), Some(b"parameters".as_slice()));
+            assert_eq!(decoded.columns, [0xcc; 32]);
+            assert_eq!(decoded.sql, "SELECT id FROM events");
 
             // Matching erasure digest passes; mutated erasure digest refuses ERASED_SINCE_BASIS.
             rtdb_adapter_feeds::read_capture::require_erasure_digest(Some(erase_digest), slice.erase_mask_digest).unwrap();
@@ -1435,6 +1474,8 @@ mod tests {
             ranges.push(slice_range(true, &slice).unwrap().unwrap());
         }
         assert_eq!(ranges, IidRange::partition_uniform(3).unwrap());
+        drop(endpoints);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test(start_paused = true)]

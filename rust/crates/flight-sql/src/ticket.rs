@@ -204,6 +204,22 @@ impl QueryRun {
             self.columns.len(),
         ])
     }
+
+    /// Only the fixed-width slice changes between endpoints.
+    /// Keep a single funded run and one principal binding until the last slice has been sealed.
+    pub(crate) fn partition_tickets<'a>(
+        mut self, slices: Vec<PartitionSlice>, binding: &Binding<'a>, memory: &Arc<MemoryBudget>,
+    ) -> Result<impl ExactSizeIterator<Item = Result<(PartitionSlice, SealedTicket), Status>> + use<'a>, Status> {
+        self.basis.partition = Some(*slices.first().ok_or_else(invalid_ticket)?);
+        let fields = memory.reserve(allocation(self.bound().and_then(ticket_step::framed))?).map_err(status)?;
+        let keyring = binding.keyring;
+        let scope = binding.partition_binding();
+        Ok(slices.into_iter().map(move |slice| {
+            self.basis.partition = Some(slice);
+            let ticket = Ticket::seal_partition(&self, keyring, &scope, fields.budget())?;
+            Ok::<_, Status>((slice, ticket))
+        }))
+    }
 }
 
 impl Inspection {
@@ -345,31 +361,28 @@ impl Ticket {
     }
 
     pub fn seal(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<SealedTicket, Status> {
-        self.check()?;
-        let (tag, body) = self.sealed_body(binding)?;
+        let keyring = binding.keyring;
+        let (tag, body) = match self {
+            Self::Empty => return Self::empty(keyring, memory),
+            Self::Run(run) => {
+                check_run(run)?;
+                (TAG_RUN, Self::seal_payload(run, keyring, &Binding::run_binding())?)
+            }
+            Self::PartitionRun(run) => return Self::seal_partition(run, keyring, &binding.partition_binding(), memory),
+            Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, keyring, &binding.session_binding("flight-ticket-inspect"))?),
+            Self::Transaction(query) => {
+                validate_transaction_query(query)?;
+                (TAG_TRANSACTION, Self::seal_payload(query, keyring, &binding.session_binding("flight-ticket-transaction"))?)
+            }
+        };
         SealedTicket::new(tag, body, memory)
     }
 
-    /// Refuses a ticket that no decoder would take.
-    fn check(&self) -> Result<(), Status> {
-        match self {
-            Self::Run(run) => check_run(run),
-            Self::PartitionRun(run) => check_partition_run(run),
-            Self::Transaction(query) => validate_transaction_query(query),
-            Self::Inspect(_) | Self::Empty => Ok(()),
-        }
-    }
-
-    /// The tag of the ticket, and its fields sealed under the binding of its kind.
-    fn sealed_body(&self, binding: &Binding<'_>) -> Result<(u8, Vec<u8>), Status> {
-        let keyring = binding.keyring;
-        Ok(match self {
-            Self::Empty => (TAG_EMPTY, Self::seal_payload(&EmptyPayload, keyring, &Binding::empty_binding())?),
-            Self::Run(run) => (TAG_RUN, Self::seal_payload(run, keyring, &Binding::run_binding())?),
-            Self::PartitionRun(run) => (TAG_PARTITION_RUN, Self::seal_payload(run, keyring, &binding.partition_binding())?),
-            Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, keyring, &binding.session_binding("flight-ticket-inspect"))?),
-            Self::Transaction(query) => (TAG_TRANSACTION, Self::seal_payload(query, keyring, &binding.session_binding("flight-ticket-transaction"))?),
-        })
+    fn seal_partition(
+        run: &QueryRun, keyring: &SessionStateKeyring, scope: &PortableBinding, memory: &Arc<MemoryBudget>,
+    ) -> Result<SealedTicket, Status> {
+        check_partition_run(run)?;
+        SealedTicket::new(TAG_PARTITION_RUN, Self::seal_payload(run, keyring, scope)?, memory)
     }
 
     fn seal_payload<T: Serialize + DeserializeOwned>(payload: &T, keyring: &SessionStateKeyring, scope: &PortableBinding) -> Result<Vec<u8>, Status> {
@@ -807,6 +820,33 @@ mod tests {
         let legacy = Bytes::from_static(br#"{"type":"empty"}"#);
         let error = Ticket::decode(&legacy, &signer).err().unwrap();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn partition_tickets_hold_one_run_and_validate_even_late_slices() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x33; 32]));
+        let signer = binding("session", CallerOwner::Anonymous, &ring);
+        let Ticket::Run(mut query) = run(Cut::Exact(LogCut::new([1; 16], 42)), None) else { panic!("expected run") };
+        let mut slices = PartitionSlice::disjoint_slices(3, [0x41; 32]).unwrap();
+        slices[2].index = 3;
+        query.sql = "x".repeat(8192);
+        query.basis.partition = Some(slices[0]);
+        let expected = Ticket::PartitionRun(query.clone()).fields_bound().unwrap();
+        query.basis.partition = None;
+        let mut tickets = query.partition_tickets(slices, &signer, &memory).unwrap();
+        assert_eq!(tickets.len(), 3);
+        assert_eq!(memory.used_bytes(), expected);
+        for index in 0..2 {
+            let (slice, sealed) = tickets.next().unwrap().unwrap();
+            assert_eq!(slice.index, index);
+            assert!(memory.used_bytes() > expected);
+            drop(sealed);
+            assert_eq!(memory.used_bytes(), expected);
+        }
+        assert_eq!(tickets.next().unwrap().err().unwrap().code(), tonic::Code::InvalidArgument);
+        drop(tickets);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
