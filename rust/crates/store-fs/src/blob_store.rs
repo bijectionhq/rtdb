@@ -320,15 +320,18 @@ fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uui
 
 /// What has the name `prefix`. `None`: nothing, as the directory shows that is given with it.
 fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<(PathBuf, Option<fs::FileType>)> {
-    let mut path = root.to_path_buf();
+    let mut path = PathBuf::with_capacity(root.as_os_str().len().saturating_add(1).saturating_add(prefix.as_str().len()));
+    path.push(root);
     let mut components = prefix.as_str().split('/').peekable();
     while let Some(component) = components.next() {
-        let directory = path.clone();
         path.push(component);
         let observed = optional_path(&path, fs::symlink_metadata(&path))?
             .map(|meta| (meta.file_type(), meta.is_file(), meta.is_dir()));
         match settled::prefix_step(observed, components.peek().is_none()) {
-            Prefix::Done(kind) => return Ok((directory, kind)),
+            Prefix::Done(kind) => {
+                if !path.pop() { return Err(Error::InvalidKey(prefix.to_string())); }
+                return Ok((path, kind));
+            }
             Prefix::Descend => {}
             Prefix::Reject => return Err(Error::InvalidKey(prefix.to_string())),
         }
@@ -1569,6 +1572,25 @@ mod tests {
                 assert!(page.entries.iter().map(|entry| entry.key.as_str()).eq(remaining[..end].iter().copied()));
                 assert_eq!(page.next.as_ref().map(ListContinuation::as_str), (end < remaining.len()).then(|| remaining[end - 1]));
             }
+        }
+    }
+
+    #[test]
+    fn inventory_returns_the_parent_whose_entry_decided_each_prefix() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        fs::write(root.join("a/b/c/file"), []).unwrap();
+        for (prefix, parent, kind) in [
+            ("missing/a/b", "", None),
+            ("a/b/missing/d", "a/b", None),
+            ("a/b/c/file/more", "a/b/c", None),
+            ("a/b/c", "a/b", Some(true)),
+            ("a/b/c/file", "a/b/c", Some(false)),
+        ] {
+            let (path, found) = inventory_kind(root, &ObjectKey::new(prefix).unwrap()).unwrap();
+            assert_eq!(path, root.join(parent));
+            assert_eq!(found.map(|kind| kind.is_dir()), kind);
         }
     }
 
