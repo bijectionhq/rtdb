@@ -251,31 +251,47 @@ mod wire_encode {
         }
     }
 
-    // Measurement and emission visit the same fields in the same order.
-    enum Output<'a> {
-        Measure(&'a mut usize),
-        Write(&'a mut Vec<u8>),
+    /// Small fields go into the current buffer. A destination can consume a borrowed payload directly.
+    trait Destination {
+        fn buffer(&mut self, room: usize) -> &mut Vec<u8>;
+        fn payload(&mut self, tag: u32, bytes: &[u8]);
+
+        // A tag and a varint each fit in at most ten bytes.
+        fn header(&mut self, tag: u32, size: usize) { write_header(tag, size, self.buffer(20)); }
+        fn number(&mut self, tag: u32, value: u64) { write_number(tag, value, self.buffer(20)); }
+        fn signed(&mut self, tag: u32, value: i64) { write_signed(tag, value, self.buffer(20)); }
     }
 
-    impl Output<'_> {
+    impl Destination for Vec<u8> {
+        fn buffer(&mut self, _: usize) -> &mut Vec<u8> { self }
+        fn payload(&mut self, tag: u32, bytes: &[u8]) { write_payload(tag, bytes, self); }
+    }
+
+    // Measurement and emission visit the same fields in the same order.
+    enum Output<'a, W> {
+        Measure(&'a mut usize),
+        Write(&'a mut W),
+    }
+
+    impl<W: Destination> Output<'_, W> {
         fn payload_field(&mut self, tag: u32, bytes: &[u8]) {
             match self {
                 Self::Measure(len) => **len = len.saturating_add(payload_len(tag, bytes.len())),
-                Self::Write(buf) => write_payload(tag, bytes, buf),
+                Self::Write(buf) => buf.payload(tag, bytes),
             }
         }
 
         fn number_field(&mut self, tag: u32, value: u64) {
             match self {
                 Self::Measure(len) => **len = len.saturating_add(number_len(tag, value)),
-                Self::Write(buf) => write_number(tag, value, buf),
+                Self::Write(buf) => buf.number(tag, value),
             }
         }
 
         fn signed_field(&mut self, tag: u32, value: i64) {
             match self {
                 Self::Measure(len) => **len = len.saturating_add(signed_len(tag, value)),
-                Self::Write(buf) => write_signed(tag, value, buf),
+                Self::Write(buf) => buf.signed(tag, value),
             }
         }
 
@@ -284,19 +300,19 @@ mod wire_encode {
             match self {
                 Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
                 Self::Write(buf) => {
-                    write_header(tag, size, buf);
-                    message.encode_raw(*buf);
+                    buf.header(tag, size);
+                    message.encode_raw(buf.buffer(size));
                 }
             }
         }
 
-        fn nested(&mut self, tag: u32, fields: impl Fn(&mut Output<'_>) -> Option<()>) -> Option<()> {
+        fn nested(&mut self, tag: u32, fields: impl Fn(&mut Output<'_, W>) -> Option<()>) -> Option<()> {
             let mut size = 0;
             fields(&mut Output::Measure(&mut size))?;
             match self {
                 Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
                 Self::Write(buf) => {
-                    write_header(tag, size, buf);
+                    buf.header(tag, size);
                     fields(self)?;
                 }
             }
@@ -309,7 +325,7 @@ mod wire_encode {
                     let (put_len, ..) = put_effect_body_len(table, valid, cells)?;
                     **len = len.saturating_add(wire_step::put_field_len(put_len));
                 }
-                Self::Write(buf) => write_put_effect(table, valid, cells, buf)?,
+                Self::Write(buf) => write_put_effect(table, valid, cells, *buf)?,
             }
             Some(())
         }
@@ -355,7 +371,8 @@ mod wire_encode {
             match self {
                 Self::Measure(len) => **len = len.saturating_add(key_len(tag) + bytes.len()),
                 Self::Write(buf) => {
-                    encode_key(tag, wire, *buf);
+                    let buf = buf.buffer(key_len(tag) + bytes.len());
+                    encode_key(tag, wire, buf);
                     buf.extend_from_slice(bytes);
                 }
             }
@@ -365,7 +382,7 @@ mod wire_encode {
             let message = family::value_of(value);
             match self {
                 Self::Measure(len) => **len = len.saturating_add(message.encoded_len()),
-                Self::Write(buf) => message.encode_raw(*buf),
+                Self::Write(buf) => message.encode_raw(buf.buffer(message.encoded_len())),
             }
         }
 
@@ -374,10 +391,10 @@ mod wire_encode {
             match self {
                 Self::Measure(len) => **len = len.saturating_add(payload_len(23, inner)),
                 Self::Write(buf) => {
-                    write_header(23, inner, buf);
-                    write_signed(1, value, buf);
-                    write_number(2, unit, buf);
-                    if let Some(tz) = zone { write_payload(3, tz.as_bytes(), buf); }
+                    buf.header(23, inner);
+                    buf.signed(1, value);
+                    buf.number(2, unit);
+                    if let Some(tz) = zone { buf.payload(3, tz.as_bytes()); }
                 }
             }
         }
@@ -388,8 +405,8 @@ mod wire_encode {
                     match self {
                         Self::Measure(len) => **len = len.saturating_add(wire_step::binary_item_len(bytes.len())),
                         Self::Write(buf) => {
-                            write_header(1, payload_len(16, bytes.len()), buf);
-                            write_payload(16, bytes, buf);
+                            buf.header(1, payload_len(16, bytes.len()));
+                            buf.payload(16, bytes);
                         }
                     }
                 } else if let Some(text) = view.utf8(i) {
@@ -420,7 +437,7 @@ mod wire_encode {
             let size = fields_len(cells)?;
             match self {
                 Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
-                Self::Write(buf) => write_fields(tag, size, cells, buf)?,
+                Self::Write(buf) => write_fields(tag, size, cells, *buf)?,
             }
             Some(())
         }
@@ -428,7 +445,7 @@ mod wire_encode {
 
     fn value_body_len(value: &Value) -> Option<usize> {
         let mut len = 0;
-        Output::Measure(&mut len).value_fields(value)?;
+        Output::<Vec<u8>>::Measure(&mut len).value_fields(value)?;
         Some(len)
     }
 
@@ -450,29 +467,29 @@ mod wire_encode {
         Some((put_len, table_len, valid_len, fields_len))
     }
 
-    fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut Vec<u8>) -> Option<()> {
+    fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut impl Destination) -> Option<()> {
         let (put_len, table_len, valid_len, fields_len) = put_effect_body_len(table, valid, cells)?;
         let effect_len = payload_len(1, put_len);
-        write_header(4, effect_len, buf);
-        write_header(1, put_len, buf);
-        write_header(1, table_len, buf);
-        write_payload(1, table.schema.as_bytes(), buf);
-        write_payload(2, table.table.as_bytes(), buf);
-        write_header(2, valid_len, buf);
-        write_signed(1, valid.lower().0, buf);
-        write_signed(2, valid.upper().0, buf);
+        buf.header(4, effect_len);
+        buf.header(1, put_len);
+        buf.header(1, table_len);
+        buf.payload(1, table.schema.as_bytes());
+        buf.payload(2, table.table.as_bytes());
+        buf.header(2, valid_len);
+        buf.signed(1, valid.lower().0);
+        buf.signed(2, valid.upper().0);
         write_fields(3, fields_len, cells, buf)
     }
 
-    fn write_fields(tag: u32, size: usize, cells: &StructFields<Value>, buf: &mut Vec<u8>) -> Option<()> {
-        write_header(tag, size, buf);
+    fn write_fields(tag: u32, size: usize, cells: &StructFields<Value>, buf: &mut impl Destination) -> Option<()> {
+        buf.header(tag, size);
         for (name, val) in cells {
             let v_len = value_body_len(val)?;
             let f_len = entry_len(name.len(), v_len);
-            write_header(1, f_len, buf);
-            write_payload(1, name.as_bytes(), buf);
-            write_header(2, v_len, buf);
-            Output::Write(buf).value_fields(val)?;
+            buf.header(1, f_len);
+            buf.payload(1, name.as_bytes());
+            buf.header(2, v_len);
+            Output::Write(&mut *buf).value_fields(val)?;
         }
         Some(())
     }
@@ -486,7 +503,7 @@ mod wire_encode {
     }
 
     impl Tail<'_> {
-        fn visit(&self, out: &mut Output<'_>) -> Option<()> {
+        fn visit(&self, out: &mut Output<'_, impl Destination>) -> Option<()> {
             if let Some(meta) = &self.metadata { out.message_field(3, meta); }
             self.effect_fields(out)?;
             if let Some(ns) = &self.tx.receipt_namespace { out.payload_field(5, ns); }
@@ -497,7 +514,7 @@ mod wire_encode {
             Some(())
         }
 
-        fn effect_fields(&self, out: &mut Output<'_>) -> Option<()> {
+        fn effect_fields(&self, out: &mut Output<'_, impl Destination>) -> Option<()> {
             let mut other = self.other.iter();
             for entry in &self.tx.effects {
                 if let Effect::Put { table, valid, cells } = entry {
@@ -509,7 +526,7 @@ mod wire_encode {
             wire_step::consumed_effects(other.len()).then_some(())
         }
 
-        fn unit_fields(&self, out: &mut Output<'_>) {
+        fn unit_fields(&self, out: &mut Output<'_, impl Destination>) {
             for unit in &self.dated { out.message_field(14, unit); }
             for unit in &self.tx.receipt_units { out.payload_field(15, unit); }
             for label in &self.tx.ended_labels { out.payload_field(16, label); }
@@ -517,7 +534,7 @@ mod wire_encode {
             self.count_fields(out);
         }
 
-        fn count_fields(&self, out: &mut Output<'_>) {
+        fn count_fields(&self, out: &mut Output<'_, impl Destination>) {
             if let Some(n) = outcome_step::declared_count(self.tx.receipt_units.len()) { out.number_field(19, n); }
             if let Some(n) = outcome_step::declared_count(self.tx.ended_labels.len()) { out.number_field(20, n); }
         }
@@ -532,7 +549,7 @@ mod wire_encode {
         Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length")
     }
 
-    pub(super) fn encode_tx_direct(tx: &ResolvedTransact) -> Result<Vec<u8>> {
+    fn measured_tail(tx: &ResolvedTransact) -> Result<(Tail<'_>, usize)> {
         let Some(request) = &tx.request else {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its request"));
         };
@@ -543,7 +560,12 @@ mod wire_encode {
             other: tx.effects.iter().filter_map(indirect_effect).collect(),
         };
         let mut tail_len = 0;
-        tail.visit(&mut Output::Measure(&mut tail_len)).ok_or_else(transaction_length_error)?;
+        tail.visit(&mut Output::<Vec<u8>>::Measure(&mut tail_len)).ok_or_else(transaction_length_error)?;
+        Ok((tail, tail_len))
+    }
+
+    pub(super) fn encode_tx_direct(tx: &ResolvedTransact) -> Result<Vec<u8>> {
+        let (tail, tail_len) = measured_tail(tx)?;
         let (length, write) = receipt_writer(&tx.receipt, false)?;
         recorded::encode_record(&tx.fingerprint, length, tail_len, write, |mut bytes| {
             tail.visit(&mut Output::Write(&mut bytes))?;
