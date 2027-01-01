@@ -34,6 +34,14 @@ pub(super) struct RootCover {
 }
 
 impl RootCover {
+    fn first_expiry(&self, claims: &[Claim], lower: WitnessedLower) -> Option<Timestamp> {
+        claims.iter().filter_map(|claim| self.waits(claim, Some(lower))).min()
+    }
+
+    fn has_waiting_claim(&self, tags: &ClaimsAfter) -> bool {
+        tags.values().flatten().any(|claim| self.waits(claim, tags.lower()).is_some())
+    }
+
     /// Whether the newest published root holds everything that the upload of `claim` can hold. No other claim asks for that.
     pub(super) fn reaches(&self, claim: &Claim) -> bool {
         let Claimant::WriterEpoch { epoch, projected, expires } = claim.claimant else { return true };
@@ -81,11 +89,10 @@ impl Reclamation<'_> {
         let Some(&(at, digest)) = roots.published.last() else { return cover };
         let mut reach = RootReach { at, version: None, witnessed: None };
         cover.newest = Some(reach);
-        let waits = |cover: &RootCover| tags.values().flatten().any(|claim| cover.waits(claim, tags.lower()).is_some());
-        if !waits(&cover) { return cover; }
+        if !cover.has_waiting_claim(tags) { return cover; }
         reach.version = read_cover(db, "version", self.version_at(db, at).await);
         cover.newest = Some(reach);
-        if !waits(&cover) { return cover; }
+        if !cover.has_waiting_claim(tags) { return cover; }
         reach.witnessed = read_cover(db, "time", self.witnessed_through(db, at, digest).await);
         cover.newest = Some(reach);
         cover
@@ -117,17 +124,21 @@ impl Reclamation<'_> {
         let later = lower.as_timestamp().after_at_the_latest(margin).0;
         let (mut late, mut again) = (BTreeSet::new(), None);
         for (key, claims) in tags.iter() {
-            let Some(expires) = claims.iter().filter_map(|claim| cover.waits(claim, Some(lower))).min() else { continue };
+            let Some(expires) = cover.first_expiry(claims, lower) else { continue };
             let due = expires.after_at_the_latest(margin);
             let told = lapsed(due, Some(lower));
             if told { late.insert(key.clone()); }
             again = Some(unrooted_step::earliest(again, unrooted_step::next_look(told, due.0, later)));
         }
+        self.report_unrooted(db, &late);
+        again.map(Timestamp)
+    }
+
+    fn report_unrooted(&self, db: Uuid, late: &BTreeSet<ObjectKey>) {
         if let Some(object) = late.first() {
             super::super::erasure::ErasureIncident::UploadUnrooted { database: db, object: object.clone(), uploads: late.len() }
                 .raise(self.storage.incidents());
         }
-        again.map(Timestamp)
     }
 }
 

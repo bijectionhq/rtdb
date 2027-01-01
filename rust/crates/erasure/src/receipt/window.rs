@@ -204,3 +204,11 @@ mod tests {
         assert_eq!(shredded(&[(0, true), (u64::MAX, true)]), Ok(()));
     }
 }
+
+/// Only a member named by this particular completed pass can use its work.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> named && claim_ready_spec(loss, staged),
+))]
+pub(super) fn member_claim(named: bool, loss: Option<bool>, staged: bool) -> bool {
+    named && claim_ready(loss, staged)
+}

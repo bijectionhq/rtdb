@@ -79,6 +79,12 @@ impl Reclamation<'_> {
             family.root_set.published.contains(&(at, catalog)), family.root_set.live.contains(&(db, at, catalog)),
             fork_edge_roots.contains(&(at, catalog)), birth_roots.contains(&(at, catalog)),
         );
+        self.named_root_custody(family, db, key, protected_since, standing).await
+    }
+
+    async fn named_root_custody(
+        &self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey, protected_since: ReadSince, standing: impl Fn(RegisteredRoot) -> Standing,
+    ) -> Result<RootCustody> {
         // A root that nothing holds can go even when its object cannot be read.
         if let Some(identity) = durable_roots::root_key_identity(db, key)
             && matches!(standing(identity), Standing::Unheld)
@@ -97,7 +103,14 @@ impl Reclamation<'_> {
             Err(rtdb_unit_contract::error::Error::MissingObject(_)) => return self.missing_root_custody(family, db, key).await,
             Err(error) => return Err(error.into()),
         };
-        let opened = durable_roots::RootObject::stored(db, key, &bytes).and_then(|image| Ok((image.decode()?, image)));
+        self.decode_root_custody(family, db, key, &bytes, protected_since, standing).await
+    }
+
+    async fn decode_root_custody(
+        &self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey, bytes: &[u8],
+        protected_since: ReadSince, standing: impl Fn(RegisteredRoot) -> Standing,
+    ) -> Result<RootCustody> {
+        let opened = durable_roots::RootObject::stored(db, key, bytes).and_then(|image| Ok((image.decode()?, image)));
         let (decoded, image) = match opened {
             Ok(opened) => opened,
             // A root that is still held keeps its object and the claim on it, and the pass goes on without them.
@@ -106,12 +119,12 @@ impl Reclamation<'_> {
                 return Ok(RootCustody::Held);
             }
         };
-        Ok(match decoded {
+        match decoded {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) =>
-                self.opened_root_custody(family, db, key, (root, image), protected_since, standing).await?,
+                self.opened_root_custody(family, db, key, (root, image), protected_since, standing).await,
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
-            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => RootCustody::Covered(Rooted(key.clone())),
-        })
+            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => Ok(RootCustody::Covered(Rooted(key.clone()))),
+        }
     }
 
     /// The custody of a root that its object names. A published one covers the object only as the image that the register selects.
@@ -119,25 +132,33 @@ impl Reclamation<'_> {
         &self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey, (root, image): (durable_roots::RootRef, durable_roots::ColdImage),
         protected_since: ReadSince, standing: impl Fn(RegisteredRoot) -> Standing,
     ) -> Result<RootCustody> {
+        match standing(history_floor::root_identity(&root)) {
+            Standing::CheckPublication => self.publication_custody(family, db, key, &root, &image).await,
+            Standing::Hold => Ok(RootCustody::Held),
+            Standing::Unheld => Ok(RootCustody::Unheld(Some(protected_since))),
+        }
+    }
+
+    async fn publication_custody(
+        &self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey, root: &durable_roots::RootRef, image: &durable_roots::ColdImage,
+    ) -> Result<RootCustody> {
+        use collection_w50_step::PublicationCheck;
         let store = self.storage.store().as_ref();
-        let custody = {
-            let identity = history_floor::root_identity(&root);
-            match standing(identity) {
-                Standing::CheckPublication => {
-                    let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(RootCustody::Held); };
-                    if register.epoch != family.root_set.registered_epoch { return Ok(RootCustody::Held); }
-                    let Some(entry) = registered_image(&register, &root, &image) else { return Ok(RootCustody::Held); };
-                    if entry.object().is_none() {
-                        let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
-                        if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
-                    }
-                    RootCustody::Covered(Rooted(key.clone()))
-                }
-                Standing::Hold => RootCustody::Held,
-                Standing::Unheld => RootCustody::Unheld(Some(protected_since)),
-            }
-        };
-        Ok(custody)
+        let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(RootCustody::Held) };
+        let binding = registered_image(&register, root, image).map(|entry| entry.object().is_some());
+        match collection_w50_step::publication_check(register.epoch, family.root_set.registered_epoch, binding) {
+            PublicationCheck::Hold => Ok(RootCustody::Held),
+            PublicationCheck::Covered => Ok(RootCustody::Covered(Rooted(key.clone()))),
+            PublicationCheck::Inventory => self.inventory_custody(db, key, root, &register).await,
+        }
+    }
+
+    async fn inventory_custody(
+        &self, db: Uuid, key: &ObjectKey, root: &durable_roots::RootRef, register: &RootRegister,
+    ) -> Result<RootCustody> {
+        let inventory = RootInventory::at(self.storage.store().as_ref(), db, register, Some(history_floor::root_identity(root))).await?;
+        if inventory.selected().map(|(_, held)| held) != Some(root) { return Ok(RootCustody::Held); }
+        Ok(RootCustody::Covered(Rooted(key.clone())))
     }
 
     /// The custody of a root object that the store does not have. That it is absent says nothing about who needs it, so the name
@@ -157,20 +178,28 @@ impl Reclamation<'_> {
     ) -> Result<RootCustody> {
         let store = self.storage.store().as_ref();
         // The register is read after the object was found missing. A root that is not published can still wait for its upload.
-        let published = async || -> Result<Option<RootRegister>> {
-            let register = CollectionRecords::new(store).read_root_register(db).await?;
-            Ok(register.filter(|register| custody::still_published(
-                register.epoch, family.root_set.registered_epoch, register.root_published().any(|published| published == root),
-            )))
-        };
-        let Some(register) = published().await? else { return Ok(RootCustody::Held) };
+        let Some(register) = self.published_register(family, db, root).await? else { return Ok(RootCustody::Held) };
         let inventory = RootInventory::at(store, db, &register, Some(root)).await?;
         if inventory.selected().is_some() { return Ok(RootCustody::Unheld(None)); }
         // A root leaves the register before its object goes, so one that still stands there has lost its object. A damaged copy
         // is told where it is read.
-        if inventory.unopened(db, Some(root)).is_none() && published().await?.is_some() {
-            crate::passes::erasure::ErasureIncident::LostObjectNeeded { database: db, object: key.clone(), recovery_point: false }.raise(self.storage.incidents());
+        if inventory.unopened(db, Some(root)).is_none() {
+            self.report_missing_publication(family, db, key, root).await?;
         }
         Ok(RootCustody::Held)
+    }
+
+    async fn published_register(&self, family: &Reachability<'_>, db: Uuid, root: RegisteredRoot) -> Result<Option<RootRegister>> {
+        let register = CollectionRecords::new(self.storage.store().as_ref()).read_root_register(db).await?;
+        Ok(register.filter(|register| custody::still_published(
+            register.epoch, family.root_set.registered_epoch, register.root_published().any(|published| published == root),
+        )))
+    }
+
+    async fn report_missing_publication(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey, root: RegisteredRoot) -> Result<()> {
+        if self.published_register(family, db, root).await?.is_some() {
+            crate::passes::erasure::ErasureIncident::LostObjectNeeded { database: db, object: key.clone(), recovery_point: false }.raise(self.storage.incidents());
+        }
+        Ok(())
     }
 }

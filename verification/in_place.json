@@ -59686,7 +59686,10 @@
         "rtdb_erasure::progress::closing_step::collect_close": "rust/crates/erasure/src/progress/closing_step.rs",
         "rtdb_erasure::progress::progress_step::included_generation": "rust/crates/erasure/src/progress/progress_step.rs",
         "rtdb_erasure::pending_retirements::late::over_capacity": "rust/crates/erasure/src/pending_retirements/late.rs",
-        "rtdb_erasure::progress::progress_step::search_end": "rust/crates/erasure/src/progress/progress_step.rs"
+        "rtdb_erasure::progress::progress_step::search_end": "rust/crates/erasure/src/progress/progress_step.rs",
+        "rtdb_erasure::receipt::window::member_claim": "rust/crates/erasure/src/receipt/window.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::publication_check": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::unread_point": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -62703,6 +62706,27 @@
           "find": "Some(end) => max_u64(end, through),",
           "replace": "Some(end) => min_u64(end, through),",
           "defect": "Withdraw coverage on a repeated search."
+        },
+        "erasure_member_claim_mutant": {
+          "function": "rtdb_erasure::receipt::window::member_claim",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "    named && claim_ready(loss, staged)",
+          "replace": "    named || claim_ready(loss, staged)",
+          "defect": "Allow an unrelated sweep to discharge a member."
+        },
+        "erasure_publication_check_mutant": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::publication_check",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "if epoch != expected { return PublicationCheck::Hold; }",
+          "replace": "if epoch == expected { return PublicationCheck::Hold; }",
+          "defect": "Accept an obsolete binding and refuse a current one."
+        },
+        "erasure_unread_point_mutant": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::unread_point",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    damaged || birth_gone",
+          "replace": "    damaged && birth_gone",
+          "defect": "Require both read hazards to retain a claim."
         }
       },
       "left_out": {

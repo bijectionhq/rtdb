@@ -115,17 +115,18 @@ fn window_payments(window: &EraseEvidence, attributed: &[(u64, &EraseEvidence)])
     let retired = &window.rewrite_retired;
     let named: BTreeSet<[u8; 16]> = window.rewrite_claims.values().chain(window.rewrite_clear.values()).flatten()
         .filter(|database| !retired.contains(*database)).copied().collect();
-    let claimed = |database: &[u8; 16]| attributed.iter().find_map(|(at, evidence)| completed_claim(*at, evidence, database));
-    let disposed = |database: &[u8; 16]| attributed.iter().find_map(|(at, evidence)| {
-        evidence.disposed.get(database).map(|&end| Discharge::Disposed { at: *at, end })
-    });
-    let staged = |database: &[u8; 16]| attributed.iter()
-        .any(|(_, evidence)| evidence.rewrite_staged.values().any(|staged| staged.contains(database)));
     retired.iter().map(|database| (*database, true))
         .chain(named.iter().map(|database| (*database, false)))
-        .map(|(database, retired)| Payment {
-            database, retired, claimed: claimed(&database), disposed: disposed(&database), staged: staged(&database),
-        }).collect()
+        .map(|(database, retired)| member_payment(database, retired, attributed)).collect()
+}
+
+fn member_payment(database: [u8; 16], retired: bool, attributed: &[(u64, &EraseEvidence)]) -> Payment {
+    let claimed = attributed.iter().find_map(|(at, evidence)| completed_claim(*at, evidence, &database));
+    let disposed = attributed.iter().find_map(|(at, evidence)| {
+        evidence.disposed.get(&database).map(|&end| Discharge::Disposed { at: *at, end })
+    });
+    let staged = attributed.iter().any(|(_, evidence)| evidence.rewrite_staged.values().any(|staged| staged.contains(&database)));
+    Payment { database, retired, claimed, disposed, staged }
 }
 
 fn payment_ways(payments: &[Payment]) -> Result<Vec<Way>, Owed> {
@@ -176,14 +177,21 @@ fn settled_work(receipt: &FamilyReceipt, positions: &BTreeMap<u64, Position<'_>>
 /// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work and found the database's
 /// staging free of the erase's units, naming it holding or clear.
 pub(crate) fn completed_claim(at: u64, evidence: &EraseEvidence, database: &[u8; 16]) -> Option<Discharge> {
-    let completed = |pass: &&[u8; 16]| window::claim_ready(
-        evidence.swept_by_pass.get(*pass).map(|work| work.lost),
-        evidence.rewrite_staged.get(*pass).is_some_and(|staged| staged.contains(database)),
-    );
-    let rewritten = evidence.rewrite_claims.iter().filter(|(pass, _)| completed(pass))
-        .find(|(_, owners)| owners.contains(database)).map(|(pass, _)| Discharge::Rewritten { at, pass: *pass });
-    rewritten.or_else(|| evidence.rewrite_clear.iter().filter(|(pass, _)| completed(pass))
-        .find(|(_, clear)| clear.contains(database)).map(|(pass, _)| Discharge::Clear { at, pass: *pass }))
+    let rewritten = completed_pass(evidence, database, &evidence.rewrite_claims);
+    rewritten.map(|pass| Discharge::Rewritten { at, pass }).or_else(|| {
+        completed_pass(evidence, database, &evidence.rewrite_clear).map(|pass| Discharge::Clear { at, pass })
+    })
+}
+
+fn completed_pass(
+    evidence: &EraseEvidence, database: &[u8; 16], passes: &BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
+) -> Option<[u8; 16]> {
+    passes.iter().find_map(|(pass, members)| {
+        window::member_claim(
+            members.contains(database), evidence.swept_by_pass.get(pass).map(|work| work.lost),
+            evidence.rewrite_staged.get(pass).is_some_and(|staged| staged.contains(database)),
+        ).then_some(*pass)
+    })
 }
 
 #[cfg(test)]

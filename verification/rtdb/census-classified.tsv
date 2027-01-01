@@ -11963,6 +11963,12 @@ rust/crates/erasure/src/passes/collection/family_points.rs	recovery_claims	shell
 rust/crates/erasure/src/passes/collection/family_points.rs	roots	shell	unions arriving roots with the complete point by full root identity
 rust/crates/erasure/src/passes/collection/family_points.rs	whole_root_copy	shell	reads fresh bytes and checks stored identity and recovery history
 rust/crates/erasure/src/passes/collection/family_points.rs	withdraw_member_points	shell	withdraws the uncovered inventory and reports loss of the last complete point
+rust/crates/erasure/src/passes/collection/family_points.rs	announced_roots	shell	Validate and order unsettled root names newest first.
+rust/crates/erasure/src/passes/collection/family_points.rs	begin_withdrawal	shell	Apply the withdrawal step before reserving the member once per pass.
+rust/crates/erasure/src/passes/collection/family_points.rs	point_members	shell	Snapshot the newest root of each live member under the probe lock.
+rust/crates/erasure/src/passes/collection/family_points.rs	point_names	shell	Cache unread_point failures and propagate other catalog errors.
+rust/crates/erasure/src/passes/collection/family_points.rs	record_announcement	shell	Read a whole copy until the first complete point and retain other arrivals.
+rust/crates/erasure/src/passes/collection/family_points.rs	release_point_claim	shell	Withdraw the member point when authorized and recheck its claim.
 rust/crates/erasure/src/passes/collection/history_floor.rs	archives_below	shell	Applies the archive decision to each manifest at the supplied time
 rust/crates/erasure/src/passes/collection/history_floor.rs	certified_collection_version	shell	unwraps the versions for rtdb_reclaim::history::certified_history_version, which decides
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_history_collection	shell	Reads the register and inventory at the witnessed head before passing the complete evidence to certification
@@ -12027,6 +12033,12 @@ rust/crates/erasure/src/passes/collection/rooted.rs	opened_root_custody	shell	co
 rust/crates/erasure/src/passes/collection/rooted.rs	root_custody	shell	reads what protects the roots of the database and leaves a root that nothing holds; custody::standing decides
 rust/crates/erasure/src/passes/collection/rooted.rs	stored_root_custody	shell	reads and opens the root object, and holds one that does not open; the image goes to opened_root_custody
 rust/crates/erasure/src/passes/collection/rooted.rs	takes_custody	shell	Reopens the current roots and requires a catalog hit under reader_takes for the same reader and root
+rust/crates/erasure/src/passes/collection/rooted.rs	decode_root_custody	shell	Open the stored image and dispatch ordinary roots for publication review.
+rust/crates/erasure/src/passes/collection/rooted.rs	inventory_custody	shell	Compare the inventory selection with the exact opened root.
+rust/crates/erasure/src/passes/collection/rooted.rs	named_root_custody	shell	Apply lineage standing before opening a potentially held root.
+rust/crates/erasure/src/passes/collection/rooted.rs	publication_custody	shell	Read the register and apply publication_check before consulting inventory.
+rust/crates/erasure/src/passes/collection/rooted.rs	published_register	shell	Re-read the register and apply still_published to its epoch and root membership.
+rust/crates/erasure/src/passes/collection/rooted.rs	report_missing_publication	shell	Raise the loss incident only after published_register reconfirms the missing root.
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	asks_fence	shell	Projects the claimant epoch and registration into unrooted_uploads_w50_step::asks_fence.
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	reaches	shell	upload_covered_step decides; the claim or the name of its object says what the upload holds. Text held by shells/lost-roots.json
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	read_cover	shell	warns of a reading that failed and answers none, which covers nothing
@@ -12037,6 +12049,9 @@ rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	tenures_ended	shel
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	version_at	shell	reads the version line of any readable root; without a root there is no version
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	waits	shell	unrooted_step::may_wait decides over the lease end of unrooted_step::lease_end; an upload that the root reaches does not wait
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	witnessed_through	shell	reads the keeper time in the image of the root; unrooted_step::known_time decides what it covers
+rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	first_expiry	shell	Reduce the waits for one object to their earliest lease end.
+rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	has_waiting_claim	shell	Check for any claim still waiting under the current cover.
+rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	report_unrooted	shell	Report the first overdue upload with the count of distinct objects.
 rust/crates/erasure/src/passes/collector.rs	admitted_verdict	shell	check holds and drive the storage effects of the admitted disposal verdict
 rust/crates/erasure/src/passes/collector.rs	apply_disposal	shell	check holds and drive the storage effects of the admitted disposal verdict
 rust/crates/erasure/src/passes/collector.rs	await_disposal	shell	check holds and drive the storage effects of the admitted disposal verdict
@@ -12658,6 +12673,8 @@ rust/crates/erasure/src/purge.rs	replica	shell	builds the recovery line and its 
 rust/crates/erasure/src/purge.rs	reviews_complete	shell	projects database and member coverage into complete_reviews
 rust/crates/erasure/src/purge.rs	storage_lines	shell	sends a purge to the lines of its kind of log
 rust/crates/erasure/src/purge.rs	surface	shell	hashes the counts and nonpending settlement time of a surface
+rust/crates/erasure/src/purge.rs	append_recovery_and_routers	shell	Append the applicable replica and router evidence lines in receipt order.
+rust/crates/erasure/src/purge.rs	digest_row	shell	Encode a database and its ordered log observations for the posture digest.
 rust/crates/erasure/src/receipt.rs	at	shell	Projects the source position from each discharge variant without changing its coordinates
 rust/crates/erasure/src/receipt.rs	completed_claim	shell	Applies window::claim_ready to sweep and staging evidence for each pass, looking up rewrites before clear claims
 rust/crates/erasure/src/receipt.rs	settle	shell	Collects positions under attributed and returns the paid receipt only after settled_work checks all contributing positions
@@ -12665,6 +12682,8 @@ rust/crates/erasure/src/receipt.rs	settled_work	shell	Projects each contributing
 rust/crates/erasure/src/receipt.rs	paid_receipt	shell	Resolves each way against its recorded payment and collects distinct contributing positions and passes
 rust/crates/erasure/src/receipt.rs	payment_ways	shell	Supplies recorded evidence to discharge and maps its debt index back to the same database
 rust/crates/erasure/src/receipt.rs	window_payments	shell	Projects retired then standing databases into first claim and disposal records and collects staging observations in ledger order
+rust/crates/erasure/src/receipt.rs	completed_pass	shell	Find the first pass satisfying member_claim for this database.
+rust/crates/erasure/src/receipt.rs	member_payment	shell	Gather claim, disposal and staging records for the window discharge decision.
 rust/crates/erasure/src/settlement.rs	answered	shell	purge_standing decides, and later of settlement_step.rs dates it; reads the lost regions and wraps the answer
 rust/crates/erasure/src/settlement.rs	archive_settled	shell	other_proposal of settlement_step.rs decides the refusal; prepares the receipt, arms and publishes it
 rust/crates/erasure/src/settlement.rs	audit_owed	shell	audit_owed of the evidence decides; open callees: evidence (erasure/src/progress.rs), audit_owed (erasure/src/progress.rs)

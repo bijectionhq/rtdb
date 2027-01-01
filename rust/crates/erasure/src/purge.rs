@@ -58,6 +58,18 @@ pub struct LogReview {
     pub images_retired_at: Option<Timestamp>,
 }
 
+impl LogReview {
+    fn digest_row(&self, database: &DatabaseId) -> Vec<u8> {
+        let mut row = database.0.to_vec();
+        row.push(u8::from(self.logged));
+        for time in [self.frames_destroyed_at, self.images_retired_at] {
+            row.push(u8::from(time.is_some()));
+            if let Some(at) = time { row.extend(at.0.to_be_bytes()); }
+        }
+        row
+    }
+}
+
 /// Facts of a purge that used a durable log and object store.
 pub struct DurablePurge<'a> {
     /// One review per database, including loss predecessors. Absence cannot be offset by another member.
@@ -132,15 +144,7 @@ impl PurgeFacts<'_> {
             .chain(std::iter::once(logged.to_be_bytes().to_vec()))
             .chain(std::iter::once(frames_destroyed.to_be_bytes().to_vec()))
             .chain(std::iter::once(images_retired.to_be_bytes().to_vec()))
-            .chain(durable.logs.iter().map(|(database, review)| {
-                let mut row = database.0.to_vec();
-                row.push(u8::from(review.logged));
-                for time in [review.frames_destroyed_at, review.images_retired_at] {
-                    row.push(u8::from(time.is_some()));
-                    if let Some(at) = time { row.extend(at.0.to_be_bytes()); }
-                }
-                row
-            }))
+            .chain(durable.logs.iter().map(|(database, review)| review.digest_row(database)))
             .chain(std::iter::once(b"recovery".to_vec()))
             .chain(std::iter::once(durable.keyrings.to_vec())))
     }
@@ -235,12 +239,7 @@ impl PurgeFacts<'_> {
             // The erase mask hides the erased versions in the head index from the erase's commit on.
             self.surface(audit, StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.erased.system_time)),
         ];
-        if let Some(durable) = self.durable.as_ref().filter(|durable| durable.recovery_history) {
-            surfaces.push(self.replica(durable, audit, &objects, key_posture));
-        }
-        if !self.routers.is_empty() {
-            surfaces.push(router_line(self.erased, audit, self.routers_at, self.routers.iter().map(|retirement| retirement.model)));
-        }
+        self.append_recovery_and_routers(&mut surfaces, audit, &objects, key_posture);
         let (durable_settlement, log_holds) = self.durable
             .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
         PurgeEvidence {
@@ -248,6 +247,17 @@ impl PurgeFacts<'_> {
             durable_settlement, log_holds, lost_regions: Vec::new(), erasure_assurance: None,
             family_mask_digest: self.family_mask_digest,
             retired: None,
+        }
+    }
+
+    fn append_recovery_and_routers(
+        &self, surfaces: &mut Vec<SurfaceLine>, audit: [u8; 32], objects: &SurfaceLine, key_posture: [u8; 32],
+    ) {
+        if let Some(durable) = self.durable.as_ref().filter(|durable| durable.recovery_history) {
+            surfaces.push(self.replica(durable, audit, objects, key_posture));
+        }
+        if !self.routers.is_empty() {
+            surfaces.push(router_line(self.erased, audit, self.routers_at, self.routers.iter().map(|retirement| retirement.model)));
         }
     }
 }

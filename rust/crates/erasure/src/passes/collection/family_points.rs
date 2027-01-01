@@ -65,20 +65,34 @@ impl Reclamation<'_> {
         ) {
             return Ok(true);
         }
-        // A database that ended is not restored, so its points claim nothing.
-        let members: Vec<(Uuid, RegisteredRoot)> = family.probes.newest.lock().unwrap_or_else(PoisonError::into_inner).iter()
-            .filter_map(|(&member, &newest)| Some((member, newest?))).collect();
-        for (member, newest) in members {
-            while self.claimed(&mut family.points, &family.probes, (member, newest), key).await? {
-                let late = self.point_urgency(&mut family.points, db, member).await?;
-                // A point is withdrawn once. One that still claims the object after that is left to the next pass.
-                let released = released_by_custody(member.as_u128());
-                if step(late, true, released, true) != Step::Withdraw || !family.points.withdrawn.insert(member) { return Ok(false); }
-                self.withdraw_member_points(member, key).await?;
-                family.points.claims.remove(&member);
-            }
+        for (member, newest) in Self::point_members(&family.probes) {
+            if !self.release_point_claim(family, db, member, newest, key).await? { return Ok(false); }
         }
         Ok(true)
+    }
+
+    fn point_members(probes: &BranchProbes<'_>) -> Vec<(Uuid, RegisteredRoot)> {
+        // A database that ended is not restored, so its points claim nothing.
+        probes.newest.lock().unwrap_or_else(PoisonError::into_inner).iter()
+            .filter_map(|(&member, &newest)| Some((member, newest?))).collect()
+    }
+
+    async fn release_point_claim(
+        &self, family: &mut Reachability<'_>, db: Uuid, member: Uuid, newest: RegisteredRoot, key: &ObjectKey,
+    ) -> Result<bool> {
+        while self.claimed(&mut family.points, &family.probes, (member, newest), key).await? {
+            let late = self.point_urgency(&mut family.points, db, member).await?;
+            // A point is withdrawn once. One that still claims the object after that is left to the next pass.
+            if !Self::begin_withdrawal(&mut family.points, member, late) { return Ok(false); }
+            self.withdraw_member_points(member, key).await?;
+            family.points.claims.remove(&member);
+        }
+        Ok(true)
+    }
+
+    fn begin_withdrawal(points: &mut FamilyPoints, member: Uuid, late: bool) -> bool {
+        let released = released_by_custody(member.as_u128());
+        step(late, true, released, true) == Step::Withdraw && points.withdrawn.insert(member)
     }
 
     async fn point_urgency(&self, points: &mut FamilyPoints, db: Uuid, member: Uuid) -> Result<bool> {
@@ -105,22 +119,25 @@ impl Reclamation<'_> {
     ) -> Result<bool> {
         for &(at, digest) in points.claims.get(&member).into_iter().flat_map(|(_, roots)| roots) {
             let root = (member, at, digest);
-            let named = if points.unread.contains(&root) {
-                None
-            } else {
-                match probes.catalog_contains(root, key).await {
-                    Err(error) if is_damaged(&error) || birth_page_went(&error) => {
-                        tracing::warn!(database = %member, position = at, code = error.code.name,
-                            "Keeping shared objects because a recovery point cannot say what it names");
-                        points.unread.insert(root);
-                        None
-                    }
-                    answer => Some(answer?),
-                }
-            };
+            let named = Self::point_names(&mut points.unread, probes, root, key).await?;
             if point_holds(named) { return Ok(true); }
         }
         Ok(false)
+    }
+
+    async fn point_names(
+        unread: &mut BTreeSet<CatalogRoot>, probes: &BranchProbes<'_>, root: CatalogRoot, key: &ObjectKey,
+    ) -> Result<Option<bool>> {
+        if unread.contains(&root) { return Ok(None); }
+        match probes.catalog_contains(root, key).await {
+            Err(error) if collection_w50_step::unread_point(is_damaged(&error), birth_page_went(&error)) => {
+                tracing::warn!(database = %root.0, position = root.1, code = error.code.name,
+                    "Keeping shared objects because a recovery point cannot say what it names");
+                unread.insert(root);
+                Ok(None)
+            }
+            answer => answer.map(Some),
+        }
     }
 
     /// What the points of `db` claim. It reads the register first and the announcements after it, and stops at the newest
@@ -138,6 +155,16 @@ impl Reclamation<'_> {
 
     async fn read_announcements(&self, db: Uuid, claims: &mut RecoveryClaims) -> Result<()> {
         let store = self.storage.store();
+        for (root, key) in self.announced_roots(db).await? {
+            if !can_claim(root.0, claims.complete.as_ref().map(|point| point.root.0)) { break; }
+            if !store.recovery_point_may_stand(&key).await? { continue; }
+            self.record_announcement(db, claims, root, &key).await?;
+        }
+        Ok(())
+    }
+
+    async fn announced_roots(&self, db: Uuid) -> Result<Vec<(RegisteredRoot, ObjectKey)>> {
+        let store = self.storage.store();
         let mut roots = Vec::new();
         // Every object that was ever sent has an admission. The copy of a settled one was withdrawn before it settled.
         for key in store.unsettled_names(&durable_roots::roots_prefix_key(db)?).await? {
@@ -145,14 +172,14 @@ impl Reclamation<'_> {
             if let Some(root) = durable_roots::root_key_identity(db, &key) { roots.push((root, key)); }
         }
         roots.sort_unstable_by(|left, right| right.cmp(left));
-        for (root, key) in roots {
-            if !can_claim(root.0, claims.complete.as_ref().map(|point| point.root.0)) { break; }
-            if !store.recovery_point_may_stand(&key).await? { continue; }
-            let whole = if claims.complete.is_none() { self.whole_root_copy(db, &key).await? } else { None };
-            match whole {
-                Some(object) => claims.complete = Some(LastPoint { object, root }),
-                None => { claims.arriving.insert(root); }
-            }
+        Ok(roots)
+    }
+
+    async fn record_announcement(&self, db: Uuid, claims: &mut RecoveryClaims, root: RegisteredRoot, key: &ObjectKey) -> Result<()> {
+        let whole = if claims.complete.is_none() { self.whole_root_copy(db, key).await? } else { None };
+        match whole {
+            Some(object) => claims.complete = Some(LastPoint { object, root }),
+            None => { claims.arriving.insert(root); }
         }
         Ok(())
     }

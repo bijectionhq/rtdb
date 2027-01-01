@@ -305,3 +305,45 @@ mod tests {
         assert!(!warn_custody(true, true, true));
     }
 }
+
+/// Only the current register can delegate custody to a named image or its inventory.
+#[derive(Clone, Copy)]
+pub(super) enum PublicationCheck {
+    Hold,
+    Inventory,
+    Covered,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Hold <==> epoch != expected || binding is None,
+        out is Inventory <==> epoch == expected && binding == Some(false),
+        out is Covered <==> epoch == expected && binding == Some(true),
+))]
+pub(super) fn publication_check(epoch: u64, expected: u64, binding: Option<bool>) -> PublicationCheck {
+    if epoch != expected { return PublicationCheck::Hold; }
+    match binding {
+        None => PublicationCheck::Hold,
+        Some(false) => PublicationCheck::Inventory,
+        Some(true) => PublicationCheck::Covered,
+    }
+}
+
+/// A damaged catalog or a vanished birth page cannot rule out a claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> damaged || birth_gone))]
+pub(super) fn unread_point(damaged: bool, birth_gone: bool) -> bool {
+    damaged || birth_gone
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn publication_requires_current_epoch_and_matching_image() {
+    use PublicationCheck::{Covered, Hold, Inventory};
+    assert!(matches!(publication_check(1, 2, Some(true)), Hold));
+    assert!(matches!(publication_check(2, 2, None), Hold));
+    assert!(matches!(publication_check(2, 2, Some(false)), Inventory));
+    assert!(matches!(publication_check(2, 2, Some(true)), Covered));
+    assert!(unread_point(false, true));
+    assert!(unread_point(true, false));
+    assert!(!unread_point(false, false));
+}
