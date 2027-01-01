@@ -15,6 +15,80 @@ use super::super::{OpenTransaction, ResolveContext};
 enum MutationKind { Put, Delete }
 
 #[test]
+fn put_keys_follow_the_selected_struct_and_offset_in_each_placement() -> Result<()> {
+    use arrow_array::{FixedSizeBinaryArray, Int32Array, StringArray, StructArray, UnionArray};
+    use arrow_schema::{Field, UnionFields};
+    use rtdb_storage_encoding::id::PlacementClass;
+
+    let text = StructArray::new(
+        vec![Field::new("_id", DataType::Utf8, false), Field::new("place", DataType::Int32, false)].into(),
+        vec![Arc::new(StringArray::from(vec!["skip", "a", "b"])), Arc::new(Int32Array::from(vec![0, 1, 2]))], None,
+    ).slice(1, 2);
+    let number = StructArray::new(
+        vec![Field::new("place", DataType::Utf8, false), Field::new("_id", DataType::Int32, false)].into(),
+        vec![Arc::new(StringArray::from(vec!["elsewhere"])), Arc::new(Int32Array::from(vec![-5]))], None,
+    );
+    let fields = UnionFields::try_new([2, 4], [
+        Field::new("text", text.data_type().clone(), false), Field::new("number", number.data_type().clone(), false),
+    ]).unwrap();
+    let docs = UnionArray::try_new(fields, vec![2, 2, 4, 2].into(), Some(vec![1, 0, 0, 1].into()), vec![
+        Arc::new(text), Arc::new(number),
+    ]).unwrap();
+    let batch = RecordBatch::try_from_iter([("doc", Arc::new(docs) as ArrayRef)]).unwrap();
+    let table = rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "items"));
+    let memory = MemoryBudget::new(1 << 20);
+    for class in [
+        PlacementClass::Home, PlacementClass::PartitionBy { column: "_id".into() },
+        PlacementClass::PartitionBy { column: "place".into() },
+    ] {
+        let rows = RowIids::new(table.clone(), class);
+        let derived = derive_put_iids(&batch, &rows, &memory)?;
+        let iids = derived.array().as_any().downcast_ref::<FixedSizeBinaryArray>().unwrap();
+        for (row, (id, locality)) in [
+            (EntityId::String("b".into()), EntityId::Integer(2)),
+            (EntityId::String("a".into()), EntityId::Integer(1)),
+            (EntityId::Integer(-5), EntityId::String("elsewhere".into())),
+            (EntityId::String("b".into()), EntityId::Integer(2)),
+        ].iter().enumerate() {
+            assert_eq!(Iid::from_slice(iids.value(row))?, rows.of(id, Some(locality)).unwrap());
+        }
+    }
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+#[test]
+fn put_keys_judge_the_raw_id_before_opening_a_required_locality() -> Result<()> {
+    use arrow_array::{Int32Array, StringArray, StructArray};
+    use arrow_schema::Field;
+    use rtdb_storage_encoding::id::PlacementClass;
+
+    let malformed = Field::new("place", DataType::Int32, false)
+        .with_metadata([("ARROW:extension:name".to_owned(), "unknown".to_owned())].into());
+    let document = StructArray::new(
+        vec![Field::new("_id", DataType::Utf8, true), malformed.clone()].into(),
+        vec![Arc::new(StringArray::from(vec![None, Some("ok")])), Arc::new(Int32Array::from(vec![0, 1]))], None,
+    );
+    let table = rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "items"));
+    let placed = RowIids::new(table.clone(), PlacementClass::PartitionBy { column: "place".into() });
+    let mut keys = PutKeyColumns::new(&document, &placed)?;
+    assert_eq!(keys.iid(0).unwrap_err(), Value::Null.entity_id().unwrap_err());
+    assert!(keys.locality.is_none());
+    assert_eq!(keys.iid(1).unwrap_err(), rtdb_columnar::from_field(&malformed).unwrap_err());
+    let home = RowIids::new(table.clone(), PlacementClass::Home);
+    assert_eq!(PutKeyColumns::new(&document, &home)?.iid(1)?, table.of(&EntityId::String("ok".into())));
+    for rejected in [Value::Binary(vec![1]), Value::U64(7), Value::DateDay(0)] {
+        let ty = rejected.logical_type();
+        let document = StructArray::new(
+            vec![rtdb_columnar::to_field("_id", &ty)?].into(),
+            vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&rejected))?], None,
+        );
+        assert_eq!(PutKeyColumns::new(&document, &placed)?.iid(0).unwrap_err(), rejected.entity_id().unwrap_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -> Result<()> {
     use arrow_array::{Int64Array, StructArray, TimestampMicrosecondArray};
     use arrow_schema::Field;

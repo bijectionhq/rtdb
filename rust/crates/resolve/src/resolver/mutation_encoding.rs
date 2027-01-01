@@ -583,26 +583,55 @@ fn derive_put_iids(batch: &RecordBatch, iids: &RowIids, memory: &Arc<MemoryBudge
         .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document column"))?;
     let credit = rtdb_budget::credit::Credit::with_chunk(memory, 0);
     let mut derived = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 16)?;
+    let mut active: Option<PutKeyColumns<'_>> = None;
     for row in 0..rows {
-        derived.append_value(&put_iid(documents.as_ref(), iids, row)?.0)?;
+        let (document, offset) = mutation_document(documents.as_ref(), row).ok_or_else(no_document)?;
+        let keys = match &mut active {
+            Some(keys) if std::ptr::eq(keys.document, document) => keys,
+            slot => slot.insert(PutKeyColumns::new(document, iids)?),
+        };
+        derived.append_value(&keys.iid(offset)?.0)?;
     }
     derived.finish()
 }
 
-fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {
-    let (document, offset) = mutation_document(documents, row)
-        .ok_or_else(no_document)?;
-    let read = |name: &str| -> Result<Option<Value>> {
-        let Some((index, field)) = document.fields().find(name) else { return Ok(None) };
-        rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, document.column(index).as_ref(), offset).map(Some)
-    };
-    let id = read("_id")?.ok_or_else(|| Anomaly::invalid_entity_id("A put document has no _id"))?;
-    let id = id.entity_id()?;
-    let locality = match iids.locality_column() {
-        Some(column) => Some(super::transaction_writes::locality_value(iids.table_iids().table(), column, read(column)?)?),
-        None => None,
-    };
-    iids.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::from_code(crate::errors::LOCALITY_UNKEYED, "A placed row's iid was keyed without its locality value"))
+type PutKeyField<'a> = (rtdb_columnar::ColumnReader<'a>, &'a dyn Array);
+
+/// Only the current struct owns a pair of readers, even when the page alternates union legs.
+struct PutKeyColumns<'a> {
+    document: &'a arrow_array::StructArray,
+    iids: &'a RowIids,
+    id: PutKeyField<'a>,
+    locality: Option<PutKeyField<'a>>,
+}
+
+impl<'a> PutKeyColumns<'a> {
+    fn field(document: &'a arrow_array::StructArray, name: &str) -> Result<Option<PutKeyField<'a>>> {
+        let Some((index, field)) = document.fields().find(name) else { return Ok(None); };
+        Ok(Some((rtdb_columnar::ColumnReader::new(field)?, document.column(index).as_ref())))
+    }
+
+    fn new(document: &'a arrow_array::StructArray, iids: &'a RowIids) -> Result<Self> {
+        let id = Self::field(document, "_id")?.ok_or_else(|| Anomaly::invalid_entity_id("A put document has no _id"))?;
+        Ok(Self { document, iids, id, locality: None })
+    }
+
+    fn iid(&mut self, offset: usize) -> Result<Iid> {
+        let (reader, column) = &self.id;
+        let owned;
+        let id = match reader.borrow_entity_id(*column, offset) {
+            Some(id) => id,
+            None => {
+                // Preserve the cell decoder's exact error before judging an unsupported id.
+                owned = reader.read(*column, offset)?.entity_id()?;
+                (&owned).into()
+            }
+        };
+        super::transaction_writes::document_iid(self.iids, id, |name| {
+            if self.locality.is_none() { self.locality = Self::field(self.document, name)?; }
+            self.locality.as_ref().map(|(reader, column)| reader.read(*column, offset)).transpose()
+        })
+    }
 }
 
 pub(super) fn mutation_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<OutputColumn<'a>> {
