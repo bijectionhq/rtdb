@@ -1,4 +1,4 @@
-use crate::gather::{GatherCustody, gather_rows};
+use crate::gather::{GatherCustody, gather_column_rows, gather_rows};
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, NullArray, UnionArray};
@@ -202,7 +202,7 @@ fn a_gather_retains_the_batch_reservation_for_a_repeated_vector() {
     let batch = ColumnBatch::settled(vec![column], 2, memory.reserve(bytes * 2).unwrap()).unwrap();
     assert!(batch.column_reservation(0).bytes() >= bytes);
     let input = Arc::downgrade(batch.column_reservation(0));
-    let (column, charge) = gather_column_rows(|_| &batch, &[(0, 1)], 0, &memory).unwrap();
+    let (column, charge) = gather_column_rows(std::slice::from_ref(&batch), &[(0, 1)], 0, &memory).unwrap();
     drop(batch);
     assert!(input.upgrade().is_some());
     assert_eq!(column.value(0).unwrap(), vector);
@@ -313,6 +313,34 @@ fn ordered_gather_keeps_missing_fixed_binary_as_positions() {
     assert!(matches!(gathered.columns[0], Column::Selected(_)));
     assert_eq!(gathered.columns[0].value(0).unwrap(), Value::Null);
     assert_eq!(gathered.columns[0].value(1).unwrap(), value);
+}
+
+#[test]
+fn join_build_gather_uses_page_positions_at_arrow_width() {
+    let memory = MemoryBudget::new(1 << 20);
+    let page = |values: Vec<Option<i64>>| {
+        let len = values.len();
+        let column = Column::Arrow {
+            array: Arc::new(arrow_array::Int64Array::from(values)),
+            field: Arc::new(ArrowField::new("value", DataType::Int64, true)),
+            logical: None,
+        };
+        ColumnBatch::settled(vec![column], len, memory.reserve(1024).unwrap()).unwrap()
+    };
+    let pages = [page(vec![Some(3), None]), page(vec![Some(7)])];
+    let matches = [(1, 0), (0, 1), (1, 0), (0, 0)].repeat(16_384);
+    let (column, charge) = gather_column_rows(&pages, &matches, 0, &memory).unwrap();
+    assert!(gather_column_rows(&pages, &[(1, 1)], 0, &memory).is_err());
+    assert!(gather_column_rows(&pages, &[(2, 0)], 0, &memory).is_err());
+    assert!(gather_column_rows(&pages, &[(0, 0)], 1, &memory).is_err());
+    drop(pages);
+    {
+        let Column::Arrow { array, .. } = &column else { panic!("expected a compact build column"); };
+        let result = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
+        assert!(result.iter().eq([Some(7), None, Some(7), Some(3)].into_iter().cycle().take(matches.len())));
+    }
+    drop((column, charge));
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]

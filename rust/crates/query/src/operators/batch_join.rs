@@ -1,7 +1,7 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
 use super::{BatchInput, BatchShape};
-use rtdb_columnar::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_column_rows, gather_rows};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering}};
 
@@ -12,7 +12,7 @@ use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, period_relation
 
 use {
     super::expressions::{ArrowPredicate, ArrowPredicateAdmission},
-    rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
+    rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
 use super::batch_join_step::{self, KeptRowsStep, ProbeMode};
 use super::errors::join_size_error as size_error;
@@ -782,7 +782,7 @@ impl Spec {
             InnerMatches::Count(0) => Ok(Vec::new()),
             InnerMatches::Count(rows) => Ok(vec![ColumnBatch::settled(Vec::new(), rows, context.memory().reserve(256)?)?]),
             InnerMatches::Positions { build, probe: runs } => self.gather_matches(build.rows.len(), Some((probe, runs)), |position| {
-                gather_column_rows(|batch| table.page(batch), &build.rows, position, context.memory())
+                gather_column_rows(&table.batches, &build.rows, position, context.memory())
             }).map(|b| b.into_iter().collect()),
         }
     }
@@ -1251,7 +1251,7 @@ impl Spec {
                 runs.end_row(row, build.rows.len(), memory)?;
             }
             gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
-                gather_column_rows(|batch| bound.page(batch), &build.rows, position, memory)
+                gather_column_rows(bound.pages(), &build.rows, position, memory)
             })
         })?;
         Ok(outputs.into_iter().flatten().collect())

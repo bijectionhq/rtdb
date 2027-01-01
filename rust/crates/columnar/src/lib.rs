@@ -191,7 +191,7 @@ pub use batch::{
     ExpansionInput, FundedArrowCell, NullableSpanRuns, PageSpans, RowExpansion, SelectedColumn, SelectedRows,
     StoredVector, UnnestRows, UnnestRun, arrow_cell_is_null, conform_column, copyable, distinct_charges,
     expanded_column, expansion_source, finish_expression_page, flat_copy_bytes, fragment_column, gather_cells,
-    gather_column_cells, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_list_pages,
+    gather_column_cells, gather_column_rows_iter, gather_join_probe, gather_list_pages,
     gather_nullable_column, gather_nullable_column_iter, materialize_cells, ordinal_column, ordinal_column_by,
     owned_projection_bytes, pack_evaluated_column, pack_scalar_values, pack_utf8_cells, pack_utf8_values,
     plain_scalar, projection_page_bytes, readable_list_type, relayout_output, relayout_spatial_probe_output,

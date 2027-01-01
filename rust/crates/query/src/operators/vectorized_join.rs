@@ -348,6 +348,8 @@ pub(crate) struct BoundProbe<'a> {
 }
 
 impl<'a> BoundProbe<'a> {
+    pub(crate) fn pages(self) -> &'a [ColumnBatch] { self.batches }
+
     /// A page of the build side, by its place in the positions of the index.
     #[allow(clippy::indexing_slicing, reason = "The positions of the index name only its own pages.")]
     pub(crate) fn page(self, page: usize) -> &'a ColumnBatch { &self.batches[page] }

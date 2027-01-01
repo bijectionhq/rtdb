@@ -219,6 +219,18 @@ pub fn gather_rows(
     ColumnBatch::settled(columns, rows.len(), reservation)
 }
 
+/// Join matches already carry the build page number. On uniform columns those
+/// positions can go straight to Arrow, even when the probe repeats a build row.
+pub fn gather_column_rows(
+    sources: &[ColumnBatch], rows: &[(usize, usize)], position: usize, memory: &Arc<MemoryBudget>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    let held = picks::all_held(rows, sources.len(), |page| {
+        sources.get(page).filter(|batch| position < batch.columns.len()).map_or(0, |batch| batch.len)
+    });
+    if !held { return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch")); }
+    gather_column(sources, rows, position, GatherCustody::Compact, memory)
+}
+
 fn gather_column(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], position: usize,
     custody: GatherCustody, memory: &Arc<MemoryBudget>,

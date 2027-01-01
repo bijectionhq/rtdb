@@ -463,6 +463,8 @@ Inner joins without a physical build assignment build their left input, and semi
 `ProbeInput` is a passive probe-opening descriptor; `PushdownBuilder` is a caller-owned transient that becomes an immutable, charged `Pushdowns` value.
 `JoinLayout` and its `JoinInput` descriptors are passive immutable values retaining charged schemas and computed equality-key expressions.
 Each side projects computed key columns over complete input pages in column order; the predicate and Bloom construction read the retained cells, and result rows exclude them.
+For an inner join, the match positions directly select uniform scalar build columns in probe order, including repeated matches.
+Mixed layouts and nested columns use the same source-aware selection as other compact gathers.
 Extracted equality clauses precede residual predicates, retaining the pinned comparator's false-only short circuit.
 Inner, semi, and outer joins compare only pairs with the same composite key hash; anti joins scan every row of the loaded build partition, including unknown equality results.
 Only equality operands with nonempty column references contained in opposite inputs become keys, following `logical_plan.clj/as-equi-condition` and `join.clj/equi-spec`.

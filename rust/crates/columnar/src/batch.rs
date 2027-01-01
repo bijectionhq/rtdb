@@ -1117,12 +1117,6 @@ pub fn ordinal_column_by(len: usize, name: &str, context: &dyn BatchWork, mut or
     Ok((Column::Arrow { array, field, logical }, reservation))
 }
 
-pub fn gather_column_rows<'a>(
-    source: impl Fn(usize) -> &'a ColumnBatch, rows: &[(usize, usize)], position: usize, memory: &Arc<MemoryBudget>,
-) -> Result<(Column, Arc<MemoryReservation>)> {
-    gather_column_rows_iter(source, rows.iter().copied(), position, memory)
-}
-
 pub fn gather_column_rows_iter<'a>(
     source: impl Fn(usize) -> &'a ColumnBatch, rows: impl ExactSizeIterator<Item = (usize, usize)> + Clone,
     position: usize, memory: &Arc<MemoryBudget>,
