@@ -29,12 +29,14 @@ pub fn write_java_float(out: &mut String, value: f64, single: Option<f32>) {
 }
 
 fn finite(out: &mut String, value: f64, single: Option<f32>) {
-    let mut digits = match single {
-        Some(number) => format!("{:?}", number.abs()),
-        None => format!("{:?}", value.abs()),
+    let start = out.len();
+    let _ = match single {
+        Some(number) => write!(out, "{:?}", number.abs()),
+        None => write!(out, "{:?}", value.abs()),
     };
-    let power = separate_power(&mut digits);
-    let exponent = significant(&mut digits, power);
+    let mut buffer = [0; 64];
+    let (digits, exponent) = significant(&mut buffer, out.split_at(start).1);
+    out.truncate(start);
     emit_digits(out, value, single, &digits, exponent);
 }
 
@@ -49,32 +51,36 @@ fn emit_digits(out: &mut String, value: f64, single: Option<f32>, digits: &str, 
     }
 }
 
-fn separate_power(text: &mut String) -> i32 {
-    let Some((mantissa, power)) = text.split_once('e') else { return 0 };
-    let power = power.parse::<i32>().unwrap_or(0);
-    text.truncate(mantissa.len());
-    power
+fn separate_power(text: &str) -> (&str, i32) {
+    let Some((mantissa, power)) = text.split_once('e') else { return (text, 0) };
+    (mantissa, power.parse().unwrap_or(0))
 }
 
-fn significant(digits: &mut String, power: i32) -> i32 {
-    let dot = digits.split_once('.').map_or(digits.len(), |(whole, _)| whole.len());
-    let leading = collect_digits(digits);
-    while digits.as_bytes().last().is_some_and(|last| step::trim_zero(digits.len(), *last)) {
-        digits.pop();
+fn significant<'a>(buffer: &'a mut [u8; 64], text: &str) -> (std::borrow::Cow<'a, str>, i32) {
+    let (mantissa, power) = separate_power(text);
+    let dot = mantissa.split_once('.').map_or(mantissa.len(), |(whole, _)| whole.len());
+    let (mut digits, leading) = collect_digits(buffer, mantissa);
+    while let Some((last, rest)) = digits.split_last() {
+        if !step::trim_zero(digits.len(), *last) { break; }
+        digits = rest;
     }
-    step::exponent(dot as i32, leading, power)
+    (String::from_utf8_lossy(digits), step::exponent(dot as i32, leading, power))
 }
 
-fn collect_digits(digits: &mut String) -> i32 {
+// A shortest binary64 spelling has at most 17 significant decimal digits.
+fn collect_digits<'a>(buffer: &'a mut [u8; 64], mantissa: &str) -> (&'a [u8], i32) {
     let mut length = 0;
     let mut leading = 0;
-    digits.retain(|ch| {
-        let (keep, zero) = step::digit_action(length, ch as u8);
+    let retained = mantissa.bytes().filter(|byte| {
+        let (keep, zero) = step::digit_action(length, *byte);
         leading += i32::from(zero);
         length += usize::from(keep);
         keep
     });
-    leading
+    for (slot, byte) in buffer.iter_mut().zip(retained) {
+        *slot = byte;
+    }
+    (buffer.split_at(length).0, leading)
 }
 
 fn fixed(out: &mut String, digits: &str, place: i32) {
