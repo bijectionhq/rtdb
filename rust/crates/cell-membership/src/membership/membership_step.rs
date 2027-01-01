@@ -483,6 +483,11 @@ pub(crate) fn refresh_tick(draining: bool, view: Option<(bool, bool)>) -> Refres
     out is None <==> view == Some((true, true)) || view == Some((false, true)),
 ))]
 pub(crate) fn publication(view: Option<(bool, bool)>) -> Option<bool> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(view is None || view == Some((true, true)) || view == Some((true, false))
+            || view == Some((false, true)) || view == Some((false, false)));
+    }
     match view {
         Some((_, true)) => None,
         Some((true, false)) => Some(false),

@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/telemetry/src/metric_export/mod.rs"],
       "require": {
-        "each metric destination binds its configured endpoint on the process network": "ModuleSettings::Otlp\\(settings\\) => \\{\\s*let endpoint = settings\\.endpoint\\(\\);[\\s\\S]*?let export = rtdb_outbound::binding::bind\\(endpoint, network, memory\\)\\?;\\s*cumulative\\.push\\(otlp::Publisher::new\\(export,"
+        "each metric destination binds its configured endpoint on the process network": "ModuleSettings::Otlp\\(settings\\) => cumulative\\.push\\(open_stream\\(settings, &metrics, &process, index, network, &wall\\)\\?\\),[\\s\\S]*?fn open_stream\\([^{]*\\{\\s*let endpoint = settings\\.endpoint\\(\\);[\\s\\S]*?let export = rtdb_outbound::binding::bind\\(endpoint, network, memory\\)\\?;\\s*otlp::Publisher::new\\(export,"
       }
     },
     {
