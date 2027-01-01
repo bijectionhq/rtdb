@@ -3,7 +3,7 @@
 mod join_statistics_step;
 use join_statistics_step as step;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::QualifiedTable;
@@ -37,7 +37,7 @@ impl Estimate {
 #[derive(Default)]
 pub(crate) struct JoinStatistics {
     counts: BTreeMap<QualifiedTable, Estimate>,
-    distinct: BTreeMap<(QualifiedTable, String), Estimate>,
+    distinct: BTreeMap<QualifiedTable, BTreeMap<String, Estimate>>,
 }
 
 impl JoinStatistics {
@@ -51,9 +51,12 @@ impl JoinStatistics {
                 return Ok(false);
             }
         }
-        for ((table, column), values) in &self.distinct {
-            if table_distinct_estimate(catalog, table, column)? != *values {
-                return Ok(false);
+        for (table, columns) in &self.distinct {
+            let checked = self.counts.get(table).copied();
+            for (column, values) in columns {
+                if table_distinct_estimate(catalog, table, column, checked)? != *values {
+                    return Ok(false);
+                }
             }
         }
         Ok(true)
@@ -78,13 +81,18 @@ impl TableStatistics for RecordStatistics<'_> {
     }
 
     fn distinct_values(&mut self, table: &QualifiedTable, column: &str) -> Result<Option<u64>> {
-        let key = (table.clone(), column.to_owned());
-        if let Some(values) = self.counts.distinct.get(&key) {
+        if let Some(values) = self.counts.distinct.get(table).and_then(|columns| columns.get(column)) {
             return Ok(values.into_option());
         }
         self.reserve(table, column)?;
-        let values = table_distinct_estimate(self.catalog, table, column)?;
-        self.counts.distinct.insert(key, values);
+        let rows = self.counts.counts.get(table).copied();
+        let values = table_distinct_estimate(self.catalog, table, column, rows)?;
+        let name = column.to_owned();
+        if let Some(columns) = self.counts.distinct.get_mut(table) {
+            columns.insert(name, values);
+        } else {
+            self.counts.distinct.insert(table.clone(), BTreeMap::from([(name, values)]));
+        }
         Ok(values.into_option())
     }
 }
@@ -103,13 +111,15 @@ impl RecordStatistics<'_> {
 }
 
 /// The distinct values of `column` across the partitions' column sketches, at most the table's rows.
-/// Returns `Estimate::Unknown` where the database/table is absent or a partition holding flushed rows has no sketch;
-/// propagates decode or count corruption errors instead of swallowing them.
-fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Result<Estimate> {
+/// A missing table or sketch leaves the estimate unknown.
+/// Decode or count corruption still refuses the plan.
+fn table_distinct_estimate(
+    catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str, checked_rows: Option<Estimate>,
+) -> Result<Estimate> {
     let Ok(database) = catalog.database(&table.database) else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
     };
-    let mut combined: Option<Vec<u8>> = None;
+    let mut combined: Option<Cow<'_, [u8]>> = None;
     for partition in database.snapshots() {
         let flushed = partition.table_catalog().metadata(&table.table).map(|meta| meta.row_count);
         if !step::needs_sketch(flushed) { continue; }
@@ -117,19 +127,22 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
             return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
         };
         combined = Some(match combined {
-            Some(held) => rtdb_storage_encoding::hll::combine_hll_registers(&held, sketch)?,
-            None => sketch.to_vec(),
+            Some(held) => Cow::Owned(rtdb_storage_encoding::hll::combine_hll_registers(&held, sketch)?),
+            None => Cow::Borrowed(sketch.as_slice()),
         });
     }
-    finish_distinct(catalog, table, combined)
+    finish_distinct(combined, || match checked_rows {
+        Some(count) => Ok(count),
+        None => table_rows_estimate(catalog, table),
+    })
 }
 
-fn finish_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, combined: Option<Vec<u8>>) -> Result<Estimate> {
+fn finish_distinct(combined: Option<Cow<'_, [u8]>>, rows: impl FnOnce() -> Result<Estimate>) -> Result<Estimate> {
     let Some(combined) = combined else {
         return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
     };
-    let estimate = rtdb_storage_encoding::hll::Hll::from_bytes(combined)?.estimate();
-    let Estimate::Known(rows) = table_rows_estimate(catalog, table)? else {
+    let estimate = rtdb_storage_encoding::hll::Hll::from_bytes(combined.into_owned())?.estimate();
+    let Estimate::Known(rows) = rows()? else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingTable));
     };
     Ok(Estimate::Known(step::distinct_count(estimate.round() as u64, rows)))
@@ -167,6 +180,40 @@ fn partition_rows(partitions: impl IntoIterator<Item = (Option<i64>, i64)>) -> R
             .ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition row count overflow"))?;
     }
     Ok(if known { Estimate::Known(rows) } else { Estimate::Unknown(UnknownEstimate::MissingTable) })
+}
+
+#[test]
+fn each_table_column_is_charged_once_and_missing_sources_still_invalidate_reuse() {
+    let catalog = |name: &str| {
+        let pool = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let database = crate::DatabaseSnapshot::without_partitions(pool, crate::open_source);
+        CatalogSnapshot::new(name, BTreeMap::from([(name.to_owned(), database)])).unwrap()
+    };
+    let first = catalog("db");
+    let table = QualifiedTable { database: "db".into(), table: rtdb_storage_encoding::id::TableRef::new("public", "t") };
+    let mut counts = JoinStatistics::default();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let mut charge = memory.reserve(0).unwrap();
+    let mut source = RecordStatistics { catalog: &first, counts: &mut counts, reservation: Arc::get_mut(&mut charge).unwrap() };
+    for column in ["a", "b"] {
+        assert_eq!(source.distinct_values(&table, column).unwrap(), None);
+        let paid = source.reservation.bytes();
+        assert_eq!(source.distinct_values(&table, column).unwrap(), None);
+        assert_eq!(source.reservation.bytes(), paid);
+    }
+    assert_eq!(counts.distinct[&table].len(), 2);
+    assert!(counts.matches(&catalog("db")).unwrap());
+    assert!(!counts.matches(&catalog("other")).unwrap());
+}
+
+#[test]
+fn borrowed_and_combined_sketches_validate_before_counting_rows() {
+    assert_eq!(finish_distinct(None, || panic!()).unwrap(), Estimate::Unknown(UnknownEstimate::NoSketches));
+    assert!(finish_distinct(Some(Cow::Borrowed(&[0, 0])), || panic!()).is_err());
+    let registers = [1_i32, 1, 0, 0].into_iter().flat_map(i32::to_be_bytes).collect::<Vec<_>>();
+    for sketch in [Cow::Borrowed(registers.as_slice()), Cow::Owned(registers.clone())] {
+        assert_eq!(finish_distinct(Some(sketch), || Ok(Estimate::Known(2))).unwrap(), Estimate::Known(2));
+    }
 }
 
 #[test]
