@@ -23,7 +23,7 @@ impl super::compiled::CompiledQuery {
     /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        EmittedRelation::emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode)
+        emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode)
     }
 }
 
@@ -143,18 +143,18 @@ impl EmittedRelation {
     }
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        Self::emit_in(&physical, rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory, mode)
+        emit_in(&physical, rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory, mode)
     }
+}
 
-    fn emit_in(physical: &Arc<PhysicalNode>, relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>,
-        mode: EmissionMode) -> Result<Arc<Self>> {
-        let bound = parameters.iter().try_fold(relation_bytes, |bytes, ty| {
-            schema_step::with_parameter(bytes, ty.retained_bytes()?)
-                .ok_or_else(|| invalid(super::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
-        })?;
-        let reservation = memory.reserve(bound)?;
-        relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation: &reservation, memory })
-    }
+fn emit_in(physical: &Arc<PhysicalNode>, relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>,
+    mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
+    let bound = parameters.iter().try_fold(relation_bytes, |bytes, ty| {
+        schema_step::with_parameter(bytes, ty.retained_bytes()?)
+            .ok_or_else(|| invalid(super::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
+    })?;
+    let reservation = memory.reserve(bound)?;
+    relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation: &reservation, memory })
 }
 
 impl RuntimeSchema {
