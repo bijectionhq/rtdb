@@ -5547,7 +5547,9 @@ impl Reclamation<'_> {
         while let Some(record) = records.next().await {
             let (_, record) = record?;
             count += 1;
-            let retired = record.retired.into_iter().filter(|object| !record.added.contains(object));
+            let retired = record.retired.into_iter().filter_map(|object| {
+                collection_w50_step::audit_candidate(record.added.contains(&object), object)
+            });
             keys = candidate_keys(keys, retired.map(|object| object.into_key()));
         }
         Ok((count, keys))

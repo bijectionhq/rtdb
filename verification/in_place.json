@@ -62367,6 +62367,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "required": {
+        "rtdb_erasure::passes::collection::collection_w50_step::audit_candidate": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::erasure::unseen::additional_view": "rust/crates/erasure/src/passes/erasure/unseen.rs",
         "rtdb_erasure::passes::erasure::plan::search_step::earliest_read": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
         "rtdb_erasure::passes::erasure::plan::search_step::shared_prefix": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
@@ -62845,6 +62846,13 @@
         "rtdb_erasure::passes::erasure::patch::ReachedPages::contains": "rust/crates/erasure/src/passes/erasure/patch.rs"
       },
       "controls": {
+        "erasure_audit_candidate": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::audit_candidate",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "if added_back { None } else { Some(retired) }",
+          "replace": "Some(retired)",
+          "defect": "Count a retired object that the same record adds back."
+        },
         "erase_additional_view_mutant": {
           "function": "rtdb_erasure::passes::erasure::unseen::additional_view",
           "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",

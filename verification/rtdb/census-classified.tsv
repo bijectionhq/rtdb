@@ -12782,6 +12782,7 @@ rust/crates/erasure/src/passes/collection.rs	archive_floor_bound	shell	projects 
 rust/crates/erasure/src/passes/collection.rs	at	shell	thin collection shell; durable_roots::roots_prefix_key decides
 rust/crates/erasure/src/passes/collection.rs	audit	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	audit_for_test	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	audit_retirements	shell	Counts each streamed record and passes audit_candidate selections to candidate_keys even after the byte estimate becomes unknown.
 rust/crates/erasure/src/passes/collection.rs	awaits_lost_cut	shell	reads the stored ending and delegates to CollectionRecords::awaits_lost_cut
 rust/crates/erasure/src/passes/collection.rs	beaten	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	begin_sweep	shell	Exclude damaged keys and seed sweep state with begins_kept.
@@ -13133,6 +13134,7 @@ rust/crates/erasure/src/passes/collection.rs	transfer_rooted_writers	shell	write
 rust/crates/erasure/src/passes/collection.rs	transfer_upload	shell	Release rooted claims only after a reader takes custody.
 rust/crates/erasure/src/passes/collection.rs	transfer_writers	shell	refresh family reach and transfer the covered writer claims
 rust/crates/erasure/src/passes/collection.rs	trim_checkpoint	shell	Retire through a parked checkpoint with accounted history and a basis.
+rust/crates/erasure/src/passes/collection.rs	unaccounted_pages	shell	Reads claims for catalog_candidates::unaccounted and removes each name streamed by visit_retirement_names.
 rust/crates/erasure/src/passes/collection.rs	unfinished_sweep	shell	Translate unfinished end_run outcomes into sweep results.
 rust/crates/erasure/src/passes/collection.rs	unlink_child	shell	coordinate lineage and log completion before releasing the tombstone
 rust/crates/erasure/src/passes/collection.rs	unlink_family	shell	Remove lineage before key destruction and tombstone cleanup.
@@ -13155,6 +13157,7 @@ rust/crates/erasure/src/passes/collection.rs	visit_descriptor	shell	stream named
 rust/crates/erasure/src/passes/collection.rs	visit_manifest	shell	Open a cold summary and visit its source files.
 rust/crates/erasure/src/passes/collection.rs	visit_named_root	shell	stream named pages, manifests and descriptor successors to the visitor
 rust/crates/erasure/src/passes/collection.rs	visit_reachable_files	shell	Stream each descriptor to the name visitor.
+rust/crates/erasure/src/passes/collection.rs	visit_retirement_names	shell	Streams retired and added keys from ordinary records and retired keys from the final record to the visitor, propagating read errors.
 rust/crates/erasure/src/passes/collection.rs	visit_root_pages	shell	Stream recorded pages and staging objects outside birth walks.
 rust/crates/erasure/src/passes/collection.rs	visit_successors	shell	Pass the reachable successors through the first gap.
 rust/crates/erasure/src/passes/collection.rs	wait_for_leaf	shell	Check leaf release before scheduling a pending disposal.

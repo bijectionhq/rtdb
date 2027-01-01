@@ -182,6 +182,20 @@ pub(super) fn landed_object(added: bool, retired: bool) -> bool {
     added || retired
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_none() <==> added_back,
+    !added_back ==> out == Some(retired),
+))]
+pub(super) fn audit_candidate<T>(added_back: bool, retired: T) -> Option<T> {
+    if added_back { None } else { Some(retired) }
+}
+
+#[test]
+fn the_audit_skips_objects_added_back_in_the_same_record() {
+    assert_eq!(audit_candidate(true, 7), None);
+    assert_eq!(audit_candidate(false, 7), Some(7));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_member == Some(false))))]
 pub(super) fn relative_reads(same_member: Option<bool>) -> bool {
     matches!(same_member, Some(false))
