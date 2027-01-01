@@ -672,6 +672,52 @@ fn a_carried_payload_with_retired_routed_receipts_refuses_before_replay() {
 }
 
 #[test]
+fn nested_puts_keep_packed_values_and_optional_fields_byte_exact() {
+    use std::sync::Arc;
+    use arrow_array::{Float32Array, StringArray};
+    use arrow_schema::{DataType, Field};
+    use rtdb_storage_encoding::{decimal_text::DecimalValue, id::Keyword, list_value::ListValue};
+
+    for (size, sorted) in [(0, false), (124, true), (127, false), (128, true), (16_384, false)] {
+        let text = "a".repeat(size);
+        let strings = ListValue::from_scalar_arrow(
+            Arc::new(Field::new("item", DataType::Utf8, true)),
+            Arc::new(StringArray::from(vec![Some(""), None, Some(text.as_str())])),
+        ).unwrap().unwrap();
+        let floats = ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None, Some(f32::from_bits(0x7fc0_0001))]));
+        let units = ListValue::from_binary_slices([text.as_bytes(), b"", b"\0"].into_iter());
+        let nested = Value::Struct(StructFields::from([
+            ("tags".into(), Value::List(strings)),
+            ("v".into(), Value::FixedSizeList(floats)),
+            ("ids".into(), Value::Set(vec![Value::Uuid([0; 16]), Value::Uri(String::new())])),
+            ("amount".into(), Value::Decimal(DecimalValue {
+                unscaled: vec![0xff; 16], precision: 20, scale: -2, bit_width: 128,
+            })),
+        ]));
+        let put = Effect::Put {
+            table: TableRef::new("public", "nested"), valid: Interval::ALL,
+            cells: StructFields::from([
+                ("_id".into(), Value::Uuid([0; 16])),
+                ("map".into(), Value::Map {
+                    entries: vec![
+                        (Value::Keyword(Keyword::from_name("a")), nested),
+                        (Value::Keyword(Keyword::from_name("b")), Value::List(units)),
+                    ],
+                    sorted,
+                }),
+            ]),
+        };
+        let tx = record(vec![put], Metadata::default());
+        let mut reference = record_fields(&tx, true).unwrap();
+        reference.fingerprint = Some(tx.fingerprint.to_vec());
+        reference.receipt = Some(receipt(&tx.receipt).unwrap());
+        let bytes = wire_encode::encode_tx_direct(&tx).unwrap();
+        assert_eq!(bytes, reference.encode_to_vec());
+        assert_eq!(TransactionRecord::decode(&bytes).unwrap().encode().unwrap().as_ref(), bytes.as_slice());
+    }
+}
+
+#[test]
 fn direct_tx_wire_encoder_matches_prost_record_fields_byte_for_byte() {
     use rtdb_storage_encoding::{
         id::{EntityId, TableRef},

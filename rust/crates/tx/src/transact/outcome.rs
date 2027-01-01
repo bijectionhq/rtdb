@@ -239,7 +239,7 @@ mod wire_encode {
         entry_len, number_len, payload_len, signed_len, timestamp_len, write_header, write_number, write_payload, write_signed,
     };
     use prost::encoding::{WireType, encode_key, key_len};
-    use rtdb_storage_encoding::logical::TimeUnit;
+    use rtdb_storage_encoding::{list_value::ListView, logical::TimeUnit};
 
     #[inline]
     fn time_unit_code(unit: TimeUnit) -> u64 {
@@ -249,13 +249,6 @@ mod wire_encode {
             TimeUnit::Microsecond => proto::TimeUnit::Microsecond as i32 as u64,
             TimeUnit::Nanosecond => proto::TimeUnit::Nanosecond as i32 as u64,
         }
-    }
-
-    fn is_all_binary_list(list: &rtdb_storage_encoding::list_value::ListValue) -> bool {
-        let len = list.len();
-        if len == 0 { return true; }
-        let view = list.view();
-        (0..len).all(|i| view.binary(i).is_some())
     }
 
     // Measurement and emission visit the same fields in the same order.
@@ -286,13 +279,25 @@ mod wire_encode {
             }
         }
 
-        fn message_field(&mut self, tag: u32, message: &impl Message) -> Option<()> {
+        fn message_field(&mut self, tag: u32, message: &impl Message) {
             let size = message.encoded_len();
             match self {
                 Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
                 Self::Write(buf) => {
                     write_header(tag, size, buf);
-                    message.encode(*buf).ok()?;
+                    message.encode_raw(*buf);
+                }
+            }
+        }
+
+        fn nested(&mut self, tag: u32, fields: impl Fn(&mut Output<'_>) -> Option<()>) -> Option<()> {
+            let mut size = 0;
+            fields(&mut Output::Measure(&mut size))?;
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
+                Self::Write(buf) => {
+                    write_header(tag, size, buf);
+                    fields(self)?;
                 }
             }
             Some(())
@@ -315,50 +320,53 @@ mod wire_encode {
                 Value::Null => self.payload_field(2, &[]),
                 Value::Bool(b) => self.number_field(3, u64::from(*b)),
                 Value::I64(n) => self.signed_field(7, *n),
-                other => return self.data_fields(other),
-            }
-            Some(())
-        }
-
-        fn data_fields(&mut self, value: &Value) -> Option<()> {
-            match value {
-                Value::F64(v) => self.float_field(*v),
+                Value::F32(v) => self.fixed_field(13, WireType::ThirtyTwoBit, &v.to_bits().to_le_bytes()),
+                Value::F64(v) => self.fixed_field(14, WireType::SixtyFourBit, &v.to_bits().to_le_bytes()),
                 Value::Utf8(s) => self.payload_field(15, s.as_bytes()),
                 Value::Binary(b) => self.payload_field(16, b),
                 Value::FixedSizeBinary(b) => self.payload_field(17, b),
-                other => return self.composite_fields(other),
+                Value::Decimal(d) => self.nested(18, |out| {
+                    out.payload_field(1, &d.unscaled);
+                    out.signed_field(2, i64::from(d.precision));
+                    out.signed_field(3, i64::from(d.scale));
+                    out.number_field(4, u64::from(d.bit_width));
+                    Some(())
+                })?,
+                Value::Timestamp { value, unit, timezone, .. } => self.timestamp_field(*value, time_unit_code(*unit), timezone.as_deref()),
+                Value::Keyword(v) => self.payload_field(29, v.as_str().as_bytes()),
+                Value::Uuid(v) => self.payload_field(30, v),
+                Value::Uri(v) => self.payload_field(31, v.as_bytes()),
+                Value::List(items) => self.nested(35, |out| out.list_items(items.view()))?,
+                Value::Set(items) => self.nested(36, |out| out.list_items(ListView::Values(items)))?,
+                Value::Map { entries, sorted } => self.nested(37, |out| out.map_items(entries, *sorted))?,
+                Value::FixedSizeList(items) => self.nested(38, |out| out.list_items(items.view()))?,
+                Value::Struct(fields) => self.struct_field(40, fields)?,
+                // The generated messages for the remaining scalar leaves own no buffers.
+                Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::U8(_) | Value::U16(_) | Value::U32(_)
+                | Value::U64(_) | Value::F16(_) | Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_)
+                | Value::Time { .. } | Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
+                | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::Oid(_)
+                | Value::RegClass(_) | Value::RegProc(_) | Value::TimestampTzRange(_) => self.scalar_fields(value),
             }
             Some(())
         }
 
-        fn float_field(&mut self, value: f64) {
+        fn fixed_field(&mut self, tag: u32, wire: WireType, bytes: &[u8]) {
             match self {
-                Self::Measure(len) => **len = len.saturating_add(key_len(14) + 8),
+                Self::Measure(len) => **len = len.saturating_add(key_len(tag) + bytes.len()),
                 Self::Write(buf) => {
-                    encode_key(14, WireType::SixtyFourBit, *buf);
-                    buf.extend_from_slice(&value.to_bits().to_le_bytes());
+                    encode_key(tag, wire, *buf);
+                    buf.extend_from_slice(bytes);
                 }
             }
         }
 
-        fn composite_fields(&mut self, value: &Value) -> Option<()> {
-            match value {
-                Value::Timestamp { value, unit, timezone, .. } => {
-                    self.timestamp_field(*value, time_unit_code(*unit), timezone.as_deref());
-                    Some(())
-                }
-                Value::List(list) if is_all_binary_list(list) => self.binary_list_field(list),
-                other => self.generated_value(other),
-            }
-        }
-
-        fn generated_value(&mut self, value: &Value) -> Option<()> {
+        fn scalar_fields(&mut self, value: &Value) {
             let message = family::value_of(value);
             match self {
                 Self::Measure(len) => **len = len.saturating_add(message.encoded_len()),
-                Self::Write(buf) => message.encode(*buf).ok()?,
+                Self::Write(buf) => message.encode_raw(*buf),
             }
-            Some(())
         }
 
         fn timestamp_field(&mut self, value: i64, unit: u64, zone: Option<&str>) {
@@ -374,21 +382,45 @@ mod wire_encode {
             }
         }
 
-        fn binary_list_field(&mut self, list: &rtdb_storage_encoding::list_value::ListValue) -> Option<()> {
-            let view = list.view();
-            let inner = (0..list.len()).try_fold(0usize, |len, i| {
-                Some(len.saturating_add(wire_step::binary_item_len(view.binary(i)?.len())))
-            })?;
-            match self {
-                Self::Measure(len) => **len = len.saturating_add(payload_len(35, inner)),
-                Self::Write(buf) => {
-                    write_header(35, inner, buf);
-                    for i in 0..list.len() {
-                        let bytes = view.binary(i)?;
-                        write_header(1, payload_len(16, bytes.len()), buf);
-                        write_payload(16, bytes, buf);
+        fn list_items(&mut self, view: ListView<'_>) -> Option<()> {
+            for i in 0..view.len() {
+                if let Some(bytes) = view.binary(i) {
+                    match self {
+                        Self::Measure(len) => **len = len.saturating_add(wire_step::binary_item_len(bytes.len())),
+                        Self::Write(buf) => {
+                            write_header(1, payload_len(16, bytes.len()), buf);
+                            write_payload(16, bytes, buf);
+                        }
                     }
+                } else if let Some(text) = view.utf8(i) {
+                    self.nested(1, |out| {
+                        out.payload_field(15, text.as_bytes());
+                        Some(())
+                    })?;
+                } else {
+                    let item = view.get(i)?;
+                    self.nested(1, |out| out.value_fields(&item))?;
                 }
+            }
+            Some(())
+        }
+
+        fn map_items(&mut self, entries: &[(Value, Value)], sorted: bool) -> Option<()> {
+            for (key, value) in entries {
+                self.nested(1, |entry| {
+                    entry.nested(1, |out| out.value_fields(key))?;
+                    entry.nested(2, |out| out.value_fields(value))
+                })?;
+            }
+            self.number_field(2, u64::from(sorted));
+            Some(())
+        }
+
+        fn struct_field(&mut self, tag: u32, cells: &StructFields<Value>) -> Option<()> {
+            let size = fields_len(cells)?;
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
+                Self::Write(buf) => write_fields(tag, size, cells, buf)?,
             }
             Some(())
         }
@@ -400,19 +432,20 @@ mod wire_encode {
         Some(len)
     }
 
-    fn write_value_body(value: &Value, buf: &mut Vec<u8>) -> Option<()> {
-        Output::Write(buf).value_fields(value)
-    }
-
-    fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> Option<(usize, usize, usize, usize)> {
-        let table_len = payload_len(1, table.schema.len()).saturating_add(payload_len(2, table.table.len()));
-        let valid_len = signed_len(1, valid.lower().0) + signed_len(2, valid.upper().0);
+    fn fields_len(cells: &StructFields<Value>) -> Option<usize> {
         let mut fields_len = 0usize;
         for (name, val) in cells {
             let v_len = value_body_len(val)?;
             let f_len = entry_len(name.len(), v_len);
             fields_len = fields_len.saturating_add(payload_len(1, f_len));
         }
+        Some(fields_len)
+    }
+
+    fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> Option<(usize, usize, usize, usize)> {
+        let table_len = payload_len(1, table.schema.len()).saturating_add(payload_len(2, table.table.len()));
+        let valid_len = signed_len(1, valid.lower().0) + signed_len(2, valid.upper().0);
+        let fields_len = fields_len(cells)?;
         let put_len = wire_step::put_body_len(table_len, valid_len, fields_len);
         Some((put_len, table_len, valid_len, fields_len))
     }
@@ -428,14 +461,18 @@ mod wire_encode {
         write_header(2, valid_len, buf);
         write_signed(1, valid.lower().0, buf);
         write_signed(2, valid.upper().0, buf);
-        write_header(3, fields_len, buf);
+        write_fields(3, fields_len, cells, buf)
+    }
+
+    fn write_fields(tag: u32, size: usize, cells: &StructFields<Value>, buf: &mut Vec<u8>) -> Option<()> {
+        write_header(tag, size, buf);
         for (name, val) in cells {
             let v_len = value_body_len(val)?;
             let f_len = entry_len(name.len(), v_len);
             write_header(1, f_len, buf);
             write_payload(1, name.as_bytes(), buf);
             write_header(2, v_len, buf);
-            write_value_body(val, buf)?;
+            Output::Write(buf).value_fields(val)?;
         }
         Some(())
     }
@@ -450,13 +487,14 @@ mod wire_encode {
 
     impl Tail<'_> {
         fn visit(&self, out: &mut Output<'_>) -> Option<()> {
-            if let Some(meta) = &self.metadata { out.message_field(3, meta)?; }
+            if let Some(meta) = &self.metadata { out.message_field(3, meta); }
             self.effect_fields(out)?;
             if let Some(ns) = &self.tx.receipt_namespace { out.payload_field(5, ns); }
             out.signed_field(6, self.tx.admitted_at.0);
             out.signed_field(7, self.tx.census_moment.0);
             if let Some(frame) = &self.tx.adapter_frame { out.payload_field(9, frame); }
-            self.unit_fields(out)
+            self.unit_fields(out);
+            Some(())
         }
 
         fn effect_fields(&self, out: &mut Output<'_>) -> Option<()> {
@@ -465,19 +503,18 @@ mod wire_encode {
                 if let Effect::Put { table, valid, cells } = entry {
                     out.put_field(table, *valid, cells)?;
                 } else {
-                    out.message_field(4, other.next()?)?;
+                    out.message_field(4, other.next()?);
                 }
             }
             wire_step::consumed_effects(other.len()).then_some(())
         }
 
-        fn unit_fields(&self, out: &mut Output<'_>) -> Option<()> {
-            for unit in &self.dated { out.message_field(14, unit)?; }
+        fn unit_fields(&self, out: &mut Output<'_>) {
+            for unit in &self.dated { out.message_field(14, unit); }
             for unit in &self.tx.receipt_units { out.payload_field(15, unit); }
             for label in &self.tx.ended_labels { out.payload_field(16, label); }
             out.payload_field(17, self.request);
             self.count_fields(out);
-            Some(())
         }
 
         fn count_fields(&self, out: &mut Output<'_>) {
@@ -816,7 +853,7 @@ fn kept_event_of(
     let decoded = rtdb_index::kept_total::KeptEvent {
         database: array(event.database, "kept event database")?, ended_at: required(event.ended_at, "the version that ended a kept event")?,
         owner: required(event.owner, "the owner of a kept event")?, table: table.clone(),
-        generation: event.generation, projection, place: place.to_vec(),
+        generation: event.generation, projection, place,
         version: rtdb_index::projection::VersionId {
             iid: iid.0, system_from: event.version_time,
             version: required(event.source_version, "a kept event's source version")?, ordinal: event.version_ordinal,
