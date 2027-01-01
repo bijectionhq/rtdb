@@ -18,6 +18,8 @@ use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 #[derive(Default)]
 pub(super) struct UnitVersions {
     pub versions: Vec<UnitVersion>,
+    /// Only rows with at least one named version need their remaining cells read.
+    pub rows: BTreeSet<(TableName, Vec<u8>)>,
     pub beyond: BTreeMap<(TableName, Vec<u8>), usize>,
     /// The ends and the spans of each row.
     pub ends: BTreeMap<(TableName, Vec<u8>), RowEnds>,
@@ -38,25 +40,31 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &crate::typed::derive:
     let changed: BTreeSet<_> = submit.rows().into_iter()
         .chain(submit.removable().into_iter().filter_map(|(table, key)| Some((table, key?)))).collect();
     let part = history_probe(ERASE_PART_BYTES, VERSION_BYTES);
-    let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
+    let rows = named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key)));
+    let carriers = rows.map(|row| -> Result<_> {
         let table = row.0.table_ref();
         let iid = view.reads.binary_iid(&table, &row.1)?;
         let most = history_limit(changed.contains(&row), part);
         let units = std::sync::Arc::clone(&digests);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))
-    }));
+    });
     let mut found = UnitVersions::default();
-    for (row, carriers) in named? { name_versions(&mut found, row, carriers); }
+    read_round(carriers, |read| {
+        let (row, carriers) = read?;
+        name_versions(&mut found, row, carriers);
+        Ok(())
+    })?;
     Ok(found)
 }
 
 /// The versions that a bounded history names, with their units and without their images.
 fn name_versions(found: &mut UnitVersions, (table, key): (TableName, Vec<u8>), carriers: &Carriers) {
+    if !carriers.versions.is_empty() { found.rows.insert((table.clone(), key.clone())); }
     found.versions.extend(carriers.versions.iter().map(|(version, units)| UnitVersion {
         table: table.clone(), key: key.clone(), version: *version, units: units.clone(), expires: None,
     }));
-    found.ends.insert((table.clone(), key.clone()), carriers.ends.clone());
-    if carriers.beyond != 0 { found.beyond.insert((table, key), carriers.beyond); }
+    if carriers.beyond != 0 { found.beyond.insert((table.clone(), key.clone()), carriers.beyond); }
+    found.ends.insert((table, key), carriers.ends.clone());
 }
 
 /// The versions one part of a resolution names, by row, each with the digests of its postings that no later part needs and the
@@ -209,18 +217,19 @@ fn carrying_keys<'d>(
     let tables = definitions.iter().map(|(name, defined)| (name, Some(defined))).chain(dropped.iter().map(|name| (name, None)));
     all_read(tables.map(|(name, defined)| {
         let units = Index::Units.of(name);
-        let entries = all_read(ranges.iter().map(|(lo, hi)| view.reads.keys(&units, lo, hi)))?;
-        Ok((name, defined, numbered_rows(entries)))
+        let entries = ranges.iter().map(|(lo, hi)| view.reads.keys(&units, lo, hi));
+        Ok((name, defined, numbered_rows(entries)?))
     }))
 }
 
 /// The rows that the unit entries of each range name, each with the numbers of these ranges.
-fn numbered_rows(ranges: Vec<&[Vec<u8>]>) -> BTreeMap<Vec<u8>, BTreeSet<usize>> {
+fn numbered_rows<'e>(ranges: impl Iterator<Item = Result<&'e [Vec<u8>]>>) -> Result<BTreeMap<Vec<u8>, BTreeSet<usize>>> {
     let mut keys = BTreeMap::<Vec<u8>, BTreeSet<usize>>::new();
-    for (at, entries) in ranges.into_iter().enumerate() {
-        for key in entries.iter().filter_map(|entry| index::unit_row(entry)) { keys.entry(key).or_default().insert(at); }
-    }
-    keys
+    read_round(ranges.enumerate(), |(at, entries)| {
+        for key in entries?.iter().filter_map(|entry| index::unit_row(entry)) { keys.entry(key).or_default().insert(at); }
+        Ok(())
+    })?;
+    Ok(keys)
 }
 
 /// The place and the time that name a stored version.
@@ -438,8 +447,9 @@ fn count_left(left: &mut LeftCounts, definitions: &crate::typed::derive::Definit
 }
 
 fn fold_expired(folded: &mut ExpiryFolds, table: &TableName, key: &[u8], expired: Vec<([u8; 32], ExpiredEvent)>) -> Result<()> {
+    if expired.is_empty() { return Ok(()); }
+    let (place, _) = rtdb_storage_encoding::index_key::split_ordered_component_cow(key).ok_or_else(invalid_record)?;
     for (projection, event) in expired {
-        let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid_record)?;
         folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event);
     }
     Ok(())
@@ -460,6 +470,65 @@ mod part_tests {
 
     fn digests<'u>(units: impl IntoIterator<Item = &'u [u8]>) -> BTreeSet<[u8; 32]> {
         units.into_iter().map(|unit| KeyId::of(unit).0).collect()
+    }
+
+    #[test]
+    fn a_carrier_row_needs_one_read_for_all_versions_and_no_read_for_an_empty_posting() {
+        let table = TableName::new("app", "records").unwrap();
+        let key = b"p\0\x01a".to_vec();
+        let original = key.as_ptr();
+        let mut found = UnitVersions::default();
+        let held = row(history(1..10, |_| b"unit"), BTreeSet::new());
+        name_versions(&mut found, (table.clone(), key), &held);
+        assert_eq!(found.ends.keys().next().unwrap().1.as_ptr(), original);
+        assert_eq!(found.versions.iter().map(|version| version.version.version).collect::<Vec<_>>(), (1..10).collect::<Vec<u64>>());
+        let new = (table.clone(), b"p\0\x01b".to_vec());
+        name_versions(&mut found, new.clone(), &Carriers::default());
+        assert!(found.ends.contains_key(&new));
+        assert!(!found.rows.contains(&new));
+        assert!(found.beyond.is_empty());
+        let more = row(history(1..3, |_| b"x"), [b"y".to_vec()].into());
+        name_versions(&mut found, new.clone(), &more);
+        assert_eq!(found.beyond.get(&new), Some(&1));
+        assert_eq!(found.rows, BTreeSet::from([(table, b"p\0\x01a".to_vec()), new]));
+    }
+
+    #[test]
+    fn postings_retain_each_range_number_and_a_miss_still_reads_later_ranges() {
+        let first = vec![index::posted_key(&[1; 32], b"a"), index::posted_key(&[1; 32], b"b")];
+        let last = vec![index::posted_key(&[2; 32], b"b"), vec![0; 32]];
+        let ranges = [first.as_slice(), &[], last.as_slice()];
+        let named = numbered_rows(ranges.into_iter().map(Ok)).unwrap();
+        assert_eq!(named, BTreeMap::from([
+            (b"a".to_vec(), BTreeSet::from([0])), (b"b".to_vec(), BTreeSet::from([0, 2])),
+        ]));
+        let mut visited = 0;
+        let missing = numbered_rows(ranges.into_iter().map(|range| {
+            visited += 1;
+            if range.is_empty() { Err(db_writer::need_reads()) } else { Ok(range) }
+        })).unwrap_err();
+        assert!(db_writer::needs_reads(&missing));
+        assert_eq!(visited, ranges.len());
+    }
+
+    #[test]
+    fn expiry_folds_split_the_same_escaped_place_for_all_projections() -> Result<()> {
+        let table = TableName::new("app", "records").unwrap();
+        let place = b"a\0b";
+        let mut folds = ExpiryFolds::new();
+        let event = ExpiredEvent {
+            key: rtdb_storage_encoding::row_key::row_key(place, b"id"),
+            version: rtdb_index::projection::VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 },
+            deadline: 9, group: None,
+        };
+        fold_expired(&mut folds, &table, b"bad", Vec::new())?;
+        assert!(fold_expired(&mut folds, &table, b"bad", vec![([1; 32], event.clone())]).is_err());
+        fold_expired(&mut folds, &table, &event.key, vec![([1; 32], event.clone()), ([2; 32], event.clone())])?;
+        assert_eq!(folds.len(), 2);
+        for projection in [[1; 32], [2; 32]] {
+            assert!(folds.get(&(table.clone(), place.to_vec(), projection)).unwrap().contains(&event));
+        }
+        Ok(())
     }
 
     /// A row that no part holds whole is named over several, and the posting of a unit goes with the last version that

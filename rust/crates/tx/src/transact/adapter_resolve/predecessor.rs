@@ -383,8 +383,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             self.unit_versions = found.versions;
             self.unnamed_versions = found.beyond;
             self.row_ends = found.ends;
-            let erased = self.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
-            self.read_erased_rows(erased, assigned)?;
+            self.read_erased_rows(found.rows, assigned)?;
         }
         Ok(())
     }
