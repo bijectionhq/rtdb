@@ -123,7 +123,8 @@ pub(super) fn beyond(places: usize, held: usize) -> usize {
     if held <= places { places - held } else { 0 }
 }
 
-/// The first claim of a hash set. It covers what is needed, and at least the `first` entries that its caller expects.
+/// The fewest places that a full membership set claims. It covers what is needed, and at least
+/// the `first` entries that its caller expects.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out >= needed, out >= first, out == needed || out == first,
 ))]

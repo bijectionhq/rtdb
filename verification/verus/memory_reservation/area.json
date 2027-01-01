@@ -427,12 +427,12 @@
         }
       ]
     },
-    "a_hash_table_is_priced_as_a_vector": {
-      "defect": "A hash table is paid for as its entries alone.",
+    "an_ordered_tree_is_priced_as_a_vector": {
+      "defect": "An ordered tree is paid for as its entries alone.",
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/room.rs",
-          "find": "container_bytes::hash_table(entries, entry)",
+          "find": "container_bytes::ordered_tree(entries, entry)",
           "replace": "container_bytes::vector(entries, entry)"
         }
       ],

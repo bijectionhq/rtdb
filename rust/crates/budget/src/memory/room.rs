@@ -17,7 +17,6 @@ use super::held::{Account, Held};
 #[derive(Clone, Copy, Debug)]
 pub enum Kind {
     Vector(usize),
-    HashTable(usize),
     OrderedTree(usize),
 }
 
@@ -36,7 +35,6 @@ impl Kind {
     pub open spec fn bound(self, entries: int) -> int {
         match self {
             Kind::Vector(entry) => container_bytes::vector_bound(entries, entry as int),
-            Kind::HashTable(entry) => container_bytes::hash_table_bound(entries, entry as int),
             Kind::OrderedTree(entry) => container_bytes::ordered_tree_bound(entries, entry as int),
         }
     }
@@ -78,7 +76,6 @@ impl Kind {
                 }
                 claim
             }
-            Kind::HashTable(entry) => container_bytes::hash_table(entries, entry),
             Kind::OrderedTree(entry) => container_bytes::ordered_tree(entries, entry),
         }
     }

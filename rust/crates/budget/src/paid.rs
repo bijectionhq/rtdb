@@ -6,11 +6,8 @@
 //! (`memory::room`, `verification/verus/memory_reservation`). An entry that owns memory elsewhere carries the reservation
 //! for that itself. Dropping the container frees its memory first and gives the bytes back then.
 
-#![allow(clippy::disallowed_types, reason = "a hash set here answers membership and is never walked")]
-
 use std::{
-    collections::{BTreeSet, HashSet},
-    hash::Hash,
+    collections::BTreeSet,
     ops::{Deref, DerefMut},
     sync::Arc,
 };
@@ -158,21 +155,21 @@ impl<T> IntoIterator for PaidVec<T> {
     fn into_iter(self) -> PaidEntries<T> { PaidEntries { entries: self.entries.into_iter(), _reservation: self.reservation } }
 }
 
-/// A hash set that pays for its table and for the one it moves from. It has no way to walk its entries, since their order
-/// is not a function of them.
+/// A set that answers membership and has no way to walk its entries. They stand in an ordered tree, and it pays for the
+/// nodes of that tree, however full they are.
 pub struct PaidHashSet<T> {
-    entries: HashSet<T>,
+    entries: BTreeSet<T>,
     room: Room,
     first: usize,
     reservation: MemoryReservation,
 }
 
-impl<T: Eq + Hash> PaidHashSet<T> {
-    const KIND: Kind = Kind::HashTable(size_of::<T>());
+impl<T: Ord> PaidHashSet<T> {
+    const KIND: Kind = Kind::OrderedTree(size_of::<T>());
 
-    /// An empty set whose first claim pays for at least `first` entries. Each later one doubles the table.
+    /// An empty set whose first claim pays for at least `first` entries. Each later one pays for twice as many.
     pub fn new(memory: &Arc<MemoryBudget>, first: usize) -> Self {
-        Self { entries: HashSet::new(), room: Room::none(), first, reservation: memory.empty_reservation() }
+        Self { entries: BTreeSet::new(), room: Room::none(), first, reservation: memory.empty_reservation() }
     }
 
     /// Whether `entry` is new.
@@ -184,7 +181,8 @@ impl<T: Eq + Hash> PaidHashSet<T> {
             Offer::Paid => {}
             Offer::Claims => {
                 let needed = step::with_more(held, 1).ok_or_else(too_large)?;
-                self.reservation.make_room(&mut self.room, step::first_claim(needed, self.first), 0, Self::KIND)?;
+                let places = grown(held, step::first_claim(needed, self.first), 0);
+                self.reservation.make_room(&mut self.room, places, 0, Self::KIND)?;
             }
         }
         Ok(self.entries.insert(entry))
@@ -275,13 +273,14 @@ mod tests {
         assert!(paid.push(4).unwrap_err().is_memory_exhausted());
         assert_eq!((&paid[..], memory.used_bytes()), (&[0, 1, 2, 3][..], 4 * 8));
 
-        let memory = MemoryBudget::new(24 * 9 + 64);
+        let sixteen = rtdb_storage_encoding::container_bytes::ordered_tree(16, size_of::<u64>()).unwrap().bytes;
+        let memory = MemoryBudget::new(sixteen);
         let mut set = PaidHashSet::new(&memory, 1);
-        for entry in 0..14u64 { assert!(set.insert(entry).unwrap()); }
-        assert!(set.insert(14).is_err());
-        assert!(!set.insert(13).unwrap(), "an entry that is there needs no place");
-        assert!(!set.contains(&14));
-        assert_eq!(memory.used_bytes(), 24 * 9 + 64);
+        for entry in 0..16u64 { assert!(set.insert(entry).unwrap()); }
+        assert!(set.insert(16).is_err());
+        assert!(!set.insert(15).unwrap(), "an entry that is there needs no place");
+        assert!(!set.contains(&16));
+        assert_eq!(memory.used_bytes(), sixteen);
     }
 
     #[test]
