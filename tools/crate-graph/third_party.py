@@ -3,7 +3,7 @@
 `third_party.json` puts each third-party crate that a production crate declares under the premise it is trusted for.
 X-n is a row of the Premise ledger in `spec/rtdb.allium`. L-n is a row of "Third-party crates" in Bijection's
 `verification/assumptions.md`, which is the index over all three repositories.
-The value names the `purity.DECIDING` crates that may declare the crate: "*" is every one and [] is none.
+Each list names exactly the `purity.DECIDING` crates that declare the library.
 Development dependencies and the acceptance suite are not checked. `ideal.py --check` runs this.
 """
 import argparse
@@ -32,21 +32,23 @@ def problems(policy, crates, deciding):
         for library, allowed in listed.items():
             if library in entries:
                 out.append(f'{library} is listed twice in {POLICY.name}')
+            if not isinstance(allowed, list):
+                out.append(f'{library} must list its deciding crates explicitly in {POLICY.name}')
+                allowed = []
             entries[library] = allowed
     for crate, libraries in crates.items():
         for library in libraries:
             allowed = entries.get(library)
             if allowed is None:
                 out.append(f'{crate} uses {library}, which has no premise in {POLICY.name}')
-            elif crate in deciding and allowed != '*' and crate.removeprefix('rtdb-') not in allowed:
+            elif crate in deciding and crate.removeprefix('rtdb-') not in allowed:
                 out.append(f'{crate} decides and may not use {library} without an entry in {POLICY.name}')
     for library, allowed in entries.items():
         users = {crate for crate, libraries in crates.items() if library in libraries}
         if not users:
             out.append(f'no production crate uses {library}: remove it from {POLICY.name}')
-        if allowed != '*':
-            out += [f'rtdb-{name} does not use {library}: remove it from the entry in {POLICY.name}'
-                    for name in allowed if f'rtdb-{name}' not in users & deciding]
+        out += [f'rtdb-{name} does not use {library}: remove it from the entry in {POLICY.name}'
+                for name in allowed if f'rtdb-{name}' not in users & deciding]
     return sorted(out)
 
 

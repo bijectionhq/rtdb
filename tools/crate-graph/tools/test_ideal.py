@@ -1460,6 +1460,11 @@ mod relocated {
             'rtdb-tx does not use tokio: remove it from the entry in third_party.json',
         ])
 
+    def test_third_party_rejects_wildcard_grants(self):
+        policy = {'X-1': {'sha2': '*'}}
+        self.assertIn('sha2 must list its deciding crates explicitly in third_party.json',
+                      third_party.problems(policy, {'rtdb-tx': {'sha2'}}, {'rtdb-tx'}))
+
     def test_deciding_services_cannot_acquire_ambient_crypto_or_cloud_clients(self):
         policy = {'X-1': {'aws-lc-rs': ['crypto']}, 'L-client': {'aws-sdk-kms': []}}
         for name in 'trust identity database cell log keys store blob grpc flight-sql pgwire adapter-server'.split():
