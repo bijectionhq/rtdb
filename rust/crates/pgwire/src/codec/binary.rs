@@ -146,7 +146,7 @@ fn rescaled(coefficient: BigInt, exponent: i32) -> Result<BigInt> {
 
 pub(crate) fn numeric_allocation_bound(unscaled: &[u8], scale: i32) -> Result<usize> {
     if scale == i32::MIN { return Err(invalid("PostgreSQL numeric scale magnitude exceeds signed integer range")); }
-    let has_nonzero = unscaled.iter().any(|byte| *byte != 0);
+    let has_nonzero = scale < 0 && unscaled.iter().any(|byte| *byte != 0);
     codec_step::numeric_binary_alloc_bound(unscaled.len(), scale, has_nonzero).ok_or_else(size_error)
 }
 
@@ -176,6 +176,19 @@ fn prepend_word(room: &mut [u8], word: [u8; 2]) -> Result<&mut [u8]> {
     Ok(rest)
 }
 
+fn magnitude64(coefficient: i256) -> Option<u64> {
+    u64::try_from(coefficient.to_i128()?.unsigned_abs()).ok()
+}
+
+/// A split fractional group is present even when its value is zero.
+fn significant_groups(mut room: &mut [u8], mut value: u64) -> Result<&mut [u8]> {
+    loop {
+        room = prepend_word(room, ((value % 10_000) as u16).to_be_bytes())?;
+        value /= 10_000;
+        if value == 0 { return Ok(room); }
+    }
+}
+
 /// Write the lowest group at the end of the buffer, returning the space still free for the header.
 /// Divide signed values toward zero so even the minimum coefficient never needs a positive counterpart.
 fn digit_groups(mut room: &mut [u8], mut coefficient: i256, scale: i32) -> Result<&mut [u8]> {
@@ -185,21 +198,27 @@ fn digit_groups(mut room: &mut [u8], mut coefficient: i256, scale: i32) -> Resul
         Leading::Raise(_) | Leading::Whole => None,
     };
     if let Some((low, lift)) = partial {
+        let factor = 10u64.pow(lift);
+        if let Some(aligned) = magnitude64(coefficient).and_then(|value| value.checked_mul(factor)) {
+            return significant_groups(room, aligned);
+        }
         let divisor = i256::from_i128(10i128.pow(low));
         let (whole, last) = coefficient.checked_div_rem(divisor).ok_or_else(size_error)?;
-        let group = u16::try_from(last.as_i128().unsigned_abs() * 10u128.pow(lift)).map_err(invalid)?;
+        let group = u16::try_from(last.as_i128().unsigned_abs() * u128::from(factor)).map_err(invalid)?;
         room = prepend_word(room, group.to_be_bytes())?;
         coefficient = whole;
     }
-    // Take four base-10000 groups per wide division. Only the leading block may omit zeros.
+    // Above u64::MAX the quotient is nonzero, so every wide division supplies four full groups.
     let divisor = i256::from_i128(10_000_000_000_000_000);
     while coefficient != i256::ZERO {
+        if let Some(value) = magnitude64(coefficient) {
+            return significant_groups(room, value);
+        }
         let (whole, last) = coefficient.checked_div_rem(divisor).ok_or_else(size_error)?;
         let mut block = u64::try_from(last.as_i128().unsigned_abs()).map_err(invalid)?;
         for _ in 0..4 {
             room = prepend_word(room, ((block % 10_000) as u16).to_be_bytes())?;
             block /= 10_000;
-            if whole == i256::ZERO && block == 0 { break; }
         }
         coefficient = whole;
     }
@@ -361,7 +380,12 @@ mod tests {
         for bytes in [
             0i32.to_be_bytes().to_vec(),
             i32::MIN.to_be_bytes().to_vec(),
+            i64::MIN.to_be_bytes().to_vec(),
             i64::MAX.to_be_bytes().to_vec(),
+            i128::from(u64::MAX / 1000).to_be_bytes().to_vec(),
+            (-i128::from(u64::MAX / 1000 + 1)).to_be_bytes().to_vec(),
+            i128::from(u64::MAX).to_be_bytes().to_vec(),
+            (i128::from(u64::MAX) + 1).to_be_bytes().to_vec(),
             i128::MIN.to_be_bytes().to_vec(),
             100_000_000_000_000_000_000_000_000_000_001i128.to_be_bytes().to_vec(),
             i256::MAX.to_be_bytes().to_vec(),
