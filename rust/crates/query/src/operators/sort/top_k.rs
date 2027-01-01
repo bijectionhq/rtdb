@@ -90,6 +90,39 @@ impl RowOrder<'_> {
         SortColumn::bind(&batch.columns[self.key_columns[at]], batch.len, self.keys[at].kind).expect("admitted TopK source batch")
     }
 
+    /// Borrow the current cutoff once for a run of rejected rows. Stop before
+    /// the first possible replacement, which may release the cutoff's page.
+    #[inline]
+    #[allow(clippy::indexing_slicing, reason = "A heap has at least one key.")]
+    fn next_contender(
+        &self, rows: &mut std::ops::Range<usize>, cutoff: Option<HeapItem>,
+        leading: SortColumn<'_>, work: &dyn BatchWork,
+    ) -> Result<Option<usize>> {
+        let Some(last) = cutoff else {
+            let row = rows.next();
+            if let Some(row) = row { work.check_cancelled_at(row)?; }
+            return Ok(row);
+        };
+        let key = self.keys[0];
+        if key.is_word() {
+            for row in rows {
+                work.check_cancelled_at(row)?;
+                if step::serial_contender(key.words(last.word, leading.word(row)), self.keys.len()) {
+                    return Ok(Some(row));
+                }
+            }
+        } else {
+            let bytes = self.column(last, 0).bytes(last.row as usize);
+            for row in rows {
+                work.check_cancelled_at(row)?;
+                if step::serial_contender(key.compare_bytes(bytes, leading.bytes(row)), self.keys.len()) {
+                    return Ok(Some(row));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Offers a row to the first `limit` rows in `kept`. `whole` gives what an item leaves out.
     #[inline]
     fn offer<T: Copy>(&self, kept: &mut Vec<T>, limit: usize, item: T, whole: impl Fn(T) -> HeapItem + Copy) -> Offer<T> {
@@ -202,14 +235,22 @@ impl TopKHeap {
         let worker_heaps = self.worker_heaps(plan, config, batch.len, (incoming, &columns), item, whole)?;
         // Worker and heap iteration order are unrelated to SQL arrival. Keep the
         // reservations with their items and compare the original occurrence last.
-        let survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole));
-        let serial_rows = step::serial_rows(worker_heaps.is_some(), batch.len);
-        for (index, item) in survivors.chain((0..serial_rows).map(item)).enumerate() {
-            context.check_cancelled_at(index)?;
+        let mut survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole)).enumerate();
+        let mut rows = 0..step::serial_rows(worker_heaps.is_some(), batch.len);
+        loop {
             let order = RowOrder {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
             };
-            let offer = order.offer(&mut self.heap, self.limit, item, |item| item);
+            let candidate = if let Some((index, survivor)) = survivors.next() {
+                context.check_cancelled_at(index)?;
+                survivor
+            } else {
+                if rows.is_empty() { break; }
+                let last = step::cutoff_step(self.heap.first().copied(), self.heap.len(), self.limit);
+                let Some(row) = order.next_contender(&mut rows, last, leading, context)? else { break };
+                item(row)
+            };
+            let offer = order.offer(&mut self.heap, self.limit, candidate, |item| item);
             accepted_from_batch = self.apply_offer(accepted_from_batch, incoming, offer, plan)?;
         }
         drop(worker_heaps);

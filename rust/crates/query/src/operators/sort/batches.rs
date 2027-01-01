@@ -1657,6 +1657,57 @@ mod bound_tests {
     }
 
     #[test]
+    fn serial_top_k_keeps_complete_byte_ties_until_the_last_key_and_honors_arrival() {
+        let fields: Vec<_> = [ScalarType::Utf8, ScalarType::I64].into_iter().enumerate().map(|(i, ty)| rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(i as u32), name: format!("k{i}"), qualifier: None, qualified_only: false,
+            unnamed: false, data_type: LogicalType::Scalar(ty).maybe(),
+        }).collect();
+        let schema = Arc::new(Schema::new(fields.clone()).unwrap());
+        let keys: Vec<_> = (0..703).map(|i| {
+            let values = ["customer", "customer\0", "customer\0a", "customer\0b", "customer-b"];
+            (i % 23 != 0).then_some(values[(i * 13) % values.len()])
+        }).collect();
+        for (descending, nulls_first) in [(false, true), (true, false), (true, true), (false, false)] {
+            for width in [1, 2] {
+                let memory = MemoryBudget::new(1 << 20);
+                let plan = SortPlan {
+                    schema: Arc::clone(&schema), work: Arc::new(TestWork(Arc::clone(&memory), "UTC")), limit: 47,
+                    order: fields[..width].iter().enumerate().map(|(i, field)| SortExpr {
+                        expr: field.expression(), descending: i == 1 || descending, nulls_first,
+                    }).collect(),
+                };
+                let types = KeyTypes::declared(&plan).unwrap();
+                let mut heap = TopKHeap::try_new(47, &types.values, &plan, &[0, 1][..width]).unwrap().unwrap();
+                drop(types);
+                let rows: Vec<_> = keys.iter().enumerate().map(|(i, key)| {
+                    vec![key.map_or(Value::Null, |v| Value::Utf8(v.into())), Value::I64(i as i64)]
+                }).collect();
+                for page in rows.chunks(37) {
+                    let batch = ColumnBatch::from_rows(page, &memory).unwrap();
+                    assert!(heap.push_batch(batch, &plan, MorselConfig::default()).unwrap().is_none());
+                }
+                let mut expected: Vec<_> = (0..keys.len()).collect();
+                expected.sort_by(|&a, &b| {
+                    let first = match (keys[a], keys[b]) {
+                        (Some(a), Some(b)) => if descending { b.cmp(a) } else { a.cmp(b) },
+                        (a, b) => if nulls_first { a.cmp(&b) } else { b.cmp(&a) },
+                    };
+                    if width == 1 { first } else { first.then(b.cmp(&a)) }
+                });
+                let mut run = heap.finish(5, &plan).unwrap();
+                let mut seen = Vec::new();
+                while let Some(page) = run.next(&plan, &[1], 13).unwrap() {
+                    for row in 0..page.len { seen.push(page.columns[0].value(row).unwrap()); }
+                }
+                let wanted: Vec<_> = expected[5..47].iter().map(|&i| Value::I64(i as i64)).collect();
+                assert_eq!(seen, wanted);
+                drop(run);
+                assert_eq!(memory.used_bytes(), 0);
+            }
+        }
+    }
+
+    #[test]
     fn a_late_mixed_page_reprices_all_keys_and_keeps_exact_numeric_order() {
         let memory = MemoryBudget::new(1 << 20);
         let field = rtdb_plan::Field {

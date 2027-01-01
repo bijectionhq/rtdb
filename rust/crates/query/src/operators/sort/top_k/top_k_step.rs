@@ -125,6 +125,20 @@ pub(super) fn worker_keeps(cutoff: Option<Ordering>) -> bool {
     matches!(cutoff, None | Some(Ordering::Greater))
 }
 
+/// Serial input arrives after every kept occurrence. A tie on the only
+/// key therefore cannot improve a full heap. Later keys can still break it.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (cutoff == Ordering::Greater || (cutoff == Ordering::Equal && keys > 1)),
+))]
+pub(super) fn serial_contender(cutoff: Ordering, keys: usize) -> bool {
+    match cutoff {
+        Ordering::Less => false,
+        Ordering::Equal => keys > 1,
+        Ordering::Greater => true,
+    }
+}
+
 /// One surviving row retains its entire source page.
 /// The live source count and held rows are bounded by the admitted arrival count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -83,7 +83,7 @@ impl SortKey {
     }
 
     #[inline]
-    fn compare_bytes(self, left: Option<&[u8]>, right: Option<&[u8]>) -> Ordering {
+    pub(super) fn compare_bytes(self, left: Option<&[u8]>, right: Option<&[u8]>) -> Ordering {
         self.directed(left, right, |left, right| lex_native::compare(left, right))
     }
 
@@ -141,7 +141,7 @@ impl<'a> SortColumn<'a> {
     /// The bytes of a text or binary cell, or `None` for NULL.
     #[inline]
     #[allow(clippy::unreachable, reason = "`SortKey::cells` reads bytes only of a kind that is not a word.")]
-    fn bytes(self, row: usize) -> Option<&'a [u8]> {
+    pub(super) fn bytes(self, row: usize) -> Option<&'a [u8]> {
         match self {
             Self::Key(column) => match column.cell(row) {
                 KeyCell::Null => None,
