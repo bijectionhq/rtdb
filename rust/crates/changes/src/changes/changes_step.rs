@@ -319,3 +319,43 @@ pub(crate) fn visible_history_effective_limit(limit: usize) -> usize {
 pub(crate) fn end_action_is_unfiltered_non_delete(valid_all: bool, is_delete: bool) -> bool {
     valid_all || !is_delete
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum Admission { Skip, ClearAddress, Inspect }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ClearAddress <==> admitted && action is ErasedAddress,
+    out is Skip <==> !admitted || (ids && action is Delete && excludes),
+    out is Inspect <==> admitted && !(action is ErasedAddress) && !(ids && action is Delete && excludes),
+))]
+pub(crate) fn admission(admitted: bool, action: ChangeActionTag, ids: bool, excludes: bool) -> Admission {
+    if !admitted { return Admission::Skip; }
+    if matches!(action, ChangeActionTag::ErasedAddress) { return Admission::ClearAddress; }
+    if matching_ids_delete_skipped(ids, matches!(action, ChangeActionTag::Delete), excludes) {
+        Admission::Skip
+    } else {
+        Admission::Inspect
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!series_gap && !masked_gap)))]
+pub(crate) fn complete_selection(series_gap: bool, masked_gap: bool) -> bool {
+    !series_gap && !masked_gap
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected == Some(true) && live)))]
+pub(crate) fn shown_put(selected: Option<bool>, live: bool) -> bool {
+    matches!(selected, Some(true)) && live
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (full && no_units)))]
+pub(crate) fn reuse_image(full: bool, no_units: bool) -> bool {
+    full && no_units
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decision { Some(keep) => keep, None => true },
+))]
+pub(crate) fn keep_row(decision: Option<bool>) -> bool {
+    match decision { Some(keep) => keep, None => true }
+}

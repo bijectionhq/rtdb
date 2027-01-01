@@ -39734,6 +39734,23 @@
     },
     "rust/crates/changes": {
       "required": {
+        "rtdb_changes::changes::action_step::action_tag": "rust/crates/changes/src/changes/action_step.rs",
+        "rtdb_changes::changes::action_step::borrowed_parts": "rust/crates/changes/src/changes/action_step.rs",
+        "rtdb_changes::changes::action_step::owned_parts": "rust/crates/changes/src/changes/action_step.rs",
+        "rtdb_changes::changes::changes_step::admission": "rust/crates/changes/src/changes/changes_step.rs",
+        "rtdb_changes::changes::changes_step::shown_put": "rust/crates/changes/src/changes/changes_step.rs",
+        "rtdb_changes::changes::changes_step::keep_row": "rust/crates/changes/src/changes/changes_step.rs",
+        "rtdb_changes::changes::changes_step::complete_selection": "rust/crates/changes/src/changes/changes_step.rs",
+        "rtdb_changes::changes::changes_step::reuse_image": "rust/crates/changes/src/changes/changes_step.rs",
+        "rtdb_changes::changes::delivery::restore_progress": "rust/crates/changes/src/changes/delivery.rs",
+        "rtdb_changes::changes::told::disclosure": "rust/crates/changes/src/changes/told.rs",
+        "rtdb_changes::changes::transition::transition_step::clear_edit": "rust/crates/changes/src/changes/transition_step.rs",
+        "rtdb_changes::changes::transition::transition_step::source_image": "rust/crates/changes/src/changes/transition_step.rs",
+        "rtdb_changes::changes::transition::transition_step::digest_allowed": "rust/crates/changes/src/changes/transition_step.rs",
+        "rtdb_changes::changes::page::page_admit_step::positioned_entry": "rust/crates/changes/src/changes/page_admit_step.rs",
+        "rtdb_changes::changes::page::page_admit_step::page_end": "rust/crates/changes/src/changes/page_admit_step.rs",
+        "rtdb_changes::changes::page::page_admit_step::native_size": "rust/crates/changes/src/changes/page_admit_step.rs",
+        "rtdb_changes::changes::whole::whole_step::may_claim": "rust/crates/changes/src/changes/whole_step.rs",
         "rtdb_changes::changes::erase_marks::spanned_by_one_more": "rust/crates/changes/src/changes/erase_marks.rs",
         "rtdb_changes::changes::window_step::first_listed_is_newest": "rust/crates/changes/src/changes/window_step.rs",
         "rtdb_changes::changes::window_step::newest_is_listed": "rust/crates/changes/src/changes/window_step.rs",
@@ -39894,6 +39911,125 @@
         "rust/crates/changes/src/interest/ordered_key.rs"
       ],
       "controls": {
+        "l2_changes_action_tag": {
+          "function": "rtdb_changes::changes::action_step::action_tag",
+          "file": "rust/crates/changes/src/changes/action_step.rs",
+          "find": "InstantSeries(_) => ChangeActionTag::InstantSeries",
+          "replace": "InstantSeries(_) => ChangeActionTag::Put",
+          "defect": "Mistake a series for a row put."
+        },
+        "l2_changes_borrowed_parts": {
+          "function": "rtdb_changes::changes::action_step::borrowed_parts",
+          "file": "rust/crates/changes/src/changes/action_step.rs",
+          "find": "ChangeAction::InstantSeries(edit_ref) => Parts::Series(edit_ref),\n        ChangeAction::Put(value) => Parts::Put(value),\n        ChangeAction::Touched => Parts::Marker(ChangeAction::Touched)",
+          "replace": "ChangeAction::InstantSeries(edit_ref) => Parts::Series(edit_ref),\n        ChangeAction::Put(value) => Parts::Put(value),\n        ChangeAction::Touched => Parts::Marker(ChangeAction::Delete)",
+          "defect": "Turn a touch into a deletion."
+        },
+        "l2_changes_owned_parts": {
+          "function": "rtdb_changes::changes::action_step::owned_parts",
+          "file": "rust/crates/changes/src/changes/action_step.rs",
+          "find": "ChangeAction::InstantSeries(edit) => Parts::Series(edit),\n        ChangeAction::Put(value) => Parts::Put(value),\n        ChangeAction::Touched => Parts::Marker(ChangeAction::Touched)",
+          "replace": "ChangeAction::InstantSeries(edit) => Parts::Series(edit),\n        ChangeAction::Put(value) => Parts::Put(value),\n        ChangeAction::Touched => Parts::Marker(ChangeAction::Delete)",
+          "defect": "Turn a touch into a deletion."
+        },
+        "l2_changes_admission": {
+          "function": "rtdb_changes::changes::changes_step::admission",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
+          "find": "if !admitted { return Admission::Skip; }",
+          "replace": "if admitted { return Admission::Skip; }",
+          "defect": "Discard admitted rows."
+        },
+        "l2_changes_shown_put": {
+          "function": "rtdb_changes::changes::changes_step::shown_put",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
+          "find": "matches!(selected, Some(true)) && live",
+          "replace": "matches!(selected, Some(true)) || live",
+          "defect": "Disclose a live but unselected row."
+        },
+        "l2_changes_keep_row": {
+          "function": "rtdb_changes::changes::changes_step::keep_row",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
+          "find": "\n    match decision { Some(keep) => keep, None => true",
+          "replace": "\n    match decision { Some(keep) => !keep, None => true",
+          "defect": "Reverse the latest row mask."
+        },
+        "l2_changes_complete_selection": {
+          "function": "rtdb_changes::changes::changes_step::complete_selection",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
+          "find": "\n    !series_gap && !masked_gap",
+          "replace": "\n    !series_gap || !masked_gap",
+          "defect": "Accept a gap in either source."
+        },
+        "l2_changes_reuse_image": {
+          "function": "rtdb_changes::changes::changes_step::reuse_image",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
+          "find": "\n    full && no_units",
+          "replace": "\n    full || no_units",
+          "defect": "Reuse an image with private units."
+        },
+        "l2_changes_restore_progress": {
+          "function": "rtdb_changes::changes::delivery::restore_progress",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "Some(first) => Some(first), None => Some(current)",
+          "replace": "Some(first) => Some(current), None => Some(current)",
+          "defect": "Prefer an older restore at the cap."
+        },
+        "l2_changes_disclosure": {
+          "function": "rtdb_changes::changes::told::disclosure",
+          "file": "rust/crates/changes/src/changes/told.rs",
+          "find": "PutTold::Put if ids => Some(Disclosure::Touch)",
+          "replace": "PutTold::Put if ids => Some(Disclosure::Image)",
+          "defect": "Show an image in a keys-only selection."
+        },
+        "l2_changes_clear_edit": {
+          "function": "rtdb_changes::changes::transition::transition_step::clear_edit",
+          "file": "rust/crates/changes/src/changes/transition_step.rs",
+          "find": "source && prior && clear_action(edit)",
+          "replace": "source && clear_action(edit)",
+          "defect": "Ignore an unclear predecessor."
+        },
+        "l2_changes_source_image": {
+          "function": "rtdb_changes::changes::transition::transition_step::source_image",
+          "file": "rust/crates/changes/src/changes/transition_step.rs",
+          "find": "\n    clear && (!full || conforms)",
+          "replace": "\n    clear && (!full || !conforms)",
+          "defect": "Allow a malformed full image."
+        },
+        "l2_changes_digest_allowed": {
+          "function": "rtdb_changes::changes::transition::transition_step::digest_allowed",
+          "file": "rust/crates/changes/src/changes/transition_step.rs",
+          "find": "bindable(shape, clear) && stable",
+          "replace": "bindable(shape, clear) || stable",
+          "defect": "Bind an unstable image."
+        },
+        "l2_changes_positioned_entry": {
+          "function": "rtdb_changes::changes::page::page_admit_step::positioned_entry",
+          "file": "rust/crates/changes/src/changes/page_admit_step.rs",
+          "find": "(None, None) => Some(None)",
+          "replace": "(None, None) => None",
+          "defect": "Reject whole-page entries."
+        },
+        "l2_changes_page_end": {
+          "function": "rtdb_changes::changes::page::page_admit_step::page_end",
+          "file": "rust/crates/changes/src/changes/page_admit_step.rs",
+          "find": "if end_admitted(partial, stops)",
+          "replace": "if !end_admitted(partial, stops)",
+          "defect": "Reverse continuation admission."
+        },
+        "l2_changes_native_size": {
+          "function": "rtdb_changes::changes::page::page_admit_step::native_size",
+          "file": "rust/crates/changes/src/changes/page_admit_step.rs",
+          "find": "\n    bytes <= hard && fits",
+          "replace": "\n    bytes < hard && fits",
+          "defect": "Reject a page exactly at the hard limit."
+        },
+        "l2_changes_may_claim": {
+          "function": "rtdb_changes::changes::whole::whole_step::may_claim",
+          "file": "rust/crates/changes/src/changes/whole_step.rs",
+          "find": "\n    equal && !claimed",
+          "replace": "\n    equal && claimed",
+          "defect": "Reuse an already claimed fragment."
+        },
         "newest_versions_are_neighbors": {
           "function": "rtdb_changes::changes::window_step::one_is_newest",
           "file": "rust/crates/changes/src/changes/window_step.rs",

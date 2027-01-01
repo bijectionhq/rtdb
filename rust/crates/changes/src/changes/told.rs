@@ -122,3 +122,22 @@ pub fn edit_keeps<S>(seen: EditSeen<S>) -> EditKeeps<S> {
         None => if seen.reached || seen.unseen { EditKeeps::Commit } else { EditKeeps::All },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Disclosure { Image, Touch, Delete, Erase }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match told {
+    PutTold::Put => out == if ids { Some(Disclosure::Touch) } else { Some(Disclosure::Image) },
+    PutTold::Delete => out == Some(Disclosure::Delete),
+    PutTold::Erased => out == Some(Disclosure::Erase),
+    PutTold::Nothing => out is None,
+}))]
+pub(super) fn disclosure(told: PutTold, ids: bool) -> Option<Disclosure> {
+    match told {
+        PutTold::Put if ids => Some(Disclosure::Touch),
+        PutTold::Put => Some(Disclosure::Image),
+        PutTold::Delete => Some(Disclosure::Delete),
+        PutTold::Erased => Some(Disclosure::Erase),
+        PutTold::Nothing => None,
+    }
+}

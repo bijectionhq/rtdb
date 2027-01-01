@@ -110,7 +110,10 @@ pub fn coalesce<K: Ord, T: Eq>(selected: impl IntoIterator<Item = (u64, K, T)>) 
     let mut claimed = BTreeSet::new();
     for (interest, key, entry) in selected {
         let positions = slots.entry(key).or_default();
-        if positions.iter().any(|&i| entries.get(i) == Some(&entry) && claimed.insert((i, interest))) {
+        if let Some(&slot) = positions.iter().find(|&&i| {
+            whole_step::may_claim(entries.get(i) == Some(&entry), claimed.contains(&(i, interest)))
+        }) {
+            claimed.insert((slot, interest));
             continue;
         }
         positions.push(entries.len());

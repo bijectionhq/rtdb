@@ -82,3 +82,24 @@ pub(crate) fn selection_allowed(table: bool, place: bool, projection: bool) -> b
 pub(crate) fn bindable(shape: bool, clear: bool) -> bool {
     clear && shape
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (clear && (!full || conforms)),
+))]
+pub(crate) fn source_image(clear: bool, full: bool, conforms: bool) -> bool {
+    clear && (!full || conforms)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (source && prior && (edit == Edit::Delete || edit == Edit::Put(true))),
+))]
+pub(crate) fn clear_edit(source: bool, prior: bool, edit: Edit) -> bool {
+    source && prior && clear_action(edit)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (shape && clear && stable),
+))]
+pub(crate) fn digest_allowed(shape: bool, clear: bool, stable: bool) -> bool {
+    bindable(shape, clear) && stable
+}

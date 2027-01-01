@@ -67,12 +67,34 @@ pub fn transition_binding(
 // Never bind a representation that the selected stream would change on decode.
 fn stable_cell(value: &Value) -> bool {
     match value {
+        Value::Struct(fields) => fields.values().all(stable_field),
+        Value::List(items) => items.iter().all(stable_cell),
+        Value::Float64(_) | Value::Vector(_) | Value::Point { .. } | Value::Null | Value::Bool(_)
+        | Value::Int64(_) | Value::Utf8(_) | Value::Binary(_) | Value::Timestamp(_) | Value::Id(_)
+        | Value::Decimal { .. } | Value::Geometry(_) => stable_numeric(value),
+    }
+}
+
+fn stable_field(cell: &Value) -> bool {
+    step::stable_member(cell.is_null(), stable_cell(cell))
+}
+
+fn stable_numeric(value: &Value) -> bool {
+    match value {
         Value::Float64(value) => step::stable_number(value.0.is_nan()),
         Value::Vector(items) => items.iter().all(|value| step::stable_number(value.0.is_nan())),
         Value::Point { lon, lat } => step::stable_point(lon.0.is_nan(), lat.0.is_nan()),
-        Value::Struct(fields) => fields.values().all(|cell| step::stable_member(cell.is_null(), stable_cell(cell))),
-        Value::List(items) => items.iter().all(stable_cell),
-        _ => true,
+        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Utf8(_) | Value::Binary(_)
+        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } | Value::Geometry(_)
+        | Value::Struct(_) | Value::List(_) => true,
+    }
+}
+
+fn projected_shape(row: &Row, projection: &ChangeProjection) -> bool {
+    match projection {
+        ChangeProjection::Full => row.columns.values().all(|cell| !cell.is_null()),
+        ChangeProjection::Columns(names) => row.columns.keys().eq(names),
+        ChangeProjection::Ids => false,
     }
 }
 
@@ -87,16 +109,11 @@ impl<Image: Borrow<Row>> RowChange<Image> {
     /// Inspect the source *before* filtering, expiry or removal of unit memberships.
     /// The caller must separately establish complete history, visibility and writer identity.
     pub fn clear_point(&self, def: &TableDef, projection: &ChangeProjection) -> bool {
-        let clear = |image: &Image| {
-            let row = image.borrow();
-            self.clear_image(row)
-                && (*projection != ChangeProjection::Full || row.conforms(def).is_ok())
-        };
+        let clear = |image: &Image| self.source_image(image.borrow(), def, projection);
         let source = changes_step::transition_source(def.valid_time(), self.before.len());
-        if !step::source_allowed(def.table == self.table, source) || !self.before.iter().all(clear) {
-            return false;
-        }
-        step::clear_action(match &self.action {
+        let allowed = step::source_allowed(def.table == self.table, source);
+        let prior = self.before.iter().all(clear);
+        step::clear_edit(allowed, prior, match &self.action {
             ChangeAction::Put(after) => Edit::Put(clear(after)),
             ChangeAction::Delete => Edit::Delete,
             ChangeAction::InstantSeries(_) | ChangeAction::Touched | ChangeAction::Erased
@@ -104,16 +121,19 @@ impl<Image: Borrow<Row>> RowChange<Image> {
         })
     }
 
+    fn source_image(&self, row: &Row, def: &TableDef, projection: &ChangeProjection) -> bool {
+        let clear = self.clear_image(row);
+        let full = *projection == ChangeProjection::Full;
+        let conforms = clear && full && row.conforms(def).is_ok();
+        step::source_image(clear, full, conforms)
+    }
+
     fn image_digest(&self, image: &Image, projection: &ChangeProjection) -> Option<[u8; 32]> {
         let row = image.borrow();
-        let shape = match projection {
-            ChangeProjection::Full => row.columns.values().all(|cell| !cell.is_null()),
-            ChangeProjection::Columns(names) => row.columns.keys().eq(names),
-            ChangeProjection::Ids => false,
-        };
+        let shape = projected_shape(row, projection);
         let clear = self.clear_image(row);
-        if !step::bindable(shape, clear) { return None; }
-        row.columns.values().all(stable_cell).then(|| transition_image(row))
+        let stable = step::bindable(shape, clear) && row.columns.values().all(stable_cell);
+        step::digest_allowed(shape, clear, stable).then(|| transition_image(row))
     }
 
     /// Bind the selected payload after matching. A bare delete carries no positive evidence.

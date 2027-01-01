@@ -36477,9 +36477,20 @@ rust/crates/bounds/src/bound/ledger.rs	enter_exact	shell	folds and lapses every 
 rust/crates/bounds/src/bound/ledger.rs	next_block	shell	reads two numbers
 rust/crates/bounds/src/bound/ledger.rs	owners	shell	lists the owners of the blocks
 rust/crates/bounds/src/bound/ledger.rs	reclaim	shell	folds each block that folds_back names; is_missing says what is still to read
+rust/crates/changes/src/changes.rs	shown_after	shell	Evaluates only visible predicates and passes live status to shown_put.
+rust/crates/changes/src/changes.rs	settled	shell	Reads coverage of the bounded timeline.
+rust/crates/changes/src/changes.rs	selected_row	shell	Applies valid-time admission and the prepared or ordinary selection predicate.
+rust/crates/changes/src/changes.rs	projected_row	shell	Builds an image without unit memberships using the requested column projection.
+rust/crates/changes/src/changes.rs	of	shell	Projects a valid selection onto its history window.
+rust/crates/changes/src/changes.rs	matching_images	shell	Prepares and finishes spatial tests around image selection.
+rust/crates/changes/src/changes.rs	group_limit	shell	Applies request_limit to the group maximum.
+rust/crates/changes/src/changes.rs	event_limit	shell	Applies request_limit to the event maximum.
+rust/crates/changes/src/changes.rs	cursor	shell	Pairs the commit version with its receipt ordinal.
+rust/crates/changes/src/changes.rs	byte_limit	shell	Applies request_limit to the byte maximum.
+rust/crates/changes/src/changes.rs	between	shell	Initializes an empty timeline with supplied bounds.
 rust/crates/changes/src/changes.rs	always	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	apply_put_told	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/changes/src/changes.rs	as_ref	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	as_ref	shell	Borrows row data and clones series data as selected by borrowed_parts.
 rust/crates/changes/src/changes.rs	bound	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	change_before_images	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	check_end_admitted	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
@@ -36502,7 +36513,7 @@ rust/crates/changes/src/changes.rs	needed	shell	thin changes wrapper delegating 
 rust/crates/changes/src/changes.rs	ordinal	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	partial_cmp	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	prior_images	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/changes/src/changes.rs	project_change_action	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	project_change_action	shell	Applies projections to the payloads identified by owned_parts.
 rust/crates/changes/src/changes.rs	project_one_image	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	project_selected_columns	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	project_series_action	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
@@ -36517,7 +36528,7 @@ rust/crates/changes/src/changes.rs	settles	shell	thin changes wrapper delegating
 rust/crates/changes/src/changes.rs	shared_selection	shell	Captures one projected image map and lends it to select_valid_with on each call.
 rust/crates/changes/src/changes.rs	span	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	surviving_slices	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/changes/src/changes.rs	tag	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	tag	shell	Delegates action classification to action_tag.
 rust/crates/changes/src/changes.rs	take	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	valid	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes.rs	version	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
@@ -36527,6 +36538,10 @@ rust/crates/changes/src/changes.rs	window_edges	shell	thin changes wrapper deleg
 rust/crates/changes/src/changes.rs	with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/changes/src/changes/hash_range.rs	new	shell	changes_step::keyed_place_valid and keyed_step::key_admitted decide; builds the selection of one place
 rust/crates/changes/src/changes/hash_range.rs	place	shell	borrows the single place installed by KeyedSelection::new
+rust/crates/changes/src/changes/page.rs	order_bounds	shell	Projects the page order into cursor and limit inputs.
+rust/crates/changes/src/changes/page.rs	finish_page	shell	Uses page_end and moves_on to construct the page coverage.
+rust/crates/changes/src/changes/page.rs	charge_entry	shell	Passes cursor and order comparisons to receipt_admitted and charge.
+rust/crates/changes/src/changes/page.rs	admit_native_size	shell	Totals change bytes and applies native_size to the delivery budget.
 rust/crates/changes/src/changes/page.rs	admit	shell	checks window and group bounds with delivery and page_admit_step, threads the delivery count and reconciles the final cursor
 rust/crates/changes/src/changes/page.rs	admit_entries	shell	projects cursor and prior key comparisons into owed and receipt_admitted, then charges each accepted delivery with charge
 rust/crates/changes/src/changes/page.rs	admit_evidence	shell	reads the claim, the images and the transition of an entry and passes them to page_evidence_step
@@ -36541,6 +36556,10 @@ rust/crates/changes/src/changes/page.rs	ranges_admitted	shell	passes each stated
 rust/crates/changes/src/changes/page.rs	reserve	shell	passes the proposed totals and the effective limits to native_charge and commits both counters on success
 rust/crates/changes/src/changes/page.rs	series_agrees	shell	reads the edit of a series and passes its address and unit count to page_evidence_step
 rust/crates/changes/src/changes/page.rs	whole	shell	maps each group count to its whole entry witness before admission
+rust/crates/changes/src/changes/transition.rs	stable_numeric	shell	Checks floating payloads through stable_point and stable_number.
+rust/crates/changes/src/changes/transition.rs	stable_field	shell	Passes nested cell stability and nullness to stable_member.
+rust/crates/changes/src/changes/transition.rs	source_image	shell	Supplies row conformance and metadata to source_image.
+rust/crates/changes/src/changes/transition.rs	projected_shape	shell	Checks column names or full image membership for digest_allowed.
 rust/crates/changes/src/changes/transition.rs	append_digest	shell	forwards one serializable value to the digest writer
 rust/crates/changes/src/changes/transition.rs	clear_image	shell	projects row metadata for changes_step::image_is_clear
 rust/crates/changes/src/changes/transition.rs	clear_point	shell	checks source metadata and borrows the projected images for point action admission

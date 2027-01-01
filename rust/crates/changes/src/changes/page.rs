@@ -107,27 +107,47 @@ pub struct Admitted {
     pub deliveries: usize,
 }
 
+fn order_bounds<K>(order: Order<K>) -> (Option<K>, Option<K>, Option<usize>) {
+    match order {
+        Order::Whole => (None, None, None),
+        Order::Positioned { after, end, events } => (after, end, Some(ChangeLimits { events, ..Default::default() }.event_limit())),
+    }
+}
+
+fn charge_entry<K: Copy + Ord>(
+    key: K, last: Option<K>, resume: Option<K>, at: u64, after: u64, used: usize, most: usize,
+) -> Result<usize, InvalidPage> {
+    let owed = delivery::owed(at, after, resume.map(|start| key > start));
+    if !delivery::receipt_admitted(owed, last.is_some_and(|prior| key < prior)) {
+        return Err(InvalidPage::Receipt);
+    }
+    delivery::charge(used, most, last == Some(key)).ok_or(InvalidPage::DeliveryLimit)
+}
+
 fn admit_entries<K: Copy + Ord>(
     entries: impl Iterator<Item = Result<Option<K>, InvalidPage>>,
     at: u64, after: u64, resume: Option<K>, limit: Option<usize>, deliveries: &mut usize,
 ) -> Result<Option<K>, InvalidPage> {
     let mut last = None;
     for entry in entries {
-        match (limit, entry?) {
-            (None, None) => {}
-            (Some(most), Some(key)) => {
-                let owed = delivery::owed(at, after, resume.map(|start| key > start));
-                if !delivery::receipt_admitted(owed, last.is_some_and(|prior| key < prior)) {
-                    return Err(InvalidPage::Receipt);
-                }
-                *deliveries = delivery::charge(*deliveries, most, last == Some(key))
-                    .ok_or(InvalidPage::DeliveryLimit)?;
-                last = Some(key);
-            }
-            (None, Some(_)) | (Some(_), None) => return Err(InvalidPage::Receipt),
+        let positioned = page_admit_step::positioned_entry(limit, entry?).ok_or(InvalidPage::Receipt)?;
+        if let Some((most, key)) = positioned {
+            *deliveries = charge_entry(key, last, resume, at, after, *deliveries, most)?;
+            last = Some(key);
         }
     }
     Ok(last)
+}
+
+fn finish_page<K: Copy + Ord>(
+    after: u64, through: u64, (resume, end, limit): (Option<K>, Option<K>, Option<usize>),
+    previous: Option<u64>, last: Option<K>, deliveries: usize,
+) -> Result<Admitted, InvalidPage> {
+    let stops = delivery::stops_within(limit.is_some(), previous, through, last == end);
+    let complete_through = page_admit_step::page_end(end.is_some(), stops, complete_through(through, end.is_some()))
+        .ok_or(InvalidPage::Continuation)?;
+    let advances = delivery::moves_on(after, through, resume.is_some(), resume == end);
+    Ok(Admitted { complete_through, deliveries, advances })
 }
 
 impl Window {
@@ -140,10 +160,7 @@ impl Window {
         if !delivery::page_window(self.after, after, through, self.through) {
             return Err(InvalidPage::Window);
         }
-        let (resume, end, limit) = match order {
-            Order::Whole => (None, None, None),
-            Order::Positioned { after, end, events } => (after, end, Some(ChangeLimits { events, ..Default::default() }.event_limit())),
-        };
+        let (resume, end, limit) = order_bounds(order);
         let mut previous = None;
         let mut last = None;
         let mut deliveries = 0;
@@ -158,14 +175,7 @@ impl Window {
             previous = Some(at);
             last = admit_entries(entries, at, after, resume, limit, &mut deliveries)?;
         }
-        let stops = delivery::stops_within(limit.is_some(), previous, through, last == end);
-        if !page_admit_step::end_admitted(end.is_some(), stops) {
-            return Err(InvalidPage::Continuation);
-        }
-        let complete_through = complete_through(through, end.is_some())
-            .ok_or(InvalidPage::Continuation)?;
-        let advances = delivery::moves_on(after, through, resume.is_some(), resume == end);
-        Ok(Admitted { complete_through, deliveries, advances })
+        finish_page(after, through, (resume, end, limit), previous, last, deliveries)
     }
 
     /// Whole-page clients that have already projected the deliveries to groups.
@@ -254,13 +264,19 @@ pub fn native(
             admit_fragment(previous.replace(entry), entry, database, group.at.0, partial)
         })))
     }))?;
-    let bytes = groups.iter().flat_map(|group| &group.events)
-        .fold(0usize, |total, entry| total.saturating_add(change_bytes(&entry.change)));
-    if bytes > super::MAX_BYTES || !within_limits(admitted.deliveries, limits.event_limit(), bytes, limits.byte_limit()) {
-        return Err(InvalidPage::ByteLimit);
-    }
+    admit_native_size(groups, admitted.deliveries, limits)?;
     ranges_admitted(ranges, admitted.complete_through)?;
     Ok(admitted)
+}
+
+fn admit_native_size(groups: &[ChangeGroup<ReceiptedChange>], deliveries: usize, limits: ChangeLimits) -> Result<(), InvalidPage> {
+    let bytes = groups.iter().flat_map(|group| &group.events)
+        .fold(0usize, |total, entry| total.saturating_add(change_bytes(&entry.change)));
+    let fits = within_limits(deliveries, limits.event_limit(), bytes, limits.byte_limit());
+    if !page_admit_step::native_size(bytes, super::MAX_BYTES, fits) {
+        return Err(InvalidPage::ByteLimit);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

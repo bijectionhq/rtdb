@@ -80,3 +80,8 @@ pub(super) fn last_shown(last: Option<u64>, through: u64) -> u64 {
         None => through,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (equal && !claimed)))]
+pub(super) fn may_claim(equal: bool, claimed: bool) -> bool {
+    equal && !claimed
+}

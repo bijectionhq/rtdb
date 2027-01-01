@@ -16,6 +16,11 @@ use rtdb_schema::model::{Row, TableDef, TableName, ValidTime, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod changes_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod action_step;
+use action_step::Parts;
+use serde::{Deserialize, Serialize};
+
 use changes_step::ChangeActionTag;
 mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
@@ -299,11 +304,11 @@ pub fn feed_window<T>(
     for restore in newest_first {
         let (cap, marker) = positions(&restore);
         let inside = rtdb_history::basis::UndoneSpan { cap, marker }.contains(after);
-        match delivery::restore_step(after, upper, cap, marker, inside) {
-            delivery::RestoreStep::Inside => return FeedWindow::Restored(restore),
-            delivery::RestoreStep::AtCap => { at_cap.get_or_insert(restore); }
-            delivery::RestoreStep::Through(end) => upper = end,
-        }
+        let step = delivery::restore_step(after, upper, cap, marker, inside);
+        (at_cap, upper) = match delivery::restore_progress(step, restore, at_cap, upper) {
+            Ok(progress) => progress,
+            Err(found) => return FeedWindow::Restored(found),
+        };
     }
     at_cap.map_or(FeedWindow::Through(upper), FeedWindow::Restored)
 }
@@ -323,7 +328,7 @@ pub fn retain_latest_rows<T, K: Ord>(groups: &mut Vec<ChangeGroup<T>>, mut key: 
         *numbers.entry(key).or_insert(next)
     })).collect();
     let mut keep = last_of_each(&rows).into_iter();
-    for group in groups.iter_mut() { group.events.retain(|_| keep.next().unwrap_or(true)); }
+    for group in groups.iter_mut() { group.events.retain(|_| changes_step::keep_row(keep.next())); }
     groups.retain(|group| !group.events.is_empty());
 }
 
@@ -337,7 +342,8 @@ pub struct RowChange<Image = Row> {
     pub action: ChangeAction<Image>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ChangeAction<Image = Row> {
     InstantSeries(rtdb_series::instant::Edit),
     Put(Image),
@@ -389,15 +395,7 @@ pub fn forget_series_edit(
 
 impl<Image> ChangeAction<Image> {
     fn tag(&self) -> ChangeActionTag {
-        match self {
-            Self::InstantSeries(_) => ChangeActionTag::InstantSeries,
-            Self::Put(_) => ChangeActionTag::Put,
-            Self::Touched => ChangeActionTag::Touched,
-            Self::Delete => ChangeActionTag::Delete,
-            Self::Erased => ChangeActionTag::Erased,
-            Self::ErasedAddress => ChangeActionTag::ErasedAddress,
-            Self::Schema => ChangeActionTag::Schema,
-        }
+        action_step::action_tag(self)
     }
 }
 
@@ -405,6 +403,18 @@ enum MatchingPrecheck<Image> {
     Skip,
     Emit(Selected<Image>),
     Continue(RowChange<Image>),
+}
+
+fn shown_after<I>(
+    visible: bool, after: &I, selects: impl Fn(&I) -> bool, row: impl Fn(&I) -> &Row, at: i64,
+) -> bool {
+    let selected = visible.then(|| selects(after));
+    changes_step::shown_put(selected, selected == Some(true) && row(after).live_at(at))
+}
+
+fn selected_row(row: &Row, valid: ValidSelect, selection: &Selection, tests: Option<&rtdb_read::filter::SpatialTests<'_>>) -> bool {
+    if !valid.admits(&row.valid) { return false; }
+    match tests { Some(tests) => tests.matches(row), None => selection.matches(row) }
 }
 
 fn put_masked_for_id(origin: PutOrigin, selection: &Selection, id: &[u8]) -> bool {
@@ -434,25 +444,16 @@ impl<Image> RowChange<Image> {
         // An erased address that has lost its place can lie in any place that the selection takes.
         let tag = self.action.tag();
         let anywhere = changes_step::matching_is_anywhere(tag, self.place.is_empty());
-        if !changes_step::matching_table_and_place_admitted(
-            selection.table == self.table,
-            anywhere,
-            selection.admits_place(&self.place),
-        ) {
-            return MatchingPrecheck::Skip;
-        }
-        if matches!(tag, ChangeActionTag::ErasedAddress) {
-            return self.matching_erased_address(visible);
-        }
+        let admitted = changes_step::matching_table_and_place_admitted(
+            selection.table == self.table, anywhere, selection.admits_place(&self.place),
+        );
         let excludes = selection.filter.as_ref().is_some_and(|filter| !filter.may_match_id(&self.id));
-        if changes_step::matching_ids_delete_skipped(
-            selection.projection == ChangeProjection::Ids,
-            matches!(tag, ChangeActionTag::Delete),
-            excludes,
-        ) {
-            return MatchingPrecheck::Skip;
+        let ids = selection.projection == ChangeProjection::Ids;
+        match changes_step::admission(admitted, tag, ids, excludes) {
+            changes_step::Admission::Skip => MatchingPrecheck::Skip,
+            changes_step::Admission::ClearAddress => self.matching_erased_address(visible),
+            changes_step::Admission::Inspect => MatchingPrecheck::Continue(self),
         }
-        MatchingPrecheck::Continue(self)
     }
 
     fn check_end_admitted(&self, visible: bool, ended: bool, valid: ValidSelect) -> Option<()> {
@@ -485,14 +486,18 @@ impl<Image> RowChange<Image> {
             MatchingPrecheck::Emit(selected) => return Ok(Some(selected)),
             MatchingPrecheck::Continue(this) => this,
         };
+        this.matching_images(selection, valid, visible, at, origin, row)
+    }
+
+    fn matching_images(
+        self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, origin: PutOrigin,
+        row: impl Fn(&Image) -> &Row,
+    ) -> Result<Option<Selected<Image>>> {
         let predicate = selection.filter.as_ref().is_some_and(rtdb_read::filter::Filter::has_spatial)
             .then(|| selection.predicate());
         let tests = predicate.as_ref().map(rtdb_read::filter::SpatialTests::new).transpose().map_err(rtdb_read::read::invalid_predicate)?;
-        let selects = |image: &Image| {
-            let row = row(image);
-            valid.admits(&row.valid) && tests.as_ref().map_or_else(|| selection.matches(row), |tests| tests.matches(row))
-        };
-        let selected = this.matching_body(selection, valid, visible, at, origin, &row, selects);
+        let selects = |image: &Image| selected_row(row(image), valid, selection, tests.as_ref());
+        let selected = self.matching_body(selection, valid, visible, at, origin, &row, selects);
         if let Some(tests) = tests { tests.finish()?; }
         Ok(selected)
     }
@@ -508,7 +513,7 @@ impl<Image> RowChange<Image> {
         let selected = self.before.len();
         self.before.retain(|image| row(image).live_at(at));
         let replaced = if let ChangeAction::Put(after) = &self.action {
-            let shown = visible && selects(after) && row(after).live_at(at);
+            let shown = shown_after(visible, after, selects, &row, at);
             let masked = put_masked_for_id(origin, selection, &self.id);
             let told = told_of_put(PutSeen { shown, ended, masked });
             self.apply_put_told(told, selection, origin, held, selected)?
@@ -527,15 +532,14 @@ impl<Image> RowChange<Image> {
         held: usize,
         selected: usize,
     ) -> Option<Replaced> {
-        let mut replaced = Replaced::NotStated;
-        match told {
-            PutTold::Put if selection.projection == ChangeProjection::Ids => self.action = ChangeAction::Touched,
-            PutTold::Put => replaced = replaced::replaced(origin, held, selected, self.before.len()),
-            PutTold::Delete => self.action = ChangeAction::Delete,
-            PutTold::Erased => self.action = ChangeAction::Erased,
-            PutTold::Nothing => return None,
+        use told::Disclosure;
+        match told::disclosure(told, selection.projection == ChangeProjection::Ids)? {
+            Disclosure::Touch => self.action = ChangeAction::Touched,
+            Disclosure::Image => return Some(replaced::replaced(origin, held, selected, self.before.len())),
+            Disclosure::Delete => self.action = ChangeAction::Delete,
+            Disclosure::Erase => self.action = ChangeAction::Erased,
         }
-        Some(replaced)
+        Some(Replaced::NotStated)
     }
 
     /// Borrow retained images so that matching a narrow feed never clones the original payload.
@@ -543,14 +547,10 @@ impl<Image> RowChange<Image> {
         RowChange {
             table: self.table.clone(), place: self.place.clone(), id: self.id.clone(),
             before: self.before.iter().collect(),
-            action: match &self.action {
-                ChangeAction::InstantSeries(edit) => ChangeAction::InstantSeries(edit.clone()),
-                ChangeAction::Put(row) => ChangeAction::Put(row),
-                ChangeAction::Touched => ChangeAction::Touched,
-                ChangeAction::Delete => ChangeAction::Delete,
-                ChangeAction::Erased => ChangeAction::Erased,
-                ChangeAction::ErasedAddress => ChangeAction::ErasedAddress,
-                ChangeAction::Schema => ChangeAction::Schema,
+            action: match action_step::borrowed_parts(&self.action) {
+                Parts::Series(edit) => ChangeAction::InstantSeries(edit.clone()),
+                Parts::Put(row) => ChangeAction::Put(row),
+                Parts::Marker(action) => action,
             },
         }
     }
@@ -594,18 +594,24 @@ fn project_one_image<'a, Image: Borrow<Row>, Output: From<Row> + Clone>(
     if let Some(shared) = images.as_ref().and_then(|images| images.get(&key)) {
         return Ok(shared.clone());
     }
+    if changes_step::reuse_image(selection.projection == ChangeProjection::Full, row.units.is_empty()) {
+        return Ok(full(image));
+    }
+    let projected = Output::from(projected_row(row, selection, def)?);
+    if let Some(images) = images { images.insert(key, projected.clone()); }
+    Ok(projected)
+}
+
+fn projected_row(row: &Row, selection: &Selection, def: Option<&TableDef>) -> Result<Row> {
     let columns = match &selection.projection {
         ChangeProjection::Ids => return Err(incomplete_history_error()),
-        ChangeProjection::Full if row.units.is_empty() => return Ok(full(image)),
         ChangeProjection::Full => row.columns.clone(),
         ChangeProjection::Columns(names) => project_selected_columns(row, names, selection, def)?,
     };
-    let projected = Output::from(Row {
+    Ok(Row {
         key: row.key.clone(), valid: row.valid, expires: row.expires,
         units: BTreeSet::new(), columns,
-    });
-    if let Some(images) = images { images.insert(key, projected.clone()); }
-    Ok(projected)
+    })
 }
 
 fn project_series_action<Output>(mut edit: rtdb_series::instant::Edit, projection: &ChangeProjection) -> ChangeAction<Output> {
@@ -621,14 +627,11 @@ fn project_change_action<'a, Image: Borrow<Row>, Output: From<Row> + Clone>(
     full: &impl Fn(Image) -> Output,
     images: &mut Option<&mut ProjectedImages<'a, Output>>,
 ) -> Result<ChangeAction<Output>> {
-    match action {
-        ChangeAction::InstantSeries(edit) => Ok(project_series_action(edit, &selection.projection)),
-        ChangeAction::Put(row) => Ok(ChangeAction::Put(project_one_image(row, selection, def, full, images)?)),
-        ChangeAction::Touched => Ok(ChangeAction::Touched),
-        ChangeAction::Delete => Ok(ChangeAction::Delete),
-        ChangeAction::Erased => Ok(ChangeAction::Erased),
-        ChangeAction::ErasedAddress => Ok(ChangeAction::ErasedAddress),
-        ChangeAction::Schema => Ok(ChangeAction::Schema),
+    match action_step::owned_parts(action) {
+        Parts::Series(edit) => Ok(project_series_action(edit, &selection.projection)),
+        Parts::Put(row) => Ok(ChangeAction::Put(project_one_image(row, selection, def, full, images)?)),
+        Parts::Marker(action) => Ok(action),
+
     }
 }
 
@@ -643,20 +646,19 @@ impl<Image: Borrow<Row>> RowChange<Image> {
 
     fn check_select_complete(&self, selection: &Selection, valid: ValidSelect, origin: PutOrigin) -> Result<()> {
         let is_columns = matches!(selection.projection, ChangeProjection::Columns(_));
-        if changes_step::series_projection_incomplete(
+        let series_gap = changes_step::series_projection_incomplete(
             matches!(self.action, ChangeAction::InstantSeries(_)),
             valid == ValidSelect::All,
             selection.filter.is_some(),
             is_columns,
-        ) {
-            return Err(incomplete_history_error());
-        }
-        if changes_step::masked_columns_incomplete(
+        );
+        let masked_gap = changes_step::masked_columns_incomplete(
             origin.masked(),
             is_columns,
             selection.table == self.table,
             selection.admits_place(&self.place),
-        ) {
+        );
+        if !changes_step::complete_selection(series_gap, masked_gap) {
             return Err(incomplete_history_error());
         }
         Ok(())

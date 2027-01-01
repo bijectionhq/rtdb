@@ -43,3 +43,30 @@ pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {
 pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {
     stated == admitted
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (limit is Some) != (entry is Some),
+    out == Some(None::<(usize, K)>) <==> limit is None && entry is None,
+    (limit, entry) matches (Some(n), Some(key)) ==> out == Some(Some((n, key))),
+))]
+pub(super) fn positioned_entry<K>(limit: Option<usize>, entry: Option<K>) -> Option<Option<(usize, K)>> {
+    match (limit, entry) {
+        (None, None) => Some(None),
+        (Some(n), Some(key)) => Some(Some((n, key))),
+        (None, Some(_)) | (Some(_), None) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (bytes <= hard && fits),
+))]
+pub(super) fn native_size(bytes: usize, hard: usize, fits: bool) -> bool {
+    bytes <= hard && fits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if partial && !stops { None } else { complete },
+))]
+pub(super) fn page_end(partial: bool, stops: bool, complete: Option<u64>) -> Option<u64> {
+    if end_admitted(partial, stops) { complete } else { None }
+}

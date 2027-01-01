@@ -348,3 +348,19 @@ pub fn would_truncate(kept: usize, limit: usize) -> bool {
 pub(super) fn receipt_admitted(after_cursor: bool, backwards: bool) -> bool {
     after_cursor && !backwards
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match step {
+    RestoreStep::Inside => out == Result::<(Option<T>, u64), T>::Err(current),
+    RestoreStep::AtCap => out == Result::<(Option<T>, u64), T>::Ok((
+        if saved is Some { saved } else { Some(current) }, through)),
+    RestoreStep::Through(end) => out == Result::<(Option<T>, u64), T>::Ok((saved, end)),
+}))]
+pub(super) fn restore_progress<T>(
+    step: RestoreStep, current: T, saved: Option<T>, through: u64,
+) -> Result<(Option<T>, u64), T> {
+    match step {
+        RestoreStep::Inside => Err(current),
+        RestoreStep::AtCap => Ok((match saved { Some(first) => Some(first), None => Some(current) }, through)),
+        RestoreStep::Through(end) => Ok((saved, end)),
+    }
+}
