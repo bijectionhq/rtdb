@@ -979,14 +979,17 @@ impl SegmentCompactor {
     /// What the newer rows of one time leave of a level-0 file, after the rows that a drop of the table hides.
     fn living_rows(
         &self, job: &ReadJob, input: &InputSegment, events: Vec<PageEvent>,
-        charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
+        original: Option<&mut Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let mut events = undropped_rows(job, events, tally);
         let mut stays = |found: Found| row_stays(tally, &found);
         if input.key.level() == 0 && needs_same_time_resolution(&events) {
-            let (resolved, reservation) = resolve_same_time(&events, &self.memory, &mut stays)?;
+            let (resolved, mut reservation) = resolve_same_time(&events, &self.memory, &mut stays)?;
             events = resolved;
-            charges.push(reservation);
+            // The input descriptors are gone. Keep the page overhead and transfer the charge for their replacements.
+            let page = original.and_then(Arc::get_mut).ok_or_else(unplaced)?;
+            page.settle_to(page_events_bound(0)?)?;
+            page.absorb(Arc::get_mut(&mut reservation).ok_or_else(unplaced)?)?;
         }
         Ok(events)
     }
@@ -1066,11 +1069,12 @@ impl SegmentCompactor {
         positions: EventPositionLayout, indexed: bool, survivors: Option<&IndexSurvivors>,
         charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
+        let previous = charges.len();
         let page = place.page;
         let events = self.read_rows(job, input, &place, path, charges, tally)?;
         self.note_units(job, input, page, &events)?;
         let events = rows_under_cap(input, events, tally);
-        let events = self.living_rows(job, input, events, charges, tally)?;
+        let events = self.living_rows(job, input, events, charges.get_mut(previous), tally)?;
         let events = unexpired_rows(job, events, tally)?;
         let (mut events, unread) = self.unmasked_rows(job, input, page, events, survivors, tally)?;
         for row in unread {
@@ -1080,6 +1084,11 @@ impl SegmentCompactor {
             for event in &mut events {
                 event.identify_legacy(input.data_digest, page);
             }
+        }
+        if events.is_empty() {
+            drop(events);
+            charges.truncate(previous);
+            return Ok(Vec::new());
         }
         Ok(events)
     }
@@ -1103,6 +1112,7 @@ impl SegmentCompactor {
             crate::unless_closed(cancellation)?;
             let requests = task.requests(number, &mut carried)?;
             self.merge_task(inputs, plan, (&task.path, requests), &mut run, rebuild, cancellation).await?;
+            self.monotonic.yield_now().await;
         }
         self.tell_missed_units(job, inputs);
         let accounted = self.settle_rows(job, inputs, run.tallies, run.marker)?;
@@ -1278,7 +1288,6 @@ impl SegmentCompactor {
             }
             None => self.write_plain_pages(inputs, &mut run.outputs, dealt, path, cancellation)?,
         }
-        self.monotonic.yield_now().await;
         Ok(())
     }
 

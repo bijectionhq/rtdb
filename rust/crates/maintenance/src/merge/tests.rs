@@ -363,6 +363,65 @@ async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<
 }
 
 #[tokio::test]
+async fn resolved_pages_release_replaced_and_capped_rows_before_the_next_read_and_yield() -> Result<()> {
+    use bijection_effects::{Pause, Tick};
+    use rtdb_storage_encoding::coord::Version;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Observe {
+        clock: Arc<dyn Monotonic>,
+        memory: Arc<MemoryBudget>,
+        held: AtomicUsize,
+    }
+
+    impl Monotonic for Observe {
+        fn now(&self) -> Tick { self.clock.now() }
+        fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.clock.sleep_until(deadline) }
+        fn cooperate(&self) -> Pause<'_> { self.clock.cooperate() }
+        fn yield_now(&self) -> Pause<'_> {
+            self.held.store(self.memory.used_bytes(), Ordering::Relaxed);
+            self.clock.yield_now()
+        }
+    }
+
+    let memory = MemoryBudget::new(8 << 20);
+    let job = task_job(RecencyMode::Preserve)?;
+    let (mut compactor, mut run) = task_run(Arc::clone(&memory), &job)?;
+    let mut events = versions(&[(100, StoredOperation::DELETE), (100, StoredOperation::DELETE)]);
+    events[0].valid_time = Interval::from_micros(1, 2)?;
+    events[1].valid_time = Interval::from_micros(0, 3)?;
+    let batch = stored_page(&events, None)?;
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &memory)?.into();
+    let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(bytes, None)?) };
+    let mut input = InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?,
+        cap: None, data_digest: [0; 32], rows: Some(2), units: Default::default(), unread: None };
+    let place = planner::Page { segment: 0, page: 0, times: Default::default() };
+    let mut tally = Tally::default();
+    let mut charges = Vec::new();
+    let resolved = compactor.masked_page(&run.read_job, &mut input, place, &TaskPath::Whole, run.positions, false, None, &mut charges, &mut tally)?;
+    assert_eq!((tally.read, tally.split, resolved.len(), charges.len()), (2, 1, 3, 1));
+    let paid = page_events_bound(0)? + 2 * resolved.iter().map(row_bytes).collect::<Result<Vec<_>>>()?.into_iter().sum::<usize>();
+    assert_eq!(charges[0].bytes(), paid);
+    input.cap = Some(ForkCap { at: 1, position: 1, system_time: Timestamp(99), valid_time: None });
+    let empty = compactor.masked_page(&run.read_job, &mut input, place, &TaskPath::Whole, run.positions, false, None, &mut charges, &mut tally)?;
+    assert_eq!((tally.read, tally.capped, empty.len(), empty.capacity()), (4, 2, 0, 0));
+    assert_eq!((charges.len(), charges[0].bytes()), (1, paid));
+    drop((resolved, charges));
+
+    let observed = Arc::new(Observe { clock: compactor.monotonic.clone(), memory: Arc::clone(&memory), held: AtomicUsize::new(usize::MAX) });
+    compactor.monotonic = observed.clone();
+    input.cap = None;
+    let mut inputs = vec![input];
+    let plan = MergePlan { tasks: vec![planner::Task::single(vec![place])], source_precedence: vec![0] };
+    let initial = run.outputs.pop().unwrap();
+    let result = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &CancellationToken::new()).await?;
+    assert_eq!(observed.held.load(Ordering::Relaxed), memory.used_bytes());
+    drop((inputs, result));
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
     use rtdb_storage_encoding::coord::Version;
 
