@@ -230,6 +230,25 @@ pub(crate) fn successor(position: u64) -> Option<u64> {
     position.checked_add(1)
 }
 
+pub(crate) struct LocalWrite {
+    pub(crate) answer_floor: u64,
+    pub(crate) writer_bound: bool,
+    pub(crate) counter_epoch: u64,
+    pub(crate) position: Option<u64>,
+}
+
+/// The embedded writer opens its own witnesses and uses a single counter epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.answer_floor == retained_floor,
+    out.writer_bound,
+    out.counter_epoch == 1,
+    (out.position is None <==> head == u64::MAX),
+    out.position matches Some(next) ==> next as int == head + 1,
+))]
+pub(crate) fn local_write(head: u64, retained_floor: u64) -> LocalWrite {
+    LocalWrite { answer_floor: retained_floor, writer_bound: true, counter_epoch: 1, position: successor(head) }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

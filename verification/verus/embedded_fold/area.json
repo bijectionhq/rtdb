@@ -33,6 +33,7 @@
     "proof::fold_step::scan_isolated": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::is_genesis": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::successor": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::local_write": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::continues_group": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::group_boundary": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::transition_allowed": "rust/crates/embedded/src/fold_step.rs",
@@ -73,6 +74,23 @@
     "proof::fold_step::checkpoint_stream": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
+    "local_write_unbound": {
+      "defect": "Open embedded witnesses without binding them to the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "writer_bound: true",
+          "replace": "writer_bound: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "local_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_floor_hold_at_the_request": {
       "defect": "Name a hold that does not lower the requested floor.",
       "mutate": [{"file": "rust/crates/embedded/src/fold_step.rs", "find": "_ if hold < requested => Constraint::Hold(hold),", "replace": "_ if hold <= requested => Constraint::Hold(hold),"}],

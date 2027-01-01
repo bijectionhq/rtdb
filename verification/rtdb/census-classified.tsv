@@ -38834,3 +38834,17 @@ rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_filter	shell	Wri
 rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_put_mutation	shell	writes each field of a put in tag order; encode_scalar_value decides over each value, and one that it refuses takes back every byte written
 rust/crates/tx-derive/src/family/request/recorded.rs	write_submessage	shell	Writes the body first, then moves it behind the key and length that prost encodes for the measured size.
 rust/crates/tx/src/adapter.rs	from_batch	shell	Hands every part of the prepared batch to SubmitFrame::ordered, which builds the frame.
+rust/crates/embedded/src/engine.rs	current	shell	Wraps the sole local key material with SealingTokenKey::newest.
+rust/crates/embedded/src/engine.rs	cut	shell	Returns the transaction state cut unchanged.
+rust/crates/embedded/src/engine.rs	dispatch_write_raw	shell	Applies local_write and WriteTimes to witness opening and frame setup, services requested reads and translates dispatch_adapter_write outcomes into raw answers, prepared appends or errors.
+rust/crates/embedded/src/engine.rs	head	shell	Borrows the transaction state head unchanged.
+rust/crates/embedded/src/engine.rs	id	shell	Wraps the database identifier from the current cut basis.
+rust/crates/embedded/src/engine.rs	retained_floor	shell	Reads the floor version from head metadata.
+rust/crates/embedded/src/engine.rs	storage_witness	shell	Returns the witnessed lower bound from head metadata.
+rust/crates/embedded/src/erased.rs	of	shell	Copies both timestamps, rows, versions and units from the owed notice without filtering.
+rust/crates/embedded/src/reference.rs	cut	shell	Forwards the reference engine cut unchanged.
+rust/crates/embedded/src/session.rs	broken	shell	Attaches the supplied message to the fixed internal fault.
+rust/crates/embedded/src/session.rs	storage	shell	Formats the I/O error for unavailable.
+rust/crates/embedded/src/session.rs	unavailable	shell	Attaches the supplied message to the fixed unavailable anomaly.
+rust/crates/embedded/src/session.rs	unsettled	shell	Marks the storage anomaly with unknown prior use after an unanswered register turn.
+rust/crates/embedded/src/simulation.rs	inject_nvme	shell	Forwards the supplied NVMe fault to the memory disk.

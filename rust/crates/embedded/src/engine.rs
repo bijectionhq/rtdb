@@ -249,11 +249,14 @@ impl Engine {
     async fn dispatch_write_raw(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
     ) -> Result<RawDecision> {
+        let local = fold_step::local_write(self.cut().basis.position(), self.retained_floor().0);
         let floor = AnswerFloor::default();
-        floor.raise(self.retained_floor().0);
+        floor.raise(local.answer_floor);
         let write = GuardedWriteOf::adapter_borrowed(principal, submit, scope.clone());
-        let write = rtdb_tx::transact::open_adapter_witnesses_of(write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
-        let position = Version(fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?);
+        let write = rtdb_tx::transact::open_adapter_witnesses_of(
+            write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, local.writer_bound,
+        ).await;
+        let position = Version(local.position.ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {
             predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(times.observed), lead: None,
         }).with_census_moment(Timestamp(times.census))
@@ -261,7 +264,7 @@ impl Engine {
         let memory = self.state.memory();
         let replays = AnswerReplays::new(memory);
         let context = WriteContext::new(&[], self.storage.as_ref(), None)
-            .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(1))
+            .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(local.counter_epoch))
             .with_visibility(Some(scope)).with_answer_replays(&replays);
         let context = DecisionContext::for_write(frame, Timestamp(times.lower), context);
         let mut admission = Admission::read(memory)?;
@@ -519,6 +522,16 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::{Stamp, SubmitRoute, Witness, fold_step};
+
+    #[test]
+    fn local_write_binds_the_writer_and_never_wraps_the_head() {
+        let write = fold_step::local_write(u64::MAX - 1, 7);
+        assert_eq!(write.answer_floor, 7);
+        assert!(write.writer_bound);
+        assert_eq!(write.counter_epoch, 1);
+        assert_eq!(write.position, Some(u64::MAX));
+        assert_eq!(fold_step::local_write(u64::MAX, 7).position, None);
+    }
 
     #[test]
     fn write_time_separates_expiry_authority_from_commit_order() {
