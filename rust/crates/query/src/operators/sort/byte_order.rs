@@ -91,7 +91,12 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
             // unbalanced bucket can finish without restarting the whole sort.
             let mut total = 0;
             let mut largest = 0;
-            for (slot, count) in offsets.iter_mut().enumerate() {
+            // Short text partitions often cover only a few adjacent symbols.
+            // Neither empty edge of the alphabet can receive a row.
+            let low = offsets.iter().position(|&n| n != 0).unwrap_or(first);
+            let high = offsets.iter().rposition(|&n| n != 0).unwrap_or(first);
+            for (slot, count) in offsets[low..=high].iter_mut().enumerate() {
+                let slot = low + slot;
                 let size = *count;
                 if !terminal(slot) { largest = largest.max(size); }
                 *count = total;
@@ -114,7 +119,8 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
             prefix += 1;
             let mut large = None;
             let mut from = 0;
-            for (slot, &to) in offsets.iter().enumerate() {
+            for (slot, &to) in offsets[low..=high].iter().enumerate() {
+                let slot = low + slot;
                 match bucket_work(to - from, order.len(), terminal(slot)) {
                     BucketWork::Done => {}
                     BucketWork::Tail => large = Some(from..to),
@@ -167,6 +173,21 @@ mod tests {
                 let actual = try_order(&cells, descending, nulls_first, || Ok::<_, ()>(())).unwrap();
                 assert_eq!(actual, Some(expected));
             }
+        }
+    }
+
+    #[test]
+    fn narrow_alphabets_keep_their_absolute_slots_in_both_directions() {
+        let input: Vec<_> = (0..4096usize).map(|i| {
+            let code = (i * 197) % 521;
+            format!("group-{:03}", code)
+        }).collect();
+        let cells: Vec<_> = input.iter().map(|value| Some(value.as_bytes())).collect();
+        for descending in [false, true] {
+            let mut expected = (0..cells.len()).collect::<Vec<_>>();
+            expected.sort_by(|&a, &b| if descending { input[b].cmp(&input[a]) } else { input[a].cmp(&input[b]) });
+            let actual = try_order(&cells, descending, false, || Ok::<_, ()>(())).unwrap();
+            assert_eq!(actual, Some(expected));
         }
     }
 

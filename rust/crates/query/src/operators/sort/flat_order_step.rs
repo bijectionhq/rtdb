@@ -170,10 +170,10 @@ pub(super) fn use_byte_order(rows: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> rows <= 48,
+    ensures out <==> rows <= 8,
 ))]
 pub(super) fn compare_suffixes(rows: usize) -> bool {
-    rows <= 48
+    rows <= 8
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -254,8 +254,8 @@ mod radix_tests {
     fn byte_order_boundaries_and_tail_selection() {
         assert!(!use_byte_order(2047));
         assert!(use_byte_order(2048));
-        assert!(compare_suffixes(48));
-        assert!(!compare_suffixes(49));
+        assert!(compare_suffixes(8));
+        assert!(!compare_suffixes(9));
         assert!(terminal_bucket(257, 257, 0));
         assert!(terminal_bucket(0, 257, 0));
         assert!(!terminal_bucket(1, 257, 0));
