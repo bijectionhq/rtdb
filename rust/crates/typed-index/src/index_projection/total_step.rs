@@ -62,3 +62,31 @@ fn total_projection_preserves_retention_and_decimal_shape() {
     assert_eq!(sum_type(&ColumnType::Float64), None);
     assert_eq!(sum_type(&ColumnType::Decimal { precision: 12, scale: 3 }), Some(SumType::Decimal { precision: 12, scale: 3 }));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <==> kind is Ordered,
+        out.1 <==> kind is Spatial,
+))]
+pub(super) fn recipe_inputs(kind: &rtdb_schema::model::IndexKind) -> (bool, bool) {
+    use rtdb_schema::model::IndexKind;
+    match kind {
+        IndexKind::Ordered { .. } => (true, false),
+        IndexKind::Spatial { .. } => (false, true),
+        IndexKind::Total { .. } | IndexKind::Text { .. } | IndexKind::Vector { .. } => (false, false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> ty is Vector,
+        out matches Some(dims) ==> *ty == (ColumnType::Vector { dims }),
+))]
+pub(super) fn dimensions(ty: &ColumnType) -> Option<u16> {
+    match ty {
+        ColumnType::Vector { dims } => Some(*dims),
+        ColumnType::Bool | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
+        | ColumnType::Timestamp | ColumnType::Id | ColumnType::Decimal { .. } | ColumnType::Point
+        | ColumnType::List(_) | ColumnType::Struct(_) | ColumnType::Geometry | ColumnType::Int64 => None,
+    }
+}

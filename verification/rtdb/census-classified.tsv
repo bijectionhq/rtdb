@@ -37433,6 +37433,12 @@ rust/crates/read/src/filter/operand.rs	struct_shape	shell	checks supplied fields
 rust/crates/read/src/filter/operand.rs	test_requirement	shell	selects the diagnostic text for unsupported tests
 rust/crates/read/src/filter/operand.rs	unmet	shell	maps the first refused conjunct to the selected diagnostic
 rust/crates/typed-index/src/index_projection.rs	backfills	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	vector_kind	shell	Attaches the model and router to admitted vector dimensions.
+rust/crates/typed-index/src/index_projection.rs	sample_key	shell	Looks up the final two column types for sample_suffix.
+rust/crates/typed-index/src/index_projection.rs	resolved_sums	shell	Resolves declared sum types through total_step.
+rust/crates/typed-index/src/index_projection.rs	projected_kind	shell	Constructs each index payload using the sample, total and vector decisions.
+rust/crates/typed-index/src/index_projection.rs	has_float_field	shell	Looks up the declared key fields for the float recipe.
+rust/crates/typed-index/src/index_projection.rs	canonical_digest	shell	Hashes the float domain and optional backfill digest.
 rust/crates/typed-index/src/index_projection.rs	counts_ended	shell	typed total adapter over projection_step, total_rule and admitted kept totals
 rust/crates/typed-index/src/index_projection.rs	counts_erased	shell	typed total adapter over projection_step, total_rule and admitted kept totals
 rust/crates/typed-index/src/index_projection.rs	expiry_fold_projections	shell	typed total adapter over projection_step, total_rule and admitted kept totals

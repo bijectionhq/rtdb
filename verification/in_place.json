@@ -230828,7 +230828,9 @@
         "rtdb_typed_index::seek::keys::unit_row": "rust/crates/typed-index/src/seek/keys.rs",
         "rtdb_typed_index::seek::keys::whole_range": "rust/crates/typed-index/src/seek/keys.rs",
         "rtdb_typed_index::index_projection::total_step::total_order": "rust/crates/typed-index/src/index_projection/total_step.rs",
-        "rtdb_typed_index::index_projection::total_step::sum_type": "rust/crates/typed-index/src/index_projection/total_step.rs"
+        "rtdb_typed_index::index_projection::total_step::sum_type": "rust/crates/typed-index/src/index_projection/total_step.rs",
+        "rtdb_typed_index::index_projection::total_step::dimensions": "rust/crates/typed-index/src/index_projection/total_step.rs",
+        "rtdb_typed_index::index_projection::total_step::recipe_inputs": "rust/crates/typed-index/src/index_projection/total_step.rs"
       },
       "controls": {
         "places_key_drops_escaping": {
@@ -230961,6 +230963,20 @@
           "find": "precision: *precision, scale: *scale",
           "replace": "precision: *scale, scale: *precision",
           "defect": "Exchanges the decimal precision and scale."
+        },
+        "typed_index_dimensions_mutant": {
+          "function": "rtdb_typed_index::index_projection::total_step::dimensions",
+          "file": "rust/crates/typed-index/src/index_projection/total_step.rs",
+          "find": "ColumnType::Vector { dims } => Some(*dims)",
+          "replace": "ColumnType::Vector { .. } => None",
+          "defect": "Rejects valid vector columns."
+        },
+        "typed_index_recipe_inputs_mutant": {
+          "function": "rtdb_typed_index::index_projection::total_step::recipe_inputs",
+          "file": "rust/crates/typed-index/src/index_projection/total_step.rs",
+          "find": "IndexKind::Ordered { .. } => (true, false)",
+          "replace": "IndexKind::Ordered { .. } => (false, false)",
+          "defect": "Excludes ordered keys from canonical float recipes."
         }
       }
     },
