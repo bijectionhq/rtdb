@@ -28,7 +28,6 @@ use key_tables_w35_step as step;
 struct StoredOutputs {
     names: ObjectAllocator,
     files: Vec<publication::File>,
-    written: Vec<Option<Written>>,
     sections: Vec<Option<SectionRuns>>,
     /// The place of the primary output, where there is one.
     primary: Option<usize>,
@@ -89,13 +88,14 @@ impl SegmentCompactor {
         stats_seed: StatsSeed,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
-        let Merged { outputs, accounted, unread } = merged;
+        let Merged { outputs, written: routes, accounted, unread } = merged;
+        let slots = outputs.len();
         let written: usize = outputs.iter().flat_map(|output| &output.leaves).map(|leaf| leaf.rows).sum();
         let counted = accounted.kept();
         let Some(rows) = accounted.written(job.inputs.len(), written as u64) else {
             return Err(unaccounted_inputs(job, format!("A rewrite of {} inputs writes {written} rows and accounts for {counted}", job.inputs.len())));
         };
-        let StoredOutputs { names, mut files, written, sections, primary } = self.store_outputs(job, outputs, &unread, stats_seed, cancellation).await?;
+        let StoredOutputs { names, mut files, sections, primary } = self.store_outputs(job, outputs, &unread, stats_seed, cancellation).await?;
         // The next rewrite of these files is held to the counts they record, so those must be the rows kept here.
         let recorded = recorded_rows(&files);
         let Some(kept) = rows.recorded(recorded, self.store.claims_for().map(Into::into)) else {
@@ -103,8 +103,12 @@ impl SegmentCompactor {
                 "A rewrite for {:?} keeps {counted} rows, and its files record {recorded:?} for {:?}", self.database, self.store.claims_for(),
             )));
         };
+        // A dated output is opened only for a kept event. Only the initial primary can disappear.
+        if routes.is_some() && let Some(place) = primary && (files.len() != slots || slots.checked_sub(1) != Some(place)) {
+            return Err(crate::invalid("A partitioning merge lost an output while routing index entries"));
+        }
         add_sections(&mut files, sections, &self.store, &names).await?;
-        self.carry_to_primary(job, &mut files, (&written, primary), &names, cancellation).await?;
+        self.carry_to_primary(job, &mut files, (routes.as_ref(), primary), &names, cancellation).await?;
         certified(job, PublishRecord::rewrite(kept, rewrite_of(job, entry), files)?)
     }
 
@@ -116,7 +120,7 @@ impl SegmentCompactor {
         let primary_date = step::primary_date(matches!(job.recency_mode, RecencyMode::Preserve), job.output.recency());
         let outputs = self.finished_outputs(job, outputs, primary_date, cancellation)?;
         let primary = outputs.iter().position(|output| output.recency == primary_date);
-        let mut stored = StoredOutputs { names: self.store.object_allocator()?, files: Vec::new(), written: Vec::new(), sections: Vec::new(), primary };
+        let mut stored = StoredOutputs { names: self.store.object_allocator()?, files: Vec::new(), sections: Vec::new(), primary };
         for output in outputs {
             self.store_output(job, output, unread, stats_seed, &mut stored, cancellation).await?;
         }
@@ -126,7 +130,7 @@ impl SegmentCompactor {
     /// Carries the sections of the inputs to the files, where [`step::carry_target`] names the one for the entries that no
     /// other file takes.
     async fn carry_to_primary(
-        &self, job: &CompactionJob, files: &mut [publication::File], (written, primary): (&[Option<Written>], Option<usize>),
+        &self, job: &CompactionJob, files: &mut [publication::File], (written, primary): (Option<&Written>, Option<usize>),
         names: &ObjectAllocator, cancellation: &CancellationToken,
     ) -> Result<()> {
         let carries = section_step::carries_on(job.horizon.is_some(), self.projections.is_some());
@@ -152,7 +156,6 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, mut output: MergeOutput, unread: &[UnaccountedFile], stats_seed: StatsSeed,
         stored: &mut StoredOutputs, cancellation: &CancellationToken,
     ) -> Result<()> {
-        stored.written.push(output.written.take());
         stored.sections.push(output.sections.take());
         crate::unless_closed(cancellation)?;
         let key = output_key(job, &output)?;
@@ -226,7 +229,7 @@ impl SegmentCompactor {
     /// The key of an entry is content of its row, and only an occupancy posting names the units of its row.
     /// So a merge under a mask that closes a unit carries no other key, and a later backfill or repair derives it again.
     async fn carry_sections(
-        &self, job: &CompactionJob, files: &mut [publication::File], routing: (&[Option<Written>], usize), names: &ObjectAllocator,
+        &self, job: &CompactionJob, files: &mut [publication::File], routing: (Option<&Written>, usize), names: &ObjectAllocator,
         cancellation: &CancellationToken,
     ) -> Result<()> {
         for key in self.carried_keys(job) {
@@ -241,7 +244,7 @@ impl SegmentCompactor {
 
     /// Keep a key's runs private until every advertised object has been read.
     async fn read_carried(
-        &self, job: &CompactionJob, key: &SectionKey, outputs: usize, routing: (&[Option<Written>], usize),
+        &self, job: &CompactionJob, key: &SectionKey, outputs: usize, routing: (Option<&Written>, usize),
         cancellation: &CancellationToken,
     ) -> Result<Option<Vec<SectionRuns>>> {
         let mut carried = (0..outputs).map(|_| self.empty_runs(key)).collect::<Result<Vec<_>>>()?;
@@ -254,7 +257,7 @@ impl SegmentCompactor {
 
     /// Routes the runs that `input` advertises of `key`, or answers that one of them is missing.
     async fn carry_input(
-        &self, input: &CompactionInput, key: &SectionKey, mask: Option<&LineageErasures>, routing: (&[Option<Written>], usize),
+        &self, input: &CompactionInput, key: &SectionKey, mask: Option<&LineageErasures>, routing: (Option<&Written>, usize),
         carried: &mut [SectionRuns],
     ) -> Result<bool> {
         let FileSection::Advertised(objects) = file_section(input.trie(), key) else { return Ok(true) };
@@ -274,7 +277,7 @@ impl SegmentCompactor {
     }
 
     fn route_section(
-        &self, section: Section, key: &SectionKey, mask: Option<&LineageErasures>, routing: (&[Option<Written>], usize),
+        &self, section: Section, key: &SectionKey, mask: Option<&LineageErasures>, routing: (Option<&Written>, usize),
         carried: &mut [SectionRuns],
     ) -> Result<()> {
         let (written, fallback) = routing;
@@ -286,7 +289,7 @@ impl SegmentCompactor {
         };
         let mut parts = vec![Vec::new(); carried.len()];
         for entry in section.into_entries() {
-            parts.get_mut(carrier(&entry, written, fallback))
+            parts.get_mut(carrier(&entry, written, fallback)?)
                 .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry);
         }
         for (runs, part) in carried.iter_mut().zip(parts) { runs.extend(key.clone(), Section::new(part))?; }

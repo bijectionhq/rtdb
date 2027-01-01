@@ -132,7 +132,7 @@ fn task_run(memory: Arc<MemoryBudget>, recency_mode: RecencyMode) -> Result<(Seg
     };
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     Ok((compactor, MergeRun {
-        job, positions, historical_ceiling: None, outputs: vec![initial],
+        job, positions, historical_ceiling: None, outputs: vec![initial], recording: None,
         last_by_date: BTreeMap::new(), tallies: vec![Tally::default()], marker: false, survivors: None,
     }))
 }
@@ -3136,6 +3136,8 @@ fn dated_output_uses_the_configured_limit_even_without_a_promotion_time() {
 #[tokio::test]
 async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_cut_in_two() -> Result<()> {
     use rtdb_catalog::{TableCatalog, TrieCatalog};
+    use rtdb_fold_persisted::index::{derive::version_of, read_section};
+    use rtdb_index::{occupancy, section::Section};
     use rtdb_storage_encoding::{coord::Version, position::TxId, time::EventPosition};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0094);
@@ -3151,7 +3153,13 @@ async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_
     let pages: Vec<Vec<_>> = [0x01, 0x41, 0x81].into_iter().map(|id| (1..=3).rev().map(|version| row(id, version)).collect()).collect();
     let pages: Vec<&[StoredEvent]> = pages.iter().map(Vec::as_slice).collect();
     let flushed = TrieKey::l0(Version(3))?;
-    let file = stored_pages(&store, &memory, database, 1, &flushed, &pages).await?;
+    let mut file = stored_pages(&store, &memory, database, 1, &flushed, &pages).await?;
+    let key = occupancy::key(table.clone());
+    let postings = Section::new(pages.iter().flat_map(|page| page.iter()).map(|event| {
+        let version = version_of(event);
+        occupancy::posting(&version.iid, version, version.version, event.valid_time.lower().0, [])
+    }).collect());
+    file.sections.push(crate::key_tables::put_section(&store, &store.object_allocator()?, &key, postings).await?);
     let state = Arc::new(PartitionValue::loaded(Default::default(), TableCatalog::default().with_entries_for([table.clone()])?, None,
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
     for (target, dated) in [(1, vec![(0, 2), (1, 2), (2, 2)]), (u64::MAX, vec![(0, 6)])] {
@@ -3176,6 +3184,17 @@ async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_
         assert_eq!(written.iter().filter(|(dated, _)| *dated).map(|(_, file)| *file).collect::<Vec<_>>(), dated);
         assert_eq!(written.iter().filter(|(dated, _)| !dated).map(|(_, file)| *file).collect::<Vec<_>>(), [(0, 3)], "the current file is one");
         let tries = record.wire().outputs.iter().map(rtdb_catalog::CatalogTrie::published).collect::<Result<Vec<_>>>()?;
+        for (index, trie) in tries.iter().enumerate() {
+            let mut versions = BTreeSet::new();
+            for object in trie.index_sections().runs(&key) {
+                let section = read_section(&store, object, &key, None, &memory).await?.unwrap();
+                versions.extend(section.entries().iter().map(|entry| entry.version));
+            }
+            let primary = index == dated.len();
+            let expected: BTreeSet<_> = pages.iter().enumerate().filter(|(page, _)| primary || dated.len() == 1 || *page == index)
+                .flat_map(|(_, page)| page.iter()).filter(|row| (row.system_from == Timestamp(30)) == primary).map(version_of).collect();
+            assert_eq!(versions, expected);
+        }
         TrieCatalog::default().with_live_tries(table.clone(), tries)?;
     }
     Ok(())

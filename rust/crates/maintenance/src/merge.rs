@@ -235,9 +235,6 @@ pub(crate) struct MergeOutput {
     schema: OutputSchema,
     pages: MergePages,
     pub(crate) leaves: Vec<layout::Leaf>,
-    /// The events this output holds, where the merge splits rows over several outputs and carries index sections, so
-    /// each entry goes with the output holding the event that wrote it ([`crate::key_tables`]).
-    pub(crate) written: Option<crate::key_tables::Written>,
     pub(crate) sections: Option<crate::key_tables::SectionRuns>,
     pub(crate) label_column: Option<String>,
     /// Optional per-run erasure-puncturable salt for `RTDBDIR3` `PageZoneMap` derivation.
@@ -267,6 +264,8 @@ struct RetainedPages {
 /// The outputs of a merge, and the account of the rows of every input file ([`rtdb_catalog::account`]).
 pub(crate) struct Merged {
     pub(crate) outputs: Vec<MergeOutput>,
+    /// Where the writing events of carried index entries went.
+    written: Option<crate::key_tables::Written>,
     pub(crate) accounted: Accounted<rtdb_storage_encoding::object::ObjectName>,
     /// The inputs with a cell that no reader decodes and that the outputs hold as it was stored.
     pub(crate) unread: Vec<UnaccountedFile>,
@@ -403,6 +402,7 @@ struct MergeRun {
     /// The date that no kept date of a historical output may pass.
     historical_ceiling: Option<Timestamp>,
     outputs: Vec<MergeOutput>,
+    recording: Option<crate::key_tables::Recording>,
     /// Partitioning opens dated outputs after the current one. Only the newest of each date can take another task.
     last_by_date: BTreeMap<CivilDate, usize>,
     /// What became of the rows of each input.
@@ -685,10 +685,9 @@ fn granted_losses(job: &CompactionJob, input: &InputSegment, marker: bool) -> Gr
     if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants }
 }
 
-/// The row as `output` holds it: with the recency that the output tells, and named among its events. The row is of the input at
-/// the place given beside `inputs`.
+/// The row of the input at `segment`, with the recency that the output tells.
 fn kept_row(event: &PageEvent, recency: Timestamp, (inputs, segment): (&[InputSegment], usize), mode: RecencyMode,
-    historical_ceiling: Option<Timestamp>, output: &mut MergeOutput) -> Result<PageEvent> {
+    historical_ceiling: Option<Timestamp>, output: &MergeOutput) -> Result<PageEvent> {
     let mut event = event.clone();
     event.recency = match merge_w35_step::told_recency(output.schema.recency, mode == RecencyMode::Partition) {
         ToldRecency::Nothing => None,
@@ -699,9 +698,6 @@ fn kept_row(event: &PageEvent, recency: Timestamp, (inputs, segment): (&[InputSe
             Some(preserved_recency(source.cap.is_some(), event.recency, source.key.recency(), ceiling)?)
         }
     };
-    if let Some(written) = &mut output.written {
-        written.insert(&event)?;
-    }
     Ok(event)
 }
 
@@ -845,9 +841,6 @@ impl SegmentCompactor {
         initial.label_column = label_column.map(str::to_owned);
         initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
         initial.sections = rebuild.map(|projections| self.empty_sections(projections)).transpose()?;
-        if merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
-            initial.written = Some(crate::key_tables::Written::new(&self.memory));
-        }
         if !start.retains { initial.start_spill(&self.memory, cancellation)?; }
         Ok(initial)
     }
@@ -1071,8 +1064,10 @@ impl SegmentCompactor {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let positions = initial.schema.positions;
+        let recording = merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections())
+            .then(|| crate::key_tables::Recording::new(&self.memory));
         let mut run = MergeRun {
-            job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial],
+            job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial], recording,
             last_by_date: BTreeMap::new(), tallies: vec![Tally::default(); inputs.len()], marker: false,
             survivors: survivors.cloned(),
         };
@@ -1085,7 +1080,8 @@ impl SegmentCompactor {
         }
         self.tell_missed_units(job, inputs);
         let accounted = self.settle_rows(job, inputs, run.tallies, run.marker)?;
-        Ok(Merged { outputs: run.outputs, accounted, unread: unread_files(inputs) })
+        let written = run.recording.map(crate::key_tables::Recording::finish).transpose()?;
+        Ok(Merged { outputs: run.outputs, written, accounted, unread: unread_files(inputs) })
     }
 
     /// Reads the pages of a task, each with its input and its place there.
@@ -1189,8 +1185,9 @@ impl SegmentCompactor {
         charge: &mut MemoryReservation, cancellation: &CancellationToken) -> Result<(usize, PageEvent)> {
         let target = self.output_of(run, recency, cancellation)?;
         charge.extend(KEPT_ROW_BYTES)?;
-        let output = run.outputs.get_mut(target).ok_or_else(unplaced)?;
+        let output = run.outputs.get(target).ok_or_else(unplaced)?;
         let event = kept_row(event, recency, source, run.job.recency_mode, run.historical_ceiling, output)?;
+        if let Some(recording) = &mut run.recording { recording.insert(&event, target)?; }
         Ok((target, event))
     }
 
@@ -1233,9 +1230,6 @@ impl SegmentCompactor {
         output.nth = nth;
         output.label_column = first.label_column.clone();
         output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
-        if first.written.is_some() {
-            output.written = Some(crate::key_tables::Written::new(&self.memory));
-        }
         if first.sections.is_some() {
             output.sections = Some(crate::key_tables::SectionRuns::derived(&self.memory));
         }
@@ -1439,7 +1433,7 @@ impl MergeOutput {
     fn pending(spill: Arc<SpillRegion>, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
         Self {
             spill, part: part.to_vec(), recency, nth: 0, bytes: 0, schema, pages: MergePages::Retained(RetainedPages::default()),
-            leaves: Vec::new(), written: None, sections: None, label_column: None, unit_salt: None,
+            leaves: Vec::new(), sections: None, label_column: None, unit_salt: None,
         }
     }
 

@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_unit_contract::key::ObjectKey;
-use rtdb_budget::{memory::MemoryBudget, paid::PaidTreeSet};
+use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
 use rtdb_catalog::{Admission, proto::publication};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
@@ -152,60 +152,108 @@ pub(crate) async fn put_section_object(
     })
 }
 
-/// The events one merge output holds, by iid, system time, version and ordinal: tracked where a merge splits rows over several
-/// outputs and carries index sections, so each entry goes with the output holding the event that wrote it.
-pub(crate) struct Written {
-    events: PaidTreeSet<(Iid, i64, u64, u64)>,
+/// The system time, transaction version and ordinal of a kept event, and its merge output slot.
+type AtOutput = ((i64, u64, u64), usize);
+
+/// A merge visits disjoint IID paths in order, and the heap visits every event of an IID together.
+/// Only the last IID is open.
+/// Its events occupy the unindexed tail of `written`.
+pub(crate) struct Recording {
+    pending: Option<Iid>,
+    written: Written,
 }
+
+/// Only rows with a dated event need an entry.
+/// Every other row routes to the primary output,
+/// whether by the writing event, the newest event or the fallback.
+pub(crate) struct Written {
+    rows: PaidVec<(Iid, std::ops::Range<usize>)>,
+    events: PaidVec<AtOutput>,
+}
+
+impl Recording {
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self {
+        Self { pending: None, written: Written { rows: PaidVec::new(memory), events: PaidVec::new(memory) } }
+    }
+
+    pub(crate) fn insert(&mut self, event: &PageEvent, slot: usize) -> Result<()> {
+        let version = event.header().version();
+        self.record(event.iid, ((event.system_from.0, version.transaction_version().0, version.ordinal()), slot))
+    }
+
+    fn record(&mut self, iid: Iid, at: AtOutput) -> Result<()> {
+        if let Some(previous) = self.pending {
+            if previous > iid { return Err(crate::invalid("A merge revisited an earlier row while routing index entries")); }
+            if previous != iid {
+                self.close_row(previous)?;
+            } else if self.written.events.last() == Some(&at) {
+                return Ok(());
+            }
+        }
+        self.pending = Some(iid);
+        self.written.events.push(at)
+    }
+
+    /// Keep the dated events first, followed by those of the primary (slot zero).
+    /// Within each part, equal event coordinates are in publication order.
+    fn close_row(&mut self, iid: Iid) -> Result<()> {
+        let Written { rows, events } = &mut self.written;
+        let start = rows.last().map_or(0, |(_, range)| range.end);
+        let row = events.get_mut(start..).ok_or_else(missing_events)?;
+        if row.iter().all(|&(_, slot)| slot == 0) {
+            events.truncate(start);
+            return Ok(());
+        }
+        row.sort_unstable_by_key(|&(order, slot)| (slot == 0, order, slot));
+        rows.push((iid, start..events.len()))
+    }
+
+    pub(crate) fn finish(mut self) -> Result<Written> {
+        if let Some(iid) = self.pending { self.close_row(iid)?; }
+        Ok(self.written)
+    }
+}
+
+fn missing_events() -> rtdb_value::error::Anomaly { crate::invalid("A row has no events at its recorded range") }
 
 impl Written {
-    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self { Self { events: PaidTreeSet::new(memory, 64) } }
-
-    pub(crate) fn insert(&mut self, event: &PageEvent) -> Result<()> {
-        self.events.insert((event.iid, event.system_from.0, event.header().version().transaction_version().0, event.header().ordinal()))?;
-        Ok(())
-    }
-
-    /// The ordinal of this output's first event of `iid` written in the commit at `time` and `version`.
-    fn first_at(&self, iid: Iid, time: i64, version: u64) -> Option<u64> {
-        self.events.range((iid, time, version, 0)..=(iid, time, version, u64::MAX)).next().map(|(.., ordinal)| *ordinal)
-    }
-
-    /// This output's newest event of `iid`.
-    fn newest(&self, iid: Iid) -> Option<(i64, u64, u64)> {
-        self.events.range((iid, i64::MIN, 0, 0)..=(iid, i64::MAX, u64::MAX, u64::MAX)).next_back().map(|(_, time, version, ordinal)| (*time, *version, *ordinal))
+    /// Each part supplies at most one candidate for a writing commit or for the newest event.
+    fn held(&self, iid: Iid) -> Result<[&[AtOutput]; 2]> {
+        let Ok(at) = self.rows.binary_search_by_key(&iid, |(held, _)| *held) else { return Ok([&[], &[]]) };
+        let row = self.rows.get(at).and_then(|(_, range)| self.events.get(range.clone())).ok_or_else(missing_events)?;
+        let (dated, primary) = row.split_at(row.partition_point(|&(_, slot)| slot != 0));
+        Ok([dated, primary])
     }
 }
 
-/// Which of a merge's outputs (`written`, in publication order; `None` where the merge writes one output and tracks
-/// nothing) carries `entry`: the output holding the event that wrote it. An original assertion follows its version.
-/// A retraction or a surviving slice asserted in a later commit follows the row at the exact writing commit.
-/// An entry whose writing event the merge
-/// did not keep (one an erase in the same row hid, whose version every read masks) goes with the row's newest kept
-/// event, and with the primary output where the merge kept none of the row.
-pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>], fallback: usize) -> usize {
-    if written.len() == 1 { return fallback; }
-    let iid = Iid(entry.version.iid);
-    let found = writer(entry, iid, written).or_else(|| held(written, |output| output.newest(iid)).reduce(section_step::later));
-    section_step::entry_output(found.map(|(_, index)| index), fallback)
+/// The first event at the writing commit, or the first exact occurrence for an original assertion.
+fn first_at(events: &[AtOutput], time: i64, version: u64, ordinal: Option<u64>) -> Option<AtOutput> {
+    let lower = (time, version, ordinal.unwrap_or_default());
+    let at = events.partition_point(|&(order, _)| order < lower);
+    events.get(at).copied().filter(|&((t, v, n), _)| (t, v) == (time, version) && ordinal.is_none_or(|o| o == n))
 }
 
-/// The output that holds the event which wrote `entry`, with the order of that event.
-fn writer(entry: &SignedEntry, iid: Iid, written: &[Option<Written>]) -> Option<((i64, u64, u64), usize)> {
-    let version = (entry.version.system_from, entry.version.version, entry.version.ordinal);
-    if section_step::is_original(matches!(entry.sign, Sign::Plus), (entry.time, entry.at), (version.0, version.1)) {
-        held(written, |output| output.events.contains(&(iid, version.0, version.1, version.2)).then_some(version)).next()
-    } else {
-        held(written, |output| output.first_at(iid, entry.time, entry.at).map(|ordinal| (entry.time, entry.at, ordinal)))
-            .reduce(section_step::earlier)
-    }
+fn writer(entry: &SignedEntry, held: [&[AtOutput]; 2]) -> Option<AtOutput> {
+    let original = section_step::is_original(
+        matches!(entry.sign, Sign::Plus), (entry.time, entry.at), (entry.version.system_from, entry.version.version),
+    );
+    let ordinal = original.then_some(entry.version.ordinal);
+    held.into_iter().filter_map(|events| first_at(events, entry.time, entry.at, ordinal)).reduce(section_step::earlier)
 }
 
-/// Each tracked output's index with what `find` reads of it.
-fn held<'a>(
-    written: &'a [Option<Written>], find: impl Fn(&Written) -> Option<(i64, u64, u64)> + 'a,
-) -> impl Iterator<Item = ((i64, u64, u64), usize)> + 'a {
-    written.iter().enumerate().filter_map(move |(index, output)| output.as_ref().and_then(&find).map(|order| (order, index)))
+fn newest(held: [&[AtOutput]; 2]) -> Option<AtOutput> {
+    held.into_iter().filter_map(|events| events.last().copied()).reduce(section_step::later)
+}
+
+/// An original assertion follows its version.
+/// A retraction or a surviving slice follows the exact writing commit.
+/// If its writer is hidden, the newest retained event takes it, then the primary output if none survives.
+/// Dated slots start at one and publish in creation order before the primary.
+pub(crate) fn carrier(entry: &SignedEntry, written: Option<&Written>, primary: usize) -> Result<usize> {
+    let Some(written) = written else { return Ok(primary) };
+    let held = written.held(Iid(entry.version.iid))?;
+    let found = writer(entry, held).or_else(|| newest(held));
+    Ok(section_step::entry_output(found.and_then(|(_, slot)| slot.checked_sub(1)), primary))
 }
 
 #[cfg(test)]
@@ -213,13 +261,6 @@ mod tests {
     use rtdb_index::{projection::VersionId, section::Summary};
 
     use super::*;
-
-    fn written(events: &[(u8, i64, u64, u64)]) -> Option<Written> {
-        let memory = MemoryBudget::new(1 << 20);
-        let mut written = Written::new(&memory);
-        for (iid, time, version, ordinal) in events { written.events.insert((Iid([*iid; 16]), *time, *version, *ordinal)).unwrap(); }
-        Some(written)
-    }
 
     fn entry(iid: u8, version: i64, time: i64, sign: Sign) -> SignedEntry {
         SignedEntry {
@@ -299,18 +340,86 @@ mod tests {
     }
 
     #[test]
-    fn each_entry_goes_with_the_output_holding_the_event_that_wrote_it() {
-        let outputs = [written(&[(1, 10, 10, 0)]), written(&[(1, 20, 20, 0), (2, 30, 30, 0)])];
-        assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs, 1), 0, "an assertion goes with its version");
-        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &outputs, 1), 1, "a retraction goes with the event that ended it");
-        assert_eq!(carrier(&entry(1, 10, 20, Sign::Plus), &outputs, 1), 1, "a surviving fragment goes with the event that split its slice");
-        assert_eq!(carrier(&entry(1, 20, 20, Sign::Plus), &outputs, 1), 1);
-        assert_eq!(carrier(&entry(2, 5, 5, Sign::Plus), &outputs, 1), 1, "an entry whose event was not kept goes with its row's newest");
-        assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs, 1), 1, "a row the merge kept none of goes with the primary output");
-        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &[None], 0), 0, "one output carries everything");
-        assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs, 0), 0);
-        let tied = [written(&[(1, 10, 10, 0)]), written(&[(1, 10, 11, 0)])];
+    fn each_entry_goes_with_the_output_holding_the_event_that_wrote_it() -> Result<()> {
+        let mut recording = Recording::new(&MemoryBudget::new(1 << 20));
+        recording.record(Iid([1; 16]), ((20, 20, 0), 0))?;
+        recording.record(Iid([1; 16]), ((10, 10, 0), 1))?;
+        recording.record(Iid([2; 16]), ((30, 30, 0), 0))?;
+        let written = recording.finish()?;
+        let output = |signed: SignedEntry| carrier(&signed, Some(&written), 1);
+        assert_eq!(output(entry(1, 10, 10, Sign::Plus))?, 0, "an assertion goes with its version");
+        assert_eq!(output(entry(1, 10, 20, Sign::Minus))?, 1, "a retraction follows the event that ended it");
+        assert_eq!(output(entry(1, 10, 20, Sign::Plus))?, 1, "a surviving fragment follows the event that split its slice");
+        assert_eq!(output(entry(1, 20, 20, Sign::Plus))?, 1);
+        assert_eq!(output(entry(2, 5, 5, Sign::Plus))?, 1);
+        assert_eq!(output(entry(3, 5, 5, Sign::Plus))?, 1);
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), None, 0)?, 0);
+        assert_eq!((written.rows.len(), written.events.len()), (1, 2));
+        Ok(())
+    }
+
+    #[test]
+    fn writing_commits_and_fallbacks_match_a_full_scan_in_publication_order() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 20);
+        let mut recording = Recording::new(&memory);
+        let primary = 71;
+        let mut events = Vec::new();
+        for n in 0..=u8::MAX {
+            let iid = Iid([n; 16]);
+            recording.record(iid, ((30, 3, 5), 0))?;
+            if n != 42 { continue; }
+            events.push(((30, 3, 5), primary));
+            for slot in (1..=primary).rev() {
+                let order = ((slot % 5) as i64, (slot % 4) as u64, (slot % 3) as u64);
+                recording.record(iid, (order, slot))?;
+                recording.record(iid, (order, slot))?;
+                events.push((order, slot - 1));
+            }
+            for (order, slot) in [((30, 3, 5), 5), ((30, 3, 1), 0), ((30, 3, 1), 4), ((i64::MIN, u64::MAX, u64::MAX), 3)] {
+                recording.record(iid, (order, slot))?;
+                events.push((order, if slot == 0 { primary } else { slot - 1 }));
+            }
+        }
+        let written = recording.finish()?;
+        assert_eq!(written.rows.len(), 1);
+        assert_eq!(written.events.len(), events.len());
+        events.sort_by_key(|&(_, output)| output);
+        let newest = events.iter().max_by_key(|&&(order, _)| order).unwrap().1;
+        assert_eq!(newest, primary);
+        for (time, at, ordinal) in events.iter().map(|&(order, _)| order).chain([(30, 3, 4), (i64::MAX, 0, 0)]) {
+            for sign in [Sign::Plus, Sign::Minus] {
+                let mut signed = entry(42, time, time, sign);
+                signed.at = at;
+                signed.version.version = at;
+                signed.version.ordinal = ordinal;
+                let found = if matches!(signed.sign, Sign::Plus) {
+                    events.iter().find(|&&(order, _)| order == (time, at, ordinal))
+                } else {
+                    events.iter().filter(|&&((t, v, _), _)| (t, v) == (time, at)).min_by_key(|&&((_, _, n), _)| n)
+                };
+                assert_eq!(carrier(&signed, Some(&written), primary)?, found.map_or(newest, |&(_, output)| output));
+            }
+        }
+        drop(written);
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn routing_keeps_the_last_dated_tie_and_rejects_an_iid_revisit_or_an_unfunded_entry() -> Result<()> {
+        let mut recording = Recording::new(&MemoryBudget::new(1 << 20));
+        let iid = Iid([1; 16]);
+        for slot in [2, 3, 1] { recording.record(iid, ((10, 11, 0), slot))?; }
+        recording.record(iid, ((10, 10, 0), 0))?;
+        let written = recording.finish()?;
         let retraction = SignedEntry { at: 11, ..entry(1, 10, 10, Sign::Minus) };
-        assert_eq!(carrier(&retraction, &tied, 0), 1);
+        assert_eq!(carrier(&retraction, Some(&written), 3)?, 0);
+        assert_eq!(carrier(&entry(1, 4, 4, Sign::Plus), Some(&written), 3)?, 2);
+        let mut recording = Recording::new(&MemoryBudget::new(1 << 20));
+        recording.record(iid, ((10, 11, 0), 0))?;
+        assert!(recording.record(Iid([0; 16]), ((10, 11, 0), 1)).is_err());
+        let mut denied = Recording::new(&MemoryBudget::new(0));
+        assert!(denied.record(iid, ((10, 11, 0), 1)).unwrap_err().is_memory_exhausted());
+        Ok(())
     }
 }
