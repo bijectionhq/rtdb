@@ -118,7 +118,7 @@ fn withheld(fate: Fate) -> Anomaly {
 /// The error of an undecided call as its client reads it. The log keeps the code of a withheld one for the operator.
 fn told(error: Anomaly) -> Anomaly {
     if tells_a_hold(&error) {
-        tracing::info!(target: "rtdb::session::commit", code = %error.code.name, "A commit's reason was withheld from its client");
+        tracing::info!(target: "rtdb::session::commit", code = error.code.name, "A commit's reason was withheld from its client");
     }
     let fate = error.fate();
     let ended = Fated::<std::convert::Infallible, _>::undecided(fate, error)

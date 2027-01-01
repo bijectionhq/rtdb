@@ -72,7 +72,8 @@ impl ReadTiers {
         match self.try_fill_from_peer(key, length, sha256).await {
             Ok(kept) => kept,
             Err(error) => {
-                tracing::debug!(target: "rtdb_cache::read_tiers", %key, %error, "A peer fill failed; reading the provider");
+                let code = rtdb_value::error::Anomaly::from(error).code.name;
+                tracing::debug!(target: "rtdb_cache::read_tiers", %key, code, "A peer fill failed; reading the provider");
                 false
             }
         }
@@ -140,7 +141,8 @@ impl ReadTiers {
             Err(error) => Err(error),
         };
         if let Err(error) = result {
-            tracing::debug!(target: "rtdb_cache::read_tiers", %key, %error, "Could not durably invalidate a disk cache object");
+            let code = rtdb_value::error::Anomaly::from(error).code.name;
+            tracing::debug!(target: "rtdb_cache::read_tiers", %key, code, "Could not durably invalidate a disk cache object");
         }
     }
 

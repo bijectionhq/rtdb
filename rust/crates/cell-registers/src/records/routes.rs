@@ -934,7 +934,7 @@ impl ControlRecords {
             match self.indexed_reference(cell, pool, tag.key()) {
                 Ok((db, _)) if !databases.contains(&db) => databases.push(db),
                 Ok(_) => {}
-                Err(error) => tracing::error!(target: "rtdb::incident", %pool, code = %error.code,
+                Err(error) => tracing::error!(target: "rtdb::incident", %pool, code = error.code.name,
                     "Skipping malformed pool reference during parked maintenance"),
             }
         }
@@ -958,7 +958,7 @@ impl ControlRecords {
                 match self.indexed_reference(cell, pool, &key) {
                     Ok((database, _)) if databases.last() != Some(&database) => databases.push(database),
                     Ok(_) => {}
-                    Err(error) => tracing::error!(target: "rtdb::incident", %pool, code = %error.code,
+                    Err(error) => tracing::error!(target: "rtdb::incident", %pool, code = error.code.name,
                         "Skipping a malformed pool reference of a feed"),
                 }
             }
@@ -994,7 +994,7 @@ impl ControlRecords {
         let next = listed.resume().cloned();
         let unfinished = stream::iter(listed.into_items()).map(|key| async move {
             self.recover_refused_move(cell, &key).await.unwrap_or_else(|error| {
-                tracing::warn!(code = %error.code, "Could not recover a Move");
+                tracing::warn!(code = error.code.name, "Could not recover a Move");
                 None
             })
         }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready).collect().await;

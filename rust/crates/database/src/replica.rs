@@ -489,7 +489,7 @@ impl Replica {
         if let Some(head) = self.follower.head().cloned()
             && let Err(error) = self.services.refresh_masks(&head).await
         {
-            tracing::debug!(code = %error.code.name, "The replica could not read the erase ledgers; it reads them again shortly");
+            tracing::debug!(code = error.code.name, "The replica could not read the erase ledgers; it reads them again shortly");
         }
     }
 
@@ -529,7 +529,7 @@ impl Replica {
                     true
                 }
                 Err(error) => {
-                    tracing::warn!(code = %error.code.name, "The replica's claim could not be kept; it publishes nothing new");
+                    tracing::warn!(code = error.code.name, "The replica's claim could not be kept; it publishes nothing new");
                     false
                 }
             },
@@ -688,7 +688,7 @@ impl Replica {
             TurnEnd::Ends => self.ended = true,
             TurnEnd::ReadsAgain => {
                 if let Err(error) = &read {
-                    tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
+                    tracing::debug!(code = error.code.name, "The replica could not read its log; it reads again shortly");
                 }
                 self.next_look = NextLook::Retry(now.saturating_add(RETRY_AFTER));
             }

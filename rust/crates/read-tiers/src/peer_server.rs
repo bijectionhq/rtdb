@@ -215,7 +215,8 @@ pub fn peer_cache_route(acceptor: MemberAcceptor<Cache>, cache: Arc<DiskCache>, 
         let (cache, peers) = (cache.clone(), Arc::clone(&peers));
         async move {
             if let Err(error) = serve_peer_connection(&mut stream, &cache, peers.as_ref()).await {
-                tracing::debug!(peer = %stream.peer_addr(), %error, "A peer cache connection ended in error");
+                let code = rtdb_value::error::Anomaly::from(error).code.name;
+                tracing::debug!(peer = %stream.peer_addr(), code, "A peer cache connection ended in error");
             }
         }
     })

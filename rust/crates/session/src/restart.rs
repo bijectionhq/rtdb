@@ -154,16 +154,16 @@ impl ReadRestarts {
     fn retry(&mut self, error: Anomaly, snapshot: Snapshot) -> Result<()> {
         match next(self.0, loss(&error), snapshot) {
             Next::Restart(restarted) => {
-                tracing::debug!(code = %error.code.name, "A read lost a file or a unit; restarting on the newest root");
+                tracing::debug!(code = error.code.name, "A read lost a file or a unit; restarting on the newest root");
                 self.0 = restarted;
                 Ok(())
             }
             Next::Exhausted => {
-                tracing::warn!(code = %error.code.name, "A read lost a file on every root it restarted on");
+                tracing::warn!(code = error.code.name, "A read lost a file on every root it restarted on");
                 Err(restarts_exhausted())
             }
             Next::Superseded => {
-                tracing::debug!(code = %error.code.name, "An open transaction lost its snapshot");
+                tracing::debug!(code = error.code.name, "An open transaction lost its snapshot");
                 Err(superseded().with_context("cause", error.diagnostic_code().into()))
             }
             Next::Fail => Err(error),

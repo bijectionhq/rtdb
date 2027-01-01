@@ -471,7 +471,7 @@ impl LifecycleApi {
         match self.birth_seed(db).await {
             Ok(seed) => seed.map(|seed| salt_wire(seed.salt())),
             Err(error) => {
-                tracing::warn!(database = %db, code = %error.code.name, "the receipt of a birth is told without the salt of its audience");
+                tracing::warn!(database = %db, code = error.code.name, "the receipt of a birth is told without the salt of its audience");
                 None
             }
         }

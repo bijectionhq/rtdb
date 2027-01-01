@@ -36,7 +36,7 @@ fn signable(answer: EndAnswer, db: uuid::Uuid, incidents: &dyn rtdb_observe::Inc
     match answer {
         EndAnswer::Unknown => Err(Reason::Unauthorized(Default::default())),
         EndAnswer::AskAgain(error) => {
-            if let Some(error) = error { tracing::warn!(database = %db, code = %error.code.name, "The head of a database could not be read for a signed end"); }
+            if let Some(error) = error { tracing::warn!(database = %db, code = error.code.name, "The head of a database could not be read for a signed end"); }
             Err(Reason::Unavailable(Empty {}))
         }
         EndAnswer::Unexplained => Err(gone(GoneCause::Unspecified)),

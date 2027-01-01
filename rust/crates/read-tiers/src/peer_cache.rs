@@ -192,7 +192,8 @@ impl PeerFetch {
             }
             Ok(Ok(_)) => None,
             Ok(Err(error)) => {
-                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, %error, "A peer cache request failed; reading the provider");
+                let code = rtdb_value::error::Anomaly::from(error).code.name;
+                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, code, "A peer cache request failed; reading the provider");
                 None
             }
             Err(_) => {

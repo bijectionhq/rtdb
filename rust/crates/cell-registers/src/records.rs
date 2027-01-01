@@ -1516,7 +1516,7 @@ impl ControlRecords {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%pool, %node, code = %error.code, "Could not read the member advertisement");
+                    tracing::warn!(%pool, %node, code = error.code.name, "Could not read the member advertisement");
                     coverage.first_failure.get_or_insert(error);
                 }
             }
@@ -1556,7 +1556,7 @@ impl ControlRecords {
             if !coverage.settled {
                 return Err(error);
             }
-            tracing::warn!(%pool, code = %error.code, "The membership census has partial coverage");
+            tracing::warn!(%pool, code = error.code.name, "The membership census has partial coverage");
         }
         let coverage = match unreadable_names {
             Some(count) => CensusCoverage::Enumerated(count + unresolved.len() as u64),

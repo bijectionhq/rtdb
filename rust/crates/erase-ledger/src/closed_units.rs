@@ -425,7 +425,7 @@ async fn read_once(closed: &ClosedUnits, relied: Relied, answers: &Arc<Answers>,
     let joined = answers.join(unit);
     *joined.page.get_or_init(|| async {
         closed.is_closed(relied, &unit).await
-            .inspect_err(|error| tracing::warn!(issuer = %closed.issuer, %error, "A page of closed units could not be read. The writes that need it are refused until it can"))
+            .inspect_err(|error| tracing::warn!(issuer = %closed.issuer, code = error.code.name, "A page of closed units could not be read. The writes that need it are refused until it can"))
             .ok()
     }).await
 }

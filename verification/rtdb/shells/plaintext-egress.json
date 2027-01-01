@@ -38,7 +38,6 @@
         "rust/crates/telemetry/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-services/src/admin/root_admin.rs",
         "rust/crates/cell/src/peer/idle_owner.rs",
         "rust/crates/read-tiers/src/peer_server.rs",
         "rust/crates/unit-store/src/plaintext_cache.rs"

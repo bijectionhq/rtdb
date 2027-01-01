@@ -91,7 +91,7 @@ pub async fn settle_origin(
 /// The refusal while Control does not answer and the named database has no receipt to give, for whatever reason.
 /// Its caller leaves the key open.
 fn unanswered(error: &Anomaly) -> Anomaly {
-    tracing::debug!(code = %error.code.name, "The named database gives no receipt for a key while Control does not answer");
+    tracing::debug!(code = error.code.name, "The named database gives no receipt for a key while Control does not answer");
     Anomaly::from_code(
         Kind::Unavailable(UnavailableKind::Unavailable).code(),
         "Control does not answer, and the named database has no receipt for this request; ask again with the same key",

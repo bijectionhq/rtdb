@@ -96,7 +96,7 @@ async fn admit(
                     let peer = OperatorPeer { actor: operator_actor(&certified), ip };
                     let _ = admitted.send(Connection(stream, peer)).await;
                 }
-                Err(error) => tracing::debug!(%error, "Operator handshake refused"),
+                Err(error) => tracing::debug!(code = error.code.name, "Operator handshake refused"),
             }
         }
     }, |_| async {}).await

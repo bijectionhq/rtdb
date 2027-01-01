@@ -1648,14 +1648,14 @@ impl ErasureReader {
         for db in unread {
             match self.kept_through(db).await {
                 Ok(kept) => { read.insert(db, kept); }
-                Err(error) => tracing::warn!(database = %self.own, ledger = %db, %error, "How far an erase ledger is settled is not known. All of its rows are read"),
+                Err(error) => tracing::warn!(database = %self.own, ledger = %db, code = error.code.name, "How far an erase ledger is settled is not known. All of its rows are read"),
             }
         }
         let settled = self.record_settled(read);
         let published = settled.values().any(Option::is_some) && match published.await {
             Ok(published) => published,
             Err(error) => {
-                tracing::warn!(database = %self.own, %error, "Whether the opened root is published is not known. The rows of settled erases are read unless a marker names the root");
+                tracing::warn!(database = %self.own, code = error.code.name, "Whether the opened root is published is not known. The rows of settled erases are read unless a marker names the root");
                 false
             }
         };
@@ -1700,7 +1700,7 @@ impl ErasureReader {
                 Arc::new(ledger)
             }
             Err(error) => {
-                tracing::warn!(database = %self.own, ledger = %db, %error, "The closed units of the retired erases are not known. A write that names a unit is refused until they are");
+                tracing::warn!(database = %self.own, ledger = %db, code = error.code.name, "The closed units of the retired erases are not known. A write that names a unit is refused until they are");
                 ledger
             }
         }
