@@ -14226,6 +14226,7 @@ rust/crates/fold-core/src/temporal/time_map.rs	receipt_id	shell	passes the Home 
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns	shell	clones the cached receipt schema
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns_ref	shell	materializes the fixed receipt schema once through OnceLock and borrows it
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_table	shell	constructs the fixed receipt table reference
+rust/crates/fold-core/src/temporal/time_map.rs	receipts_table_ref	shell	materializes the fixed receipts_table name once through OnceLock and borrows it
 rust/crates/fold-persisted/src/branch_table.rs	columns	shell	Chains the primary column with the additional column names in declaration order.
 rust/crates/fold-persisted/src/branch_table.rs	declaration	shell	Copies the ordered index name, columns, table and generation into the fixed SQL declaration format.
 rust/crates/fold-persisted/src/branch_table.rs	group_counts_table	shell	Constructs the fixed store.group_counts table reference.
