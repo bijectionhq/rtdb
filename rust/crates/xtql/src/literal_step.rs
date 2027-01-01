@@ -114,3 +114,59 @@ pub(crate) fn complete(start: usize, length: usize) -> bool {
 pub(crate) fn duration_months_allowed(months: i128) -> bool {
     months == 0
 }
+
+pub(crate) enum Fold { Sum, Product, Difference(bool), Quotient(bool), Empty }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match op {
+        Operator::Add => Fold::Sum,
+        Operator::Multiply => Fold::Product,
+        Operator::Subtract => if count == 0 { Fold::Empty } else { Fold::Difference(count == 1) },
+        Operator::Divide => if count == 0 { Fold::Empty } else { Fold::Quotient(count == 1) },
+    },
+))]
+pub(crate) fn fold_seed(op: Operator, count: usize) -> Fold {
+    match op {
+        Operator::Add => Fold::Sum,
+        Operator::Multiply => Fold::Product,
+        Operator::Subtract | Operator::Divide if count == 0 => Fold::Empty,
+        Operator::Subtract => Fold::Difference(count == 1),
+        Operator::Divide => Fold::Quotient(count == 1),
+    }
+}
+
+pub(crate) enum Scan { Separator, Unit, Digit }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if ch == 'T' && start == offset && !time { Some(Scan::Separator) }
+        else if ch == 'T' { None }
+        else if letter { Some(Scan::Unit) }
+        else { Some(Scan::Digit) }),
+))]
+pub(crate) fn scan(time: bool, start: usize, offset: usize, ch: char, letter: bool) -> Option<Scan> {
+    if ch == 'T' && time_separator(time, start, offset) { Some(Scan::Separator) }
+    else if ch == 'T' { None }
+    else if letter { Some(Scan::Unit) }
+    else { Some(Scan::Digit) }
+}
+
+pub(crate) enum Component { Months(i128), Days(i128), Time(bool), Seconds }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if !time && ch == 'Y' { Some(Component::Months(12)) }
+        else if !time && ch == 'M' { Some(Component::Months(1)) }
+        else if !time && ch == 'W' { Some(Component::Days(7)) }
+        else if !time && ch == 'D' { Some(Component::Days(1)) }
+        else if time && (ch == 'H' || ch == 'M') { Some(Component::Time(ch == 'H')) }
+        else if time && ch == 'S' { Some(Component::Seconds) }
+        else { None }),
+))]
+pub(crate) fn component(time: bool, ch: char) -> Option<Component> {
+    if !time && ch == 'Y' { Some(Component::Months(12)) }
+    else if !time && ch == 'M' { Some(Component::Months(1)) }
+    else if !time && ch == 'W' { Some(Component::Days(7)) }
+    else if !time && ch == 'D' { Some(Component::Days(1)) }
+    else if time && (ch == 'H' || ch == 'M') { Some(Component::Time(ch == 'H')) }
+    else if time && ch == 'S' { Some(Component::Seconds) }
+    else { None }
+}

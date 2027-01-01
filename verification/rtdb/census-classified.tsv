@@ -43040,6 +43040,20 @@ rust/crates/writer/src/witnessed_time.rs	raise	shell	Passes paired samples to Sa
 rust/crates/writer/src/witnessed_time.rs	resume	shell	Raises the state from replay and head facts and uses recorded_floor and still_pending to retain only a newer uncarried witness.
 rust/crates/writer/src/witnessed_time.rs	uncarry	shell	Applies after_reseal to the pending carrier under the state lock.
 rust/crates/writer/src/witnessed_time.rs	unfolded	shell	Uses can_fold under the state lock and binds the returned witness to the sealing position.
+rust/crates/xtql/src/literal.rs	complete_date	shell	Appends missing fields selected by short_month and short_year.
+rust/crates/xtql/src/literal.rs	component_rank	shell	Translates iso_unit_rank and iso_rank_strictly_increasing failures to literal errors.
+rust/crates/xtql/src/literal.rs	difference	shell	Applies the unary or left fold selected by fold_seed.
+rust/crates/xtql/src/literal.rs	endpoint	shell	Extracts timestamp ticks or an open bound for Period::new.
+rust/crates/xtql/src/literal.rs	finish_interval	shell	Checks complete and applies the leading sign.
+rust/crates/xtql/src/literal.rs	instant_or_span	shell	Delegates instant and interval payloads to their tag readers.
+rust/crates/xtql/src/literal.rs	interval_action	shell	Translates an invalid scan transition to a separator error.
+rust/crates/xtql/src/literal.rs	interval_fields	shell	Constructs the representation selected by interval_variant_kind.
+rust/crates/xtql/src/literal.rs	interval_value	shell	Narrows the three parsed fields to the interval storage widths.
+rust/crates/xtql/src/literal.rs	quotient	shell	Applies the unary or left fold selected by fold_seed.
+rust/crates/xtql/src/literal.rs	scaled_component	shell	Parses an integer and checks multiplication by the selected unit scale.
+rust/crates/xtql/src/literal.rs	scan_interval	shell	Applies scan actions and accumulates the ranked units.
+rust/crates/xtql/src/literal.rs	text_value	shell	Copies text or passes tagged and extended payloads to their readers.
+rust/crates/xtql/src/literal.rs	timestamp_fields	shell	Projects ticks and unit from a temporal endpoint.
 rust/crates/xtql/src/ast.rs	anonymous_function	shell	names the parameters that anonymous_parameters counted
 rust/crates/xtql/src/ast.rs	anonymous_index	shell	reads the number of a placeholder; slot decides
 rust/crates/xtql/src/ast.rs	anonymous_parameters	shell	walks the form; needed decides how many parameters it takes

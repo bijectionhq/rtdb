@@ -250103,7 +250103,10 @@
         "rtdb_xtql::edn::edn_step::character_name": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::boolean_word": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::read_kind": "rust/crates/xtql/src/edn_step.rs",
-        "rtdb_xtql::edn::edn_step::hash_kind": "rust/crates/xtql/src/edn_step.rs"
+        "rtdb_xtql::edn::edn_step::hash_kind": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::literal::literal_step::fold_seed": "rust/crates/xtql/src/literal_step.rs",
+        "rtdb_xtql::literal::literal_step::scan": "rust/crates/xtql/src/literal_step.rs",
+        "rtdb_xtql::literal::literal_step::component": "rust/crates/xtql/src/literal_step.rs"
       },
       "controls": {
         "a_closing_brace_is_a_token": {
@@ -250709,6 +250712,27 @@
           "find": "        Dispatch::Tagged => HashKind::HashForm(HashForm::Tagged),",
           "replace": "        Dispatch::Tagged => HashKind::HashForm(HashForm::Metadata),",
           "defect": "Misroutes Tagged as Metadata."
+        },
+        "xtql_fold_seed_mutant": {
+          "function": "rtdb_xtql::literal::literal_step::fold_seed",
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "Operator::Divide => Fold::Quotient(count == 1)",
+          "replace": "Operator::Divide => Fold::Quotient(count == 2)",
+          "defect": "Treats two-argument division as a reciprocal."
+        },
+        "xtql_scan_mutant": {
+          "function": "rtdb_xtql::literal::literal_step::scan",
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    if ch == 'T' && time_separator(time, start, offset) { Some(Scan::Separator) }\n    else",
+          "replace": "    if ch == 'T' && time_separator(time, start, offset) { Some(Scan::Digit) }\n    else",
+          "defect": "Consumes the time separator as part of a number."
+        },
+        "xtql_component_mutant": {
+          "function": "rtdb_xtql::literal::literal_step::component",
+          "file": "rust/crates/xtql/src/literal_step.rs",
+          "find": "    if !time && ch == 'Y' { Some(Component::Months(12)) }\n    else",
+          "replace": "    if !time && ch == 'Y' { None }\n    else",
+          "defect": "Rejects years as an invalid interval unit."
         }
       }
     }
