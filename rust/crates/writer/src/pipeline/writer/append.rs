@@ -584,12 +584,12 @@ impl Authority {
     #[cold]
     async fn encode_genesis_special(
         &self, codec: &RecordCodec, mut write: Append, expected: Lsn, generation: Generation,
-        witnessed: Vec<rtdb_tx::record_codec::FoldedWitness>,
+        witnessed: crate::witnessed_time::UnfoldedWitness,
     ) -> std::result::Result<Sealed, AttemptError> {
         let Some(genesis) = write.genesis.as_ref() else {
             return Err(AttemptError::Local(order_error("A genesis frame carries its genesis")));
         };
-        let slot = FrameSlot { at: write.at, coordinates: self.stream, segment: generation.segment(), witnessed };
+        let slot = FrameSlot { at: write.at, coordinates: self.stream, segment: generation.segment(), witnessed: witnessed.to_vec() };
         let frame = rtdb_tx::log_entry::encode_genesis(codec, slot, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
         Ok(Sealed::new(write, frame, expected))
     }

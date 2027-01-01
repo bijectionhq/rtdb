@@ -33,6 +33,15 @@ struct Pending {
     carried_at: Option<Lsn>,
 }
 
+/// One frame can take at most the newest pending reading.
+/// Keep it inline until the frame captures its own witness list.
+pub(crate) struct UnfoldedWitness(Option<FoldedWitness>);
+
+impl std::ops::Deref for UnfoldedWitness {
+    type Target = [FoldedWitness];
+    fn deref(&self) -> &Self::Target { self.0.as_slice() }
+}
+
 impl State {
     fn raise(&mut self, bound: Option<SafeLowerBound>) {
         self.latest = match (self.latest, bound) {
@@ -63,12 +72,12 @@ impl WitnessedTime {
     }
 
     /// The reading that an entry sealed at `at` folds. An entry that is sealed again folds the same one.
-    pub(crate) fn unfolded(&self, at: Lsn) -> Vec<FoldedWitness> {
+    pub(crate) fn unfolded(&self, at: Lsn) -> UnfoldedWitness {
         let mut state = self.state();
         let Some(pending) = state.pending.as_mut().filter(|pending| step::can_fold(pending.carried_at.map(|lsn| lsn.0), at.0))
-            else { return Vec::new() };
+            else { return UnfoldedWitness(None) };
         pending.carried_at = Some(at);
-        vec![pending.folded.clone()]
+        UnfoldedWitness(Some(pending.folded.clone()))
     }
 
     /// The entries at `from..=through` committed.
@@ -120,6 +129,20 @@ mod tests {
     fn reading(lower: u64) -> TimeWindow { TimeWindow::from_bound(lower, 50).unwrap() }
 
     fn pending(time: &WitnessedTime) -> Option<i64> { time.pending_lower().map(SafeLowerBound::as_micros) }
+
+    #[test]
+    fn the_inline_reading_belongs_to_the_capture_that_took_it() {
+        let time = WitnessedTime::default();
+        let earlier = FoldedWitness::sampled(Lsn(4), reading(1_000)).unwrap();
+        time.observe(Lsn(4), reading(1_000));
+        let selected = time.unfolded(Lsn(5));
+        assert!(std::ptr::eq(selected.as_ptr(), selected.0.as_ref().unwrap()));
+        assert!(time.unfolded(Lsn(6)).is_empty());
+        time.observe(Lsn(5), reading(2_000));
+        let later = time.unfolded(Lsn(6));
+        assert_eq!(&*selected, std::slice::from_ref(&earlier));
+        assert_eq!(later.to_vec(), vec![FoldedWitness::sampled(Lsn(5), reading(2_000)).unwrap()]);
+    }
 
     #[test]
     fn a_reading_goes_into_one_entry_at_a_time_until_that_one_commits() {
