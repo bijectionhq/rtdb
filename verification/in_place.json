@@ -175577,7 +175577,18 @@
         "rtdb_sql::query_bind_step::mutation_extent": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::clause_issue": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::cte_request": "rust/crates/sql/src/query_bind_step.rs",
-        "rtdb_sql::query_bind_step::nonempty_order": "rust/crates/sql/src/query_bind_step.rs"
+        "rtdb_sql::query_bind_step::nonempty_order": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::expression::call_step::truth_operator": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::expression_step::distinct_flag": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::catalog_literal": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::call_step::arity_diagnostic": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::sum_step::signed_width": "rust/crates/sql/src/expression/sum_step.rs",
+        "rtdb_sql::expression::expression_step::ignored_null_order": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::known_argument": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::function_schema": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::promote_input": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::lowering_step::fraction_input": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::aggregate_binding": "rust/crates/sql/src/expression/lowering_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -177701,6 +177712,83 @@
           "find": "if order.is_empty() { None } else { Some(order) }",
           "replace": "if order.is_empty() { Some(order) } else { None }",
           "defect": "Discard written order terms."
+        },
+        "sql_truth_operator_mutant": {
+          "function": "rtdb_sql::expression::call_step::truth_operator",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "    match test {\n        TruthTest::Null => null,",
+          "replace": "    match test {\n        TruthTest::Null => not_null,",
+          "defect": "Reverse the NULL predicate."
+        },
+        "sql_distinct_flag_mutant": {
+          "function": "rtdb_sql::expression::expression_step::distinct_flag",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    match quantifier {\n        Quantifier::All => Ok(false),",
+          "replace": "    match quantifier {\n        Quantifier::All => Ok(true),",
+          "defect": "Treat ALL as DISTINCT."
+        },
+        "sql_catalog_literal_mutant": {
+          "function": "rtdb_sql::expression::expression_step::catalog_literal",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    match answer {\n        CatalogAnswer::Unresolved => Ok(None),",
+          "replace": "    match answer {\n        CatalogAnswer::Unresolved => Err(()),",
+          "defect": "Refuse unresolved constants."
+        },
+        "sql_arity_diagnostic_mutant": {
+          "function": "rtdb_sql::expression::call_step::arity_diagnostic",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "    match check {\n        ArityCheck::Series => ArityDiagnostic::Named(\"requires two or three arguments\"),",
+          "replace": "    match check {\n        ArityCheck::Series => ArityDiagnostic::Named(\"requires one argument\"),",
+          "defect": "Report unary arity for series."
+        },
+        "sql_signed_width_mutant": {
+          "function": "rtdb_sql::expression::sum_step::signed_width",
+          "file": "rust/crates/sql/src/expression/sum_step.rs",
+          "find": "ScalarType::I8 => Some(8),",
+          "replace": "ScalarType::I8 => Some(16),",
+          "defect": "Double the signed byte width."
+        },
+        "sql_ignored_null_order_mutant": {
+          "function": "rtdb_sql::expression::expression_step::ignored_null_order",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    percentile && explicit_nulls\n}",
+          "replace": "    percentile || explicit_nulls\n}",
+          "defect": "Warn on unrelated aggregates."
+        },
+        "sql_known_argument_mutant": {
+          "function": "rtdb_sql::expression::expression_step::known_argument",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    literal && !null && !undefined\n}",
+          "replace": "    literal && !null\n}",
+          "defect": "Treat undefined as known."
+        },
+        "sql_function_schema_mutant": {
+          "function": "rtdb_sql::expression::expression_step::function_schema",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "[schema, _] => Some(schema),",
+          "replace": "[schema, _] => None,",
+          "defect": "Ignore a qualified function schema."
+        },
+        "sql_promote_input_mutant": {
+          "function": "rtdb_sql::expression::expression_step::promote_input",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => promote(value, scalar),",
+          "replace": "Some(value) => Some(scalar),",
+          "defect": "Lose the previous SUM input type."
+        },
+        "sql_fraction_input_mutant": {
+          "function": "rtdb_sql::expression::lowering_step::fraction_input",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "match verdict {\n        FractionVerdict::Bind(expr) => Ok(expr),",
+          "replace": "match verdict {\n        FractionVerdict::Bind(expr) => Err(\"Percentile requires one fraction\"),",
+          "defect": "Reject a valid percentile fraction."
+        },
+        "sql_aggregate_binding_mutant": {
+          "function": "rtdb_sql::expression::lowering_step::aggregate_binding",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "match verdict {\n        OperandVerdict::CountStar => Ok(None),",
+          "replace": "match verdict {\n        OperandVerdict::CountStar => Err(OperandIssue::Invalid),",
+          "defect": "Reject COUNT star."
         }
       },
       "in_part": [

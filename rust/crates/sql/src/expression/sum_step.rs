@@ -88,3 +88,22 @@ fn only_signed_integers_and_decimals_share_the_promoted_shape() {
     }
     assert_eq!(cast_shape(SumInputs::Decimals, &decimal), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match *scalar {
+        ScalarType::I8 => Some(8u8),
+        ScalarType::I16 => Some(16u8),
+        ScalarType::I32 => Some(32u8),
+        ScalarType::I64 => Some(64u8),
+        _ => None,
+    },
+))]
+pub(super) fn signed_width(scalar: &ScalarType) -> Option<u8> {
+    match scalar {
+        ScalarType::I8 => Some(8),
+        ScalarType::I16 => Some(16),
+        ScalarType::I32 => Some(32),
+        ScalarType::I64 => Some(64),
+        _ => None,
+    }
+}

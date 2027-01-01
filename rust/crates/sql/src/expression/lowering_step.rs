@@ -357,3 +357,53 @@ fn mixed_inputs_preserve_scale_and_zones_require_literal_syntax() {
     assert!(zone_fits(Some(true)));
     assert!(!zone_fits(Some(false)));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match verdict {
+        FractionVerdict::Modifiers => Err("Percentile does not accept argument modifiers"),
+        FractionVerdict::Arity => Err("Percentile requires one fraction"),
+        FractionVerdict::NonNumeric => Err("Percentile fraction must be a numeric literal or parameter"),
+        FractionVerdict::Bind(expr) => Ok(expr),
+    },
+))]
+pub(super) fn fraction_input<T>(verdict: FractionVerdict<T>) -> Result<T, &'static str> {
+    match verdict {
+        FractionVerdict::Bind(expr) => Ok(expr),
+        FractionVerdict::Modifiers => Err("Percentile does not accept argument modifiers"),
+        FractionVerdict::Arity => Err("Percentile requires one fraction"),
+        FractionVerdict::NonNumeric => Err("Percentile fraction must be a numeric literal or parameter"),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum OperandIssue { WithinGroup, Invalid }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match verdict {
+        OperandVerdict::WithinGroup => Err(OperandIssue::WithinGroup),
+        OperandVerdict::Invalid => Err(OperandIssue::Invalid),
+        OperandVerdict::CountStar => Ok(None),
+        OperandVerdict::ExactSum(expr) => Ok(Some((expr, AggregateForm::SupportsDistinct, true))),
+        OperandVerdict::Bind(expr, form) => Ok(Some((expr, form, false))),
+    },
+))]
+pub(super) fn aggregate_binding<T>(verdict: OperandVerdict<T>) -> Result<Option<(T, AggregateForm, bool)>, OperandIssue> {
+    match verdict {
+        OperandVerdict::CountStar => Ok(None),
+        OperandVerdict::ExactSum(expr) => Ok(Some((expr, AggregateForm::SupportsDistinct, true))),
+        OperandVerdict::Bind(expr, form) => Ok(Some((expr, form, false))),
+        OperandVerdict::WithinGroup => Err(OperandIssue::WithinGroup),
+        OperandVerdict::Invalid => Err(OperandIssue::Invalid),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn star_has_no_input_and_sum_requires_exact_promotion() {
+    assert_eq!(aggregate_binding::<u8>(OperandVerdict::CountStar), Ok(None));
+    assert_eq!(aggregate_binding(OperandVerdict::ExactSum(4)), Ok(Some((4, AggregateForm::SupportsDistinct, true))));
+    assert_eq!(aggregate_binding::<u8>(OperandVerdict::WithinGroup), Err(OperandIssue::WithinGroup));
+    assert_eq!(fraction_input(FractionVerdict::Bind(3)), Ok(3));
+    assert_eq!(fraction_input::<u8>(FractionVerdict::Arity), Err("Percentile requires one fraction"));
+}

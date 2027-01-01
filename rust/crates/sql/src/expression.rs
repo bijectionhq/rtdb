@@ -34,10 +34,9 @@ pub(crate) mod expression_step;
 mod lowering_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sum_step;
-use lowering_step::{Fraction, FractionVerdict, Operand, OperandVerdict, OrdinaryAggregate};
+use lowering_step::{Fraction, Operand, OrdinaryAggregate};
 use expression_step::{
-    self as step, AggregateCall, AggregateForm, CatalogAnswer, EffectDemand,
-    Quantifier, SleepAnswer, SumInputs,
+    self as step, AggregateCall, AggregateForm, EffectDemand, SleepAnswer, SumInputs,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,6 +103,21 @@ fn duration_literal(value: &str) -> Result<Expr> {
         .map_err(|message| error(format!("Cannot parse duration: {value} - failed with message {message}")))
 }
 
+fn numeric_token(expr: &ast::Expr) -> Option<&str> {
+    match &expr.kind {
+        K::Literal(ast::Literal::Number(value)) => Some(value.as_str()),
+        _ => None,
+    }
+}
+
+fn known_argument(value: &Expr) -> bool {
+    step::known_argument(
+        matches!(value, Expr::Literal(_)),
+        matches!(value, Expr::Literal(Value::Null)),
+        matches!(value, Expr::Literal(Value::Undefined)),
+    )
+}
+
 fn uri_literal(value: &str) -> Result<Expr> {
     rtdb_storage_encoding::uri::UriParts::parse(value).map_err(|failure| {
         error(format!("Cannot parse uri: {}", sql_step::parse_message(failure.message.as_deref())))
@@ -116,15 +130,10 @@ fn with_negation(expr: Expr, negated: bool) -> Expr {
 }
 
 fn is_test(expr: Expr, test: ast::IsTest) -> Expr {
-    use call_step::TruthTest;
     let (test, negated) = call_step::truth_step(test);
-    let op = match test {
-        TruthTest::Null => UnaryOp::IsNull,
-        TruthTest::NotNull => UnaryOp::IsNotNull,
-        TruthTest::True => UnaryOp::IsTrue,
-        TruthTest::False => UnaryOp::IsFalse,
-        TruthTest::Unknown => UnaryOp::IsUnknown,
-    };
+    let op = call_step::truth_operator(
+        test, UnaryOp::IsNull, UnaryOp::IsNotNull, UnaryOp::IsTrue, UnaryOp::IsFalse, UnaryOp::IsUnknown,
+    );
     with_negation(Expr::unary(op, expr), negated)
 }
 
@@ -597,10 +606,7 @@ impl ExpressionBinder<'_, '_> {
     fn unary_value(
         &mut self, op: ast::UnaryOp, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
     ) -> Result<Expr> {
-        let digits = match &expr.kind {
-            K::Literal(ast::Literal::Number(value)) => Some(value.as_str()),
-            _ => None,
-        };
+        let digits = numeric_token(expr);
         let minimum = sql_step::minimum_literal_step(op == ast::UnaryOp::Minus, digits);
         step::bound_or_step(minimum.map(|n| Expr::Literal(Value::I64(n))), || {
             let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
@@ -1003,9 +1009,7 @@ impl ExpressionBinder<'_, '_> {
                     |expr| {
                         let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
                         let value = self.expr_with_demand(expr, input, replacements, demand)?;
-                        let known_value = matches!(&value,
-                            Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
-                        );
+                        let known_value = known_argument(&value);
                         can_reach = step::argument_suffix(usage, can_reach, known_value);
                         Ok(value)
                     },
@@ -1044,11 +1048,7 @@ impl ExpressionBinder<'_, '_> {
         else {
             return Err(error("Expected an aggregate function call"));
         };
-        match step::aggregate_call(over.is_some(), null_treatment.is_some(), units.is_some()) {
-            AggregateCall::Window => return Err(unsupported("Aggregate window functions")),
-            AggregateCall::InvalidTreatment => return Err(grammar_rejected("Aggregate null treatment")),
-            AggregateCall::Ordinary => {}
-        }
+        validate_aggregate(step::aggregate_call(over.is_some(), null_treatment.is_some(), units.is_some()))?;
         let raw_name = object_name_str(fn_name);
         if let Some(kind) = percentile_kind(&raw_name) {
             return self.percentile(distinct, args, order_by, within_group, filter.as_deref(), kind, input, index);
@@ -1080,21 +1080,13 @@ impl ExpressionBinder<'_, '_> {
         input: &mut Arc<Relation>,
         index: usize,
     ) -> Result<(AggregateFunction, AggregateForm, Option<Expr>)> {
-        let operand = match args {
-            [ast::CallArg::Wildcard] => Operand::Star,
-            [ast::CallArg::Expr(expr)] => Operand::Expression(expr),
-            _ => Operand::OtherArity,
+        let operand = aggregate_operand(args);
+        let verdict = lowering_step::aggregate_operand(kind, within_group, ordered, operand);
+        let Some((expr, form, exact)) = lowering_step::aggregate_binding(verdict).map_err(operand_error)? else {
+            return Ok((AggregateFunction::CountStar, AggregateForm::CountStar, None));
         };
-        let (argument, form) = match lowering_step::aggregate_operand(kind, within_group, ordered, operand) {
-            OperandVerdict::WithinGroup => return Err(grammar_rejected("WITHIN GROUP outside PERCENTILE_CONT and PERCENTILE_DISC")),
-            OperandVerdict::Invalid => return Err(error("Aggregate requires one expression or COUNT(*)")),
-            OperandVerdict::CountStar => return Ok((AggregateFunction::CountStar, AggregateForm::CountStar, None)),
-            OperandVerdict::ExactSum(expr) => {
-                let argument = self.relational_expr(expr, input, &BTreeMap::new())?;
-                (exact_sum_input(argument), AggregateForm::SupportsDistinct)
-            }
-            OperandVerdict::Bind(expr, form) => (self.relational_expr(expr, input, &BTreeMap::new())?, form),
-        };
+        let argument = self.relational_expr(expr, input, &BTreeMap::new())?;
+        let argument = if exact { exact_sum_input(argument) } else { argument };
         let argument = self.aggregate_input(input, argument, format!("_aggregate_in_{index}"))?;
         Ok((call_step::aggregate_operator(kind), form, Some(argument)))
     }
@@ -1115,12 +1107,7 @@ impl ExpressionBinder<'_, '_> {
             let column = order_column(&order.expr, input.schema().fields())?;
             bound_order.push(self.relational_sort_expr(order, input, column)?);
         }
-        let is_distinct = match step::quantifier(form, distinct) {
-            Quantifier::All => false,
-            Quantifier::Distinct => true,
-            Quantifier::Invalid => return Err(grammar_rejected("An aggregate set quantifier")),
-            Quantifier::Unsupported => return Err(unsupported("The aggregate factory does not support DISTINCT")),
-        };
+        let is_distinct = step::distinct_flag(step::quantifier(form, distinct)).map_err(quantifier_error)?;
         for (order_index, order) in bound_order.iter_mut().enumerate() {
             order.expr = self.aggregate_input(input, order.expr.clone(), format!("_aggregate_sort_{index}_{order_index}"))?;
         }
@@ -1156,12 +1143,8 @@ impl ExpressionBinder<'_, '_> {
         index: usize,
     ) -> Result<AggregateExpr> {
         let candidate = fraction_candidate(args);
-        let fraction = match lowering_step::fraction_fits(distinct.is_some(), !order_by.is_empty(), candidate) {
-            FractionVerdict::Modifiers => return Err(error("Percentile does not accept argument modifiers")),
-            FractionVerdict::Arity => return Err(error("Percentile requires one fraction")),
-            FractionVerdict::NonNumeric => return Err(error("Percentile fraction must be a numeric literal or parameter")),
-            FractionVerdict::Bind(expr) => expr,
-        };
+        let verdict = lowering_step::fraction_fits(distinct.is_some(), !order_by.is_empty(), candidate);
+        let fraction = lowering_step::fraction_input(verdict).map_err(error)?;
         let fraction = self.expr(fraction, &Schema::default(), &BTreeMap::new())?;
         let fraction = percentile_fraction(&fraction)?;
         let order = lowering_step::percentile_order(within_group)
@@ -1186,16 +1169,50 @@ impl ExpressionBinder<'_, '_> {
     }
 }
 
+fn quantifier_error(issue: step::QuantifierIssue) -> Anomaly {
+    match issue {
+        step::QuantifierIssue::Invalid => grammar_rejected("An aggregate set quantifier"),
+        step::QuantifierIssue::Unsupported => unsupported("The aggregate factory does not support DISTINCT"),
+    }
+}
+
+fn validate_aggregate(call: AggregateCall) -> Result<()> {
+    match call {
+        AggregateCall::Window => Err(unsupported("Aggregate window functions")),
+        AggregateCall::InvalidTreatment => Err(grammar_rejected("Aggregate null treatment")),
+        AggregateCall::Ordinary => Ok(()),
+    }
+}
+
+fn aggregate_operand(args: &[ast::CallArg]) -> Operand<&ast::Expr> {
+    match args {
+        [ast::CallArg::Wildcard] => Operand::Star,
+        [ast::CallArg::Expr(expr)] => Operand::Expression(expr),
+        _ => Operand::OtherArity,
+    }
+}
+
+fn operand_error(issue: lowering_step::OperandIssue) -> Anomaly {
+    match issue {
+        lowering_step::OperandIssue::WithinGroup => grammar_rejected("WITHIN GROUP outside PERCENTILE_CONT and PERCENTILE_DISC"),
+        lowering_step::OperandIssue::Invalid => error("Aggregate requires one expression or COUNT(*)"),
+    }
+}
+
 fn fraction_candidate(args: &[ast::CallArg]) -> Option<Fraction<&ast::Expr>> {
     let [ast::CallArg::Expr(expr)] = args else { return None };
-    Some(match &expr.kind {
+    Some(fraction_syntax(expr))
+}
+
+fn fraction_syntax(expr: &ast::Expr) -> Fraction<&ast::Expr> {
+    match &expr.kind {
         ast::ExprKind::Literal(ast::Literal::Number(_)) => Fraction::Number(expr),
         ast::ExprKind::Parameter { .. } => Fraction::Parameter(expr),
         ast::ExprKind::Unary { op: ast::UnaryOp::Plus | ast::UnaryOp::Minus, expr: inner } => {
-            Fraction::Signed(expr, matches!(inner.kind, ast::ExprKind::Literal(ast::Literal::Number(_))))
+            Fraction::Signed(expr, numeric_token(inner).is_some())
         }
         _ => Fraction::Other,
-    })
+    }
 }
 
 fn percentile_fraction(fraction: &Expr) -> Result<PercentileFraction> {
@@ -1203,22 +1220,22 @@ fn percentile_fraction(fraction: &Expr) -> Result<PercentileFraction> {
         Expr::Parameter { index, .. } => PercentileFraction::Parameter { index: *index },
         Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(*value),
         Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(*value),
-        Expr::Unary { op: UnaryOp::Negate, expr } => match expr.as_ref() {
-            Expr::Literal(Value::I64(value)) => PercentileFraction::Integer(
-                sql_step::signed_i64_literal(i128::from(*value), true).ok_or_else(|| error("Percentile fraction integer overflow"))?,
-            ),
-            Expr::Literal(Value::F64(value)) => PercentileFraction::Literal(-value),
-            _ => return Err(error("Percentile fraction must be numeric")),
-        },
+        Expr::Unary { op: UnaryOp::Negate, expr } => return negative_fraction(expr),
         _ => return Err(error("Percentile fraction must be numeric")),
     })
 }
 
-/// The tokens of an expression, one space apart, with each parameter as its index.
-/// Two expressions share a key only if they have the same tokens, so white space inside a literal or a quoted name counts.
-pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
-    let raw = expr.span.slice(source);
-    let Ok(tokens) = Lexer::new(raw).token_spans() else { return raw.to_owned() };
+fn negative_fraction(expr: &Expr) -> Result<PercentileFraction> {
+    match expr {
+        Expr::Literal(Value::I64(value)) => sql_step::signed_i64_literal(i128::from(*value), true)
+            .map(PercentileFraction::Integer)
+            .ok_or_else(|| error("Percentile fraction integer overflow")),
+        Expr::Literal(Value::F64(value)) => Ok(PercentileFraction::Literal(-value)),
+        _ => Err(error("Percentile fraction must be numeric")),
+    }
+}
+
+fn parameter_slots(raw: &str, expr: &ast::Expr) -> BTreeMap<usize, usize> {
     let mut parameters = BTreeMap::new();
     if raw.contains(['?', '$']) {
         let mut pending = vec![expr];
@@ -1230,6 +1247,15 @@ pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
             }
         }
     }
+    parameters
+}
+
+/// The tokens of an expression, one space apart, with each parameter as its index.
+/// Two expressions share a key only if they have the same tokens, so white space inside a literal or a quoted name counts.
+pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
+    let raw = expr.span.slice(source);
+    let Ok(tokens) = Lexer::new(raw).token_spans() else { return raw.to_owned() };
+    let parameters = parameter_slots(raw, expr);
     let mut key = String::with_capacity(raw.len());
     for (ordinal, token) in tokens.into_iter().enumerate() {
         let slot = parameters.get(&(expr.span.start + token.start)).map(usize::to_string);
@@ -1281,10 +1307,9 @@ fn sum_inputs(ty: LogicalType) -> Option<(SumInputs, ScalarType)> {
             _ => return None,
         };
         let inputs = sum_step::include_scalar(common.as_ref().map(|(seen, _)| *seen), scalar)?;
-        let promoted = match common {
-            None => scalar.clone(),
-            Some((_, prior)) => rtdb_lang::promote_scalar(&prior, scalar)?,
-        };
+        let promoted = step::promote_input(common.map(|(_, prior)| prior), scalar.clone(), |prior, current| {
+            rtdb_lang::promote_scalar(&prior, &current)
+        })?;
         common = Some((inputs, promoted));
     }
     common
@@ -1341,25 +1366,24 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
     let name = last.normalized();
     let function = step::catalog_step(&name);
     let (wildcard, column) = catalog_arguments(args);
-    match step::constant_written(function, last.quoted, names.len(), args.map(<[_]>::len), wildcard, column) {
-        CatalogAnswer::Unresolved => Ok(None),
-        CatalogAnswer::Invalid => Err(error(format!("Invalid arguments to {name}"))),
-        CatalogAnswer::User => Ok(Some(Expr::Literal(Value::Utf8("rtdb".into())))),
-        CatalogAnswer::Null => Ok(Some(Expr::Literal(Value::Null))),
-    }
+    let answer = step::constant_written(function, last.quoted, names.len(), args.map(<[_]>::len), wildcard, column);
+    let literal = step::catalog_literal(answer, Some("rtdb"), None)
+        .map_err(|()| error(format!("Invalid arguments to {name}")))?;
+    Ok(literal.map(|text| Expr::Literal(text.map_or(Value::Null, |name| Value::Utf8(name.into())))))
+}
+
+fn array_element_label(element: &LogicalType) -> String {
+    let width = match element {
+        LogicalType::Scalar(scalar) => sum_step::signed_width(scalar),
+        _ => None,
+    };
+    width.map_or_else(|| format!("<{}>", element.type_head()), |bits| format!("<Int({bits}, true)>"))
 }
 
 fn reject_array_concat(left: &LogicalType, right: &LogicalType) -> Result<()> {
-    use ScalarType as S;
     for operand in [left, right] {
         let LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element } = operand else { continue; };
-        let element = match element.as_ref() {
-            LogicalType::Scalar(S::I8) => "<Int(8, true)>".into(),
-            LogicalType::Scalar(S::I16) => "<Int(16, true)>".into(),
-            LogicalType::Scalar(S::I32) => "<Int(32, true)>".into(),
-            LogicalType::Scalar(S::I64) => "<Int(64, true)>".into(),
-            element => format!("<{}>", element.type_head()),
-        };
+        let element = array_element_label(element);
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: [<List> {element}]")));
     }
     Ok(())
@@ -1390,14 +1414,11 @@ impl ScalarName {
     }
 
     fn validate_arity(&self, count: usize) -> Result<()> {
-        arity_refusal_step(call_step::arity_step(self), count).map_err(|check| match check {
-            ArityCheck::Series => error(format!("Function {} requires two or three arguments", self.spelling())),
-            ArityCheck::Sleep => error(format!("Function {} requires one argument", self.spelling())),
-            ArityCheck::RangeBins => error("RANGE_BINS requires a stride, period and optional origin"),
-            ArityCheck::RegexpReplace => grammar_rejected("REGEXP_REPLACE argument count"),
-            ArityCheck::Coalesce => grammar_rejected("COALESCE with no arguments"),
-            ArityCheck::Distance => error("COSINE_DISTANCE requires two arguments"),
-            ArityCheck::Nonempty => error(format!("Function {} arity mismatch: expected at least 1 argument", self.spelling())),
+        use call_step::ArityDiagnostic;
+        arity_refusal_step(call_step::arity_step(self), count).map_err(|check| match call_step::arity_diagnostic(check) {
+            ArityDiagnostic::Named(detail) => error(format!("Function {} {detail}", self.spelling())),
+            ArityDiagnostic::Fixed(message) => error(message),
+            ArityDiagnostic::Grammar(message) => grammar_rejected(message),
         })
     }
 }
@@ -1446,18 +1467,17 @@ fn scalar_arity_keeps_the_refused_form_and_defers_catalog_calls() {
     assert!(matches!(check(B::RegexpReplace, 7), Err(ArityCheck::RegexpReplace)));
 }
 
+fn unknown_function(name: &ast::ObjectName, last: Option<&rtdb_plan::Identifier>) -> Anomaly {
+    let spelling = last.map_or_else(|| object_name_str(name), |part| part.normalized());
+    error(format!("Unknown function: {spelling}"))
+}
+
 pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> Result<ScalarName> {
     let names = identifiers(fn_name);
-    let unknown = || {
-        let name = names
-            .last()
-            .map(|name| name.normalized())
-            .unwrap_or_else(|| object_name_str(fn_name));
-        error(format!("Unknown function: {name}"))
-    };
+    let unknown = || unknown_function(fn_name, names.last());
     let last = names.last().ok_or_else(unknown)?;
     let spelling = last.normalized();
-    let schema = match names.as_slice() { [schema, _] => Some(schema.normalized()), _ => None };
+    let schema = step::function_schema(&names).map(|schema| schema.normalized());
     let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
     let name = call_step::call_name(
         names.len(), schema.as_deref(), &spelling, last.quoted, catalog.resolve(&spelling),
@@ -1528,14 +1548,16 @@ fn date_trunc_reports_the_first_invalid_slot() {
     assert_eq!(check(&[1, 2, 3]), Ok(()));
 }
 
+fn unsigned_precision(arg: &ast::CallArg) -> bool {
+    matches!(arg, ast::CallArg::Expr(ast::Expr { kind: K::Literal(ast::Literal::Number(text)), .. })
+        if step::precision_ok(text.as_bytes()))
+}
+
 fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     use call_step::TemporalSyntax;
     match call_step::temporal_syntax_step(name) {
         TemporalSyntax::Precision { current_timestamp } => {
-            let first_unsigned = args.first().map(|arg| matches!(
-                arg, ast::CallArg::Expr(ast::Expr { kind: K::Literal(ast::Literal::Number(text)), .. })
-                    if step::precision_ok(text.as_bytes())
-            ));
+            let first_unsigned = args.first().map(unsigned_precision);
             if !sql_step::temporal_call_precision_ok(current_timestamp, first_unsigned) {
                 return Err(error("Temporal precision requires an unsigned integer literal"));
             }
@@ -1628,10 +1650,15 @@ impl crate::planning_diagnostic::PlanningReport {
     }
 }
 
+fn ignored_null_order(name: &str, orders: &[ast::OrderByExpr]) -> bool {
+    let explicit = orders.iter().any(|order| order.nulls_first.is_some());
+    step::ignored_null_order(percentile_kind(name).is_some(), explicit)
+}
+
 pub(crate) fn aggregate_notices(expr: &ast::Expr, output: &mut Vec<SqlNotice>) {
     if let ast::ExprKind::Call { name, within_group, .. } = &expr.kind {
         let raw = object_name_str(name);
-        if percentile_kind(&raw).is_some() && within_group.iter().any(|order| order.nulls_first.is_some()) {
+        if ignored_null_order(&raw, within_group) {
             output.push(SqlNotice {
                 message: format!(
                     "NULL ordering is ignored for {} (nulls are excluded from ordered-set aggregates)",
@@ -1645,19 +1672,21 @@ pub(crate) fn aggregate_notices(expr: &ast::Expr, output: &mut Vec<SqlNotice>) {
     }
 }
 
+fn aggregate_root(expr: &ast::Expr) -> bool {
+    let ast::ExprKind::Call { name, distinct, args, order_by, within_group, filter, over: None, .. } = &expr.kind else {
+        return false;
+    };
+    let modified = step::is_modified(false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty());
+    is_ordinary_aggregate_call(&object_name_str(name), args.len(), modified)
+}
+
 pub(crate) fn aggregate_calls(expr: &ast::Expr, output: &mut Vec<(Span, ast::Expr)>) -> Result<()> {
     if let ast::ExprKind::InList { expr, .. } = &expr.kind {
         return aggregate_calls(expr, output);
     }
-    if let ast::ExprKind::Call { name, distinct, args, order_by, within_group, filter, over: None, .. } = &expr.kind {
-        let raw = object_name_str(name);
-        let modified = step::is_modified(
-            false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
-        );
-        if is_ordinary_aggregate_call(&raw, args.len(), modified) {
-            output.push((expr.span, expr.clone()));
-            return Ok(());
-        }
+    if aggregate_root(expr) {
+        output.push((expr.span, expr.clone()));
+        return Ok(());
     }
     for child in children(expr) {
         aggregate_calls(child, output)?;
@@ -1838,12 +1867,16 @@ pub(crate) fn comparison_operands(left: Expr, right: Expr) -> (Expr, Expr) {
     (cast_comparison_literal(left, right_target.as_ref()), cast_comparison_literal(right, left_target.as_ref()))
 }
 
-fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Result<Expr> {
-    use ast::{ExprKind, Literal, UnaryOp};
-    let (expr, negative) = match &expr.kind {
-        ExprKind::Unary { op: UnaryOp::Minus, expr } => (expr.as_ref(), true),
+fn literal_sign(expr: &ast::Expr) -> (&ast::Expr, bool) {
+    match &expr.kind {
+        K::Unary { op: ast::UnaryOp::Minus, expr } => (expr.as_ref(), true),
         _ => (expr, false),
-    };
+    }
+}
+
+fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Result<Expr> {
+    use ast::{ExprKind, Literal};
+    let (expr, negative) = literal_sign(expr);
     let parsed = match sql_step::regexp_replace_arg_kind(index, arity, negative) {
         RegexpArgKind::StringOnly => match &expr.kind {
             ExprKind::Literal(Literal::String(text)) => Some(Expr::Literal(Value::Utf8(text.clone()))),
@@ -1895,12 +1928,16 @@ fn nullif_coerces_only_the_second_operand_of_a_pair() {
     }
 }
 
-pub(crate) fn reject_ambiguous_columns(expr: &ast::Expr, schema: &Schema) -> Result<()> {
-    let names = match &expr.kind {
+fn column_path(expr: &ast::Expr) -> Option<Vec<rtdb_plan::Identifier>> {
+    match &expr.kind {
         ast::ExprKind::Ident(name) => Some(vec![identifier(name)]),
         ast::ExprKind::CompoundIdent(names) => Some(names.iter().map(identifier).collect()),
         _ => None,
-    };
+    }
+}
+
+pub(crate) fn reject_ambiguous_columns(expr: &ast::Expr, schema: &Schema) -> Result<()> {
+    let names = column_path(expr);
     if let Some(names) = names {
         if let Err(Unresolved::Ambiguous) = schema.lookup(&names) {
             return Err(Unresolved::Ambiguous.into_anomaly(&names));

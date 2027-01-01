@@ -823,3 +823,62 @@ fn aliases_keep_qualification_and_arity_restrictions() {
     assert!(matches!(arity_step(&ScalarName::Builtin(B::CosineDistance)), Some(ArityCheck::Distance)));
     assert!(arity_step(&ScalarName::Builtin(B::PeriodOverlaps)).is_none());
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match test {
+        TruthTest::Null => null,
+        TruthTest::NotNull => not_null,
+        TruthTest::True => yes,
+        TruthTest::False => no,
+        TruthTest::Unknown => unknown,
+    },
+))]
+pub(super) fn truth_operator<T>(test: TruthTest, null: T, not_null: T, yes: T, no: T, unknown: T) -> T {
+    match test {
+        TruthTest::Null => null,
+        TruthTest::NotNull => not_null,
+        TruthTest::True => yes,
+        TruthTest::False => no,
+        TruthTest::Unknown => unknown,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ArityDiagnostic {
+    Named(&'static str),
+    Fixed(&'static str),
+    Grammar(&'static str),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match check {
+        ArityCheck::Series => ArityDiagnostic::Named("requires two or three arguments"),
+        ArityCheck::Sleep => ArityDiagnostic::Named("requires one argument"),
+        ArityCheck::RangeBins => ArityDiagnostic::Fixed("RANGE_BINS requires a stride, period and optional origin"),
+        ArityCheck::RegexpReplace => ArityDiagnostic::Grammar("REGEXP_REPLACE argument count"),
+        ArityCheck::Coalesce => ArityDiagnostic::Grammar("COALESCE with no arguments"),
+        ArityCheck::Distance => ArityDiagnostic::Fixed("COSINE_DISTANCE requires two arguments"),
+        ArityCheck::Nonempty => ArityDiagnostic::Named("arity mismatch: expected at least 1 argument"),
+    },
+))]
+pub(super) fn arity_diagnostic(check: ArityCheck) -> ArityDiagnostic {
+    match check {
+        ArityCheck::Series => ArityDiagnostic::Named("requires two or three arguments"),
+        ArityCheck::Sleep => ArityDiagnostic::Named("requires one argument"),
+        ArityCheck::RangeBins => ArityDiagnostic::Fixed("RANGE_BINS requires a stride, period and optional origin"),
+        ArityCheck::RegexpReplace => ArityDiagnostic::Grammar("REGEXP_REPLACE argument count"),
+        ArityCheck::Coalesce => ArityDiagnostic::Grammar("COALESCE with no arguments"),
+        ArityCheck::Distance => ArityDiagnostic::Fixed("COSINE_DISTANCE requires two arguments"),
+        ArityCheck::Nonempty => ArityDiagnostic::Named("arity mismatch: expected at least 1 argument"),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn truth_and_arity_preserve_the_selected_operator_and_message() {
+    assert_eq!(truth_operator(TruthTest::NotNull, 0, 1, 2, 3, 4), 1);
+    assert_eq!(truth_operator(TruthTest::Unknown, 0, 1, 2, 3, 4), 4);
+    assert_eq!(arity_diagnostic(ArityCheck::Sleep), ArityDiagnostic::Named("requires one argument"));
+    assert_eq!(arity_diagnostic(ArityCheck::Coalesce), ArityDiagnostic::Grammar("COALESCE with no arguments"));
+}

@@ -908,3 +908,96 @@ pub(super) fn catalog_step(name: &str) -> CatalogName {
     if name == "_pg_expandarray" { return CatalogName::ExpandArray; }
     CatalogName::Other
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum QuantifierIssue { Invalid, Unsupported }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match quantifier {
+        Quantifier::All => Ok(false),
+        Quantifier::Distinct => Ok(true),
+        Quantifier::Invalid => Err(QuantifierIssue::Invalid),
+        Quantifier::Unsupported => Err(QuantifierIssue::Unsupported),
+    },
+))]
+pub(super) fn distinct_flag(quantifier: Quantifier) -> Result<bool, QuantifierIssue> {
+    match quantifier {
+        Quantifier::All => Ok(false),
+        Quantifier::Distinct => Ok(true),
+        Quantifier::Invalid => Err(QuantifierIssue::Invalid),
+        Quantifier::Unsupported => Err(QuantifierIssue::Unsupported),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match answer {
+        CatalogAnswer::Unresolved => Ok(None),
+        CatalogAnswer::Invalid => Err(()),
+        CatalogAnswer::User => Ok(Some(user)),
+        CatalogAnswer::Null => Ok(Some(null)),
+    },
+))]
+pub(super) fn catalog_literal<T>(answer: CatalogAnswer, user: T, null: T) -> Result<Option<T>, ()> {
+    match answer {
+        CatalogAnswer::Unresolved => Ok(None),
+        CatalogAnswer::Invalid => Err(()),
+        CatalogAnswer::User => Ok(Some(user)),
+        CatalogAnswer::Null => Ok(Some(null)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (percentile && explicit_nulls),
+))]
+pub(super) fn ignored_null_order(percentile: bool, explicit_nulls: bool) -> bool {
+    percentile && explicit_nulls
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (literal && !null && !undefined),
+))]
+pub(super) fn known_argument(literal: bool, null: bool, undefined: bool) -> bool {
+    literal && !null && !undefined
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> names.len() == 2,
+    out matches Some(schema) ==> names.len() == 2 && *schema == names@[0],
+))]
+pub(super) fn function_schema<T>(names: &[T]) -> Option<&T> {
+    match names {
+        [schema, _] => Some(schema),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires prior matches Some(value) ==> call_requires(promote, (value, scalar)),
+    ensures
+        prior is None ==> out == Some(scalar),
+        prior matches Some(value) ==> call_ensures(promote, (value, scalar), out),
+))]
+pub(super) fn promote_input<T, F: FnOnce(T, T) -> Option<T>>(prior: Option<T>, scalar: T, promote: F) -> Option<T> {
+    match prior {
+        None => Some(scalar),
+        Some(value) => promote(value, scalar),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_and_catalog_decisions_keep_refusals_distinct() {
+    assert_eq!(distinct_flag(Quantifier::Invalid), Err(QuantifierIssue::Invalid));
+    assert_eq!(distinct_flag(Quantifier::Unsupported), Err(QuantifierIssue::Unsupported));
+    assert_eq!(distinct_flag(Quantifier::All), Ok(false));
+    assert_eq!(catalog_literal(CatalogAnswer::Null, 1, 0), Ok(Some(0)));
+    assert_eq!(catalog_literal(CatalogAnswer::Unresolved, 1, 0), Ok(None));
+    assert_eq!(catalog_literal(CatalogAnswer::Invalid, 1, 0), Err(()));
+    assert!(!known_argument(true, false, true));
+    assert!(known_argument(true, false, false));
+    assert!(!ignored_null_order(false, true));
+    assert_eq!(function_schema(&[1, 2]), Some(&1));
+    assert_eq!(function_schema(&[1, 2, 3]), None);
+    assert_eq!(promote_input(Some(2), 3, |a, b| Some(a + b)), Some(5));
+}
