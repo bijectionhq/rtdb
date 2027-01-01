@@ -89,35 +89,47 @@ pub trait CommitSource: Send + Sync {
     async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>>;
 }
 
-/// One keeper reply, including its vector of hints, shared by every reader of that page.
-type CommitPage = Arc<rtdb_log::CommitPage>;
+/// The request start belongs to the shared keeper read, even if a later waiter is the first to receive the answer.
+#[derive(Debug)]
+struct KeeperReply {
+    started: Tick,
+    page: rtdb_log::CommitPage,
+}
+
+impl std::ops::Deref for KeeperReply {
+    type Target = rtdb_log::CommitPage;
+
+    fn deref(&self) -> &Self::Target { &self.page }
+}
+
+type CommitPage = Arc<KeeperReply>;
 
 /// One confirmed end per keeper, for pacing waits only.
 /// A hit never moves its timestamp. Entries for departed keepers age out on the next sweep.
 #[derive(Default)]
 struct KeeperEnds {
     swept: Option<Tick>,
-    pages: BTreeMap<SourceId, (Tick, CommitPage)>,
+    pages: BTreeMap<SourceId, CommitPage>,
 }
 
 impl KeeperEnds {
     fn recent(&mut self, cursor: &KeeperCursor, now: Tick) -> Option<CommitPage> {
         let fresh = |at| page_step::fresh_end(now.saturating_duration_since(at).as_nanos(), COMMIT_POLL_PERIOD.as_nanos());
         if !self.swept.is_some_and(fresh) {
-            self.pages.retain(|_, (at, _)| fresh(*at));
+            self.pages.retain(|_, page| fresh(page.started));
             self.swept = Some(now);
         }
-        let (at, page) = self.pages.get(&cursor.keeper)?;
+        let page = self.pages.get(&cursor.keeper)?;
         let joined = matches!(cursor.point, KeeperPoint::Joined);
-        page_step::reuse_end(joined, fresh(*at), cursor.is_continued_by(page)).then(|| Arc::clone(page))
+        page_step::reuse_end(joined, fresh(page.started), cursor.is_continued_by(page)).then(|| Arc::clone(page))
     }
 
-    fn remember(&mut self, started: Tick, page: &CommitPage) {
+    fn remember(&mut self, page: &CommitPage) {
         let source = page.from.source;
-        if self.pages.get(&source).is_some_and(|(at, held)| page_step::keep_end(*at > started, Arc::ptr_eq(held, page))) {
+        if self.pages.get(&source).is_some_and(|held| page_step::keep_end(held.started > page.started, Arc::ptr_eq(held, page))) {
             return;
         }
-        self.pages.insert(source, (started, Arc::clone(page)));
+        self.pages.insert(source, Arc::clone(page));
     }
 }
 
@@ -259,7 +271,7 @@ pub struct PoolFeed {
 
 impl PoolFeed {
     pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self {
-        let source = Arc::new(Observations { reader: source, pages: Pending::new(), heads: Pending::new() });
+        let source = Arc::new(Observations { reader: source, clock: Arc::clone(&clock), pages: Pending::new(), heads: Pending::new() });
         Self { clock, source, batches: Pending::new(), ends: Mutex::default() }
     }
 
@@ -467,11 +479,11 @@ impl PoolFeed {
     /// Only waits ask this question, always for the same maximum.
     /// An empty page that moved through non-commit rows still has to advance its own reader.
     async fn read_for_wait(&self, cursor: &KeeperCursor) -> std::result::Result<CommitPage, StorageRefusal> {
-        let started = self.clock.now();
-        if let Some(end) = self.ends().recent(cursor, started) { return Ok(end); }
+        let now = self.clock.now();
+        if let Some(end) = self.ends().recent(cursor, now) { return Ok(end); }
         let page = self.read_commits(cursor, MAX_COMMITS as usize).await?;
         if page_step::confirmed_end(page.is_current(), page.hints.len(), cursor.is_continued_by(&page)) {
-            self.ends().remember(started, &page);
+            self.ends().remember(&page);
         }
         Ok(page)
     }
@@ -578,6 +590,7 @@ impl BatchReader<'_> {
 /// Concurrent readers of one pool share keeper requests and observations of named commits.
 struct Observations {
     reader: Arc<dyn CommitSource>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     pages: Arc<Pending<(SourceId, u64, u32), std::result::Result<CommitPage, StorageRefusal>>>,
     heads: Arc<Pending<(Uuid, Lsn, Bytes), Result<Option<FeedChange>>>>,
 }
@@ -590,11 +603,13 @@ impl Observations {
     }
 
     /// Only the request to the keeper is common. Each cursor checks the store and continuity itself.
-    async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal> {
-        let reader = Arc::clone(&self.reader);
+    async fn read_commits(self: &Arc<Self>, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal> {
+        let source = Arc::clone(self);
         self.pages.join((keeper, since, max), move |question| async move {
             let (keeper, since, max) = *question;
-            reader.read_commits(keeper, since, max).await.map(Arc::new)
+            let started = source.clock.now();
+            let page = source.reader.read_commits(keeper, since, max).await?;
+            Ok(Arc::new(KeeperReply { started, page }))
         }).await
     }
 

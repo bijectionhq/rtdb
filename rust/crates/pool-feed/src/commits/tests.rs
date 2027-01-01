@@ -308,6 +308,31 @@ async fn staggered_waits_share_one_end_until_the_poll_boundary_but_pages_stay_fr
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_late_waiter_cannot_renew_an_in_flight_end_when_the_first_waiter_leaves() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let cursor = feed.lookup().await.unwrap().cursors()[0];
+    let reads = pool.reads.load(Ordering::Relaxed);
+    *pool.pause_pages.lock() = Some(Arc::new(Notify::new()));
+    let mut early = Box::pin(feed.read_for_wait(&cursor));
+    assert!(futures::poll!(&mut early).is_pending());
+    tokio::time::advance(Duration::from_millis(200)).await;
+    let mut late = Box::pin(feed.read_for_wait(&cursor));
+    assert!(futures::poll!(&mut late).is_pending());
+    drop(early);
+    pool.pause_pages.lock().take().unwrap().notify_waiters();
+    let end = late.await.unwrap();
+    assert_eq!(pool.reads.load(Ordering::Relaxed), reads + 1);
+    pool.commit(&[FIRST], A);
+    tokio::time::advance(Duration::from_millis(49)).await;
+    assert!(Arc::ptr_eq(&end, &feed.read_for_wait(&cursor).await.unwrap()));
+    tokio::time::advance(Duration::from_millis(1)).await;
+    let next = feed.read_for_wait(&cursor).await.unwrap();
+    assert_eq!(next.hints.len(), 1);
+    assert_eq!(pool.reads.load(Ordering::Relaxed), reads + 2);
+}
+
+#[tokio::test(start_paused = true)]
 async fn only_the_same_store_and_position_can_reuse_a_confirmed_end() {
     let pool = Pool::new(&[FIRST], &[]);
     let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
