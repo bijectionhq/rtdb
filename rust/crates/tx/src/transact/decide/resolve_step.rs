@@ -15,7 +15,7 @@ pub open spec fn tagged(domain: Seq<u8>, message: Seq<u8>) -> Seq<u8> {
 }
 
 // lean-link: erase_admission = RTDB.Writer.EraseAdmission.localMember
-pub open spec fn names_member_spec(member: [u8; 16], database: [u8; 16]) -> bool {
+pub closed spec fn names_member_spec(member: [u8; 16], database: [u8; 16]) -> bool {
     member@ == database@
 }
 

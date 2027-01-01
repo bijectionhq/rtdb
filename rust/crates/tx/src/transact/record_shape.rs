@@ -12,34 +12,34 @@ use vstd::prelude::*;
 verus! {
 
 // lean-link: record_shape = RTDB.Writer.RecordShape.freshMint
-pub open spec fn fresh_mint_spec(replayed: bool, refused: bool, prior: usize) -> bool {
+pub closed spec fn fresh_mint_spec(replayed: bool, refused: bool, prior: usize) -> bool {
     prior == 0 && !replayed && !refused
 }
 
 // lean-link: record_shape = RTDB.Writer.RecordShape.mintHeader
-pub open spec fn mint_header_spec(refused: bool, position: u64, database: u128, founder: u128, stamped: bool, ordered: bool) -> bool {
+pub closed spec fn mint_header_spec(refused: bool, position: u64, database: u128, founder: u128, stamped: bool, ordered: bool) -> bool {
     stamped && ordered && !refused && position > 0 && database > 0 && founder > 0
 }
 
 // lean-link: record_shape = RTDB.Writer.RecordShape.mintMember
-pub open spec fn mint_member_spec(
+pub closed spec fn mint_member_spec(
     same_founder: bool, same_basis: bool, minted: i64, committed: i64, expiry: i64, common: i64, written: bool,
 ) -> bool {
     written && same_basis && same_founder && minted == committed && expiry == common && committed < common
 }
 
 // lean-link: record_shape = RTDB.Writer.RecordShape.textSection
-pub open spec fn text_section_allowed_spec(same_cut: bool, admitted: bool) -> bool {
+pub closed spec fn text_section_allowed_spec(same_cut: bool, admitted: bool) -> bool {
     admitted && same_cut
 }
 
 // lean-link: record_shape = RTDB.Writer.RecordShape.correction
-pub open spec fn text_erase_allowed_spec(erases: bool, same_cut: bool, admitted: bool, covered: bool) -> bool {
+pub closed spec fn text_erase_allowed_spec(erases: bool, same_cut: bool, admitted: bool, covered: bool) -> bool {
     erases && covered && text_section_allowed_spec(same_cut, admitted)
 }
 
 // lean-link: record_shape = RTDB.Writer.RecordShape.addresses
-pub open spec fn addresses_match_spec(position: u64, version: u64, database: u128, owner: u128) -> bool {
+pub closed spec fn addresses_match_spec(position: u64, version: u64, database: u128, owner: u128) -> bool {
     database == owner && position == version
 }
 

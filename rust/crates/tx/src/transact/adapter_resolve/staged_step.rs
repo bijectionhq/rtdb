@@ -19,7 +19,7 @@ pub(crate) enum StageAccess<T> {
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.stageAccess
-pub(crate) open spec fn stage_access_spec<D, L>(definition: Option<(D, bool)>, label: Option<L>) -> StageAccess<(D, L)> {
+pub(crate) closed spec fn stage_access_spec<D, L>(definition: Option<(D, bool)>, label: Option<L>) -> StageAccess<(D, L)> {
     match definition {
         None => StageAccess::Refused,
         Some((schema, series)) => if series { StageAccess::Refused } else {
@@ -32,7 +32,7 @@ pub(crate) open spec fn stage_access_spec<D, L>(definition: Option<(D, bool)>, l
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.closedReference
-pub open spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>) -> Result<Option<T>, E> {
+pub closed spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>) -> Result<Option<T>, E> {
     match read {
         Err(reason) => Err(reason),
         Ok(closed) => if closed { Ok(Some(reference)) } else { Ok(None) },
@@ -40,17 +40,17 @@ pub open spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.absenceRange
-pub open spec fn absence_range_spec(membership: bool, pinned: bool) -> bool {
+pub closed spec fn absence_range_spec(membership: bool, pinned: bool) -> bool {
     !membership && !pinned
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.reviewChanges
-pub open spec fn review_changes_spec(wholesale: bool, expiring: usize, redacted: bool) -> bool {
+pub closed spec fn review_changes_spec(wholesale: bool, expiring: usize, redacted: bool) -> bool {
     !wholesale && expiring == 0 && !redacted
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.hasCertificate
-pub open spec fn has_certificate_spec(unchanged: usize, absent: usize) -> bool {
+pub closed spec fn has_certificate_spec(unchanged: usize, absent: usize) -> bool {
     unchanged > 0 || absent > 0
 }
 

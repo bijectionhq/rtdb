@@ -27,7 +27,7 @@ verus! {
 
 /// The next step of the latest-expiry fold, including its initial placement.
 // lean-link: pin_charge = RTDB.Core.PinSettlement.latest
-pub open spec fn fenced_until_spec(standing: Option<i64>, requested: i64) -> i64 {
+pub closed spec fn fenced_until_spec(standing: Option<i64>, requested: i64) -> i64 {
     match standing {
         Some(prior) => if requested < prior { prior } else { requested },
         None => requested,
@@ -44,7 +44,7 @@ pub open spec fn still_live_spec(witnessed: Option<i64>, deadline: i64) -> bool 
 }
 
 /// The refusal of the request that the pin is armed on frees it.
-pub open spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
+pub closed spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
     pin.settling matches Some(arm) && arm.on is Refusal
 }
 

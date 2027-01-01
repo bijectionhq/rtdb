@@ -42,7 +42,7 @@ pub open spec fn reads_routers(read: RouterRead, sql: bool) -> bool {
 }
 
 /// The bytes that the first write after a definition leaves in a record.
-pub open spec fn left_beside(stored: usize, first: usize) -> int {
+pub closed spec fn left_beside(stored: usize, first: usize) -> int {
     if first <= stored { stored - first } else { 0 }
 }
 

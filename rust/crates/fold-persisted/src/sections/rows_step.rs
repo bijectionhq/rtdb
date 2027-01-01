@@ -11,7 +11,7 @@ pub(crate) struct MissingRecord;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: batch_record = RTDB.Recovery.StoredRecords.batchFields
-pub(crate) open spec fn batch_fields_spec<R, T>(record: Option<R>, objects: Seq<T>) -> Option<(R, Seq<T>)> {
+pub(crate) closed spec fn batch_fields_spec<R, T>(record: Option<R>, objects: Seq<T>) -> Option<(R, Seq<T>)> {
     match record {
         Some(payload) => Some((payload, objects)),
         None => None,

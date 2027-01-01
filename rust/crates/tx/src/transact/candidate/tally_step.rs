@@ -12,7 +12,7 @@ verus! {
 pub open spec fn active(current: Option<u64>, epoch: u64) -> bool { current == Some(epoch) }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.countedGroup
-pub open spec fn counted_spec(unplaced: bool, current: Option<u64>, epoch: u64) -> bool {
+pub closed spec fn counted_spec(unplaced: bool, current: Option<u64>, epoch: u64) -> bool {
     !unplaced && current == Some(epoch)
 }
 

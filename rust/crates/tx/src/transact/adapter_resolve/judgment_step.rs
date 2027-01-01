@@ -9,13 +9,13 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.readThrough
-pub open spec fn read_through_spec(validation: bool, position: u64, rows: Option<u64>, globals: u64) -> bool {
+pub closed spec fn read_through_spec(validation: bool, position: u64, rows: Option<u64>, globals: u64) -> bool {
     rows == (if validation { None } else { Some(globals) })
         && (if position == 0 { globals == 0 } else { globals + 1 == position })
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.incarnationAdmitted
-pub open spec fn incarnation_admitted_spec(comparison: Option<(bool, bool)>) -> bool {
+pub closed spec fn incarnation_admitted_spec(comparison: Option<(bool, bool)>) -> bool {
     match comparison {
         None => true,
         Some((database, marker)) => database && marker,

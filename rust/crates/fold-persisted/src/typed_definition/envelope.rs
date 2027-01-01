@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
     // lean-link: typed_registry = RTDB.Recovery.StoredRecords.registryKey
-    pub(super) open spec fn registry_key_spec(schema: Seq<u8>, table: Seq<u8>) -> Seq<u8> {
+    pub(super) closed spec fn registry_key_spec(schema: Seq<u8>, table: Seq<u8>) -> Seq<u8> {
         schema + (seq![46u8] + table)
     }
 
@@ -20,7 +20,7 @@ verus! {
 
     /// The 64-bit FNV-1a hash.
     #[verifier::opaque]
-    pub(super) open spec fn fingerprint_of(bytes: Seq<u8>) -> u64
+    pub(super) closed spec fn fingerprint_of(bytes: Seq<u8>) -> u64
         decreases bytes.len(),
     {
         if bytes.len() == 0 { 0xcbf29ce484222325u64 }

@@ -120,12 +120,12 @@ pub open spec fn natural(at: Option<u64>) -> Option<nat> {
 }
 
 // lean-link: root_cover = RTDB.System.Compose.CutCoverage.rebuildGap
-pub open spec fn rebuild_gap_spec(first: nat, report: Option<Option<nat>>) -> Option<nat> {
+pub closed spec fn rebuild_gap_spec(first: nat, report: Option<Option<nat>>) -> Option<nat> {
     match report { Some(gap) => gap, None => Some(first) }
 }
 
 // lean-link: root_cover = RTDB.System.Compose.CutCoverage.recordLoss
-pub open spec fn lacking_spec(prior: Option<nat>, pos: nat, cut: nat, found: bool) -> Option<nat> {
+pub closed spec fn lacking_spec(prior: Option<nat>, pos: nat, cut: nat, found: bool) -> Option<nat> {
     if pos <= cut && !found {
         Some(match prior { Some(earlier) => if earlier < pos { earlier } else { pos }, None => pos })
     } else {

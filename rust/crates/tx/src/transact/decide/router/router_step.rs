@@ -9,32 +9,32 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: router_erase = RTDB.Erase.Router.unknown
-pub open spec fn unknown_place_spec(prior: bool, found: bool, lacks: bool) -> bool {
+pub closed spec fn unknown_place_spec(prior: bool, found: bool, lacks: bool) -> bool {
     prior || lacks || !found
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.includes
-pub open spec fn includes_place_spec(uncertain: bool, named: bool) -> bool {
+pub closed spec fn includes_place_spec(uncertain: bool, named: bool) -> bool {
     named || uncertain
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.maySkip
-pub open spec fn skip_taint_spec(named: bool, tainted: bool) -> bool {
+pub closed spec fn skip_taint_spec(named: bool, tainted: bool) -> bool {
     tainted && named
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.taintValid
-pub open spec fn taint_time_spec(taint: u64, commit: u64, strict: bool) -> bool {
+pub closed spec fn taint_time_spec(taint: u64, commit: u64, strict: bool) -> bool {
     taint == commit || (!strict && taint < commit)
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.eraseValid
-pub open spec fn erase_shape_spec(count: usize, ends: bool, kept: bool) -> bool {
+pub closed spec fn erase_shape_spec(count: usize, ends: bool, kept: bool) -> bool {
     ends && !kept && count > 0
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.earlier
-pub open spec fn older_spec(position: u64, commit: u64) -> bool {
+pub closed spec fn older_spec(position: u64, commit: u64) -> bool {
     position < commit
 }
 
@@ -49,17 +49,17 @@ pub open spec fn taint_follows_spec(order: Option<bool>) -> bool {
 }
 
 // lean-link: router_commit = RTDB.Writer.RouterCommit.stage
-pub open spec fn stage_pair_spec(staged: u64, commit: u64, model: bool, whole: bool, same: bool, binary: bool) -> bool {
+pub closed spec fn stage_pair_spec(staged: u64, commit: u64, model: bool, whole: bool, same: bool, binary: bool) -> bool {
     model && same && binary && whole && staged == commit
 }
 
 // lean-link: router_commit = RTDB.Writer.RouterCommit.ready
-pub open spec fn backfilled_spec(resident: bool, complete: bool) -> bool {
+pub closed spec fn backfilled_spec(resident: bool, complete: bool) -> bool {
     complete && resident
 }
 
 // lean-link: router_commit = RTDB.Writer.RouterCommit.current
-pub open spec fn plan_current_spec(taint: bool, same: bool) -> bool {
+pub closed spec fn plan_current_spec(taint: bool, same: bool) -> bool {
     same || taint
 }
 
@@ -74,22 +74,22 @@ pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {
 }
 
 // lean-link: router_commit = RTDB.Writer.RouterCommit.admission
-pub open spec fn admitted_spec(key: bool, fingerprint: bool, framed: bool, start: i64, commit: i64, metadata: bool, applied: bool) -> bool {
+pub closed spec fn admitted_spec(key: bool, fingerprint: bool, framed: bool, start: i64, commit: i64, metadata: bool, applied: bool) -> bool {
     applied && !metadata && !framed && key && fingerprint && start <= commit
 }
 
 // lean-link: router_commit = RTDB.Writer.RouterCommit.protectedCalibration
-pub open spec fn already_local_spec(owner: Option<bool>) -> bool {
+pub closed spec fn already_local_spec(owner: Option<bool>) -> bool {
     match owner { Some(local) => local, None => true }
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.lifecycle
-pub open spec fn lifecycle_row_spec(generation: bool, whole: bool) -> bool {
+pub closed spec fn lifecycle_row_spec(generation: bool, whole: bool) -> bool {
     whole && generation
 }
 
 // lean-link: router_erase = RTDB.Erase.Router.standing
-pub open spec fn standing_table_spec(dropped: bool, same: bool) -> bool {
+pub closed spec fn standing_table_spec(dropped: bool, same: bool) -> bool {
     same && !dropped
 }
 

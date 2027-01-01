@@ -29,7 +29,7 @@ verus! {
     pub type LowerBound<F> = spec_fn(F) -> int;
 
     /// The lower bound of a fact.
-    pub open spec fn low_of<F>(held: Option<F>, at: LowerBound<F>) -> Option<int> {
+    pub closed spec fn low_of<F>(held: Option<F>, at: LowerBound<F>) -> Option<int> {
         match held { Some(held) => Some(at(held)), None => None }
     }
 

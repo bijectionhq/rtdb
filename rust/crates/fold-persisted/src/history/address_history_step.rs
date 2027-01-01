@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn fork_start(signed: bool, at: u64) -> Option<(u64, u64)> {
+pub closed spec fn fork_start(signed: bool, at: u64) -> Option<(u64, u64)> {
     if signed { Some((at, 0u64)) } else { None }
 }
 

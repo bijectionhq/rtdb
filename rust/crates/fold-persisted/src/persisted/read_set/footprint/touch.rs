@@ -44,11 +44,6 @@ pub(crate) struct TableTouch {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-broadcast use {
-    lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
-    lemma_btree_map_contains_key_ensures_if_obeys_cmp_concrete_eq,
-};
-
 pub(crate) type Rows = Map<Iid, Option<Vec<u8>>>;
 
 impl RowKey {
@@ -129,7 +124,10 @@ impl TableTouch {
     ))]
     pub(crate) fn row(&mut self, iid: Iid, key: RowKey) {
         #[cfg(verus_keep_ghost)]
-        proof! { iids_are_ordered(); }
+        proof! {
+            broadcast use lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq;
+            iids_are_ordered();
+        }
         let held = match key {
             RowKey::Ordered(bytes) => Some(bytes),
             RowKey::Unordered => {
@@ -160,7 +158,10 @@ impl TableTouch {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.stands() ==> out == self.at().contains_key(*iid)))]
     pub(super) fn names(&self, iid: &Iid) -> bool {
         #[cfg(verus_keep_ghost)]
-        proof! { iids_are_ordered(); }
+        proof! {
+            broadcast use lemma_btree_map_contains_key_ensures_if_obeys_cmp_concrete_eq;
+            iids_are_ordered();
+        }
         self.rows.contains_key(iid)
     }
 

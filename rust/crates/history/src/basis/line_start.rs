@@ -17,7 +17,7 @@ pub open spec fn natural(version: Option<u64>) -> Option<nat> {
 
 /// The child's first available version under a finite version bound.
 // lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.lineStart
-pub open spec fn line_start_spec(first: nat, taken: Option<nat>, limit: nat) -> Option<nat> {
+pub closed spec fn line_start_spec(first: nat, taken: Option<nat>, limit: nat) -> Option<nat> {
     match taken {
         None => Some(first),
         Some(marker) => if marker < limit {

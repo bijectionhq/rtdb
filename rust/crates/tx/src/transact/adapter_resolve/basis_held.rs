@@ -18,7 +18,7 @@ pub(super) open spec fn reaches(since: u64, frontier: Option<u64>) -> bool {
 }
 
 // lean-link: basis_held = RTDB.Writer.BasisHeld.below
-pub(super) open spec fn is_before_spec(since: u64, frontier: Option<u64>) -> bool {
+pub(super) closed spec fn is_before_spec(since: u64, frontier: Option<u64>) -> bool {
     match frontier {
         Some(edge) => since < edge,
         None => false,
@@ -26,14 +26,14 @@ pub(super) open spec fn is_before_spec(since: u64, frontier: Option<u64>) -> boo
 }
 
 // lean-link: basis_held = RTDB.Writer.BasisHeld.retry
-pub(super) open spec fn retired_floor_spec(since: u64, raised: Option<u64>, retired: Option<u64>, head: u64) -> Option<u64> {
+pub(super) closed spec fn retired_floor_spec(since: u64, raised: Option<u64>, retired: Option<u64>, head: u64) -> Option<u64> {
     if is_before_spec(since, raised) { raised }
     else if is_before_spec(since, retired) { Some(head) }
     else { None }
 }
 
 // lean-link: basis_held = RTDB.Writer.BasisHeld.held
-pub(super) open spec fn is_held_spec(since: u64, latest: u64, raised: Option<u64>, retired: Option<u64>) -> bool {
+pub(super) closed spec fn is_held_spec(since: u64, latest: u64, raised: Option<u64>, retired: Option<u64>) -> bool {
     since <= latest && !is_before_spec(since, raised) && !is_before_spec(since, retired)
 }
 

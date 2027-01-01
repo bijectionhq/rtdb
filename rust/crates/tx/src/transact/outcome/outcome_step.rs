@@ -22,14 +22,14 @@ pub open spec fn routed(resolution: bool, router: bool, retired: bool) -> int {
 }
 
 // lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.requestBinding
-pub open spec fn request_binding_spec(same_key: bool, admitted: i64, committed: i64, frame: Option<(i64, i64)>) -> bool {
+pub closed spec fn request_binding_spec(same_key: bool, admitted: i64, committed: i64, frame: Option<(i64, i64)>) -> bool {
     match frame {
         Some((observed, assigned)) => same_key && admitted == observed && committed == assigned,
         None => same_key && admitted <= committed,
     }
 }
 
-pub open spec fn label_shaped(len: usize) -> bool {
+pub closed spec fn label_shaped(len: usize) -> bool {
     len == 0 || len == 32
 }
 

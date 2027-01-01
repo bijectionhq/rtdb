@@ -10,7 +10,7 @@ use vstd::prelude::*;
 verus! {
 
 // lean-link: slice_winner = RTDB.Read.VisibleWindow.canShift
-pub(super) open spec fn undecided_spec(from: i64, window: i64, ended: Option<i64>) -> bool {
+pub(super) closed spec fn undecided_spec(from: i64, window: i64, ended: Option<i64>) -> bool {
     match ended { Some(bound) => bound < window, None => from < window }
 }
 

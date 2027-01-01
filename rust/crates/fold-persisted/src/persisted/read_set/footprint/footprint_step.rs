@@ -29,7 +29,7 @@ pub(crate) enum Entering {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn receipt_is(anchor: bool, namespace: bool, key: bool) -> bool {
+pub closed spec fn receipt_is(anchor: bool, namespace: bool, key: bool) -> bool {
     anchor && namespace && key
 }
 

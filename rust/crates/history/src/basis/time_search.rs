@@ -123,7 +123,7 @@ impl FirstReached {
 
     /// The search is over before it began. `asked` lies in what a restore undid, or it is the instant of a restore. The marker is then
     /// the first version from that instant on.
-    pub(super) open spec fn at_a_marker(self, head: Version, restores: Seq<RestoreLink>) -> bool {
+    pub(super) closed spec fn at_a_marker(self, head: Version, restores: Seq<RestoreLink>) -> bool {
         &&& self.open is None
         &&& self.found matches Some(at) && exists|i: int| 0 <= i < restores.len() && (#[trigger] restores[i]).marker.0 == at
             && at <= head.0 && (while_undone(restores[i], self.asked) || restores[i].marker_commit == Some(self.asked))

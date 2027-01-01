@@ -290,7 +290,7 @@ verus! {
 pub(super) type Naming<T> = spec_fn(T) -> Named;
 
 /// The restores of a fold in the order in which they were done, whole and compact alike.
-pub(super) open spec fn kept_line<A, B>(
+pub(super) closed spec fn kept_line<A, B>(
     compact: Seq<A>, full: Seq<B>, older: Naming<A>, recent: Naming<B>,
 ) -> Seq<Named> {
     compact.map_values(older) + full.map_values(recent)

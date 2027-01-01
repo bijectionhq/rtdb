@@ -46,7 +46,7 @@ pub(super) open spec fn covered<T>(spans: Seq<T>, test: spec_fn(T) -> bool) -> b
     exists|i: int| 0 <= i < spans.len() && test(#[trigger] spans[i])
 }
 
-pub(super) open spec fn holds_id(id: Seq<u8>) -> spec_fn((Iid, Iid)) -> bool { |span: (Iid, Iid)| within(span, id) }
+pub(super) closed spec fn holds_id(id: Seq<u8>) -> spec_fn((Iid, Iid)) -> bool { |span: (Iid, Iid)| within(span, id) }
 
 pub(super) open spec fn holds_key<'a, 'b>(key: Seq<u8>) -> spec_fn((&'a [u8], &'b [u8])) -> bool {
     |span: (&'a [u8], &'b [u8])| has(span.0@, span.1@, key)
@@ -68,7 +68,7 @@ proof fn one_more<T>(spans: Seq<T>, next: T, test: spec_fn(T) -> bool)
 }
 
 /// Ranges in the order of their starts, each with a key in it.
-pub(super) open spec fn by_start(spans: Seq<(&[u8], &[u8])>) -> bool {
+pub(super) closed spec fn by_start(spans: Seq<(&[u8], &[u8])>) -> bool {
     &&& forall|i: int| 0 <= i < spans.len() ==> ends_above((#[trigger] spans[i]).1@, spans[i].0@)
     &&& forall|i: int, j: int| 0 <= i < j < spans.len() ==> !lex::before((#[trigger] spans[j]).0@, (#[trigger] spans[i]).0@)
 }

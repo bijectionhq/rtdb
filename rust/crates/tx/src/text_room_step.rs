@@ -12,7 +12,7 @@ pub open spec fn cap(bytes: int) -> usize {
     if bytes > usize::MAX { usize::MAX } else { bytes as usize }
 }
 
-pub open spec fn count_size(count: i128) -> usize {
+pub closed spec fn count_size(count: i128) -> usize {
     if count < 0 || count > usize::MAX { usize::MAX } else { count as usize }
 }
 

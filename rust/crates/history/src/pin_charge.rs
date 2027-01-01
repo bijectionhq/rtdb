@@ -8,7 +8,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: pin_charge = RTDB.Core.PinCharge.replayGrant
-pub open spec fn replay_enrollment_spec(held: Option<u64>, asked: u64, generation: Option<u64>, started: bool, early: bool) -> Option<u64> {
+pub closed spec fn replay_enrollment_spec(held: Option<u64>, asked: u64, generation: Option<u64>, started: bool, early: bool) -> Option<u64> {
     match held {
         Some(cursor) => if started && early && cursor == asked { generation } else { None },
         None => None,
@@ -21,7 +21,7 @@ pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bo
 }
 
 // lean-link: pin_charge = RTDB.Core.PinCharge.countStep
-pub open spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
+pub closed spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
     count as int + if selected && charged { 1int } else { 0int }
 }
 
@@ -31,7 +31,7 @@ pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {
 }
 
 // lean-link: pin_charge = RTDB.Core.PinCharge.defaultSlots
-pub open spec fn default_slots_spec(durable: bool) -> usize {
+pub closed spec fn default_slots_spec(durable: bool) -> usize {
     if durable { 192 } else { 64 }
 }
 

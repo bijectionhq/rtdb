@@ -32,7 +32,7 @@ verus! {
 
     /// The order time that a read's cut carries (Lean `WriterClock.readOrder`).
     // lean-link: batch_clock = RTDB.System.Compose.WriterClock.readOrder
-    pub(super) open spec fn read_order(
+    pub(super) closed spec fn read_order(
         recorded: Option<i64>, head: Option<i64>, witness: Option<i64>, restore: Option<i64>, moment: Option<i64>,
     ) -> Option<i64> {
         later(later(later(later(head, witness), restore), moment), recorded)

@@ -57,12 +57,12 @@ pub open spec fn applied(
 }
 
 // lean-link: due_report = RTDB.Due.Report.writeJoin
-pub open spec fn write_join(unchanged: bool) -> bool {
+pub closed spec fn write_join(unchanged: bool) -> bool {
     !unchanged
 }
 
 // lean-link: due_report = RTDB.Due.Report.losesKey
-pub open spec fn loses_key(retained: bool) -> bool {
+pub closed spec fn loses_key(retained: bool) -> bool {
     !retained
 }
 

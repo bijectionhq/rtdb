@@ -29,7 +29,7 @@ pub(crate) enum Deadline {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn home_scope(owner: u32, home: u32, erase: u64) -> bool {
+pub(crate) closed spec fn home_scope(owner: u32, home: u32, erase: u64) -> bool {
     owner == home && erase == 0
 }
 

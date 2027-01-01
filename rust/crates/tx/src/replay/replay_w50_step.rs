@@ -19,7 +19,7 @@ pub(super) open spec fn unwritten_birth_spec(rooted: bool, at: u64, floor: u64) 
     at == floor && !rooted
 }
 
-pub(super) open spec fn keep_opening_spec(rooted: bool, before: bool, opening: bool) -> bool {
+pub(super) closed spec fn keep_opening_spec(rooted: bool, before: bool, opening: bool) -> bool {
     before && opening && !rooted
 }
 

@@ -22,7 +22,7 @@ pub open spec fn sat_add_i64(a: i64, b: i64) -> i64 {
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.classIndex
-pub open spec fn class_index(read: bool, durable: bool) -> u8 {
+pub closed spec fn class_index(read: bool, durable: bool) -> u8 {
     if read { 0 } else if durable { 1 } else { 2 }
 }
 
@@ -32,7 +32,7 @@ pub open spec fn needs_victim(room: bool) -> bool {
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.before
-pub open spec fn evict_before(
+pub closed spec fn evict_before(
     left_open: bool, left_time: i64, right_open: bool, right_time: i64, smaller_key: bool,
 ) -> bool {
     (!left_open && right_open) || (left_open == right_open &&

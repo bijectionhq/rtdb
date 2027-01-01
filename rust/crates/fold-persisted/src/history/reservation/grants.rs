@@ -84,7 +84,7 @@ verus! {
         }
     }
 
-    pub(crate) open spec fn ops_callable<
+    pub(crate) closed spec fn ops_callable<
         K: Placed, P, F, B,
         Turn: Fn(&B, u64) -> Option<(P, i64)>,
         Receipt: Fn(&B, &K) -> Option<ReservationRedemption<P>>,
@@ -112,7 +112,7 @@ verus! {
         &&& forall|k: K| (#[trigger] receipts_of(book)(k)) is None
     }
 
-    pub(crate) open spec fn ops_ready<
+    pub(crate) closed spec fn ops_ready<
         K: Placed, P, F, B,
         Turn: Fn(&B, u64) -> Option<(P, i64)>,
         Receipt: Fn(&B, &K) -> Option<ReservationRedemption<P>>,
@@ -178,7 +178,7 @@ verus! {
         pub fence: Option<u64>,
     }
 
-    pub(crate) open spec fn grants_of<K, P, F>(
+    pub(crate) closed spec fn grants_of<K, P, F>(
         turns: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         receipts: spec_fn(K) -> Option<ReservationRedemption<P>>,
         through: u64,
@@ -523,7 +523,7 @@ verus! {
             ==> exists|i: int| from <= i < turns.len() && (#[trigger] turns[i]).0 == s
     }
 
-    pub(crate) open spec fn records_from<K, P>(
+    pub(crate) closed spec fn records_from<K, P>(
         book_receipts: spec_fn(K) -> Option<ReservationRedemption<P>>, receipts: Seq<(K, ReservationRedemption<P>)>, from: int,
     ) -> bool {
         &&& forall|i: int| from <= i < receipts.len() ==> book_receipts((#[trigger] receipts[i]).0) == Some(receipts[i].1)
@@ -532,7 +532,7 @@ verus! {
     }
 
     /// `book_turns` holds the turns of `base`, each with the charge of its receipt among those from `from` on, if it has one.
-    pub(crate) open spec fn charged_from<K, P, F>(
+    pub(crate) closed spec fn charged_from<K, P, F>(
         book_turns: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         base: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         receipts: Seq<(K, ReservationRedemption<P>)>,
@@ -549,7 +549,7 @@ verus! {
     }
 
     #[verifier::opaque]
-    pub(crate) open spec fn checked_from<K, P>(receipts: Seq<(K, ReservationRedemption<P>)>, from: int, through: u64) -> bool {
+    pub(crate) closed spec fn checked_from<K, P>(receipts: Seq<(K, ReservationRedemption<P>)>, from: int, through: u64) -> bool {
         &&& forall|i: int| from <= i < receipts.len()
             ==> 0 < (#[trigger] receipts[i]).1.sequence <= through && receipts[i].1.lease_micros > 0
         &&& forall|i: int, j: int| from <= i < j < receipts.len()
@@ -574,7 +574,7 @@ verus! {
     }
 
     #[verifier::opaque]
-    pub(crate) open spec fn base_ok<P, F>(
+    pub(crate) closed spec fn base_ok<P, F>(
         base: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         all: Seq<(u64, LiveReservation<P, F>)>,
         through: u64,

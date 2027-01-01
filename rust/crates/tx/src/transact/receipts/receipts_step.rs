@@ -37,7 +37,7 @@ pub(crate) enum Publication {
 verus! {
 
 // lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.occupancy
-pub(crate) open spec fn occupied_spec<T, E>(selected: Result<Option<T>, E>) -> Result<bool, E> {
+pub(crate) closed spec fn occupied_spec<T, E>(selected: Result<Option<T>, E>) -> Result<bool, E> {
     match selected {
         Err(reason) => Err(reason),
         Ok(row) => match row {
@@ -48,7 +48,7 @@ pub(crate) open spec fn occupied_spec<T, E>(selected: Result<Option<T>, E>) -> R
 }
 
 // lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.disclosure
-pub(crate) open spec fn selected_body_spec<T, E>(row: Option<Result<T, E>>) -> Result<Option<T>, E> {
+pub(crate) closed spec fn selected_body_spec<T, E>(row: Option<Result<T, E>>) -> Result<Option<T>, E> {
     match row {
         None => Ok(None),
         Some(result) => match result {

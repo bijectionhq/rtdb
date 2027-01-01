@@ -47,7 +47,7 @@ pub(super) enum Record {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn record_code(field: Record) -> int {
+pub(super) closed spec fn record_code(field: Record) -> int {
     match field {
         Record::Cap => 1int * 8 + 0,
         Record::Position => 2int * 8 + 0,
@@ -104,7 +104,7 @@ pub(super) enum Scope {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn scope_code(field: Scope) -> int {
+pub(super) closed spec fn scope_code(field: Scope) -> int {
     match field {
         Scope::Database => 1int * 8 + 2,
         Scope::RetryDigest => 2int * 8 + 2,
@@ -158,7 +158,7 @@ pub(super) enum Evidence {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn evidence_code(field: Evidence) -> int {
+pub(super) closed spec fn evidence_code(field: Evidence) -> int {
     match field {
         Evidence::Genesis => 8int * 8 + 2,
         Evidence::Exact => 9int * 8 + 2,
@@ -202,7 +202,7 @@ pub(super) enum Seal {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn seal_code(field: Seal) -> int {
+pub(super) closed spec fn seal_code(field: Seal) -> int {
     match field {
         Seal::FrameDigest => 1int * 8 + 2,
         Seal::Sealed => 2int * 8 + 2,

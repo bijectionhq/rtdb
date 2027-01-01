@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: pin_register = RTDB.Core.PinRegister.later
-pub open spec fn later_record(prior: Option<u64>, incoming: Option<u64>) -> bool {
+pub closed spec fn later_record(prior: Option<u64>, incoming: Option<u64>) -> bool {
     match incoming {
         None => false,
         Some(at) => match prior {
@@ -20,7 +20,7 @@ pub open spec fn later_record(prior: Option<u64>, incoming: Option<u64>) -> bool
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.original
-pub open spec fn original_record(prior: Option<u64>, incoming: Option<u64>) -> Option<u64> {
+pub closed spec fn original_record(prior: Option<u64>, incoming: Option<u64>) -> Option<u64> {
     match prior {
         Some(at) => Some(at),
         None => incoming,
@@ -28,12 +28,12 @@ pub open spec fn original_record(prior: Option<u64>, incoming: Option<u64>) -> O
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.freshRelease
-pub open spec fn fresh_release(pending: bool, requested: bool) -> bool {
+pub closed spec fn fresh_release(pending: bool, requested: bool) -> bool {
     requested && !pending
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.enrollment
-pub open spec fn enrollment_shape(started: bool, armed: bool, read: bool, cursor: u64, record: u64) -> bool {
+pub closed spec fn enrollment_shape(started: bool, armed: bool, read: bool, cursor: u64, record: u64) -> bool {
     read && started && !armed && cursor < record
 }
 }

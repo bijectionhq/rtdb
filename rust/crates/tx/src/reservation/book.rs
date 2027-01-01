@@ -116,7 +116,7 @@ pub open spec fn copies(held: Seq<Footprint>, answered: Seq<Footprint>) -> bool 
 }
 
 /// The refusal at the book of `database` of what belongs to another database.
-pub open spec fn refused_as_foreign(succession: Option<Succession>, database: [u8; 16], other: [u8; 16]) -> Refusal {
+pub closed spec fn refused_as_foreign(succession: Option<Succession>, database: [u8; 16], other: [u8; 16]) -> Refusal {
     match succession {
         Some(one) => if one.successor == database && one.predecessor == other { Refusal::Succeeded(one) } else { Refusal::InvalidTicket },
         None => Refusal::InvalidTicket,
@@ -152,7 +152,7 @@ impl Book {
     }
 
     /// Only the turns differ.
-    pub open spec fn issues_as(self, other: Self) -> bool {
+    pub closed spec fn issues_as(self, other: Self) -> bool {
         self.issued() == other.issued() && self.fenced() == other.fenced() && self.succeeds() == other.succeeds()
     }
 }

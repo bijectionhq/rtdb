@@ -9,7 +9,7 @@ use vstd::prelude::*;
 verus! {
 
 // lean-link: erase_admission = RTDB.Writer.EraseAdmission.legLive
-pub open spec fn is_leg_live_spec(expiry: Option<i64>, grant: Option<i64>) -> bool {
+pub closed spec fn is_leg_live_spec(expiry: Option<i64>, grant: Option<i64>) -> bool {
     match expiry {
         None => true,
         Some(limit) => match grant {

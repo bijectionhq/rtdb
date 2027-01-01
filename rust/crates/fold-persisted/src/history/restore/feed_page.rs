@@ -61,7 +61,7 @@ pub(super) open spec fn start(after: u64, restored: Option<RestoreLink>) -> u64 
 }
 
 /// The lowest cap that ends the page.
-pub(super) open spec fn first_cap(after: u64, upper: u64, restored: Option<RestoreLink>) -> u64 {
+pub(super) closed spec fn first_cap(after: u64, upper: u64, restored: Option<RestoreLink>) -> u64 {
     match restored {
         Some(link) => link.marker.0,
         None => if after < upper { (after + 1) as u64 } else { upper },

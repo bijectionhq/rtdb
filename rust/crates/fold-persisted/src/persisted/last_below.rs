@@ -57,7 +57,7 @@ pub(crate) open spec fn has_key<E, F: Fn(usize) -> Result<u128, E>>(key: F, row:
 }
 
 /// The search has met the row at the place `row` of a page.
-pub(crate) open spec fn has_met<E, F: Fn(usize) -> Result<u128, E>>(last: LastBelow<usize>, key: F, row: usize) -> bool {
+pub(crate) closed spec fn has_met<E, F: Fn(usize) -> Result<u128, E>>(last: LastBelow<usize>, key: F, row: usize) -> bool {
     exists|at: u128| #[trigger] has_key(key, row, at) && !last.wanted(at)
 }
 

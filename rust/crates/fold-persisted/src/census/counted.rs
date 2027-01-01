@@ -83,14 +83,14 @@ pub enum NewestImage {
 verus! {
 
 // lean-link: cut_census = RTDB.Read.CutCensus.latest
-pub open spec fn newest_image_spec(emptied: bool, ended: bool) -> NewestImage {
+pub closed spec fn newest_image_spec(emptied: bool, ended: bool) -> NewestImage {
     if emptied {
         if ended { NewestImage::Ended } else { NewestImage::Lost }
     } else { NewestImage::Held }
 }
 
 // lean-link: cut_census = RTDB.Read.CutCensus.takeBack
-pub open spec fn returned_spec(put: bool, after_cut: bool, prior: bool, row_ended: bool, event_ended: bool) -> Returned {
+pub closed spec fn returned_spec(put: bool, after_cut: bool, prior: bool, row_ended: bool, event_ended: bool) -> Returned {
     if after_cut || (put && (prior || row_ended)) {
         Returned::Out
     } else if put && event_ended {

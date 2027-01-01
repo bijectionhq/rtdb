@@ -30,7 +30,7 @@ verus! {
 
 /// An explicit unbounded choice still needs both the envelope and its tag.
 // lean-link: fold_presence = RTDB.Repr.FoldPresence.limitKnown
-pub open spec fn limit_known(envelope: bool, tag: bool) -> bool {
+pub closed spec fn limit_known(envelope: bool, tag: bool) -> bool {
     envelope && tag
 }
 

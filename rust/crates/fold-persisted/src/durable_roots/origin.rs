@@ -63,7 +63,7 @@ pub open spec fn stored_basis<D>(basis: &RootBasis<D>) -> StoredBasis<&RootCut<D
 }
 
 // lean-link: stored_root_basis = RTDB.Log.RootBasis.ownCheckpoint
-pub open spec fn basis_own_spec<T>(basis: StoredBasis<T>) -> Option<T> {
+pub closed spec fn basis_own_spec<T>(basis: StoredBasis<T>) -> Option<T> {
     match basis {
         StoredBasis::Empty => None,
         StoredBasis::Own(cut) => Some(cut),
@@ -72,7 +72,7 @@ pub open spec fn basis_own_spec<T>(basis: StoredBasis<T>) -> Option<T> {
 }
 
 // lean-link: stored_root_basis = RTDB.Log.RootBasis.parent
-pub open spec fn basis_parent_spec<T>(basis: StoredBasis<T>) -> Option<T> {
+pub closed spec fn basis_parent_spec<T>(basis: StoredBasis<T>) -> Option<T> {
     match basis {
         StoredBasis::Empty => None,
         StoredBasis::Own(_) => None,
@@ -81,7 +81,7 @@ pub open spec fn basis_parent_spec<T>(basis: StoredBasis<T>) -> Option<T> {
 }
 
 // lean-link: stored_root_basis = RTDB.Log.RootBasis.cut
-pub open spec fn basis_through_spec(own: Option<u64>) -> u64 {
+pub closed spec fn basis_through_spec(own: Option<u64>) -> u64 {
     match own {
         Some(position) => position,
         None => 0,

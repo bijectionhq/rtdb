@@ -25,7 +25,7 @@ pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> boo
     &&& forall|i: int| 0 <= i < files.len() && needs(#[trigger] files[i]) ==> out.contains(files[i])
 }
 
-pub open spec fn current_needs<F>(
+pub closed spec fn current_needs<F>(
     floor: Option<i64>, id: Option<Iid>, has: spec_fn(F, Seq<u8>, u64, i64) -> bool, file: F,
 ) -> bool {
     exists|row_id: Seq<u8>, at: u64, until: i64| {
@@ -35,7 +35,7 @@ pub open spec fn current_needs<F>(
     }
 }
 
-pub open spec fn wanted_needs<F>(
+pub closed spec fn wanted_needs<F>(
     after: Option<u64>, wants: spec_fn(Seq<u8>) -> bool, has: spec_fn(F, Seq<u8>, u64, i64) -> bool,
     holds: spec_fn(Seq<u8>) -> bool, file: F,
 ) -> bool {

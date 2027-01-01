@@ -44,12 +44,12 @@ pub(super) struct SettledFields {
 verus! {
 
 // lean-link: fold_presence = RTDB.Repr.FoldPresence.spanKnown
-pub(super) open spec fn span_known(start: bool, end_tag: bool) -> bool {
+pub(super) closed spec fn span_known(start: bool, end_tag: bool) -> bool {
     start && end_tag
 }
 
 // lean-link: fold_presence = RTDB.Repr.FoldPresence.rangeKnown
-pub(super) open spec fn range_known(lower: bool, upper: bool, time: bool) -> bool {
+pub(super) closed spec fn range_known(lower: bool, upper: bool, time: bool) -> bool {
     lower && upper && time
 }
 

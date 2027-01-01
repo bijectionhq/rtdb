@@ -14,7 +14,7 @@ pub open spec fn lies_at<C>(placed: Option<(Seq<u8>, C)>, home: C) -> (Seq<u8>, 
     match placed { Some(placed) => placed, None => (Seq::empty(), home) }
 }
 
-pub open spec fn key_and_cell<C>(placed: Option<(Vec<u8>, C)>) -> Option<(Seq<u8>, C)> {
+pub closed spec fn key_and_cell<C>(placed: Option<(Vec<u8>, C)>) -> Option<(Seq<u8>, C)> {
     match placed { Some((key, cell)) => Some((key@, cell)), None => None }
 }
 

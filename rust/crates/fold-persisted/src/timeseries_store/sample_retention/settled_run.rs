@@ -185,7 +185,7 @@ impl<T> Run<T> {
         ))]
         while next < block.len() {
             #[cfg(verus_keep_ghost)]
-            proof! { broadcast use vstd::std_specs::btree::group_btree_axioms; }
+            proof! { broadcast use vstd::std_specs::btree::lemma_btree_map_contains_key_ensures_if_obeys_cmp_concrete_eq; }
             let start = block[next].0;
             if next > 0 && block[next - 1].0 >= start {
                 #[cfg(verus_keep_ghost)]
@@ -246,7 +246,7 @@ impl<T> Run<T> {
         ))]
         while !block.is_empty() {
             #[cfg(verus_keep_ghost)]
-            proof! { broadcast use vstd::std_specs::btree::group_btree_axioms; }
+            proof! { broadcast use vstd::std_specs::btree::lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq; }
             #[cfg(verus_keep_ghost)]
             proof_decl! {
                 let ghost before = self.held@;

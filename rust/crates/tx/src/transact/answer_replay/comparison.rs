@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.sameRound
-pub open spec fn same_round_spec(
+pub closed spec fn same_round_spec(
     same_meta: bool, catalog: bool, mask: bool, pinned: u64, applied: u64, assigned: i64, time: i64,
 ) -> bool {
     same_meta && catalog && mask && pinned == applied && assigned == time

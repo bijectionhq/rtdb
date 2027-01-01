@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn needs_empty_row(index: usize) -> bool {
+pub closed spec fn needs_empty_row(index: usize) -> bool {
     index == 0
 }
 

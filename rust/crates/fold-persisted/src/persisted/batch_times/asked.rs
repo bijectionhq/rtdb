@@ -19,7 +19,7 @@ pub(super) open spec fn asked_spec(
 }
 
 // lean-link: batch_clock = RTDB.System.Compose.WriterClock.confirmsTime
-pub(super) open spec fn confirms_spec(recorded: Option<i64>, requested: i64) -> bool {
+pub(super) closed spec fn confirms_spec(recorded: Option<i64>, requested: i64) -> bool {
     match recorded { Some(stamp) => stamp == requested, None => false }
 }
 

@@ -119,7 +119,7 @@ pub(super) fn edit<A, R, S>(actor: Option<A>, adds: Vec<R>, settlement: Option<S
 #[cfg(verus_keep_ghost)]
 verus! {
     /// When a counter is due: at once under a new tenure if no attempt settled it yet, else at `due_micros`.
-    pub(super) open spec fn due_at_spec(other_tenure: bool, due_micros: i64, tries: u32) -> i64 {
+    pub(super) closed spec fn due_at_spec(other_tenure: bool, due_micros: i64, tries: u32) -> i64 {
         if other_tenure && tries == 0 { i64::MIN } else { due_micros }
     }
 }
@@ -195,7 +195,7 @@ verus! {
         }
     }
 
-    pub(super) open spec fn valid_state(state: Option<Stored>, close_at: i64, limit: usize, bytes: Seq<u8>) -> bool {
+    pub(super) closed spec fn valid_state(state: Option<Stored>, close_at: i64, limit: usize, bytes: Seq<u8>) -> bool {
         match state {
             Some(Stored::Pending(due, attempt)) => due > 0 && (attempt == 0 ==> due == close_at),
             Some(Stored::Parked(cause)) => 0 < encode_utf8(cause@).len() <= limit,

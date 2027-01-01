@@ -189,12 +189,12 @@ pub(super) struct SubjectRow {
 verus! {
 
 // lean-link: fold_presence = RTDB.Repr.FoldPresence.markComplete
-pub(super) open spec fn mark_complete(time: bool, version: bool, ordinal: bool) -> bool {
+pub(super) closed spec fn mark_complete(time: bool, version: bool, ordinal: bool) -> bool {
     time && version && ordinal
 }
 
 // lean-link: fold_presence = RTDB.Repr.FoldPresence.markAbsent
-pub(super) open spec fn mark_absent(time: bool, version: bool, ordinal: bool) -> bool {
+pub(super) closed spec fn mark_absent(time: bool, version: bool, ordinal: bool) -> bool {
     !time && !version && !ordinal
 }
 

@@ -9,12 +9,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: pin_register = RTDB.Core.PinRegister.continuesAt
-pub open spec fn cursor_continues(follows: bool, prior: i64, incoming: i64) -> bool {
+pub closed spec fn cursor_continues(follows: bool, prior: i64, incoming: i64) -> bool {
     follows && prior <= incoming
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.initial
-pub open spec fn initial_record(generation: u64, record: u64) -> bool {
+pub closed spec fn initial_record(generation: u64, record: u64) -> bool {
     generation == record
 }
 }

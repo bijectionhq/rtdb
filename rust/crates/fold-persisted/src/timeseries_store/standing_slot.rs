@@ -45,13 +45,13 @@ pub open spec fn alone(
     &&& forall|i: int| 0 <= i < chain.len() && i != at ==> !open_slot(births((#[trigger] chain[i]).0), hidden(chain[i]), cut)
 }
 
-pub open spec fn total_created<C: Fn(usize) -> Version>(created: C) -> bool {
+pub closed spec fn total_created<C: Fn(usize) -> Version>(created: C) -> bool {
     &&& forall|block: usize| #[trigger] call_requires(created, (block,))
     &&& forall|block: usize, a: Version, b: Version|
         #[trigger] call_ensures(created, (block,), a) && #[trigger] call_ensures(created, (block,), b) ==> a.0 == b.0
 }
 
-pub open spec fn births_of<C: Fn(usize) -> Version>(created: C) -> Births {
+pub closed spec fn births_of<C: Fn(usize) -> Version>(created: C) -> Births {
     |block: usize| (choose|at: Version| #[trigger] call_ensures(created, (block,), at)).0
 }
 
@@ -68,13 +68,13 @@ proof fn total_created_projects<C: Fn(usize) -> Version>(created: C)
     }
 }
 
-pub open spec fn total_masked<M: Fn(Slot) -> bool>(masked: M) -> bool {
+pub closed spec fn total_masked<M: Fn(Slot) -> bool>(masked: M) -> bool {
     &&& forall|slot: Slot| #[trigger] call_requires(masked, (slot,))
     &&& forall|slot: Slot, a: bool, b: bool|
         #[trigger] call_ensures(masked, (slot,), a) && #[trigger] call_ensures(masked, (slot,), b) ==> a == b
 }
 
-pub open spec fn hidden_of<M: Fn(Slot) -> bool>(masked: M) -> Hidden {
+pub closed spec fn hidden_of<M: Fn(Slot) -> bool>(masked: M) -> Hidden {
     |slot: Slot| choose|held: bool| #[trigger] call_ensures(masked, (slot,), held)
 }
 

@@ -357,7 +357,7 @@ verus! {
             #[trigger] named.ensures((write,), a) && #[trigger] named.ensures((write,), b) ==> a@ == b@
     }
 
-    pub open spec fn names_of_fn<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named) -> NamesModel<S, K, W> {
+    pub closed spec fn names_of_fn<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named) -> NamesModel<S, K, W> {
         |write: S| (choose|v: Vec<(K, W)>| #[trigger] named.ensures((&write,), v))@
     }
 

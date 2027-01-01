@@ -14,12 +14,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: counted_row = RTDB.Writer.PlacedMove.rangeTime
-pub open spec fn range_time_spec(fixed: Option<i64>, assigned: i64) -> i64 {
+pub closed spec fn range_time_spec(fixed: Option<i64>, assigned: i64) -> i64 {
     match fixed { Some(time) => time, None => assigned }
 }
 
 // lean-link: counted_row = RTDB.Writer.PlacedMove.rangeFits
-pub open spec fn range_fits_spec(count: u64, limit: u64) -> bool {
+pub closed spec fn range_fits_spec(count: u64, limit: u64) -> bool {
     count <= limit
 }
 }

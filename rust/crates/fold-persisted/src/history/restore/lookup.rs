@@ -58,7 +58,7 @@ pub open spec fn unpicked(history: Seq<UndoneSpan>, asked: Asked, from: int) -> 
 }
 
 /// No marker lies above `top`.
-pub open spec fn topped(history: Seq<UndoneSpan>, top: Option<u64>) -> bool {
+pub closed spec fn topped(history: Seq<UndoneSpan>, top: Option<u64>) -> bool {
     forall|i: int| 0 <= i < history.len() ==> within((#[trigger] history[i]).marker, top)
 }
 
@@ -214,7 +214,7 @@ pub open spec fn one_line(history: Seq<UndoneSpan>) -> bool {
 }
 
 /// An inherited restore undid `version` and left a cap that the birth cut of this database reaches.
-pub open spec fn undone_at_birth(span: UndoneSpan, version: u64, birth: u64) -> bool {
+pub closed spec fn undone_at_birth(span: UndoneSpan, version: u64, birth: u64) -> bool {
     covers(span, version) && span.cap <= birth
 }
 

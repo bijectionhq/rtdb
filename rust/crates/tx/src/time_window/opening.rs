@@ -60,12 +60,12 @@ pub fn bounds_cross(not_before: Option<i64>, before: Option<i64>) -> bool {
 verus! {
 
 // lean-link: erase_admission = RTDB.Writer.EraseAdmission.witnessed
-pub open spec fn agrees_spec(decision: i64, ceiling: i64, assigned: i64, witnessed: i64) -> bool {
+pub closed spec fn agrees_spec(decision: i64, ceiling: i64, assigned: i64, witnessed: i64) -> bool {
     decision == ceiling && assigned == ceiling && witnessed == ceiling
 }
 
 // lean-link: erase_admission = RTDB.Writer.EraseAdmission.resolutionDeadline
-pub open spec fn resolution_deadline_spec(commit: i64, legal: i64, family: Option<i64>, first: Option<i64>) -> i64 {
+pub closed spec fn resolution_deadline_spec(commit: i64, legal: i64, family: Option<i64>, first: Option<i64>) -> i64 {
     let inherited: i64 = match family {
         Some(issued) => if issued < legal { issued } else { legal },
         None => legal,

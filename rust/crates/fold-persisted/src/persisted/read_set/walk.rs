@@ -66,11 +66,6 @@ pub struct RangeWalk<'k, L> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-broadcast use {
-    lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq, lemma_btree_set_remove_ensures_if_obeys_cmp_concrete_eq,
-    lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq,
-};
-
 /// What the walk is told of the store. A row is known by its identity.
 pub ghost struct Stored {
     /// The rows of the range that a source of the walk has to name. A put that a delete on its own page took is none.
@@ -91,10 +86,10 @@ impl Stored {
     }
 }
 
-pub open spec fn page_holds(t: Stored, page: NominationPage, iid: [u8; 16]) -> bool { (t.on)(page.trie, page.page, iid) }
+pub closed spec fn page_holds(t: Stored, page: NominationPage, iid: [u8; 16]) -> bool { (t.on)(page.trie, page.page, iid) }
 
 /// The bounds and the one row of a page say the truth. Bounds are kept only where all keys of the range have one tag.
-pub open spec fn page_is_true(t: Stored, page: NominationPage) -> bool {
+pub closed spec fn page_is_true(t: Stored, page: NominationPage) -> bool {
     &&& page.keys is Some ==> t.tag is Some
     &&& forall|iid: [u8; 16]| #[trigger] page_holds(t, page, iid) ==> {
         &&& page.keys matches Some(ends) ==> encloses((ends.0@, ends.1@), body_of((t.key)(iid)))
@@ -103,7 +98,7 @@ pub open spec fn page_is_true(t: Stored, page: NominationPage) -> bool {
 }
 
 /// A live key is that of the row it names.
-pub open spec fn live_is_true(t: Stored, tag: u8, key: LiveKey<'_>) -> bool {
+pub closed spec fn live_is_true(t: Stored, tag: u8, key: LiveKey<'_>) -> bool {
     t.tag == Some(tag) && (t.key)(key.1) == tagged(tag, key.0@)
 }
 
@@ -112,18 +107,18 @@ pub open spec fn keyed(t: Stored, rows: Seq<Named>) -> bool {
     forall|i: int| 0 <= i < rows.len() ==> (t.key)((#[trigger] rows[i]).1) == rows[i].0@
 }
 
-pub open spec fn pages_hold(t: Stored, pages: Seq<NominationPage>, from: int, iid: [u8; 16]) -> bool {
+pub closed spec fn pages_hold(t: Stored, pages: Seq<NominationPage>, from: int, iid: [u8; 16]) -> bool {
     exists|p: int| from <= p < pages.len() && #[trigger] page_holds(t, pages[p], iid)
 }
 
 #[verifier::prophetic]
-pub open spec fn runs_hold<'k, L: Iterator<Item = LiveKey<'k>>>(live: LiveRuns<'k, L>, iid: [u8; 16]) -> bool {
+pub closed spec fn runs_hold<'k, L: Iterator<Item = LiveKey<'k>>>(live: LiveRuns<'k, L>, iid: [u8; 16]) -> bool {
     exists|run: int, i: int| 0 <= run < live.count() && 0 <= i < live.left(run).len() && (#[trigger] live.left(run)[i]).1 == iid
 }
 
 /// The initial sources agree with the store and cover every row of the range.
 #[verifier::prophetic]
-pub open spec fn sources_cover<'k, L: Iterator<Item = LiveKey<'k>>>(
+pub closed spec fn sources_cover<'k, L: Iterator<Item = LiveKey<'k>>>(
     t: Stored, tag: u8, live: Seq<L>, found: Seq<Named>, pages: Seq<NominationPage>,
 ) -> bool {
     &&& t.sound()
@@ -140,7 +135,7 @@ pub open spec fn sources_cover<'k, L: Iterator<Item = LiveKey<'k>>>(
 }
 
 /// The bounds of the first unread page, if there is one.
-pub open spec fn is_following(pages: Seq<NominationPage>, read: int, following: Option<Option<Ends<'_>>>) -> bool {
+pub closed spec fn is_following(pages: Seq<NominationPage>, read: int, following: Option<Option<Ends<'_>>>) -> bool {
     match following {
         None => read >= pages.len(),
         Some(ends) => read < pages.len() && match (ends, pages[read].keys) {
@@ -171,7 +166,7 @@ pub open spec fn gave(t: Stored, reverse: bool, before: Set<[u8; 16]>, after: Se
 
 /// `nominee` answers for row `row` of a page with the row `iid` and its key.
 #[verifier::prophetic]
-pub open spec fn tells_row<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
+pub closed spec fn tells_row<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
     nominee: F, given: &BTreeSet<[u8; 16]>, row: usize, iid: [u8; 16],
 ) -> bool {
     forall|state: &mut S, out: Option<Named>| #[trigger] call_ensures(nominee, (state, row, given), Ok(out))
@@ -181,7 +176,7 @@ pub open spec fn tells_row<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Re
 /// What `nominee` has to say of `page` and its `rows` rows: only rows that the page holds, each with its key, and each of them
 /// at some row of the page, or it was given out.
 #[verifier::prophetic]
-pub open spec fn tells_page<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
+pub closed spec fn tells_page<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
     nominee: F, given: &BTreeSet<[u8; 16]>, rows: usize, t: Stored, page: NominationPage,
 ) -> bool {
     &&& forall|state: &mut S, row: usize| #[trigger] call_requires(nominee, (state, row, given))
@@ -209,14 +204,14 @@ pub open spec fn row_is_listed<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -
 
 /// Each listed key is an answer of `nominee`.
 #[verifier::prophetic]
-pub open spec fn are_answers<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
+pub closed spec fn are_answers<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
     nominee: F, given: &BTreeSet<[u8; 16]>, found: Seq<Named>,
 ) -> bool {
     forall|k: int| 0 <= k < found.len() ==> #[trigger] is_answer::<S, E, F>(nominee, given, found[k])
 }
 
 #[verifier::prophetic]
-pub open spec fn is_answer<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
+pub closed spec fn is_answer<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
     nominee: F, given: &BTreeSet<[u8; 16]>, named: Named,
 ) -> bool {
     exists|state: &mut S, row: usize| #[trigger] call_ensures(nominee, (state, row, given), Ok(Some(named)))
@@ -789,7 +784,10 @@ fn set_aside(taken: &mut Vec<Named>, key: Named, waits: bool, _charged: &Charged
 ))]
 fn add_names(names: &mut BTreeSet<[u8; 16]>, listed: &[Named]) {
     #[cfg(verus_keep_ghost)]
-    proof! { arrays_are_ordered::<16>(); }
+    proof! {
+        broadcast use lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq;
+        arrays_are_ordered::<16>();
+    }
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -836,7 +834,10 @@ fn add_names(names: &mut BTreeSet<[u8; 16]>, listed: &[Named]) {
 ))]
 fn new_ones(given: &mut BTreeSet<[u8; 16]>, taken: Vec<Named>) -> Vec<Named> {
     #[cfg(verus_keep_ghost)]
-    proof! { arrays_are_ordered::<16>(); }
+    proof! {
+        broadcast use lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq;
+        arrays_are_ordered::<16>();
+    }
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost all = taken@;
@@ -1048,7 +1049,10 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     ))]
     pub fn is_named(&self, page: &NominationPage) -> bool {
         #[cfg(verus_keep_ghost)]
-        proof! { arrays_are_ordered::<16>(); }
+        proof! {
+            broadcast use lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq;
+            arrays_are_ordered::<16>();
+        }
         match &page.row {
             Some(row) => self.named.contains(row),
             None => false,
@@ -1187,7 +1191,10 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         &mut self, room: usize, state: &mut S, took: F,
     ) -> Result<Turn, E> {
         #[cfg(verus_keep_ghost)]
-        proof! { arrays_are_ordered::<16>(); }
+        proof! {
+            broadcast use lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq;
+            arrays_are_ordered::<16>();
+        }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 0 < room, self.well(), self.reverse == old(self).reverse, self.end == old(self).end,
@@ -1552,7 +1559,10 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     pub fn shed(&mut self, keep: usize) -> Shed {
         if self.waiting.len() / 2 < keep { return Shed { keys: 0, bytes: 0 }; }
         #[cfg(verus_keep_ghost)]
-        proof! { arrays_are_ordered::<16>(); }
+        proof! {
+            broadcast use lemma_btree_set_remove_ensures_if_obeys_cmp_concrete_eq;
+            arrays_are_ordered::<16>();
+        }
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *self; }
         let mut rest = self.waiting.give_up(if keep == 0 { 1 } else { keep });

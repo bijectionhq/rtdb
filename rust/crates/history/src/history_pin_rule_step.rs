@@ -25,7 +25,7 @@ pub(super) open spec fn window_result(fits: bool, early: bool) -> Window {
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.notice
-pub open spec fn notice_length(counted: Option<u64>, fallback: u64) -> u64 {
+pub closed spec fn notice_length(counted: Option<u64>, fallback: u64) -> u64 {
     match counted {
         Some(value) => value,
         None => fallback,
@@ -33,17 +33,17 @@ pub open spec fn notice_length(counted: Option<u64>, fallback: u64) -> u64 {
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.closed
-pub open spec fn live_tombstone(entry: Option<bool>) -> bool {
+pub closed spec fn live_tombstone(entry: Option<bool>) -> bool {
     entry == Some(true)
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.sameEntry
-pub open spec fn equal_tombstones(names: bool, deadlines: bool) -> bool {
+pub closed spec fn equal_tombstones(names: bool, deadlines: bool) -> bool {
     names && deadlines
 }
 
 // lean-link: pin_register = RTDB.Core.PinRegister.fenced
-pub open spec fn refusal_fenced(on_refusal: bool, refused: bool) -> bool {
+pub closed spec fn refusal_fenced(on_refusal: bool, refused: bool) -> bool {
     on_refusal && refused
 }
 }

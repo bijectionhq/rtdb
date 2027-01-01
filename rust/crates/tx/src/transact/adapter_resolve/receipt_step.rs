@@ -11,7 +11,7 @@ pub(crate) enum Seat { ForeignHistory, WrongKey, Matched }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn seat_spec(history: bool, key: bool) -> Seat {
+pub(crate) closed spec fn seat_spec(history: bool, key: bool) -> Seat {
     if history && key { Seat::Matched }
     else if history { Seat::WrongKey }
     else { Seat::ForeignHistory }

@@ -79,13 +79,13 @@ proof fn masks_every_instant<W>(
     }
 }
 
-pub(super) open spec fn total_restate<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> bool {
+pub(super) closed spec fn total_restate<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> bool {
     &&& forall|start: i64, version: V| #[trigger] call_requires(restate, (start, version))
     &&& forall|start: i64, version: V, a: V, b: V|
         #[trigger] call_ensures(restate, (start, version), a) && #[trigger] call_ensures(restate, (start, version), b) ==> a == b
 }
 
-pub(super) open spec fn to_of<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> Restating<V> {
+pub(super) closed spec fn to_of<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> Restating<V> {
     |start: int, version: V| choose|new: V| #[trigger] call_ensures(restate, (start as i64, version), new)
 }
 
@@ -104,13 +104,13 @@ proof fn total_restate_projects<V, Restate: Fn(i64, V) -> V>(restate: Restate)
     }
 }
 
-pub(super) open spec fn total_covered<W, Covered: Fn(W) -> bool>(covered: Covered) -> bool {
+pub(super) closed spec fn total_covered<W, Covered: Fn(W) -> bool>(covered: Covered) -> bool {
     &&& forall|version: W| #[trigger] call_requires(covered, (version,))
     &&& forall|version: W, a: bool, b: bool|
         #[trigger] call_ensures(covered, (version,), a) && #[trigger] call_ensures(covered, (version,), b) ==> a == b
 }
 
-pub(super) open spec fn erased_of<W, Covered: Fn(W) -> bool>(covered: Covered) -> Erased<W> {
+pub(super) closed spec fn erased_of<W, Covered: Fn(W) -> bool>(covered: Covered) -> Erased<W> {
     |version: W| choose|held: bool| #[trigger] call_ensures(covered, (version,), held)
 }
 

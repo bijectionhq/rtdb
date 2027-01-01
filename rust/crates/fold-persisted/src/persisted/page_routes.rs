@@ -24,7 +24,7 @@ verus! {
 
 impl Routes<Vec<usize>> {
     /// The page can hold a row that is looked for.
-    pub(super) open spec fn can_hold(self, page: usize) -> bool {
+    pub(super) closed spec fn can_hold(self, page: usize) -> bool {
         match self { Routes::To(pages) => pages@.contains(page), Routes::Unknown => true }
     }
 }
@@ -38,7 +38,7 @@ pub(super) open spec fn rows_of(leaves: Seq<Option<u64>>, upto: int) -> int
 }
 
 /// Each leaf records how many rows its page holds.
-pub(super) open spec fn all_counted(leaves: Seq<Option<u64>>) -> bool {
+pub(super) closed spec fn all_counted(leaves: Seq<Option<u64>>) -> bool {
     forall|i: int| 0 <= i < leaves.len() ==> (#[trigger] leaves[i]) is Some
 }
 

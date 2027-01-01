@@ -68,12 +68,12 @@ pub(crate) open spec fn part_spec(taking: Taking, put: bool, left: Left, earlier
 }
 
 // lean-link: ended_labels = RTDB.Writer.EndedLabels.asksHistory
-pub(crate) open spec fn asks_history_spec(present: bool, named_unknown: Option<bool>) -> bool {
+pub(crate) closed spec fn asks_history_spec(present: bool, named_unknown: Option<bool>) -> bool {
     present && named_unknown != Some(true)
 }
 
 // lean-link: ended_labels = RTDB.Writer.EndedLabels.takesUnnamed
-pub(crate) open spec fn takes_unnamed_spec(same_label: bool, same_generation: bool) -> bool {
+pub(crate) closed spec fn takes_unnamed_spec(same_label: bool, same_generation: bool) -> bool {
     !(same_label && same_generation)
 }
 }

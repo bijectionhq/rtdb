@@ -44,14 +44,14 @@ pub struct BatchStore<Len, WeighAt, GetAt, Push, Pop> {
 
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
-    pub open spec fn store_callable<
+    pub closed spec fn store_callable<
         B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
         GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
     >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>) -> bool {
         exists|contents: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, contents)
     }
 
-    pub open spec fn store_ready<
+    pub closed spec fn store_ready<
         B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
         GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
     >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, contents: spec_fn(T) -> Seq<(u32, B)>) -> bool {
@@ -72,7 +72,7 @@ verus! {
             contents(t).len() > 0 && #[trigger] store.pop.ensures((t,), out) ==> contents(out) == contents(t).drop_last()
     }
 
-    pub open spec fn store_rows<
+    pub closed spec fn store_rows<
         B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
         GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
     >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, contents: spec_fn(T) -> Seq<(u32, B)>, rows_of: RowsOf<B>) -> bool {
@@ -337,20 +337,20 @@ pub struct Part {
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     #[verifier::opaque]
-    pub open spec fn rows_in_parts(parts: Seq<Part>) -> int
+    pub closed spec fn rows_in_parts(parts: Seq<Part>) -> int
         decreases parts.len(),
     {
         if parts.len() == 0 { 0 } else { rows_in_parts(parts.drop_last()) + parts.last().rows }
     }
 
     #[verifier::opaque]
-    pub open spec fn bytes_in_parts(parts: Seq<Part>) -> int
+    pub closed spec fn bytes_in_parts(parts: Seq<Part>) -> int
         decreases parts.len(),
     {
         if parts.len() == 0 { 0 } else { bytes_in_parts(parts.drop_last()) + parts.last().bytes }
     }
 
-    pub open spec fn may_join(parts: Seq<Part>) -> bool {
+    pub closed spec fn may_join(parts: Seq<Part>) -> bool {
         &&& 2 <= parts.len()
         &&& forall|i: int| 0 <= i < parts.len() ==>
             (#[trigger] parts[i]).plain && parts[i].alike && parts[i].level == parts[0].level
@@ -638,7 +638,7 @@ verus! {
         &&& shares(packing.share, rows_of)
     }
 
-    pub open spec fn packing_ready<
+    pub closed spec fn packing_ready<
         B, Weigh: Fn(&B) -> (usize, u8), Bytes: Fn(&B) -> usize, Alike: Fn(&B, &B) -> bool,
         Join: Fn(&[(u32, B)]) -> Option<B>, Share: Fn(&B) -> B,
     >(packing: Packing<Weigh, Bytes, Alike, Join, Share>) -> bool {
@@ -651,7 +651,7 @@ verus! {
         &&& forall|batch: &B| #[trigger] packing.share.requires((batch,))
     }
 
-    pub open spec fn total_batch<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> bool {
+    pub closed spec fn total_batch<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> bool {
         &&& forall|write: &W| #[trigger] batch.requires((write,))
         &&& forall|write: &W, a: Option<(usize, B)>, b: Option<(usize, B)>|
             #[trigger] batch.ensures((write,), a) && #[trigger] batch.ensures((write,), b) ==> a == b

@@ -18,7 +18,7 @@ use vstd::prelude::*;
 verus! {
 
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.sparseFrontier
-pub open spec fn sparse_frontier(frontier: u64, through: u64) -> Option<u64> {
+pub closed spec fn sparse_frontier(frontier: u64, through: u64) -> Option<u64> {
     if frontier == through { None } else { Some(frontier) }
 }
 

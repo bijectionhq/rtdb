@@ -15,7 +15,7 @@ use {super::answer, vstd::prelude::*};
 #[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
 // lean-link: batch_length = RTDB.Writer.BatchLength.refusal
-pub(super) open spec fn refusal_bytes(code_width: nat, length_width: nat, details: nat) -> int {
+pub(super) closed spec fn refusal_bytes(code_width: nat, length_width: nat, details: nat) -> int {
     (2 + code_width + length_width + details) as int
 }
 

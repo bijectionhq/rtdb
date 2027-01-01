@@ -17,7 +17,7 @@ pub open spec fn settled(created: u64, floor: u64) -> bool {
 }
 
 // lean-link: series_slot = RTDB.Erase.SeriesInstant.reusableMask
-pub open spec fn same_block_spec(held: usize, asked: usize) -> bool {
+pub closed spec fn same_block_spec(held: usize, asked: usize) -> bool {
     held == asked
 }
 }

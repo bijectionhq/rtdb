@@ -73,7 +73,7 @@ pub(super) open spec fn reads<E, Project: Fn(&E) -> Offer>(project: Project, vie
 }
 
 /// `project` reads every event deterministically.
-pub(super) open spec fn total_project<E, Project: Fn(&E) -> Offer>(project: Project) -> bool {
+pub(super) closed spec fn total_project<E, Project: Fn(&E) -> Offer>(project: Project) -> bool {
     &&& forall|event: &E| #[trigger] project.requires((event,))
     &&& forall|event: &E, a: Offer, b: Offer|
         #[trigger] project.ensures((event,), a) && #[trigger] project.ensures((event,), b) ==> a == b

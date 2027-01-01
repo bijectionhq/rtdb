@@ -45,7 +45,7 @@ pub open spec fn publication_slot_spec(admitted: u64, requested: u64) -> bool {
 }
 
 // lean-link: fold = RTDB.System.Multi.PublicationStep.pendingMetadata
-pub open spec fn pending_metadata_spec(change: Option<u64>, frontier: u64) -> Option<u64> {
+pub closed spec fn pending_metadata_spec(change: Option<u64>, frontier: u64) -> Option<u64> {
     match change {
         Some(version) => if frontier < version { Some(version) } else { None },
         None => None,
@@ -55,7 +55,7 @@ pub open spec fn pending_metadata_spec(change: Option<u64>, frontier: u64) -> Op
 /// Whether a publication of `through` met at `applied` covers what replay folded: with no cut open, the record right
 /// before it; inside a cut at `cut`, the cut's position is the publication's `frontier`.
 // lean-link: fold = RTDB.System.Multi.PublicationStep.positioned
-pub open spec fn publication_positioned(applied: u64, through: u64, frontier: u64, cut: Option<u64>) -> bool {
+pub closed spec fn publication_positioned(applied: u64, through: u64, frontier: u64, cut: Option<u64>) -> bool {
     match cut {
         None => through + 1 == applied,
         Some(at) => at == frontier,
@@ -65,7 +65,7 @@ pub open spec fn publication_positioned(applied: u64, through: u64, frontier: u6
 /// Whether a publication of `through` met at `applied` names a preceding cut on this stream: `through` lies before
 /// `applied`, and the stream maps it to the publication's `frontier` (`version`, the replay stream's version of `through`).
 // lean-link: fold = RTDB.System.Multi.NativeOpening.onStream
-pub open spec fn publication_on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {
+pub closed spec fn publication_on_stream(through: u64, applied: u64, frontier: u64, version: Option<u64>) -> bool {
     through < applied && version == Some(frontier)
 }
 
@@ -81,7 +81,7 @@ pub open spec fn distinct<R>(held: Option<(Option<R>, R)>, name: spec_fn(R) -> (
 /// folded, its cover holds no live rows, it changes no existing root's facts, it does not re-name the newest root over a
 /// changed catalog, it names the frame chain replayed through its cut, and its time is the applied head's.
 // lean-link: fold = RTDB.System.Multi.PublicationStep.factsAdmit
-pub open spec fn publication_facts_admit(
+pub closed spec fn publication_facts_admit(
     positioned: bool, rows_live: bool, conflicting: bool, renames_dirty: bool, chain_matches: bool, time_matches: bool,
 ) -> bool {
     positioned && !rows_live && !conflicting && !renames_dirty && chain_matches && time_matches

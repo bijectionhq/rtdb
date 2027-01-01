@@ -155,7 +155,7 @@ pub proof fn ends<A: Image>(number: u8, a: A, b: A)
 }
 
 /// A message whose one field may be left out.
-pub open spec fn maybe_one<A: Image>(a: Option<A>) -> Seq<u8> {
+pub closed spec fn maybe_one<A: Image>(a: Option<A>) -> Seq<u8> {
     match a { Some(a) => one(a), None => Seq::empty() }
 }
 

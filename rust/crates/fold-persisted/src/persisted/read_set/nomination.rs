@@ -50,7 +50,7 @@ pub open spec fn bound_of(reverse: bool, page: NominationPage) -> Option<Seq<u8>
 
 pub open spec fn row_of(page: NominationPage) -> Option<Seq<u8>> { match page.row { Some(row) => Some(row@), None => None } }
 
-pub open spec fn by_bound(reverse: bool) -> Ahead<NominationPage> {
+pub closed spec fn by_bound(reverse: bool) -> Ahead<NominationPage> {
     |a: NominationPage, b: NominationPage| sooner(reverse, bound_of(reverse, a), bound_of(reverse, b))
 }
 
@@ -60,7 +60,7 @@ pub open spec fn by_place() -> Ahead<NominationPage> {
     |a: NominationPage, b: NominationPage| a.trie < b.trie || (a.trie == b.trie && a.page < b.page)
 }
 
-pub open spec fn reads_first(reverse: bool) -> Ahead<NominationPage> { one_then(by_bound(reverse), one_then(by_row(), by_place())) }
+pub closed spec fn reads_first(reverse: bool) -> Ahead<NominationPage> { one_then(by_bound(reverse), one_then(by_row(), by_place())) }
 
 /// No page has a bound that the walk meets after that of a later page.
 pub open spec fn in_turn(reverse: bool, pages: Seq<NominationPage>) -> bool {
