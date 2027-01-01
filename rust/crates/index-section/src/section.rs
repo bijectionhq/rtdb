@@ -1585,7 +1585,8 @@ impl<'a> IndexRead<'a> {
 
     /// What an entry adds to this read, before its sign.
     fn amount(&self, selection: Selection, entry: &SignedEntry) -> i128 {
-        section_step::entry_amount(weight(selection, self.cut, entry), self.admits_version(entry))
+        let weight = weight(selection, self.cut, entry);
+        section_step::entry_amount(weight, weight > 0 && self.admits_version(entry))
     }
 
     fn admits_version(&self, entry: &SignedEntry) -> bool {
@@ -1662,7 +1663,8 @@ impl<'a> IndexRead<'a> {
             return self.scan_valid(range, window, live_at).filter_map(temporal_bounds)
                 .map(|(_, expiry)| clock::expiry_boundary(expiry)).fold(None, clock::earliest);
         }
-        self.active_sections().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
+        self.active_sections().flat_map(|section| section.candidates(range, self.cut, Selection::All))
+            .filter(|entry| self.counted(entry))
             .filter_map(temporal_bounds)
             .map(|(slice, expiry)| slice.moving_boundary(window.from, live_at, expiry))
             .fold(None, clock::earliest)
@@ -1722,8 +1724,9 @@ impl<'a> IndexRead<'a> {
     /// The next key with signed contributions at the cut, used to identify a prefix to summarize.
     /// Retracted entries may name the prefix; only the summary decides its admitted count.
     pub fn first_counted_key(&self, range: &KeyRange) -> Option<&'a [u8]> {
-        self.active_sections().filter_map(|section| section.in_range(range).iter().find(|entry| self.counted(entry)))
-            .map(|entry| entry.key.as_slice()).min()
+        self.active_sections().filter_map(|section| {
+            section.candidates(range, self.cut, Selection::All).find(|entry| self.counted(entry))
+        }).map(|entry| entry.key.as_slice()).min()
     }
 
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
@@ -2862,6 +2865,45 @@ mod tests {
         // The shared map is the run's: it may keep a view it could have pruned, and never prunes one that matches.
         assert_eq!(view.zone_map(&salt_a), expected_a);
         assert_eq!(view.zone_map(&salt_b), expected_b);
+    }
+
+    #[test]
+    fn page_prefix_and_clock_skip_future_blocks_but_keep_counted_retractions() {
+        let middle = 2 * SUMMARY_BLOCK_ENTRIES;
+        let entries = (0..5 * SUMMARY_BLOCK_ENTRIES).map(|i| {
+            let (id, at, sign, expiry) = match i.checked_sub(middle) {
+                Some(0) => (1, 1, Sign::Plus, 120_i64),
+                Some(1) => (2, 1, Sign::Plus, 130),
+                Some(2) => (3, 1, Sign::Minus, 140),
+                _ => (3, 2, Sign::Plus, 110),
+            };
+            let mut item = entry(&i.to_be_bytes(), id, at, sign, 1);
+            item.version.encode(&mut item.key);
+            ValidSlice { from: 0, to: 200 }.append(&mut item.key);
+            item.payload = expiry.to_be_bytes().to_vec();
+            item
+        }).collect();
+        let section = Section::new(entries);
+        let range = (1_usize.to_be_bytes().to_vec(), (middle * 2 + 5).to_be_bytes().to_vec());
+        let sections = [section.view(&range)];
+        let all = (Vec::new(), Vec::new());
+        let at = |i: usize| &section.entries()[i];
+        let mask = EraseMask::new([at(middle).version]);
+        let admitted = BTreeSet::from([at(middle).version, at(middle + 2).version]);
+        let window = ValidSlice { from: 100, to: 101 };
+        for (cut, first, clock) in [(0, None, None), (1, Some(middle + 2), Some(140)), (2, Some(1), Some(110))] {
+            let reader = read(&sections, cut, &mask).with_admitted_versions(Some(&admitted));
+            assert_eq!(reader.first_counted_key(&all), first.map(|i| at(i).key.as_slice()));
+            assert_eq!(reader.total_boundary(&all, window, 100, true), clock);
+            for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+                let reading = front::Reading { direction, keys: 1, sliced: true };
+                let mut reference = front::Front::new(cut, reading);
+                reference.take(section.in_range(&range).iter().cloned());
+                let expected = reference.into_section();
+                let page = sections[0].front(&all, cut, reading);
+                assert_eq!((page.held, page.stop), (expected.held, expected.stop));
+            }
+        }
     }
 
     #[test]

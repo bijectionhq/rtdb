@@ -123,7 +123,7 @@ impl Section {
     /// The front of `range` at `cut`, as a section of its own.
     pub fn front(&self, range: &KeyRange, cut: u64, reading: Reading) -> RangeFront<Section> {
         let mut front = Front::new(cut, reading);
-        front.take(self.in_range(range).iter());
+        front.take(self.candidates(range, cut, Selection::All));
         front.copied()
     }
 }
