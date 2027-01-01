@@ -71,7 +71,7 @@ use rtdb_reclaim_ledger::collection::{
     Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
 };
 use rtdb_unit_contract::writer_kind::EndMark;
-use rtdb_unit_store::{ending, publication::claims::Claimant};
+use rtdb_unit_store::{ending, publication::claims::{ClaimName, Claimant}};
 use rtdb_unit_store::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -145,6 +145,30 @@ pub(super) struct DiscardedRings { others: BTreeSet<KeyringId>, answered: Observ
 
 impl DiscardedRings {
     pub(super) fn claims_on(&self, ring: KeyringId) -> RingClaims { RingClaims::read(self.others.contains(&ring), self.answered) }
+}
+
+/// All lease renewals of the exact uploads in one discard.
+/// The first listing checks exclusive ownership and the last checks for claims on the same rings.
+struct DiscardClaims<'a>(Vec<&'a ClaimName>);
+
+impl<'a> DiscardClaims<'a> {
+    fn of(claims: &'a [ClaimName]) -> Self {
+        let mut names: Vec<_> = claims.iter().collect();
+        names.sort_unstable_by(|a, b| Self::identity(a).cmp(&Self::identity(b)));
+        Self(names)
+    }
+
+    fn identity(claim: &ClaimName) -> (&ObjectKey, &Uuid, &Claimant, &Option<KeyringId>) {
+        (&claim.object, &claim.database, &claim.claimant, &claim.ring)
+    }
+
+    fn owns(&self, owner: &Claim) -> bool {
+        let wanted = (&owner.object, &owner.db, &owner.claimant, &owner.ring);
+        let index = self.0.partition_point(|own| Self::identity(own) < wanted);
+        self.0.get(index).is_some_and(|own| ring_step::swap_claim_matches_owned(
+            owner.db == own.database, owner.claimant == own.claimant, owner.ring == own.ring, owner.object == own.object,
+        ))
+    }
 }
 
 #[derive(Default)]
@@ -3209,8 +3233,7 @@ impl Reclamation<'_> {
     }
 
     async fn verify_swap_claim_exclusive(
-        &self, issuer: Uuid, claim: &rtdb_unit_store::publication::claims::ClaimName,
-        claims: &[rtdb_unit_store::publication::claims::ClaimName],
+        &self, issuer: Uuid, claim: &ClaimName, claims: &DiscardClaims<'_>,
     ) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
         let key = &claim.object;
         let owners = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
@@ -3223,22 +3246,15 @@ impl Reclamation<'_> {
     }
 
     fn swap_owners(
-        claim: &rtdb_unit_store::publication::claims::ClaimName,
-        claims: &[rtdb_unit_store::publication::claims::ClaimName], owners: Option<&Vec<Claim>>,
+        claim: &ClaimName, claims: &DiscardClaims<'_>, owners: Option<&Vec<Claim>>,
     ) -> (bool, bool) {
-        let key = &claim.object;
-        let owned = |owner: &Claim| {
-            owner.ring == claim.ring && claims.iter().any(|own| {
-                ring_step::swap_claim_matches_owned(owner.db == own.database, owner.claimant == own.claimant, owner.ring == own.ring, own.object == *key)
-            })
-        };
+        let owned = |owner: &Claim| owner.ring == claim.ring && owner.object == claim.object && claims.owns(owner);
         let Some(list) = owners else { return (false, false) };
         (!list.is_empty(), list.iter().all(owned))
     }
 
     async fn reserve_one_swap_claim(
-        &self, issuer: Uuid, claim: &rtdb_unit_store::publication::claims::ClaimName,
-        claims: &[rtdb_unit_store::publication::claims::ClaimName],
+        &self, issuer: Uuid, claim: &ClaimName, claims: &DiscardClaims<'_>,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let key = &claim.object;
@@ -3258,14 +3274,11 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    async fn discarded_rings_after(
-        &self, issuer: Uuid, claims: &[rtdb_unit_store::publication::claims::ClaimName],
-    ) -> Result<DiscardedRings> {
+    async fn discarded_rings_after(&self, issuer: Uuid, claims: &DiscardClaims<'_>) -> Result<DiscardedRings> {
         let listed = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
         let answered = listed.answered();
-        let others = listed.into_value().into_values().flatten().filter(|owner| !claims.iter().any(|claim| {
-            ring_step::swap_claim_matches_owned(owner.db == claim.database, owner.claimant == claim.claimant, owner.ring == claim.ring, owner.object == claim.object)
-        })).filter_map(|owner| owner.ring).collect();
+        let others = listed.into_value().into_values().flatten().filter(|owner| !claims.owns(owner))
+            .filter_map(|owner| owner.ring).collect();
         Ok(DiscardedRings { others, answered })
     }
 
@@ -3273,16 +3286,15 @@ impl Reclamation<'_> {
     /// Sample before reading claim ownership and successor reach, then close
     /// before touching any ring. An unanswered upload keeps its claim until its keyring opens it no more.
     /// Answers what the last list of the issuer's claims says of the keyrings: the discard ends `claims` and no other.
-    pub(super) async fn reserve_swap_discard(
-        &self, issuer: Uuid, claims: &[rtdb_unit_store::publication::claims::ClaimName],
-    ) -> Result<DiscardedRings> {
+    pub(super) async fn reserve_swap_discard(&self, issuer: Uuid, claims: &[ClaimName]) -> Result<DiscardedRings> {
+        let owned = DiscardClaims::of(claims);
         let mut seen = BTreeSet::new();
         for claim in claims {
             // A renewed upload has a claim for each end. All of them go, or none.
             if !seen.insert(&claim.object) { continue; }
-            self.reserve_one_swap_claim(issuer, claim, claims).await?;
+            self.reserve_one_swap_claim(issuer, claim, &owned).await?;
         }
-        self.discarded_rings_after(issuer, claims).await
+        self.discarded_rings_after(issuer, &owned).await
     }
 
     /// Whether a unit that the walk found in the store is in none of `seals`, which were read after it. The store lost it in

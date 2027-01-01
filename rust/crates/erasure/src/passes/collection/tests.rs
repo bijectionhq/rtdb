@@ -974,6 +974,42 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     assert!(store.admit_object(&key).await.is_err());
 }
 
+#[test]
+fn discard_claim_index_requires_the_exact_object_database_lease_and_ring() {
+    use super::{Claim, ClaimName, Claimant, DiscardClaims};
+    use rtdb_keys::names::{KeyringId, LineageId};
+
+    let ring = |i| KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [i; 16] };
+    let object = |i| ObjectKey::new(format!("~objects/ab/{i:016x}")).unwrap();
+    let job = |expires| Claimant::EraseJob { issuer: CHILD, position: 11, expires };
+    let mut names: Vec<_> = (0..256).rev().map(|i| ClaimName {
+        database: CHILD, object: object(i), claimant: job(10), ring: Some(ring(1)),
+    }).collect();
+    names.push(ClaimName { database: CHILD, object: object(90), claimant: job(20), ring: Some(ring(1)) });
+    names.push(names[0].clone());
+    let claims = DiscardClaims::of(&names);
+    for db in [DATABASE, CHILD] {
+        for expires in [10, 20, 30] {
+            for ring in [None, Some(ring(1)), Some(ring(2))] {
+                for i in [0, 89, 90, 91, 255, 256] {
+                    let listed = Claim::assumed(db, job(expires), ring, object(i)).unwrap();
+                    let expected = names.iter().any(|name| name.database == db && name.claimant == job(expires)
+                        && name.ring == ring && name.object == listed.object);
+                    assert_eq!(claims.owns(&listed), expected);
+                }
+            }
+        }
+    }
+    let one = Claim::assumed(CHILD, job(10), Some(ring(1)), object(90)).unwrap();
+    let other = Claim::assumed(CHILD, job(20), Some(ring(1)), object(90)).unwrap();
+    let selected = &names[256];
+    let mut owners = vec![one, other];
+    assert_eq!(Reclamation::swap_owners(selected, &claims, None), (false, false));
+    assert_eq!(Reclamation::swap_owners(selected, &claims, Some(&owners)), (true, true));
+    owners.push(Claim::assumed(CHILD, job(30), Some(ring(1)), object(90)).unwrap());
+    assert_eq!(Reclamation::swap_owners(selected, &claims, Some(&owners)), (true, false));
+}
+
 #[tokio::test]
 async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     let (cell, store) = fixture();
