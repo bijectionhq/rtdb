@@ -629,8 +629,8 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
-    assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
-    assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
+    assert!(change_keys(&predicate, 7).all(|key| keys.contains(&key)));
+    assert!(change_keys(&predicate, 3).all(|key| !keys.contains(&key)));
 }
 
 #[test]
@@ -651,8 +651,8 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
-    assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
-    assert!(super::predecessor::sought_keys(&predicate, None).iter().all(|key| !keys.contains(key)));
+    assert!(change_keys(&predicate, 7).all(|key| keys.contains(&key)));
+    assert!(super::predecessor::sought_keys(&predicate, None).all(|key| !keys.contains(&key)));
 }
 
 #[test]
@@ -684,7 +684,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
             assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
             assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
             assert_eq!(keys.contains(&ReadKey::BatchTime { pos: 7 }), absence);
-            assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
+            assert!(change_keys(&predicate, 7).all(|key| keys.contains(&key)));
             for key in change_keys(&predicate, 3) {
                 assert_eq!(keys.contains(&key), !history);
             }
@@ -705,6 +705,31 @@ fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() 
 }
 
 #[test]
+fn borrowed_guard_ranges_match_the_table_and_change_index_seeks() {
+    for (listed, families) in [
+        (vec![], vec![]),
+        (vec![b"single".to_vec()], vec![]),
+        (vec![], vec![b"family".to_vec()]),
+        (vec![b"a\0b".to_vec(), b"other".to_vec()], vec![b"a".to_vec(), b"f\0".to_vec()]),
+    ] {
+        let predicate = Predicate {
+            partition_in: listed.into_iter().collect(), partition_prefixes: families.into_iter().collect(),
+            ..every_place(None)
+        };
+        let seeks = PartitionSeeks::of(&predicate);
+        let rows = seeks.row_ranges([]).into_iter().map(|(lo, hi)| ReadKey::Seek { table: table().table_ref(), lo, hi });
+        let places = seeks.family_ranges().into_iter().map(|(lo, hi)| ReadKey::Keys { table: Index::Places.of(&table()), lo, hi });
+        assert!(super::predecessor::sought_keys(&predicate, None).eq(rows.chain(places)));
+        for since in [0, 3, u64::MAX] {
+            let expected = seeks.change_ranges(since).into_iter().map(|(lo, hi)| ReadKey::Keys {
+                table: Index::Changes.of(&table()), lo, hi,
+            });
+            assert!(change_keys(&predicate, since).eq(expected));
+        }
+    }
+}
+
+#[test]
 fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
     use rtdb_read::filter::{Column, Compare, Filter};
 
@@ -716,7 +741,7 @@ fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
         ])))
     };
     let key_scan = |(lo, hi)| ReadKey::Keys { table: Index::Expires.of(&table()), lo, hi };
-    assert_eq!(super::predecessor::sought_keys(&predicate, None), vec![
+    assert_eq!(super::predecessor::sought_keys(&predicate, None).collect::<Vec<_>>(), vec![
         key_scan(index::expiring_at(b"solo", Some(90), Some(120))),
         key_scan(index::prefix_entries(b"tenant")),
     ]);
@@ -727,14 +752,14 @@ fn governed_guards_seek_places_before_unit_or_expiry_filters() {
     use rtdb_read::filter::{Column, Compare, Filter};
     let visibility = ScopeTagColumn { column: "label".into() };
     let places = Predicate { partition_in: [b"solo".to_vec()].into(), ..every_place(None) };
-    let all = super::predecessor::sought_keys(&places, Some(&visibility));
+    let all = || super::predecessor::sought_keys(&places, Some(&visibility));
     for filter in [
         Filter::Contains { column: Column::Units, value: typed::Value::Binary(b"subject".to_vec()) },
         Filter::Compare { column: Column::Expires, op: Compare::Lt, value: typed::Value::Timestamp(120) },
     ] {
         let predicate = places.and(filter);
-        assert_eq!(super::predecessor::sought_keys(&predicate, Some(&visibility)), all);
-        assert_ne!(super::predecessor::sought_keys(&predicate, None), all);
+        assert!(super::predecessor::sought_keys(&predicate, Some(&visibility)).eq(all()));
+        assert!(super::predecessor::sought_keys(&predicate, None).ne(all()));
     }
 }
 

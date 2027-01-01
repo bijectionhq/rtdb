@@ -272,7 +272,7 @@ fn changed_keys<'v>(
         let (lo, hi) = index::changed_after(place, since.0);
         (Some(view.reads.keys(changes, &lo, &hi)?), Vec::new())
     } else {
-        (None, keys_in_ranges(view, changes, PartitionSeeks::change_ranges_of(predicate, since.0))?)
+        (None, keys_in_ranges(view, changes, predecessor::change_ranges(predicate, since.0))?)
     };
     Ok(one.into_iter().chain(many).flatten())
 }

@@ -7,7 +7,7 @@ mod view_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predecessor_w41_step;
 use rtdb_submit::submit::WitnessError;
-use {rtdb_scalar::lookup, rtdb_storage_encoding::walks};
+use rtdb_storage_encoding::walks;
 use crate::transact::left_counts::LeftCounts;
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
@@ -154,12 +154,12 @@ impl<'a> GuardRows<'a> {
     }
 }
 
-fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
-    ReadKey::Seek { table: table.clone(), lo, hi }
+fn range(table: TableRef, (lo, hi): KeyRange) -> ReadKey {
+    ReadKey::Seek { table, lo, hi }
 }
 
-fn key_range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
-    ReadKey::Keys { table: table.clone(), lo, hi }
+fn key_range(table: TableRef, (lo, hi): KeyRange) -> ReadKey {
+    ReadKey::Keys { table, lo, hi }
 }
 
 impl GuardSeek {
@@ -173,31 +173,38 @@ impl GuardSeek {
 
 /// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the entries of the required unit; the expiry index at each
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
-pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Vec<ReadKey> {
+pub(super) fn sought_keys<'p>(predicate: &'p Predicate, visibility: Option<&ScopeTagColumn>) -> impl Iterator<Item = ReadKey> + 'p {
     let name = &predicate.table;
-    match GuardSeek::of(predicate, visibility) {
-        GuardSeek::Units(unit) => vec![key_range(&Index::Units.of(name), index::digest_entries(&unit))],
-        GuardSeek::Expires(from, to) => {
-            let expires = Index::Expires.of(name);
-            PartitionSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| key_range(&expires, entries)).collect()
-        }
-        GuardSeek::Places => {
-            let table = name.table_ref();
-            let seeks = PartitionSeeks::of(predicate);
-            let places = Index::Places.of(name);
-            seeks.row_ranges(std::iter::empty()).into_iter().map(|rows| range(&table, rows))
-                .chain(seeks.family_ranges().into_iter().map(|family| key_range(&places, family)))
-                .collect()
-        }
-    }
+    let (one, expiry) = match GuardSeek::of(predicate, visibility) {
+        GuardSeek::Units(unit) => (Some(key_range(Index::Units.of(name), index::digest_entries(&unit))), None),
+        GuardSeek::Places if predicate.every_place() => (Some(range(name.table_ref(), index::whole_range())), None),
+        GuardSeek::Places => (None, None),
+        GuardSeek::Expires(from, to) => (None, Some((from, to))),
+    };
+    let named = one.is_none().then_some(predicate);
+    let listed = named.into_iter().flat_map(|predicate| &predicate.partition_in).map(move |place| match expiry {
+        Some((from, to)) => key_range(Index::Expires.of(name), index::expiring_at(place, from, Some(to))),
+        None => range(name.table_ref(), rtdb_query::sections::index_seek::place_rows(place)),
+    });
+    let families = named.into_iter().flat_map(|predicate| &predicate.partition_prefixes).map(move |family| {
+        let target = if expiry.is_some() { Index::Expires } else { Index::Places };
+        key_range(target.of(name), index::prefix_entries(family))
+    });
+    one.into_iter().chain(listed).chain(families)
 }
 
 /// The change index entries of a predicate's places after `since` ([`PartitionSeeks::change_ranges`]): each explicit
 /// place's from `since + 1`, each family's whole and, for every place, the whole index, the entries at or below `since`
 /// dropped once read.
-pub(super) fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
-    let changes = Index::Changes.of(&predicate.table);
-    PartitionSeeks::change_ranges_of(predicate, since).into_iter().map(|entries| key_range(&changes, entries)).collect()
+pub(super) fn change_ranges(predicate: &Predicate, since: u64) -> impl Iterator<Item = KeyRange> {
+    let whole = predicate.every_place().then(index::whole_range);
+    let listed = predicate.partition_in.iter().map(move |place| index::changed_after(place, since));
+    let families = predicate.partition_prefixes.iter().map(|family| index::prefix_entries(family));
+    whole.into_iter().chain(listed).chain(families)
+}
+
+pub(super) fn change_keys(predicate: &Predicate, since: u64) -> impl Iterator<Item = ReadKey> {
+    change_ranges(predicate, since).map(move |entries| key_range(Index::Changes.of(&predicate.table), entries))
 }
 
 /// The adapter's view of the decision's head, including trailing control records after the last batch.
@@ -237,11 +244,10 @@ struct PlaceChangeEntry {
 pub(super) struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     pub(super) global_through: Version,
-    family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: RetryIdentity,
     definitions: crate::typed::derive::DefinitionsMap,
-    label_columns: BTreeMap<TableName, String>,
+    label_columns: BTreeMap<(&'view str, &'view str), &'view str>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     /// The columns that a row of `rows` does not tell. Only an erase takes such a row.
     unread_cells: BTreeMap<(TableName, Vec<u8>), BTreeSet<String>>,
@@ -345,9 +351,9 @@ fn if_known<T>(read: Result<T>) -> Result<Option<T>> {
 }
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
-    fn empty<S>(
+    fn new<S>(
         view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmissionOf<S>,
-        predecessor_through: Option<Version>,
+        predecessor_through: Option<Version>, definitions: crate::typed::derive::DefinitionsMap,
     ) -> Self {
         let mut head = head(view);
         head.cut.through = Version(view_step::predecessor_through_max(
@@ -357,9 +363,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Self {
             view,
             global_through: head.cut.through,
-            family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
-            definitions: crate::typed::derive::DefinitionsMap::default(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions, label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             place_changes: BTreeMap::new(), changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             coverage: BTreeMap::new(), row_ends: Default::default(),
@@ -407,8 +412,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor_through: Option<Version>,
     ) -> Result<Self> {
         let submit = request.submit.borrow();
-        let mut predecessor = Self::empty(view, key, request, predecessor_through);
-        predecessor.definitions = definitions_arc(view)?;
+        let mut predecessor = Self::new(view, key, request, predecessor_through, definitions_arc(view)?);
         if submit.index_activation().is_some() {
             predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
             return Ok(predecessor);
@@ -427,11 +431,13 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<()> {
         let submit = request.submit.borrow();
         let view = predecessor.view;
-        if view.meta().has_visibility_history() {
-            predecessor.label_columns = predecessor.definitions.iter().filter_map(|(table, _)| {
-                let visibility = view.meta().visibility(&table.table_ref())?;
-                Some((table.clone(), visibility.column.clone()))
-            }).collect();
+        let meta = view.meta();
+        if meta.has_visibility_history() {
+            for (table, current) in meta.tables(meta.head().basis) {
+                if let Some(visibility) = &current.visibility {
+                    predecessor.label_columns.insert((table.schema.as_str(), table.table.as_str()), &visibility.column);
+                }
+            }
         }
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.all_guards(), assigned, answer_replays, submit.rows())?;
@@ -718,17 +724,16 @@ pub(super) fn read_bound_rows(
     view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, keys: Vec<(TableName, Vec<u8>)>,
     rows: &mut BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
 ) -> Result<()> {
-    let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !rows.contains_key(key)).collect();
-    if fresh.is_empty() {
-        return Err(invalid_record());
-    }
-    let read = all_read(fresh.into_iter().map(|(table, key)| {
-        let defined = definitions.get(&table).ok_or_else(invalid_record)?;
-        let found = entity_rows(view, defined, &key)?;
-        Ok(((table, key), found))
-    }))?;
-    rows.extend(read);
-    Ok(())
+    let before = rows.len();
+    read_round(keys, |key| {
+        let std::collections::btree_map::Entry::Vacant(slot) = rows.entry(key) else { return Ok(()); };
+        let (table, id) = slot.key();
+        let defined = definitions.get(table).ok_or_else(invalid_record)?;
+        let found = entity_rows(view, defined, id)?;
+        slot.insert(found);
+        Ok(())
+    })?;
+    if rows.len() == before { Err(invalid_record()) } else { Ok(()) }
 }
 
 /// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's
@@ -855,7 +860,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn label_column(&self, table: &TableName) -> Option<&str> {
-        lookup::at(&self.label_columns, table).map(|name: &String| name.as_str())
+        let label = self.label_columns.get(&(table.schema.as_str(), table.name.as_str()))?;
+        self.definitions.contains_key(table).then_some(*label)
     }
 
     fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt<adapter::Recorded>>, Refusal> {
