@@ -13804,6 +13804,7 @@ rust/crates/erasure/src/passes/erasure/patch.rs	published_read	shell	reads a who
 rust/crates/erasure/src/passes/erasure/patch.rs	put_metadata_patch	shell	one put of the encoded patch; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/erasure/src/passes/erasure/patch.rs	read_section	shell	Reads a section under the descriptor digest and length before decoding.
 rust/crates/erasure/src/passes/erasure/patch.rs	removed_by	shell	gives the difference of two key sets
+rust/crates/erasure/src/passes/erasure/patch.rs	retained_section	shell	Retains owned entries with the supplied predicate and rebuilds the section only when patch_step::loses_none reports a changed count.
 rust/crates/erasure/src/passes/erasure/patch.rs	require_atomic_parquet	shell	Passes the overlay count and seal ring equality to replaces_at_once and propagates refusal.
 rust/crates/erasure/src/passes/erasure/patch.rs	slot	shell	Forwards the table and full row coordinates to the subjects slot lookup
 rust/crates/erasure/src/passes/erasure/patch.rs	write_pages	shell	Writes one prepared page file and pairs its returned pages with the resolved leaves, overlay and successor sets.
