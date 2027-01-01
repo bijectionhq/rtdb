@@ -1671,8 +1671,17 @@ class ReclamationShellTests(ShellCase):
                                          ("Err(error) if swap_answer::leaves_closure_owed(home_refusal(&error)) => Ok(None),\n"
                                           "            Err(error) => Err(keyring_error(ring, error)),"), (("Err(error) if swap_answer::leaves_closure_owed(home_refusal(&error)) => Ok(None),\n"
                                                                                                             "            Err(_) => Ok(None),"),))
-        self.check_rejected_replacements("page-successors", "closing and confirmation bind the same keyring path and generation",
-                                         "commit(&path(lineage, name), Change::Keep).await?.held {\n            Held::Retired => return Ok(SwapClosure::Gone),", ("commit(&other, Change::Keep).await?.held {\n            Held::Retired => return Ok(SwapClosure::Gone),",))
+        law = "closing and confirmation bind the same keyring path and generation"
+        self.check_rejected_replacements(
+            "page-successors", law,
+            "let held = self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held;",
+            ("let held = self.lineages.home().commit(&other, Change::Keep).await?.held;",),
+        )
+        self.check_rejected_replacements(
+            "page-successors", law,
+            "commit_step::floor_step(through.get(), floor, attempt, RETRIES)",
+            ("commit_step::floor_step(1, floor, attempt, RETRIES)",),
+        )
         for original, replacements in (
             ("!evidence.settle_keyrings(self.storage.units(), turn).await?", ("false",)),
             ("after_key_lease(self.time.observe().await?)", ("after(now, L_KEY)",)),
