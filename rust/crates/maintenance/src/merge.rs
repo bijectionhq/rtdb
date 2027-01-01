@@ -353,8 +353,10 @@ impl IndexSurvivors {
         &mut self, batch: &EventBatch, cap: Option<rtdb_catalog::ForkCap>, mask: &rtdb_fold_core::erasure::LineageErasures,
         table: &rtdb_storage_encoding::id::TableRef, memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
-        for row in 0..batch.len() {
-            let header = batch.header(row)?;
+        if batch.is_empty() { return Ok(()); }
+        let headers = batch.header_reader()?;
+        for row in 0..headers.len() {
+            let header = headers.get(row)?;
             let put = header.op == EventOp::Put;
             let cap_visible = Self::shown_under(cap, &header);
             if !merge_step::inspect_index_row(put, cap_visible) { continue; }

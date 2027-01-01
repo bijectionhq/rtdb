@@ -227,6 +227,34 @@ fn a_damaged_header_after_the_selected_rows_still_refuses_the_page() -> Result<(
 }
 
 #[test]
+fn index_survivors_validate_even_a_late_non_put_header_on_a_run_encoded_page() -> Result<()> {
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_typed_index::seek::Index;
+
+    let rows = [StoredOperation::DELETE, StoredOperation::Erase, StoredOperation::DELETE].map(|operation| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([7; 16]), system_from: Timestamp(10),
+        valid_time: Interval::from_micros(0, 2).unwrap(), recency: None, operation,
+    });
+    let table = TableRef::new("public", "rows");
+    let mask = LineageErasures::default();
+    let memory = MemoryBudget::new(1 << 20);
+    for encoding in [None, Some(RunEndWidth::I16), Some(RunEndWidth::I32), Some(RunEndWidth::I64)] {
+        let mut survivors = IndexSurvivors { kind: Index::Changes, kept: BTreeSet::new() };
+        let batch = stored_page(&rows, encoding)?;
+        survivors.collect_index_page(&EventBatch::new(batch.clone())?, None, &mask, &table, &memory)?;
+        assert!(survivors.kept.is_empty());
+        let mut columns = batch.columns().to_vec();
+        columns[batch.schema().index_of("_valid_to").unwrap()] =
+            Arc::new(arrow_array::TimestampMicrosecondArray::from(vec![2, 2, -1]).with_timezone("UTC"));
+        let damaged = EventBatch::new(arrow_array::RecordBatch::try_new(batch.schema(), columns).unwrap())?;
+        let expected = damaged.header(2).unwrap_err();
+        let refused = survivors.collect_index_page(&damaged, None, &mask, &table, &memory).unwrap_err();
+        assert_eq!(refused.code, expected.code);
+    }
+    Ok(())
+}
+
+#[test]
 fn source_ranks_keep_input_order_for_equal_scan_keys() -> Result<()> {
     use rtdb_storage_encoding::coord::Version;
 
