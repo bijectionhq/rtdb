@@ -640,10 +640,10 @@ fn open_shared_mark(condition: &Option<Expr>, comparison: &Expr, runtime: &Emitt
     let Some(probe_side) = probe_input(Arc::clone(&probe), execution.child(0), None)? else { return Ok(None); };
     let Some(build_side) = probe_input(Arc::clone(&build), execution.child(1), None)? else { return Ok(None); };
     let keys = condition.is_none().then(|| crate::operators::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
-    let schema = probe.schema().concat(build.schema())?;
+    probe.schema().check_disjoint(build.schema())?;
     match keys {
         Some(keys) => open_membership(keys, build.relation(), build_side, probe_side, execution),
-        None => open_marked_pairs(marked_layout(condition, comparison, &build, &probe, &execution)?, schema,
+        None => open_marked_pairs(marked_layout(condition, comparison, &build, &probe, &execution)?,
             crate::operators::mark::marked_pair(condition, comparison), build_side, probe_side, execution),
     }.map(Some)
 }
@@ -671,11 +671,11 @@ fn marked_layout(
 }
 
 fn open_marked_pairs(
-    keys: Option<JoinLayout>, schema: Schema, comparison: Expr, build: ProbeInput, probe: ProbeInput, execution: Execution,
+    keys: Option<JoinLayout>, comparison: Expr, build: ProbeInput, probe: ProbeInput, execution: Execution,
 ) -> Result<BoxBatchCursor> {
     let schema = match &keys {
         Some(keys) => keys.right.schema.concat(&keys.left.schema)?,
-        None => schema,
+        None => probe.schema().concat(build.schema())?,
     };
     let observes = crate::context::operator_evidence_enabled(&execution.context);
     let observation = execution.operator_observation();

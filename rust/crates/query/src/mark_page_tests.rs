@@ -82,6 +82,31 @@ async fn correlated_mark_admits_argument_layout_only_when_an_outer_row_is_reache
     assert_eq!(error.code.name, "rtdb.query/parameter-count");
 }
 
+#[test]
+fn scalar_membership_admits_nullable_and_encoded_legs_in_either_operand_order() {
+    use crate::operators::mark::batch_membership_keys;
+    use rtdb_storage_encoding::logical::RunEndWidth;
+
+    let integer = LogicalType::Scalar(ScalarType::I64);
+    let scalars = integer.join(&LogicalType::Scalar(ScalarType::Utf8)).maybe();
+    let nested = integer.join(&LogicalType::list(integer.clone()));
+    let probe = Schema::new(vec![field(0, integer.clone()), field(1, integer.clone().maybe())]).unwrap();
+    for (ty, expected) in [
+        (LogicalType::Null, Some((1, 0))),
+        (scalars, Some((1, 0))),
+        (integer.maybe().run_end_encoded(RunEndWidth::I32).unwrap(), Some((1, 0))),
+        (nested, None),
+    ] {
+        let build = Schema::new(vec![field(3, ty)]).unwrap();
+        let left = probe.fields()[1].expression();
+        let right = build.fields()[0].expression();
+        for (a, b) in [(left.clone(), right.clone()), (right, left)] {
+            let comparison = Expr::binary(BinaryOp::Eq, a, b);
+            assert_eq!(batch_membership_keys(&probe, &build, &comparison), expected);
+        }
+    }
+}
+
 #[tokio::test]
 async fn uncorrelated_arrow_membership_handles_null_and_empty_builds() {
     let execution = execution(2);

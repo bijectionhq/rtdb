@@ -322,6 +322,7 @@
 -- ANY is the OR of its comparisons and ALL the AND, over a subquery that reads the outer row as over one that does not: a comparison that decides wins over one that fails.
 -- A long list is a table that is looked up by its values. A candidate that can fail leaves the table and is asked only for a row that no other candidate equals. A constant is evaluated once as the query opens and leaves the table only in an execution in which it fails.
 -- IN with one parenthesized subquery is membership in its rows, however many parentheses it has: false over no rows, and no error over several.
+-- An uncorrelated scalar membership test can bind the two key positions directly and construct a one-column spill schema only when it spills.
 -- A scalar subquery supplies its nullable column and raises a cardinality error if it returns more than one row.
 -- A join over such a subquery passes no filter of its keys into the subquery, so a second row is refused also where the join would drop the outer row.
 -- A correlated subquery that runs as a join computes its outputs, group keys and aggregate arguments only over rows that its own selections keep, so a value that would fail on an excluded row raises nothing.

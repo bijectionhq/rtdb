@@ -113,10 +113,9 @@ pub fn batch_membership_keys(input: &Schema, dependent: &Schema, comparison: &Ex
     let (probe, candidate) = membership_key(input, dependent, comparison)?;
     let probe_type = &input.fields().get(probe)?.data_type;
     let candidate_type = &dependent.fields().get(candidate)?.data_type;
-    let scalar = |ty: &LogicalType| ty.legs().into_iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(_)));
     let valid = mark_step::batch_membership_key_valid(
-        scalar(probe_type),
-        scalar(candidate_type),
+        probe_type.all_legs_match(LogicalType::is_plain_leg),
+        candidate_type.all_legs_match(LogicalType::is_plain_leg),
         rtdb_plan::validate_equality_types(probe_type, candidate_type).is_ok(),
     );
     valid.then_some((probe, candidate))
@@ -213,7 +212,7 @@ impl BatchMembership {
         &mut self,
         key: ColumnBatch,
         shape: BatchShape,
-        schema: &Schema,
+        key_field: &rtdb_plan::Field,
         index: &mut BatchKeyIndex,
         held: &mut PaidVec<ColumnBatch>,
         writer: &mut Option<BlockWriter>,
@@ -228,7 +227,8 @@ impl BatchMembership {
         }
         *count = mark_step::build_row_count_next(*count, key.len).ok_or_else(mark_size)?;
         if mark_step::build_exceeds_row_limit(*count, context.join_build_rows()) {
-            let mut spill = BlockWriter::new(schema, context).await?;
+            let schema = Schema::new(vec![key_field.clone()])?;
+            let mut spill = BlockWriter::new(&schema, context).await?;
             for item in held.drain() { spill.append(item, context).await?; }
             spill.append(key, context).await?;
             *writer = Some(spill);
@@ -261,7 +261,8 @@ impl BatchMembership {
         let context = self.work.as_ref();
         let memory = context.memory();
         let (probe_key, build_key) = self.keys;
-        let schema = Schema::new(vec![super::field_at(build.schema(), build_key)?.clone()])?;
+        let schema = build.schema().clone();
+        let key_field = super::field_at(&schema, build_key)?;
         let BatchInput { batches: mut build, shape } = Self::open(build).await?;
         let mut index = BatchKeyIndex::membership(context)?;
         let mut held = PaidVec::new(memory);
@@ -282,7 +283,7 @@ impl BatchMembership {
             self.record_build_facts(&batch, build_key)?;
             let key = membership_build_key(&batch, build_key, self.work.memory())?;
             drop(batch);
-            self.absorb_build_key(key, shape, &schema, &mut index, &mut held, &mut writer, &mut count).await?;
+            self.absorb_build_key(key, shape, key_field, &mut index, &mut held, &mut writer, &mut count).await?;
         }
         drop(build);
         let Some(writer) = writer else {
