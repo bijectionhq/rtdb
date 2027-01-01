@@ -3134,6 +3134,54 @@ fn dated_output_uses_the_configured_limit_even_without_a_promotion_time() {
 }
 
 #[tokio::test]
+async fn only_a_section_that_can_be_carried_needs_the_event_index() -> Result<()> {
+    use rtdb_catalog::proto::publication;
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_index::section::SectionKey;
+    use rtdb_storage_encoding::{coord::Version, key_id::KeyId};
+
+    let (compactor, run) = task_run(MemoryBudget::new(1 << 20), RecencyMode::Partition)?;
+    let mut job = (*run.job).clone();
+    let input = |sequence: u64, last: Option<u64>, generations: &[u64]| -> Result<crate::CompactionInput> {
+        let object = |n| Some(publication::PhysicalObject {
+            name: Some(input_name(n).into()), length: Some(64), sha256: Some(vec![1; 32]), ..Default::default()
+        });
+        let file = publication::File {
+            data: object(sequence), metadata: object(sequence + 1), trie_key: Some(TrieKey::l0(Version(sequence))?.to_string()),
+            sections: generations.iter().enumerate().map(|(i, generation)| publication::IndexSection {
+                identity: Some(vec![7; 32]), generation: Some(*generation), object: object(sequence + 2 + i as u64),
+            }).collect(),
+            summary: Some(publication::Summary {
+                positions: last.map(|last| publication::PositionRange { first: Some(1), last: Some(last) }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        crate::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(8), None)
+    };
+    let current = SectionKey { table: job.table.clone(), identity: [7; 32], generation: 4 };
+    let other = SectionKey { table: TableRef::new("other", "docs"), generation: 3, ..current.clone() };
+    let storage = compactor.index_pool();
+    let compactor = compactor.with_projections(Maintained {
+        keys: vec![current, other], derivation: Box::new(VersionCounts), declarations: Vec::new(),
+    }, storage);
+    job.inputs = vec![input(5, Some(5), &[4, 4])?];
+    assert!(compactor.recording_for(&job).is_none());
+    for (last, tracks) in [(None, false), (Some(3), false), (Some(2), true)] {
+        job.inputs = vec![input(5, Some(5), &[4, 3, 3, 4])?, input(2, last, &[])?];
+        assert_eq!(compactor.recording_for(&job).is_some(), tracks);
+    }
+    job.recency_mode = RecencyMode::Preserve;
+    assert!(compactor.recording_for(&job).is_none());
+    job.recency_mode = RecencyMode::Partition;
+    let mut mask = LineageErasures::default();
+    mask.close_units([KeyId::of(b"closed").0], Timestamp(5));
+    job.mask = Some(Arc::new(mask));
+    assert!(compactor.recording_for(&job).is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_cut_in_two() -> Result<()> {
     use rtdb_catalog::{TableCatalog, TrieCatalog};
     use rtdb_fold_persisted::index::{derive::version_of, read_section};

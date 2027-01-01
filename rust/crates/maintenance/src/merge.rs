@@ -1064,8 +1064,7 @@ impl SegmentCompactor {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let positions = initial.schema.positions;
-        let recording = merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections())
-            .then(|| crate::key_tables::Recording::new(&self.memory));
+        let recording = self.recording_for(job);
         let mut run = MergeRun {
             job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial], recording,
             last_by_date: BTreeMap::new(), tallies: vec![Tally::default(); inputs.len()], marker: false,

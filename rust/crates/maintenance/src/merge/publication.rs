@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use super::{MergeOutput, Merged, SegmentCompactor, layout::Normalized};
 use crate::{
     CompactionInput, CompactionJob, JobRank, RecencyMode, RefusedGraduation, UnaccountedFile, carry_step, compact::cold_tier::ColdTarget,
-    key_tables::{SectionRuns, Written, carrier, section_step, store_past_limit, unerased},
+    key_tables::{Recording, SectionRuns, Written, carrier, section_step, store_past_limit, unerased},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -297,19 +297,32 @@ impl SegmentCompactor {
     }
 
     /// The keys of `table` that a merge derives again.
-    fn maintained_keys(&self, table: &TableRef) -> BTreeSet<SectionKey> {
-        self.projections.iter().flat_map(|(projections, _)| projections.keys.iter()).filter(|key| key.table == *table).cloned().collect()
+    fn maintained_keys(&self, table: &TableRef) -> BTreeSet<&SectionKey> {
+        self.projections.iter().flat_map(|(projections, _)| projections.keys.iter()).filter(|key| key.table == *table).collect()
     }
 
-    /// The keys of the inputs whose sections `job` carries.
-    fn carried_keys(&self, job: &CompactionJob) -> BTreeSet<SectionKey> {
+    /// Only a complete, unmaintained section can ask where the merge wrote an event.
+    /// Use the same immutable descriptors and masks as publication, without opening a stored run.
+    pub(super) fn recording_for(&self, job: &CompactionJob) -> Option<Recording> {
+        if !crate::merge_step::records_written(job.horizon.is_some(), job.recency_mode == RecencyMode::Partition, job.carries_sections()) {
+            return None;
+        }
+        self.carried_keys(job).iter().any(|key| supplied_by_all(job, key)).then(|| Recording::new(&self.memory))
+    }
+
+    /// Every section belongs to the job's table, so identity and generation give the full key order.
+    /// Collect these by reference before constructing a table name or checking occupancy for each distinct key.
+    fn carried_keys(&self, job: &CompactionJob) -> Vec<SectionKey> {
+        let mut keys = BTreeSet::<&_>::new();
+        for input in &job.inputs {
+            keys.extend(input.trie().index_sections().sections.iter().map(|(key, _)| key));
+        }
+        if keys.is_empty() { return Vec::new(); }
         let closes = closes_a_unit(job.mask.as_deref());
         let routers = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
         let maintained = self.maintained_keys(&job.table);
-        job.inputs.iter()
-            .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
-                table: job.table.clone(), identity: *identity, generation: *generation,
-            }))
+        keys.into_iter()
+            .map(|&(identity, generation)| SectionKey { table: job.table.clone(), identity, generation })
             .filter(|key| carry_step::carries(
                 maintained.contains(key), routers.contains(&key.identity), closes, rtdb_index::occupancy::is_occupancy(key),
                 key.generation, job.dropped_below.map(|below| below.0.0),
