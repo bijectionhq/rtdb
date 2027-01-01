@@ -1817,8 +1817,11 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
 
     let none = std::collections::BTreeMap::new();
     let unsealed = std::collections::BTreeMap::new();
-    let walked = retirement_successors(&store, &store, vec![lost.clone(), present.clone()], &none, &unsealed).await.unwrap();
+    let seeds = vec![lost.clone(), present.clone()];
+    let original = seeds[0].as_str().as_ptr() as usize;
+    let walked = retirement_successors(&store, &store, seeds, &none, &unsealed).await.unwrap();
     assert!(walked.is_gapped());
+    assert_eq!(walked.seen().objects[0].as_str().as_ptr() as usize, original);
     assert_eq!(walked.seen().objects, vec![lost.clone(), present.clone()]);
     assert_eq!(walked.seen().unfollowed, vec![lost.clone()]);
 

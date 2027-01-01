@@ -154,9 +154,8 @@ pub(crate) async fn successor_objects(
 ) -> Result<Walked<Vec<Reached>, Anomaly>> {
     let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
         .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
-    let count = objects.len();
-    Ok(follow_successors(store, units, objects, SuccessorWalk::Reach).await?.map(|mut walk| {
-        walk.objects.split_off(count).into_iter().map(|key| {
+    Ok(discover_successors(store, units, &objects, SuccessorWalk::Reach).await?.map(|walk| {
+        walk.objects.into_iter().map(|key| {
             let recorded = walk.recorded.get(&key).copied().unwrap_or(Recorded::SealAlone);
             Reached { key, recorded }
         }).collect()
@@ -177,7 +176,7 @@ type Claims = BTreeMap<ObjectKey, Vec<Claim>>;
 /// The objects one walk named.
 #[derive(Default)]
 pub(crate) struct Replaced {
-    /// The objects the walk began at, then what they lead to.
+    /// What the walk discovered, prefixed with its starting keys by `follow_successors`.
     pub(crate) objects: Vec<ObjectKey>,
     /// Each link: an object, then the patch or replacement that it names.
     pub(crate) links: Vec<(ObjectKey, ObjectKey)>,
@@ -242,14 +241,21 @@ pub(crate) async fn removal_began(store: &UnitStore, key: &ObjectKey) -> Result<
 /// `rtdb.storage/key-home-busy` and its caller deletes nothing; the timer that fired the pass keeps it owed, backs off,
 /// escalates, and finishes it once the primary answers.
 async fn follow_successors(
-    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, scope: SuccessorWalk<'_>,
+    store: &UnitStore, units: &UnitStore, mut keys: Vec<ObjectKey>, scope: SuccessorWalk<'_>,
 ) -> Result<Walked<Replaced, Anomaly>> {
-    let mut walk = SuccessorInventory {
-        seen: keys.iter().cloned().collect(),
-        reached: Replaced { objects: keys.clone(), ..Replaced::default() },
-        pending: keys,
-        gap: None,
-    };
+    let discovered = discover_successors(store, units, &keys, scope).await?;
+    Ok(discovered.map(|mut walk| {
+        keys.append(&mut walk.objects);
+        walk.objects = keys;
+        walk
+    }))
+}
+
+/// The starting keys are already seen, including those still waiting for their turn on the stack.
+async fn discover_successors(
+    store: &UnitStore, units: &UnitStore, keys: &[ObjectKey], scope: SuccessorWalk<'_>,
+) -> Result<Walked<Replaced, Anomaly>> {
+    let mut walk = SuccessorInventory::new(keys);
     while let Some(key) = walk.pending.pop() {
         if !rtdb_unit_contract::unit_name::is_unit(&key) { continue; }
         walk.follow_unit(store, units, scope, &key).await?;
@@ -257,15 +263,80 @@ async fn follow_successors(
     Ok(Walked::new(walk.reached, walk.gap))
 }
 
+/// Visit each starting key in reverse input order, including duplicates.
+/// A new patch or replacement always goes above the remaining starting keys.
+struct PendingSuccessors<'a> {
+    seeds: std::slice::Iter<'a, ObjectKey>,
+    stack: Vec<ObjectKey>,
+}
+
+impl<'a> PendingSuccessors<'a> {
+    fn push(&mut self, key: ObjectKey) { self.stack.push(key); }
+
+    fn pop(&mut self) -> Option<std::borrow::Cow<'a, ObjectKey>> {
+        use std::borrow::Cow;
+        self.stack.pop().map(Cow::Owned).or_else(|| self.seeds.next_back().map(Cow::Borrowed))
+    }
+}
+
+enum SuccessorSeeds<'a> {
+    Ordered(&'a [ObjectKey]),
+    ByName(Vec<&'a ObjectKey>),
+}
+
+impl<'a> SuccessorSeeds<'a> {
+    fn of(keys: &'a [ObjectKey]) -> Self {
+        if keys.is_sorted() { return Self::Ordered(keys); }
+        let mut names: Vec<_> = keys.iter().collect();
+        names.sort_unstable();
+        Self::ByName(names)
+    }
+
+    fn contains(&self, key: &ObjectKey) -> bool {
+        match self {
+            Self::Ordered(keys) => keys.binary_search(key).is_ok(),
+            Self::ByName(names) => names.binary_search(&key).is_ok(),
+        }
+    }
+}
+
+/// A walk without links needs no membership index.
+/// A single file names at most its data and metadata, both cheaper to check directly.
+struct SuccessorNames<'a> {
+    seeds: &'a [ObjectKey],
+    index: Option<SuccessorSeeds<'a>>,
+    discovered: BTreeSet<ObjectKey>,
+}
+
+impl SuccessorNames<'_> {
+    fn insert(&mut self, key: ObjectKey) -> bool {
+        let seed = if self.seeds.len() <= 2 {
+            self.seeds.contains(&key)
+        } else {
+            self.index.get_or_insert_with(|| SuccessorSeeds::of(self.seeds)).contains(&key)
+        };
+        !seed && self.discovered.insert(key)
+    }
+}
+
 /// The first gap and every edge survive deduplication of the objects still to visit.
-struct SuccessorInventory {
-    seen: BTreeSet<ObjectKey>,
+struct SuccessorInventory<'a> {
+    seen: SuccessorNames<'a>,
     reached: Replaced,
-    pending: Vec<ObjectKey>,
+    pending: PendingSuccessors<'a>,
     gap: Option<Anomaly>,
 }
 
-impl SuccessorInventory {
+impl<'a> SuccessorInventory<'a> {
+    fn new(seeds: &'a [ObjectKey]) -> Self {
+        Self {
+            seen: SuccessorNames { seeds, index: None, discovered: BTreeSet::new() },
+            reached: Replaced::default(),
+            pending: PendingSuccessors { seeds: seeds.iter(), stack: Vec::new() },
+            gap: None,
+        }
+    }
+
     fn missed(&mut self, key: &ObjectKey, error: Anomaly) {
         self.gap.get_or_insert(error);
         self.reached.unfollowed.push(key.clone());
@@ -395,6 +466,44 @@ impl SuccessorInventory {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn successor_walk_borrows_seed_occurrences_and_keeps_repeated_and_cyclic_edges() {
+    use std::borrow::Cow;
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| ObjectKey::new(name).unwrap());
+    let seeds = [b.clone(), a.clone(), b.clone()];
+    let mut walk = SuccessorInventory::new(&seeds);
+    assert!(matches!(walk.pending.pop(), Some(Cow::Borrowed(key)) if std::ptr::eq(key, &seeds[2])));
+    assert!(walk.seen.index.is_none());
+    assert!(!walk.link(&b, &a));
+    assert!(matches!(walk.seen.index, Some(SuccessorSeeds::ByName(_))));
+    assert!(walk.link(&b, &c));
+    walk.pending.push(c.clone());
+    assert!(!walk.link(&b, &c));
+    assert!(walk.link(&b, &d));
+    walk.pending.push(d.clone());
+    assert_eq!(walk.pending.pop().as_deref(), Some(&d));
+    assert_eq!(walk.pending.pop().as_deref(), Some(&c));
+    assert!(!walk.link(&c, &b));
+    assert_eq!(walk.pending.pop().as_deref(), Some(&a));
+    assert!(matches!(walk.pending.pop(), Some(Cow::Borrowed(key)) if std::ptr::eq(key, &seeds[0])));
+    assert!(walk.pending.pop().is_none());
+    assert_eq!(walk.reached.objects, [c.clone(), d.clone()]);
+    assert_eq!(walk.reached.links, [
+        (b.clone(), a.clone()), (b.clone(), c.clone()), (b.clone(), c.clone()), (b.clone(), d), (c.clone(), b.clone()),
+    ]);
+
+    let sorted = [a.clone(), b.clone(), b.clone()];
+    let mut ordered = SuccessorInventory::new(&sorted);
+    assert!(!ordered.link(&b, &a));
+    assert!(ordered.link(&a, &c));
+    assert!(matches!(ordered.seen.index, Some(SuccessorSeeds::Ordered(keys)) if std::ptr::eq(keys, sorted.as_slice())));
+    let mut file = SuccessorInventory::new(&seeds[..2]);
+    assert!(!file.link(&a, &b));
+    assert!(file.link(&b, &c));
+    assert!(file.seen.index.is_none());
 }
 
 /// What an erase job did for one erase.
