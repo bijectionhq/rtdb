@@ -219,7 +219,7 @@
         "rust/crates/fold-persisted/src/persisted/page_reader.rs"
       ],
       "require": {
-        "every hit on a decoded page asks its lease": "\\A(?![\\s\\S]*?get_decoded(?:_held)?::<\\w+>\\((?![^|]*\\|cached\\|\\s*(?:\\{\\s*)?(?:reader_step::membership_hit\\(\\s*)?cached\\.lease\\.admits\\())[\\s\\S]*?get_decoded(?:_held)?::<"
+        "every hit on a decoded page asks its lease": "\\A(?![\\s\\S]*?get_decoded(?:_held)?::<\\w+>\\((?![^|]*\\|cached\\|\\s*(?:\\{\\s*)?(?:reader_step::(?:membership|resident_page)_hit\\(\\s*)?cached\\.lease\\.admits\\())[\\s\\S]*?get_decoded(?:_held)?::<"
       }
     },
     {
