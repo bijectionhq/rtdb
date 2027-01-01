@@ -21,8 +21,8 @@ use crate::{adapter::SubmitFrame, errors::invalid_record};
 /// The submit frame and the request a record carries, each decoded at most once.
 #[derive(Debug, Default)]
 pub(super) struct Opened {
-    frame: OnceLock<Arc<SubmitFrame>>,
-    request: OnceLock<Arc<Recorded>>,
+    frame: OnceLock<Box<SubmitFrame>>,
+    request: OnceLock<Recorded>,
     /// The length of the request the decision was made of. A record read from a log has none.
     requested: Option<usize>,
     /// What the erases of a decision leave counted wrong. A record read from a log does not tell it again.
@@ -48,27 +48,23 @@ impl Clone for Opened {
 
 impl Opened {
     pub(super) fn requested(canonical: &super::CanonicalRequest) -> Self {
-        Self::requested_len(canonical.as_bytes().len())
+        Self { requested: Some(canonical.as_bytes().len()), ..Self::default() }
     }
 
-    pub(super) fn requested_len(bytes: usize) -> Self {
-        Self { requested: Some(bytes), ..Self::default() }
-    }
-
-    pub(super) fn preopened(bytes: usize, frame: SubmitFrame, request: Recorded) -> Self {
-        let frame_slot = OnceLock::new();
-        let _ = frame_slot.set(Arc::new(frame));
-        let request_slot = OnceLock::new();
-        let _ = request_slot.set(Arc::new(request));
-        Self { frame: frame_slot, request: request_slot, requested: Some(bytes), left: None, author_commitments: None }
+    /// Evidence and the following admission check use the same decode of the exact logged bytes.
+    pub(super) fn from_logged_frame(bytes: &[u8]) -> Result<(Self, Evidence)> {
+        let frame = SubmitFrame::decode(bytes)?;
+        let evidence = frame.evidence(batch_digest(bytes));
+        Ok((Self { frame: OnceLock::from(Box::new(frame)), ..Self::default() }, evidence))
     }
 
     pub(super) fn preopened_author(
         bytes: usize, frame: SubmitFrame, commitments: Option<rtdb_submit::submit::Commitments>,
     ) -> Self {
-        let frame_slot = OnceLock::new();
-        let _ = frame_slot.set(Arc::new(frame));
-        Self { frame: frame_slot, request: OnceLock::new(), requested: Some(bytes), left: None, author_commitments: commitments }
+        Self {
+            frame: OnceLock::from(Box::new(frame)), requested: Some(bytes),
+            author_commitments: commitments, ..Self::default()
+        }
     }
 
     pub(super) fn author_has_premises(&self) -> bool {
@@ -87,11 +83,11 @@ impl Opened {
     pub(super) fn reframe(&mut self) { self.frame = OnceLock::new(); }
 }
 
-fn once<T>(slot: &OnceLock<Arc<T>>, read: impl FnOnce() -> Result<T>) -> Result<&T> {
+fn once<T>(slot: &OnceLock<T>, read: impl FnOnce() -> Result<T>) -> Result<&T> {
     if opened_step::decode_needed(slot.get()) {
-        let _ = slot.set(Arc::new(read()?));
+        let _ = slot.set(read()?);
     }
-    slot.get().map(Arc::as_ref).ok_or_else(invalid_record)
+    slot.get().ok_or_else(invalid_record)
 }
 
 /// Whether a write is one that an expiry sweep makes.
@@ -108,7 +104,7 @@ impl ResolvedTransact {
     /// The submit frame the record carries, `None` for one without.
     pub fn submit_frame(&self) -> Result<Option<&SubmitFrame>> {
         opened_step::frame_result(self.adapter_frame.as_deref().map(|bytes| {
-            once(&self.opened.frame, || SubmitFrame::decode(bytes))
+            once(&self.opened.frame, || SubmitFrame::decode(bytes).map(Box::new)).map(Box::as_ref)
         }))
     }
 
@@ -156,3 +152,31 @@ impl ResolvedTransact {
     }
 }
 
+#[test]
+fn restored_evidence_keeps_the_decoded_frame_until_a_clone_or_rebind() {
+    use rtdb_domain::retry_identity::RetryIdentity;
+    use rtdb_storage_encoding::coord::{LogCut, LogId, Version};
+    use rtdb_submit::submit::{BatchOutcome, Head, Write};
+    use rtdb_value::timestamp::Timestamp;
+
+    let frame = SubmitFrame::ordered(
+        Head { cut: LogCut { log: LogId::from_bytes([1; 32]), through: Version(1) }, time: Some(Timestamp(10)) },
+        Version(2), Timestamp(20), Timestamp(20), [2; 32], RetryIdentity::perpetual([7; 16]).unwrap(), [3; 32], Vec::new(),
+        BatchOutcome::Writes {
+            writes: vec![Write::SetGlobal { key: vec![5; 32], value_digest: [4; 32] }],
+            adds: Vec::new(), erasures: Vec::new(), rows_owed: 0,
+        },
+    );
+    let bytes = frame.encode().unwrap();
+    let (mut opened, evidence) = Opened::from_logged_frame(&bytes).unwrap();
+    assert_eq!(evidence, frame.evidence(batch_digest(&bytes)));
+    assert!(opened.requested.is_none());
+    assert!(opened.author_commitments().is_none());
+    let cached = opened.frame.get().unwrap();
+    assert_eq!(cached.outcome(), frame.outcome());
+    assert!(std::ptr::eq(cached, once(&opened.frame, || Err(invalid_record())).unwrap()));
+    assert!(opened.clone().frame.get().is_none());
+    opened.reframe();
+    assert!(opened.frame.get().is_none());
+    assert!(Opened::from_logged_frame(&[]).is_err());
+}

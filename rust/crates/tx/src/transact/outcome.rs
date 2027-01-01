@@ -60,7 +60,7 @@ impl TransactionRecord {
     ) -> Result<Self> {
         let metadata = record_metadata(message.metadata)?;
         let mut receipt = receipt_of(required(payload, "a receipt")?)?;
-        adopt_frame(&mut receipt, message.adapter_frame.as_deref())?;
+        let opened = adopt_frame(&mut receipt, message.adapter_frame.as_deref())?;
         let request = RecordedRequest::from_log(required(message.recorded_request, "a record's request")?);
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
@@ -83,7 +83,7 @@ impl TransactionRecord {
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
             request: Some(request),
             adapter_frame: message.adapter_frame,
-            opened: Default::default(),
+            opened,
             appended: None,
         };
         tx.validate_admission()?;
@@ -125,16 +125,15 @@ fn refuse_extensions(message: &proto::TransactionRecord) -> Result<()> {
 }
 
 /// Restores the adapter evidence of a receipt, which states none itself, from the submit frame of its record.
-fn adopt_frame(receipt: &mut Receipt, frame: Option<&[u8]>) -> Result<()> {
+fn adopt_frame(receipt: &mut Receipt, frame: Option<&[u8]>) -> Result<opened::Opened> {
     if receipt.adapter.is_some() {
         return Err(invalid_record());
     }
-    if let Some(frame) = frame {
-        let evidence = rtdb_tx_derive::log_entry::adapter_evidence(frame)?;
-        receipt.adapter = Some(evidence);
-        check_adapter_receipt(receipt)?;
-    }
-    Ok(())
+    let Some(bytes) = frame else { return Ok(opened::Opened::default()); };
+    let (opened, evidence) = opened::Opened::from_logged_frame(bytes)?;
+    receipt.adapter = Some(evidence);
+    check_adapter_receipt(receipt)?;
+    Ok(opened)
 }
 
 /// One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.

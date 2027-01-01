@@ -1,10 +1,7 @@
 //! Select the transaction of a frame without interpreting the decision it carries.
 
 use rtdb_format_keys::log_record::{RecordProjection, TransactionPayloadRef};
-use rtdb_submit::submit::{Evidence, batch_digest};
 use rtdb_value::error::Result;
-
-use crate::adapter::SubmitFrame;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transaction_step;
@@ -18,11 +15,6 @@ pub fn frame_transaction<'a, T>(
     transaction_step::select_transaction(application, || {
         transaction_step::open_local(projection.local_transaction()?, open_carried)
     })
-}
-
-/// Restore the evidence omitted from a recorded receipt from the exact bytes that were committed.
-pub fn adapter_evidence(bytes: &[u8]) -> Result<Evidence> {
-    Ok(SubmitFrame::decode(bytes)?.evidence(batch_digest(bytes)))
 }
 
 #[cfg(test)]
