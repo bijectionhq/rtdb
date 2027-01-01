@@ -849,7 +849,7 @@ fn write_envelope(
     let mut charge = memory.reserve(peak).map_err(status)?;
     let mut bytes = Vec::with_capacity(bound);
     protobuf::bytes::encode(1, &type_url, &mut bytes);
-    if value_len != 0 {
+    if service_step::writes_bytes_field(value_len) {
         protobuf::encode_key(2, protobuf::WireType::LengthDelimited, &mut bytes);
         protobuf::encode_varint(value_len as u64, &mut bytes);
         write_value(&mut bytes)?;
@@ -993,6 +993,21 @@ mod tests {
         assert!(calls.drained().now_or_never().is_none());
         calls.close();
         assert!(calls.drained().now_or_never().is_some());
+    }
+
+    #[test]
+    fn envelope_omits_only_the_empty_value() {
+        for value in [Bytes::new(), Bytes::from_static(b"x")] {
+            let expected = Any { type_url: "test".into(), value: value.clone() }.encode_to_vec();
+            let memory = MemoryBudget::new(expected.len() + 128);
+            let encoded = super::write_envelope("test", value.len(), &memory, 0, |bytes| {
+                assert!(!value.is_empty());
+                bytes.extend_from_slice(&value);
+                Ok(())
+            }).unwrap();
+            assert_eq!(encoded.as_ref(), expected);
+            assert_eq!(memory.used_bytes(), expected.len() + 128);
+        }
     }
 
     #[test]

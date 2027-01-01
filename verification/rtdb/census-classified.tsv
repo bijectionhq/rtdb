@@ -15070,6 +15070,10 @@ rust/crates/flight-sql/src/metadata.rs	name_list_schema	shell	maps each command 
 rust/crates/flight-sql/src/metadata.rs	schemas_batch	shell	captures the catalog and builds the listed schemas
 rust/crates/flight-sql/src/metadata.rs	tables_batch	shell	captures the catalog and builds the listed tables
 rust/crates/flight-sql/src/metadata.rs	fixed_batch	shell	passes the commands that read no catalog to their builders after the connection is found
+rust/crates/flight-sql/src/metadata.rs	append	shell	Writes a row selected by is_listed and table_fits in Arrow field order and invokes the schema encoder only for a schema builder.
+rust/crates/flight-sql/src/metadata.rs	finish	shell	Finishes the funded Arrow builders in tables_schema order and passes the catalog row count to FundedBatch.
+rust/crates/flight-sql/src/metadata.rs	new	shell	Allocates the four table name builders and the schema builder requested by GetTables.
+rust/crates/flight-sql/src/metadata.rs	single_name_batch	shell	Funds and finishes a single Arrow string column for the supplied name.
 rust/crates/flight-sql/src/server.rs	drop	shell	cancels the token and closes the service
 rust/crates/flight-sql/src/server.rs	finish	shell	performs the close, drain and report effects in the order chosen by server_step
 rust/crates/flight-sql/src/server.rs	new	shell	hands the wall clock of the session host to with_clock
@@ -15157,6 +15161,8 @@ rust/crates/flight-sql/src/service.rs	header_value	shell	moves a text into a met
 rust/crates/flight-sql/src/service.rs	short_replies	shell	next_reply decides what follows; pulls no reply after a refusal and releases the call at the end
 rust/crates/flight-sql/src/service.rs	write_headers	shell	response_cookie_action decides; write_session_headers writes the answer
 rust/crates/flight-sql/src/service.rs	write_session_headers	shell	session_header_facts decides; encodes both values before it writes either header
+rust/crates/flight-sql/src/service.rs	field_bound	shell	Supplies Prost key and delimiter widths to query_ticket_value_bound and translates overflow into a gRPC status.
+rust/crates/flight-sql/src/service.rs	write_envelope	shell	Reserves and settles the grant from query_ticket_charge_bytes and envelope_grant and emits the Prost value when writes_bytes_field directs.
 rust/crates/flight-sql/src/sessions.rs	attachment	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/sessions.rs	close	shell	passes the call to close_resources; open callees: close_resources (this file)
 rust/crates/flight-sql/src/sessions.rs	close_resources	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
@@ -15234,6 +15240,9 @@ rust/crates/flight-sql/src/ticket.rs	sealed_body	shell	pairs the tag of each kin
 rust/crates/flight-sql/src/ticket.rs	framed_ticket	shell	puts the tag before the sealed fields and charges the bytes
 rust/crates/flight-sql/src/ticket.rs	check_run	shell	refuses a slice outside a partition run; run_basis_valid decides the rest
 rust/crates/flight-sql/src/ticket.rs	check_partition_run	shell	partition_run_admitted, the slice validation and run_basis_valid decide
+rust/crates/flight-sql/src/ticket.rs	into_query_ticket	shell	Passes the tag and borrowed body to query_ticket while keeping their reservation live on the same budget.
+rust/crates/flight-sql/src/ticket.rs	new	shell	Reserves the sealed allocation plus ownership overhead through wire::add and holds the grant with the body.
+rust/crates/flight-sql/src/ticket.rs	seal	shell	Runs the common ticket check before sealed_body and transfers the resulting tag and allocation to SealedTicket.
 rust/crates/flight-sql/src/upload.rs	admit	shell	reserves the bytes that transport_charge answers
 rust/crates/flight-sql/src/upload.rs	all_arguments	shell	appends each batch of arguments; binds_nothing decides
 rust/crates/flight-sql/src/upload.rs	allocation	shell	turns a size that no length holds into the fixed refusal

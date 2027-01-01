@@ -327,7 +327,8 @@ impl TableColumns {
     fn finish(self) -> Result<FundedBatch, Status> {
         let schema = Arc::new(tables_schema(self.schemas.is_some()));
         let mut columns = Vec::with_capacity(schema.fields().len());
-        let rows = self.names[0].len();
+        let [catalogs, ..] = &self.names;
+        let rows = catalogs.len();
         for name in self.names { columns.push(name.finish().map_err(status)?); }
         if let Some(messages) = self.schemas { columns.push(messages.finish().map_err(status)?); }
         FundedBatch::from_columns(schema, columns, rows).map_err(status)

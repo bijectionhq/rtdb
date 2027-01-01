@@ -228,8 +228,13 @@ pub(crate) fn session_error_kind(has_bearer: bool) -> SessionErrorKind {
     }
 }
 
-/// Computes the protobuf field-2 value byte bound for `TicketStatementQuery` (`0` when `value_len == 0`,
-/// else `key_len + delimiter_len + value_len` checked without overflow).
+/// Proto3 omits a singular bytes field when its value is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> value_len > 0))]
+pub(crate) fn writes_bytes_field(value_len: usize) -> bool {
+    value_len != 0
+}
+
+/// The encoded size of a singular bytes field, including its key and length when present.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         value_len == 0 ==> (out matches Some(b) && b == 0usize),
@@ -241,7 +246,7 @@ pub(crate) fn query_ticket_value_bound(
     key_len: usize,
     delimiter_len: usize,
 ) -> Option<usize> {
-    if value_len == 0 {
+    if !writes_bytes_field(value_len) {
         return Some(0);
     }
     let prefix = match key_len.checked_add(delimiter_len) {

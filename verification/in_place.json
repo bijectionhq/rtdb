@@ -67866,7 +67866,8 @@
         "rtdb_flight_sql::execute::execute_step::stateless_basis": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::answer_memory": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_w46_step::run_admitted": "rust/crates/flight-sql/src/execute_w46_step.rs",
-        "rtdb_flight_sql::messages::messages_step::unsupported_encoding": "rust/crates/flight-sql/src/messages_step.rs"
+        "rtdb_flight_sql::messages::messages_step::unsupported_encoding": "rust/crates/flight-sql/src/messages_step.rs",
+        "rtdb_flight_sql::service_step::writes_bytes_field": "rust/crates/flight-sql/src/service_step.rs"
       },
       "controls": {
         "flight_sql_value_starts_at_its_sign": {
@@ -68796,6 +68797,13 @@
           "find": "    if working > envelope { (working, true) } else { (envelope, false) }",
           "replace": "    if working > envelope { (working, false) } else { (envelope, false) }",
           "defect": "Keep the working memory of an envelope charged after the work."
+        },
+        "flight_sql_omit_single_byte_field": {
+          "function": "rtdb_flight_sql::service_step::writes_bytes_field",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    value_len != 0",
+          "replace": "    value_len > 1",
+          "defect": "Omit a nonempty one-byte protobuf field."
         }
       }
     },
