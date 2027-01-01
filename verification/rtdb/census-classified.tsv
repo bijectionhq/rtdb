@@ -13159,6 +13159,7 @@ rust/crates/fold-core/src/erasure/policy.rs	require_within	shell	maps a represen
 rust/crates/fold-core/src/erasure/policy.rs	rewrite_deadline	shell	passes the rewrite budget in whole microseconds to bound_step::plan_before
 rust/crates/fold-core/src/erasure/policy.rs	with_bounds	shell	bound_step::admits_regime decides acceptance before the policy is constructed
 rust/crates/fold-core/src/temporal/basis.rs	at_genesis	shell	maps event_step::genesis to a basis at the minimum cap or a typed refusal
+rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides the kept span; rebuilds it through the checked Interval constructor
 rust/crates/fold-core/src/temporal/basis.rs	interval	shell	maps selector variants to the Interval constructors and the from_to or between endpoint rules
 rust/crates/fold-core/src/temporal/basis.rs	new	shell	maps basis_step::addresses to an applied horizon or a typed refusal
 rust/crates/fold-core/src/temporal/basis.rs	window	shell	resolves the two selector defaults and passes the checked cut successor to basis_step::cap_system
@@ -13167,7 +13168,9 @@ rust/crates/fold-core/src/temporal/mod.rs	calculate	shell	materializes a visited
 rust/crates/fold-core/src/temporal/mod.rs	ceiling_size	shell	constructs the allocation overflow error
 rust/crates/fold-core/src/temporal/mod.rs	cells	shell	zips adjacent bounds with their ceilings
 rust/crates/fold-core/src/temporal/mod.rs	classify	shell	projects event coordinates and maps row_step refusals
+rust/crates/fold-core/src/temporal/mod.rs	each_range	shell	passes the view's cells and interval endpoints to range_walk::each_range with the caller's step
 rust/crates/fold-core/src/temporal/mod.rs	grow	shell	reserves checked ceiling capacity and replaces the held vectors
+rust/crates/fold-core/src/temporal/mod.rs	meets	shell	passes Interval::intersects on each axis to temporal_step::overlaps_both
 rust/crates/fold-core/src/temporal/mod.rs	new	shell	validates polygon shape or initializes resolver storage
 rust/crates/fold-core/src/temporal/mod.rs	new_in	shell	selects point or general history resolution
 rust/crates/fold-core/src/temporal/mod.rs	new_with_basis	shell	validates the cap and installs the basis on the selected calculator
@@ -13189,7 +13192,9 @@ rust/crates/fold-core/src/temporal/mod.rs	visibility	shell	projects resolved row
 rust/crates/fold-core/src/temporal/mod.rs	visit	shell	advances the row cursor and visits applicable cells before taking the event
 rust/crates/fold-core/src/temporal/mod.rs	visit_winners	shell	routes selected images through the active calculator
 rust/crates/fold-core/src/temporal/repr/coverage.rs	admit	shell	reserves and installs storage sized by reserve_runs, grown_capacity and allocation_bytes
+rust/crates/fold-core/src/temporal/repr/coverage.rs	new	shell	starts the calculator at the bounds with an empty ValidCoverage and no reserved room
 rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calculator state and streams each_uncovered after adds_coverage and runs_after_join
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	covers_history	shell	projects the header and bounds endpoints into hides_older, which decides
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	resolve	shell	advances admission and passes IID equality to Cell::begin_version, mapping Cell::meet and shown_slice to bounds or refusal
@@ -13199,7 +13204,8 @@ rust/crates/fold-core/src/temporal/time_map.rs	batches_table	shell	constructs th
 rust/crates/fold-core/src/temporal/time_map.rs	receipt_anchor	shell	address::decode decides acceptance against the recomputed digest
 rust/crates/fold-core/src/temporal/time_map.rs	receipt_digest	shell	streams the domain, namespace_frame and length-prefixed key into SHA-256 and copies the first 16 bytes
 rust/crates/fold-core/src/temporal/time_map.rs	receipt_id	shell	passes the Home anchor to anchored_receipt_id
-rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns	shell	materializes the fixed receipt schema
+rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns	shell	clones the cached receipt schema
+rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns_ref	shell	materializes the fixed receipt schema once through OnceLock and borrows it
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_table	shell	constructs the fixed receipt table reference
 rust/crates/fold-persisted/src/branch_table.rs	columns	shell	Chains the primary column with the additional column names in declaration order.
 rust/crates/fold-persisted/src/branch_table.rs	declaration	shell	Copies the ordered index name, columns, table and generation into the fixed SQL declaration format.
