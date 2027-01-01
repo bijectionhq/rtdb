@@ -15,6 +15,11 @@ use tonic::{Response, Status, body::Body};
 
 use super::arrow::{add, retain};
 
+#[path = "reply_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reply_step;
+use reply_step::{Tail, TooLarge};
+
 /// The answer owns the choice of budget, including for its gRPC envelopes.
 /// A parallel reader may have an isolated allowance unrelated to the listener's.
 pub struct FlightAnswer<S> {
@@ -59,22 +64,21 @@ where
 /// With both a record header and a body, the small header rides in the prefix.
 fn frame(mut data: FlightData, limit: usize, memory: &Arc<MemoryBudget>) -> Result<(Bytes, Bytes), Status> {
     let len = data.encoded_len();
-    if len > limit {
-        return Err(Status::out_of_range(format!(
+    let length = reply_step::wire_length(len, limit).map_err(|error| match error {
+        TooLarge::Limit => Status::out_of_range(format!(
             "Error, encoded message length too large: found {len} bytes, the limit is: {limit} bytes"
-        )));
-    }
-    let length = u32::try_from(len).map_err(|_| Status::resource_exhausted(format!(
-        "Cannot return body with more than 4GB of data but got {len} bytes"
-    )))?;
-    let (tag, tail) = if !data.data_body.is_empty() {
-        (1000, std::mem::take(&mut data.data_body))
-    } else if !data.app_metadata.is_empty() {
-        (3, std::mem::take(&mut data.app_metadata))
-    } else {
-        (2, std::mem::take(&mut data.data_header))
+        )),
+        TooLarge::Wire => Status::resource_exhausted(format!(
+            "Cannot return body with more than 4GB of data but got {len} bytes"
+        )),
+    })?;
+    let (tag, tail) = match reply_step::last_field(data.data_body.len(), data.app_metadata.len()) {
+        Tail::Body => (1000, std::mem::take(&mut data.data_body)),
+        Tail::Metadata => (3, std::mem::take(&mut data.app_metadata)),
+        Tail::Header => (2, std::mem::take(&mut data.data_header)),
     };
-    let size = add(5, len - tail.len())?;
+    let size = reply_step::prefix_size(len, tail.len())
+        .ok_or_else(|| Status::invalid_argument("Flight allocation size overflow"))?;
     let charge = memory.reserve(add(size, 128)?).map_err(anomaly)?;
     let mut prefix = Vec::with_capacity(size);
     prefix.put_u8(0);
@@ -135,6 +139,22 @@ mod tests {
 
     async fn next(body: &mut Body) -> Option<Frame<Bytes>> {
         poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await.transpose().unwrap()
+    }
+
+    #[test]
+    fn prefix_size_rejects_an_impossible_tail_or_overflow() {
+        assert_eq!(reply_step::prefix_size(3, 4), None);
+        assert_eq!(reply_step::prefix_size(usize::MAX, 4), None);
+        assert_eq!(reply_step::prefix_size(usize::MAX, 5), Some(usize::MAX));
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn configured_limit_takes_precedence_over_wire_overflow() {
+        let max = u32::MAX as usize;
+        assert!(matches!(reply_step::wire_length(max, max), Ok(u32::MAX)));
+        assert!(matches!(reply_step::wire_length(max + 1, max), Err(TooLarge::Limit)));
+        assert!(matches!(reply_step::wire_length(max + 1, max + 1), Err(TooLarge::Wire)));
     }
 
     #[test]

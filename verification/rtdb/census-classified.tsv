@@ -44591,6 +44591,8 @@ rust/crates/grpc/src/flight/decode.rs	normalized_message	shell	Parses normalized
 rust/crates/grpc/src/flight/decode.rs	payload_kind	shell	Passes header comparisons to payload and renders an unknown kind.
 rust/crates/grpc/src/flight/decode.rs	take_values	shell	Consumes the buffers described by FlatLayout using the checked length helpers.
 rust/crates/grpc/src/flight/decode/dictionary.rs	first_match	shell	Visits fields in schema order until find accepts the dictionary id.
+rust/crates/grpc/src/flight/reply.rs	flight_response	shell	Strips tonic reserved metadata and installs the Flight body, HTTP/2 headers and extensions.
+rust/crates/grpc/src/flight/reply.rs	frame	shell	Maps wire_length refusals to tonic status, moves last_field into the tail and encodes the reserved prefix of prefix_size bytes.
 rust/crates/grpc/src/login.rs	decode_header	shell	Decodes the credential kind selected by credential_scheme.
 rust/crates/grpc/src/login.rs	new	shell	Wraps the authentication login limit.
 rust/crates/grpc/src/router.rs	admit_origin	shell	Checks missing_ingress before consuming headers and cross_pool_path_refused before installing the origin.

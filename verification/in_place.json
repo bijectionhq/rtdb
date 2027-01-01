@@ -104133,7 +104133,10 @@
         "rtdb_grpc::status::status_step::page_context": "rust/crates/grpc/src/status_step.rs",
         "rtdb_grpc::status::status_step::unmapped": "rust/crates/grpc/src/status_step.rs",
         "rtdb_grpc::status::status_step::write_action": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::traffic_lane_step::lane_named": "rust/crates/grpc/src/traffic_lane_step.rs"
+        "rtdb_grpc::traffic_lane_step::lane_named": "rust/crates/grpc/src/traffic_lane_step.rs",
+        "rtdb_grpc::flight::reply::reply_step::wire_length": "rust/crates/grpc/src/flight/reply_step.rs",
+        "rtdb_grpc::flight::reply::reply_step::last_field": "rust/crates/grpc/src/flight/reply_step.rs",
+        "rtdb_grpc::flight::reply::reply_step::prefix_size": "rust/crates/grpc/src/flight/reply_step.rs"
       },
       "controls": {
         "l2_grpc_header_parts": {
@@ -104857,6 +104860,24 @@
           "find": "| Route::Writer | Route::OwnerChanges => false,",
           "replace": "| Route::Writer | Route::OwnerChanges => true,",
           "defect": "Treat every other route as a watch."
+        },
+        "grpc_reply_wire_length": {
+          "function": "rtdb_grpc::flight::reply::reply_step::wire_length",
+          "file": "rust/crates/grpc/src/flight/reply_step.rs",
+          "find": "if len > limit {\n        Err",
+          "replace": "if len >= limit {\n        Err"
+        },
+        "grpc_reply_last_field": {
+          "function": "rtdb_grpc::flight::reply::reply_step::last_field",
+          "file": "rust/crates/grpc/src/flight/reply_step.rs",
+          "find": "if body != 0 {",
+          "replace": "if body == 0 {"
+        },
+        "grpc_reply_prefix_size": {
+          "function": "rtdb_grpc::flight::reply::reply_step::prefix_size",
+          "file": "rust/crates/grpc/src/flight/reply_step.rs",
+          "find": "rest.checked_add(5)",
+          "replace": "rest.checked_add(4)"
         }
       }
     },
