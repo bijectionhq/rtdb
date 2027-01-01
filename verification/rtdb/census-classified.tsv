@@ -26951,13 +26951,33 @@ rust/crates/query/src/operators/column_table.rs	payload_bytes	shell	dispatches t
 rust/crates/query/src/operators/column_table.rs	size_error	shell	Constructs the typed COLUMN_TABLE_SIZE refusal after a caller detects overflow
 rust/crates/query/src/operators/column_table.rs	variable_array	shell	constructs the builder matching the variable-width data type
 rust/crates/query/src/operators/compiled.rs	allocation_bound	shell	Reuses the published bound or computes and publishes the plan bound on a cache miss.
+rust/crates/query/src/operators/compiled.rs	argument	shell	Reads the selected argument from direct or optional slots.
+rust/crates/query/src/operators/compiled.rs	as_slice	shell	Borrows the contiguous slice of each inline or allocated representation.
+rust/crates/query/src/operators/compiled.rs	bind	shell	Tries column_slot for each direct column before delegating expression binding to Projections::new.
+rust/crates/query/src/operators/compiled.rs	call	shell	Maps search scores and statement clocks to their read levels and consults volatility for other calls.
+rust/crates/query/src/operators/compiled.rs	column_slot	shell	Uses the matching field at the hint or delegates lookup to Schema::position.
+rust/crates/query/src/operators/compiled.rs	computed_expression	shell	Recognizes direct references and delegates computation and volatility checks to the expression engines.
 rust/crates/query/src/operators/compiled.rs	conjunction	shell	Binds the single expression or the ordered conjunction and propagates binding errors.
 rust/crates/query/src/operators/compiled.rs	eq	shell	Uses comparison for schema and arity, comparing expression slices only when necessary.
+rust/crates/query/src/operators/compiled.rs	expression	shell	Routes calls through call and compares cast volatility against Stable.
+rust/crates/query/src/operators/compiled.rs	has_search_score	shell	Tests the highest read requirement.
+rust/crates/query/src/operators/compiled.rs	has_tables	shell	Checks whether the retained scan list has any entries.
+rust/crates/query/src/operators/compiled.rs	include	shell	Folds expression requirements by maximum, stopping at SearchScore.
+rust/crates/query/src/operators/compiled.rs	needs_computation	shell	Walks projection layers down to a single values row and accumulates computed_expression results.
 rust/crates/query/src/operators/compiled.rs	new	shell	Constructs a query or binds the supplied expressions in order through Program::bind_builtin.
+rust/crates/query/src/operators/compiled.rs	of	shell	Uses needs_computation and resolve for projections, or walks physical children through include and retain_scan.
+rust/crates/query/src/operators/compiled.rs	parameter_projection	shell	Caches the optional ParameterProjection::of result.
 rust/crates/query/src/operators/compiled.rs	projection_has_computation	shell	Returns the supplied projection decision through the query’s OnceLock.
+rust/crates/query/src/operators/compiled.rs	reads	shell	Caches PlanReads::of for the physical plan.
+rust/crates/query/src/operators/compiled.rs	resolve	shell	Follows source_at through column_slot until reaching a parameter or an unsupported expression.
+rust/crates/query/src/operators/compiled.rs	retain_scan	shell	Appends a scan only on the first occurrence of its table binding.
 rust/crates/query/src/operators/compiled.rs	row_batches	shell	Caches the result of RowBatchPolicy::derive for this physical plan.
+rust/crates/query/src/operators/compiled.rs	scan_bindings	shell	Filters retained scans through scan_table.
+rust/crates/query/src/operators/compiled.rs	scan_table	shell	Projects the table of a scan node only.
 rust/crates/query/src/operators/compiled.rs	shape	shell	Stores and clones the complete shape result, including absence and refusal, without inspecting its contents.
+rust/crates/query/src/operators/compiled.rs	source_at	shell	Borrows the selected expression and its input from supported projection layers.
 rust/crates/query/src/operators/compiled.rs	state_bound	shell	Stores and clones the full state bound result without inspecting its contents.
+rust/crates/query/src/operators/compiled.rs	tables	shell	Packs the first two table references inline and collects longer inputs in order.
 rust/crates/query/src/operators/compiled.rs	template	shell	Reuses a cached Arc or publishes the successfully built template through OnceLock.
 rust/crates/query/src/operators/cross.rs	cross_batch	shell	Allocates the checked product and expands columns according to product_layout.
 rust/crates/query/src/operators/cross.rs	expansion	shell	Maps the two verified stride plans to columnar expansion variants.
@@ -27575,10 +27595,12 @@ rust/crates/query/src/operators/reduction.rs	vector_double	shell	thin reduction 
 rust/crates/query/src/operators/reduction.rs	vector_float	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query/src/operators/reduction.rs	with_digits	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query/src/operators/reduction.rs	without_nullability	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
+rust/crates/query/src/operators/result.rs	borrow_window	shell	Reserves the slice metadata and consults excess_backing with the visible byte count.
 rust/crates/query/src/operators/result.rs	cached	shell	Returns the caller's cached schema or inserts the schema built by new for all columns. The caller owns cache identity.
 rust/crates/query/src/operators/result.rs	cached_column_batch	shell	Forwards all columns to emit_columns with no deferred fields
 rust/crates/query/src/operators/result.rs	check_output_width	shell	Attaches ROW_WIDTH to a mismatch reported by funding::width_matches.
 rust/crates/query/src/operators/result.rs	column_batch	shell	Checks width and builds the Arrow schema before forwarding to cached_column_batch
+rust/crates/query/src/operators/result.rs	compact_window	shell	Compacts the selected rows through compact_arrow_rows and absorbs residual grants.
 rust/crates/query/src/operators/result.rs	copy_result_column	shell	Uses mixed_copy before the row-ordered writer, charging declared integer conversions to the member reservation
 rust/crates/query/src/operators/result.rs	emit_columns	shell	Feeds each emitted array and the admission tuple from funding to FundedColumn and absorbs any residual into the page.
 rust/crates/query/src/operators/result.rs	emit_result_column	shell	Tries Arrow conversion and relayout with funding::conformed and relayout, passes speculative results through mixed_copy and delegates ordered cell conversion to the full writer.
@@ -27586,6 +27608,9 @@ rust/crates/query/src/operators/result.rs	emit_result_page	shell	Reserves fundin
 rust/crates/query/src/operators/result.rs	funded_batch	shell	Attaches the retained schema reservation to the batch built by FundedBatch::from_columns
 rust/crates/query/src/operators/result.rs	funded_batch_with_page_reservation	shell	Uses funding::needs_page_backing to attach the schema alone or retain both reservations through the memory budget.
 rust/crates/query/src/operators/result.rs	new	shell	Reserves the schema_bound fold for the projected fields and settles the schema_bytes fold over the constructed Arrow fields, using null storage where the caller defers a field.
+rust/crates/query/src/operators/result.rs	transport_window	shell	Checks scalar layouts and tries borrow_window before compact_window.
+rust/crates/query/src/operators/result.rs	visible_bytes	shell	Checks array_holds_only_rows and sums Arrow slice sizes when requested.
+rust/crates/query/src/operators/result.rs	window_overflow	shell	Uses the same BATCH_SIZE anomaly for metadata and visible byte overflow.
 rust/crates/query/src/operators/row_batch_policy.rs	column_pair	shell	supplies type validity and input membership to direct_equality
 rust/crates/query/src/operators/row_batch_policy.rs	derive	shell	Visits the root and its nested children with a stack, handing each local policy to demand::RowBatchPolicy::include for accumulation and the stop decision.
 rust/crates/query/src/operators/row_batch_policy.rs	direct_join	shell	walks conjunctions and checks each equality selected by predicate
@@ -27628,6 +27653,7 @@ rust/crates/query/src/operators/runtime_schema.rs	predicate_type	shell	Supplies 
 rust/crates/query/src/operators/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
 rust/crates/query/src/operators/runtime_schema.rs	relation_types_at	shell	Supplies children to emit_child_step, pairs to emit_pair_step, dependent results to dependent_output_step and aggregates to emit_aggregate_step. Pairs the schema with the node from emitted_step through finish_emission_step.
 rust/crates/query/src/operators/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
+rust/crates/query/src/operators/runtime_schema.rs	resolve	shell	Feeds the matching declaration in the requested mode to the caller for each input.
 rust/crates/query/src/operators/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
 rust/crates/query/src/operators/runtime_schema.rs	scan_schema	shell	Emits fields chosen by scan_field_step and uses check_inputs_step for valid time, system time and then predicates.
 rust/crates/query/src/operators/runtime_schema.rs	source_schema	shell	Reads the planned schema, literal rows, scan, binding or list elements selected by schema_step
@@ -27916,10 +27942,12 @@ rust/crates/query/src/operators/vectorized_agg.rs	accumulate_storage	shell	thin 
 rust/crates/query/src/operators/vectorized_agg.rs	accumulate_utf8_storage	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	accumulate_worker_group_aggs	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	answer_rows	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
+rust/crates/query/src/operators/vectorized_agg.rs	beats_text	shell	Supplies lex_native byte order to extremum::replaces.
 rust/crates/query/src/operators/vectorized_agg.rs	build_merged_id_maps	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	can_accumulate	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	can_accumulate_counts	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	can_run_grouped_parallel	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
+rust/crates/query/src/operators/vectorized_agg.rs	copy_winning_text	shell	Reuses same-sized text storage or delegates growth accounting to replace_text.
 rust/crates/query/src/operators/vectorized_agg.rs	count_filtered_nulls	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	counted_rows	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
 rust/crates/query/src/operators/vectorized_agg.rs	demote_exact_float	shell	thin vectorized aggregation wrapper delegating storage sizing, growth deltas, text nullability/charge, fraction growth, parallel eligibility, and spill/merge bounds to vectorized_agg_step
@@ -28790,6 +28818,7 @@ rust/crates/query/src/context/snapshot.rs	writes_schema	shell	thin snapshot cata
 rust/crates/query/src/context/snapshot.rs	snapshots	shell	Lends the snapshot of every partition, in the order of the partitions.
 rust/crates/query/src/context/snapshot.rs	matches_stored_bindings	shell	Reads map pointer identity and the two visibility flags for snapshot_w39_step::reusable_bindings.
 rust/crates/query/src/cursor.rs	allocation_bound	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	array	shell	Borrows the array from the argument or computed source.
 rust/crates/query/src/cursor.rs	buffers_share_memory	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	build_column_input	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	build_parameter_projection_batch	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -28803,6 +28832,7 @@ rust/crates/query/src/cursor.rs	claimed_relation	shell	Supplies the captured dec
 rust/crates/query/src/cursor.rs	collect_index_declarations	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	collect_projection_layers	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	collect_projection_sources	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	compute_projection_columns	shell	Reserves the checked sum of the plan and schema bounds before project_bound_columns.
 rust/crates/query/src/cursor.rs	copy_parameter_cell	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	declared	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	decorrelates	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -28815,6 +28845,7 @@ rust/crates/query/src/cursor.rs	encode	shell	thin query cursor lifecycle/batch-s
 rust/crates/query/src/cursor.rs	encode_next_batch	shell	pulls and encodes a batch before rechecking delivery through the query context
 rust/crates/query/src/cursor.rs	encode_report_columns	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	eval_bound_column	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	eval_projection_layer	shell	Collects each eval_bound_column result and owner, propagating absence or error.
 rust/crates/query/src/cursor.rs	eval_projection_named	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	eval_projection_row	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	execute	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -28848,6 +28879,7 @@ rust/crates/query/src/cursor.rs	new_in	shell	thin query cursor lifecycle/batch-s
 rust/crates/query/src/cursor.rs	next	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	next_batch	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	next_batch_with	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	next_readable_batch	shell	Skips empty input and forwards the first batch accepted by validate_readable.
 rust/crates/query/src/cursor.rs	open	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open_arrow	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open_bound	shell	Renders the selected access paths for a plan report or binds parameters and opens execution under the query trace.
@@ -28855,6 +28887,7 @@ rust/crates/query/src/cursor.rs	open_execution_with_text_scores	shell	thin query
 rust/crates/query/src/cursor.rs	open_parameter_projection	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open_retained	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	over	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	parameter_projection	shell	Consults parameter_projection_eligible before looking up the compiled projection.
 rust/crates/query/src/cursor.rs	parameter_projection_backing	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	parameter_projection_expression	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	parameter_projection_size	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step

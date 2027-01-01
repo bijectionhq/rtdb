@@ -140041,6 +140041,13 @@
         "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
+        "query_operators_compiled_PlanReads_reads_database_mutant": {
+          "function": "rtdb_query::operators::compiled::PlanReads::reads_database",
+          "file": "rust/crates/query/src/operators/compiled.rs",
+          "find": "ReadRequirement::Catalog => track_catalog,",
+          "replace": "ReadRequirement::Catalog => !track_catalog,",
+          "defect": "Invert catalog tracking for a catalog-only read."
+        },
         "query_group_index_admission": {
           "function": "rtdb_query::operators::group_table_step::admission",
           "file": "rust/crates/query/src/operators/group_table_step.rs",

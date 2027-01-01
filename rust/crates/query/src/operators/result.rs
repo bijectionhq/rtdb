@@ -89,6 +89,10 @@ impl ResultArrowSchema {
             return Ok(None);
         }
         if let Some(view) = borrow_window(batch, &rows, memory)? { return Ok(Some(view)); }
+        self.compact_window(batch, rows, memory).map(Some)
+    }
+
+    fn compact_window(&self, batch: &FundedBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         let mut sources = batch.columns().iter();
         emit_result_page(self, memory, rows.len(), |field, page| {
             let source = sources.next().ok_or_else(|| super::broken("An output field has no input column"))?;
@@ -96,37 +100,44 @@ impl ResultArrowSchema {
             let (column, residual) = FundedColumn::admit_relayout(array, grant, None, &[], None, false)?;
             if let Some(mut residual) = residual { page.absorb(super::sole(&mut residual)?)?; }
             Ok(column)
-        }).map(Some)
+        })
     }
+}
+
+fn window_overflow() -> rtdb_value::error::Anomaly {
+    invalid(super::errors::BATCH_SIZE, "Output window allocation bound overflow")
 }
 
 fn borrow_window(
     batch: &FundedBatch, rows: &Range<usize>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedBatch>> {
-    let overflow = || invalid(super::errors::BATCH_SIZE, "Output window allocation bound overflow");
     let bytes = funding::page_bytes(
         batch.num_columns(), size_of::<FundedColumn>() + size_of::<ArrayRef>(), size_of::<FundedBatch>(),
-    ).ok_or_else(overflow)?;
+    ).ok_or_else(window_overflow)?;
     let metadata = batch.as_record_batch().columns().iter().try_fold(bytes, |sum, array| {
         sum.checked_add(array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size()))
-    }).ok_or_else(overflow)?;
+    }).ok_or_else(window_overflow)?;
     let reservation = memory.reserve_with_backing(metadata, batch.schema_reservation().cloned().into_iter())?;
     let view = batch.slice(rows.start, rows.len())?;
     let owners = batch.columns().iter().flat_map(|column| column.owners().iter().map(|owner| owner.reservation()));
     let charges = rtdb_columnar::distinct_charges(owners.chain(batch.schema_reservation()), memory)?;
     let backing = view.as_record_batch().columns().iter()
         .fold(charges, |bytes, array| bytes.max(array.get_buffer_memory_size()));
-    let count_visible = super::batch_shape::excess_backing(backing, 0);
+    let Some(visible) = visible_bytes(&view, super::batch_shape::excess_backing(backing, 0))? else { return Ok(None); };
+    if super::batch_shape::excess_backing(backing, visible) { return Ok(None); }
+    Ok(Some(view.with_schema_reservation(reservation)))
+}
+
+fn visible_bytes(view: &FundedBatch, count_visible: bool) -> Result<Option<usize>> {
     let mut visible = 0usize;
     for array in view.as_record_batch().columns() {
         if !rtdb_columnar::array_holds_only_rows(array.as_ref())? { return Ok(None); }
         if count_visible {
             let Ok(bytes) = array.to_data().get_slice_memory_size() else { return Ok(None); };
-            visible = visible.checked_add(bytes).ok_or_else(overflow)?;
+            visible = visible.checked_add(bytes).ok_or_else(window_overflow)?;
         }
     }
-    if super::batch_shape::excess_backing(backing, visible) { return Ok(None); }
-    Ok(Some(view.with_schema_reservation(reservation)))
+    Ok(Some(visible))
 }
 
 pub fn check_output_width(schema: &Schema, batch: &ColumnBatch) -> Result<()> {

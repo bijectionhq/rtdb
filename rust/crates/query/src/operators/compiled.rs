@@ -3,6 +3,9 @@
 pub(crate) mod compiled_step;
 use compiled_step as step;
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use std::sync::{Arc, OnceLock};
 
 use rtdb_plan::{Expr, PhysicalNode, Relation, RelationNode, Schema, TableBinding};
@@ -60,49 +63,60 @@ pub(crate) enum ParameterProjection {
 
 impl ParameterProjection {
     fn of(root: &Relation) -> Option<Self> {
-        let mut computed = false;
-        let mut admitted = |expr: &Expr| {
-            if matches!(expr, Expr::Parameter { .. } | Expr::Column { .. }) { return true; }
-            computed = true;
-            // A layout mismatch can still hand the row to the ordinary plan after evaluation.
-            stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || rtdb_eval::is_compute_expr(expr) && !expr.is_volatile())
-        };
-        let mut layer = root;
-        loop {
-            match layer.node() {
-                RelationNode::Values { rows } => {
-                    let [row] = rows.as_slice() else { return None; };
-                    if !row.iter().all(&mut admitted) { return None; }
-                    break;
-                }
-                RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-                    if !expressions.iter().all(|named| admitted(&named.expr)) { return None; }
-                    layer = input;
-                }
-                _ => return None,
-            }
-        }
+        let computed = Self::needs_computation(root)?;
         let sources = (0..root.schema().len()).map(|slot| Self::resolve(root, slot));
         if computed { Some(Self::Computed(sources.collect())) }
         else { sources.collect::<Option<_>>().map(Self::Direct) }
     }
 
-    fn resolve(mut layer: &Relation, mut slot: usize) -> Option<usize> {
+    fn needs_computation(mut layer: &Relation) -> Option<bool> {
+        let mut computed = false;
+        let mut check = |expr: &Expr| {
+            computed |= Self::computed_expression(expr)?;
+            Some(())
+        };
         loop {
-            let (expr, input) = match layer.node() {
-                RelationNode::Values { rows } => (rows.first()?.get(slot)?, None),
+            match layer.node() {
+                RelationNode::Values { rows } => {
+                    let [row] = rows.as_slice() else { return None; };
+                    row.iter().try_for_each(check)?;
+                    return Some(computed);
+                }
                 RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-                    (&expressions.get(slot)?.expr, Some(input.as_ref()))
+                    expressions.iter().try_for_each(|named| check(&named.expr))?;
+                    layer = input;
                 }
                 _ => return None,
-            };
+            }
+        }
+    }
+
+    fn computed_expression(expr: &Expr) -> Option<bool> {
+        if matches!(expr, Expr::Parameter { .. } | Expr::Column { .. }) { return Some(false); }
+        // A layout mismatch can still hand the row to the ordinary plan after evaluation.
+        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
+            (rtdb_eval::is_compute_expr(expr) && !expr.is_volatile()).then_some(true)
+        })
+    }
+
+    fn source_at(layer: &Relation, slot: usize) -> Option<(&Expr, Option<&Relation>)> {
+        match layer.node() {
+            RelationNode::Values { rows } => Some((rows.first()?.get(slot)?, None)),
+            RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+                Some((&expressions.get(slot)?.expr, Some(input.as_ref())))
+            }
+            _ => None,
+        }
+    }
+
+    fn resolve(mut layer: &Relation, mut slot: usize) -> Option<usize> {
+        loop {
+            let (expr, input) = Self::source_at(layer, slot)?;
             match expr {
                 Expr::Parameter { index, .. } => return Some(*index),
                 Expr::Column { id, .. } => {
                     layer = input?;
-                    if layer.schema().fields().get(slot).is_none_or(|field| field.id != *id) {
-                        slot = layer.schema().position(*id)?;
-                    }
+                    slot = column_slot(layer.schema(), slot, *id)?;
                 }
                 _ => return None,
             }
@@ -115,6 +129,11 @@ impl ParameterProjection {
             Self::Computed(slots) => slots.get(position).copied().flatten(),
         }
     }
+}
+
+fn column_slot(schema: &Schema, index: usize, id: rtdb_plan::ColumnId) -> Option<usize> {
+    if schema.fields().get(index).is_some_and(|field| field.id == id) { Some(index) }
+    else { schema.position(id) }
 }
 
 /// Keep the first scan of each distinct binding in written order.
@@ -138,16 +157,20 @@ enum ReadRequirement { ScanKeys, Catalog, Database, SearchScore }
 
 impl ReadRequirement {
     fn expression(expr: &Expr) -> Self {
-        use rtdb_plan::ScalarId;
         match expr {
-            Expr::Call { dispatch, .. } => match dispatch.scalar_id() {
-                ScalarId::SearchScore => Self::SearchScore,
-                // DML uses the fixed statement clock for its default valid time.
-                ScalarId::CurrentTimestamp => Self::ScanKeys,
-                _ if dispatch.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
-                _ => Self::ScanKeys,
-            },
+            Expr::Call { dispatch, .. } => Self::call(dispatch),
             Expr::Cast { plan, .. } if plan.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
+            _ => Self::ScanKeys,
+        }
+    }
+
+    fn call(dispatch: &rtdb_plan::ComputeDispatch) -> Self {
+        use rtdb_plan::ScalarId;
+        match dispatch.scalar_id() {
+            ScalarId::SearchScore => Self::SearchScore,
+            // DML uses the fixed statement clock for its default valid time.
+            ScalarId::CurrentTimestamp => Self::ScanKeys,
+            _ if dispatch.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
             _ => Self::ScanKeys,
         }
     }
@@ -174,13 +197,17 @@ impl PlanReads {
             requirement.include(node.logical());
             if let RelationNode::Scan(scan) = node.logical().node() {
                 index_claims |= !scan.access.is_plain();
-                if !scans.iter().any(|held| scan_table(held) == Some(&scan.table)) {
-                    scans.push(Arc::clone(node.logical()));
-                }
+                Self::retain_scan(&mut scans, node.logical(), &scan.table);
             }
             pending.extend(node.children().iter().rev().map(Arc::as_ref));
         }
         Self { scans: scans.into_boxed_slice(), index_claims, requirement }
+    }
+
+    fn retain_scan(scans: &mut Vec<Arc<Relation>>, relation: &Arc<Relation>, table: &TableBinding) {
+        if !scans.iter().any(|held| scan_table(held) == Some(table)) {
+            scans.push(Arc::clone(relation));
+        }
     }
 
     pub(crate) fn has_tables(&self) -> bool { !self.scans.is_empty() }
@@ -189,6 +216,10 @@ impl PlanReads {
 
     pub(crate) fn has_search_score(&self) -> bool { self.requirement == ReadRequirement::SearchScore }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.requirement is Database || self.requirement is SearchScore
+            || (track_catalog && self.requirement is Catalog)),
+    ))]
     pub(crate) fn reads_database(&self, track_catalog: bool) -> bool {
         match self.requirement {
             ReadRequirement::ScanKeys => false,
@@ -288,8 +319,7 @@ impl ProjectionTemplate {
     pub(crate) fn bind(schema: &Schema, expressions: &[rtdb_plan::NamedExpr]) -> Result<Self> {
         let positions = expressions.iter().enumerate().map(|(index, named)| {
             let id = named.expr.direct_column_id()?;
-            if schema.fields().get(index).is_some_and(|field| field.id == id) { Some(index) }
-            else { schema.position(id) }
+            column_slot(schema, index, id)
         }).collect::<Option<Arc<[usize]>>>();
         if let Some(positions) = positions { return Ok(Self::Positions(positions)); }
         let expressions = expressions.iter().map(|named| named.expr.clone()).collect();
