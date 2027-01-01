@@ -474,25 +474,29 @@ impl ByReachability {
         let reclamation = Reclamation::over(storage, Arc::clone(log)).with_retirement(retirement);
         let collector = Collector::over(storage, Arc::clone(log));
         if let Some(until) = collector.retained_disposal_until(ended).await {
-            // The hold keeps the data of this database. An erase that its log owes the living relatives does not wait for it.
-            return match collector.settle_issuer(ended, &order).await {
-                Ok(_) => Ok(DisposalStep::Remaining { until }),
-                Err(error) if error.has_detail(public::UNCERTIFIED_COVERAGE) => Ok(DisposalStep::Deferred),
-                Err(error) => Err(error),
-            };
+            return Self::held_disposal(&collector, ended, &order, until).await;
         }
         let disposed = async {
             // Named before anything is destroyed, since the sweep forgets which family the database belongs to.
             collector.name_lost_regions(database).await?;
             reclamation.settle_birth_attempts(database).await?;
-            if let Some(predecessor) = reclamation.lost_predecessor(database).await?
-                && let Some(lost) = reclamation.read_loss(predecessor).await?
-            {
+            if let Some((_, lost)) = reclamation.predecessor_loss(database).await? {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
             collector.drive_disposal(ended, order, retirement).await
         }.await;
         Self::finish_dispose_ordered(storage, &reclamation, database, disposed).await
+    }
+
+    async fn held_disposal(
+        collector: &Collector, ended: EndedDatabase, order: &crate::DropOrder<'_>, until: Timestamp,
+    ) -> Result<DisposalStep> {
+        // The hold keeps this database's data. An erase owed to living relatives does not wait for it.
+        match collector.settle_issuer(ended, order).await {
+            Ok(_) => Ok(DisposalStep::Remaining { until }),
+            Err(error) if error.has_detail(public::UNCERTIFIED_COVERAGE) => Ok(DisposalStep::Deferred),
+            Err(error) => Err(error),
+        }
     }
 
     /// The pending hold precedes this walk. Use the same physical closure as
@@ -519,8 +523,16 @@ impl ByReachability {
             Err(error) => tracing::warn!(domain = storage.domain().as_str(), database = %db,
                 code = error.code.name, "A collection audit failed"),
         }
-        let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(collected) };
-        let Some(loss) = reclamation.read_loss(lost).await? else { return Ok(collected) };
+        if let Some((lost, loss)) = reclamation.predecessor_loss(db).await? {
+            Self::account_loss(&reclamation, lost, loss, &mut collected).await?;
+        }
+        Ok(collected)
+        })
+    }
+
+    async fn account_loss(
+        reclamation: &Reclamation<'_>, lost: Uuid, loss: ContinuedLoss, collected: &mut Collected,
+    ) -> Result<()> {
         match reclamation.release_lost(loss).await {
             Ok(predecessor) => {
                 collected.deleted += predecessor.deleted;
@@ -533,8 +545,7 @@ impl ByReachability {
             )) => collected.pending += 1,
             Err(error) => return Err(error.into_anomaly(lost)),
         }
-        Ok(collected)
-        })
+        Ok(())
     }
 
     pub fn close_fork_edge<'a>(&'a self, storage: &'a ErasureStorage, log: &'a Arc<dyn RtdbLog>, parent: Uuid, child: Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>> {
@@ -747,28 +758,36 @@ where F: Future<Output = Result<bool>> + Send,
 {
     let mut gap = None;
     for DbRoot { db, root } in roots {
-        let names = match names_cache.get(db) {
-            Some(cached) => cached.clone(),
-            None => {
-                let loaded = storage.object_names(*db).await?;
-                names_cache.insert(*db, loaded.clone());
-                loaded
-            }
-        };
+        let names = cached_names(storage, *db, names_cache).await?;
         let walked = visit_named_root(storage, root, names, cache, follow, &mut gap, &mut visit).await;
-        match walked {
-            Ok(true) => {}
-            Ok(false) => return Ok(Walked::new(false, gap)),
-            Err(error) if passes(follow, &error) => { gap.get_or_insert(error); }
-            Err(error) => return Err(error),
-        }
+        if !continue_walk(walked, follow, &mut gap)? { return Ok(Walked::new(false, gap)); }
     }
     Ok(Walked::new(true, gap))
 }
 
-async fn visit_named_root<F>(
+async fn cached_names(
+    storage: &ErasureStorage, db: Uuid, cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
+) -> Result<rtdb_keys::lineage::ObjectNameKey> {
+    if let Some(names) = cache.get(&db) { return Ok(names.clone()); }
+    let names = storage.object_names(db).await?;
+    cache.insert(db, names.clone());
+    Ok(names)
+}
+
+fn continue_walk(walked: Result<bool>, follow: Names, gap: &mut Option<Anomaly>) -> Result<bool> {
+    match walked {
+        Ok(more) => Ok(more),
+        Err(error) if passes(follow, &error) => {
+            gap.get_or_insert(error);
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn visit_root_pages<F>(
     storage: &ErasureStorage, root: &ObjectRef, names: rtdb_keys::lineage::ObjectNameKey, cache: &Arc<PageCache>,
-    follow: Names, gap: &mut Option<Anomaly>, mut visit: &mut (impl FnMut(Reached) -> F + Send),
+    follow: Names, mut visit: &mut (impl FnMut(Reached) -> F + Send),
 ) -> Result<bool>
 where F: Future<Output = Result<bool>> + Send,
 {
@@ -777,13 +796,28 @@ where F: Future<Output = Result<bool>> + Send,
     while let Some(page) = pages.next().await {
         if !visit(page?).await? { return Ok(false); }
     }
-    if follow != Names::Birth {
-        if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, storage.head_codec(), &mut visit).await? {
-            return Ok(false);
-        }
-    }
+    if follow == Names::Birth { return Ok(true); }
+    BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names, cache, storage.head_codec(), &mut visit).await
+}
+
+async fn visit_named_root<F>(
+    storage: &ErasureStorage, root: &ObjectRef, names: rtdb_keys::lineage::ObjectNameKey, cache: &Arc<PageCache>,
+    follow: Names, gap: &mut Option<Anomaly>, visit: &mut (impl FnMut(Reached) -> F + Send),
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
+    if !visit_root_pages(storage, root, names.clone(), cache, follow, visit).await? { return Ok(false); }
     let catalog = BoundedCatalog::install(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec()).await?;
     if !visit_cold_files(storage, &catalog, follow, gap, visit).await? { return Ok(false); }
+    visit_reachable_files(storage, root, names, cache, follow, gap, visit).await
+}
+
+async fn visit_reachable_files<F>(
+    storage: &ErasureStorage, root: &ObjectRef, names: rtdb_keys::lineage::ObjectNameKey, cache: &Arc<PageCache>,
+    follow: Names, gap: &mut Option<Anomaly>, visit: &mut (impl FnMut(Reached) -> F + Send),
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
     let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());
     futures::pin_mut!(files);
     while let Some(descriptor) = files.next().await {
@@ -800,20 +834,28 @@ async fn visit_cold_files<F>(
 where F: Future<Output = Result<bool>> + Send,
 {
     if let Some(head) = storage.open_head(catalog)? {
-        for archive in head.cold_index().tables().values() {
-            for summary in &archive.manifests {
-                let recorded = Recorded::Opened(summary.manifest_sha256);
-                if !visit(Reached { key: summary.manifest_key.clone(), recorded }).await? { return Ok(false); }
-                let manifest = summary.open(storage.units(), &storage.options().memory).await?;
-                for entry in manifest.entries {
-                    let source = entry.source.ok_or_else(|| Anomaly::from_code(
-                        rtdb_catalog::errors::COLD_MANIFEST, "Missing cold lineage source",
-                    ))?;
-                    let descriptor = source.file()?;
-                    if !visit_descriptor(storage, &descriptor, follow, gap, visit).await? { return Ok(false); }
-                }
-            }
+        for summary in head.cold_index().tables().values().flat_map(|archive| &archive.manifests) {
+            if !visit_manifest(storage, summary, follow, gap, visit).await? { return Ok(false); }
         }
+    }
+    Ok(true)
+}
+
+async fn visit_manifest<F>(
+    storage: &ErasureStorage, summary: &rtdb_catalog::ColdManifestSummary, follow: Names, gap: &mut Option<Anomaly>,
+    visit: &mut (impl FnMut(Reached) -> F + Send),
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
+    let recorded = Recorded::Opened(summary.manifest_sha256);
+    if !visit(Reached { key: summary.manifest_key.clone(), recorded }).await? { return Ok(false); }
+    let manifest = summary.open(storage.units(), &storage.options().memory).await?;
+    for entry in manifest.entries {
+        let source = entry.source.ok_or_else(|| Anomaly::from_code(
+            rtdb_catalog::errors::COLD_MANIFEST, "Missing cold lineage source",
+        ))?;
+        let descriptor = source.file()?;
+        if !visit_descriptor(storage, &descriptor, follow, gap, visit).await? { return Ok(false); }
     }
     Ok(true)
 }
@@ -828,6 +870,15 @@ where F: Future<Output = Result<bool>> + Send,
         if !visit(object?).await? { return Ok(false); }
     }
     if follow == Names::Own { return Ok(true); }
+    visit_successors(storage, descriptor, gap, visit).await
+}
+
+async fn visit_successors<F>(
+    storage: &ErasureStorage, descriptor: &rtdb_catalog::proto::publication::File, gap: &mut Option<Anomaly>,
+    visit: &mut (impl FnMut(Reached) -> F + Send),
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
     let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), descriptor).await?;
     for object in follow_past_gap(successors, gap) {
         if !visit(object).await? { return Ok(false); }
@@ -1054,6 +1105,11 @@ impl<'a> Reachability<'a> {
             .filter(|birth| birth.catalog.is_none()).map(|birth| birth.child).collect());
         self.evidence.outgoing_births.insert(member, outgoing.map(|births| births.into_iter()
             .filter_map(|birth| Some(BirthReference { database: birth.child, root: catalog_root(birth.catalog?) })).collect()));
+        self.record_member_roots(member, disposed, roots);
+        Ok(())
+    }
+
+    fn record_member_roots(&mut self, member: Uuid, disposed: bool, roots: Dated<MemberRoots>) {
         if disposed {
             self.evidence.disposed.insert(member);
         }
@@ -1062,35 +1118,49 @@ impl<'a> Reachability<'a> {
         self.probes.decides_over(member, disposed, &roots);
         self.evidence.fork_pins.insert(member, roots.fork_pins.clone());
         self.evidence.member_roots.insert(member, roots.map(|roots| roots.cut.live));
-        Ok(())
     }
 
     /// Reads the one piece of evidence the kernel found missing. A member that changes each time it is read is refused in the
     /// end, and the paged walk judges the object, which has a bound of its own ([`rtdb_reclaim::Readings::next_round`]).
     async fn supply(&mut self, missing: MissingEvidence, key: &ObjectKey) -> Result<()> {
-        let storage = self.reclamation.storage;
-        let store = storage.store().as_ref();
         match missing {
-            MissingEvidence::MemberRoots(member) => {
-                if self.evidence.member_roots.contains_key(&member) {
-                    let rereads = self.rereads.entry(member).or_default();
-                    if *rereads >= rtdb_reclaim::MAX_ROUNDS { return Err(reach_limit()); }
-                    *rereads += 1;
-                }
-                let disposed = CollectionRecords::new(store).is_disposed(member).await?;
-                let roots = Dated::read(current_roots(store, member, disposed)).await?;
-                self.project_member(member, disposed, roots).await?;
-            }
+            MissingEvidence::MemberRoots(member) => return self.supply_roots(member).await,
             MissingEvidence::RootObjects(root) => {
                 let reached = self.probes.catalog_contains(root, key).await?;
                 self.evidence.root_objects.insert(root, reached.then(|| key.clone()).into_iter().collect());
             }
-            MissingEvidence::BirthHistoricalObjects(root) => {
-                let reached = self.probes.birth_names(root, key).await?;
-                self.evidence.birth_historical_objects.insert(root, reached.map(|named| named.then(|| key.clone()).into_iter().collect()));
-            }
+            MissingEvidence::BirthHistoricalObjects(root) => return self.supply_birth(root, key).await,
         }
         Ok(())
+    }
+
+    async fn supply_birth(&mut self, root: CatalogRoot, key: &ObjectKey) -> Result<()> {
+        let reached = self.probes.birth_names(root, key).await?;
+        self.evidence.birth_historical_objects.insert(root, reached.map(|named| named.then(|| key.clone()).into_iter().collect()));
+        Ok(())
+    }
+
+    async fn supply_roots(&mut self, member: Uuid) -> Result<()> {
+        let store = self.reclamation.storage.store().as_ref();
+        if self.evidence.member_roots.contains_key(&member) {
+            let rereads = self.rereads.entry(member).or_default();
+            *rereads = collection_w50_step::next_reread(*rereads, rtdb_reclaim::MAX_ROUNDS).ok_or_else(reach_limit)?;
+        }
+        let disposed = CollectionRecords::new(store).is_disposed(member).await?;
+        let roots = Dated::read(current_roots(store, member, disposed)).await?;
+        self.project_member(member, disposed, roots).await
+    }
+
+    async fn extend_graph(&mut self, missing: MissingEvidence, key: &ObjectKey) -> Result<()> {
+        match self.supply(missing, key).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.is_memory_exhausted() => {
+                self.reset_graph();
+                self.stream_only = true;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// The paged walk of a lineage whose fan-out or depth exceeds the in-memory [`ReachEvidence`] workspace
@@ -1120,26 +1190,16 @@ impl<'a> Reachability<'a> {
         &mut self, db: Uuid, key: &ObjectKey, retirement_at: Option<u64>, claims: &Listing<Claims>, ended: bool,
         readers: ReachReaders,
     ) -> Result<RemovalDecision> {
-        if self.stream_only {
-            return self.decide_streaming(db, key, retirement_at, claims, ended, readers).await;
-        }
-        self.clear_memberships();
-        loop {
+        if !self.stream_only { self.clear_memberships(); }
+        while !self.stream_only {
             match rtdb_reclaim::decide_object_removal(
                 db, key, self.coverage, retirement_at, &self.root_set, &self.evidence, claims, ended, readers,
             ) {
                 Ok(decision) => return Ok(decision),
-                Err(missing) => match self.supply(missing, key).await {
-                    Ok(()) => {}
-                    Err(error) if error.is_memory_exhausted() => {
-                        self.reset_graph();
-                        self.stream_only = true;
-                        return self.decide_streaming(db, key, retirement_at, claims, ended, readers).await;
-                    }
-                    Err(error) => return Err(error),
-                },
+                Err(missing) => self.extend_graph(missing, key).await?,
             }
         }
+        self.decide_streaming(db, key, retirement_at, claims, ended, readers).await
     }
 
     /// The first member of `db`'s sharing lineage that reaches `key`, by the kernel's reach.
@@ -1152,24 +1212,20 @@ impl<'a> Reachability<'a> {
 
     /// [`Self::reader`] as a deletion takes it: the absence of a reader carries the place from which it holds.
     async fn find_reader(&mut self, db: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Reader> {
-        if self.stream_only {
-            return Ok(streamed(&self.stream_reach(db, key, readers).await?));
-        }
-        self.clear_memberships();
-        loop {
+        if !self.stream_only { self.clear_memberships(); }
+        while !self.stream_only {
             match rtdb_reclaim::reach(&self.evidence, db, key, readers) {
-                Ok(Some(reader)) => return Ok(Reader::Found(reader)),
-                Ok(None) => return Ok(Reader::Absent(self.evidence.since().ok_or_else(reach_limit)?)),
-                Err(missing) => match self.supply(missing, key).await {
-                    Ok(()) => {}
-                    Err(error) if error.is_memory_exhausted() => {
-                        self.reset_graph();
-                        self.stream_only = true;
-                        return Ok(streamed(&self.stream_reach(db, key, readers).await?));
-                    }
-                    Err(error) => return Err(error),
-                },
+                Ok(found) => return self.graph_reader(found),
+                Err(missing) => self.extend_graph(missing, key).await?,
             }
+        }
+        Ok(streamed(&self.stream_reach(db, key, readers).await?))
+    }
+
+    fn graph_reader(&self, found: Option<Uuid>) -> Result<Reader> {
+        match found {
+            Some(reader) => Ok(Reader::Found(reader)),
+            None => Ok(Reader::Absent(self.evidence.since().ok_or_else(reach_limit)?)),
         }
     }
 
@@ -1178,25 +1234,30 @@ impl<'a> Reachability<'a> {
     /// Each seed is evaluated within its own bounded graph so independent forks do not exhaust the 16,384-entry
     /// cap by summing across unrelated walks.
     async fn erase_reader(&mut self, issuer: Uuid, key: &ObjectKey) -> Result<Reader> {
-        let mut first_error = None;
         let scope = Dated::read(super::erasure::erase_scope(self.reclamation.storage, issuer)).await?;
+        self.scope_reader(scope, key).await
+    }
+
+    async fn scope_reader(&mut self, scope: Dated<Vec<Uuid>>, key: &ObjectKey) -> Result<Reader> {
+        let mut first_error = None;
         let mut since = scope.since();
         for member in scope.into_value() {
             self.reset_graph();
-            match self.find_reader(member, key, ReachReaders::Any).await {
-                Ok(Reader::Found(reader)) => return Ok(Reader::Found(reader)),
-                Ok(Reader::Absent(read)) => since = since.earliest(read),
-                Err(error) => {
-                    if first_error.is_none() {
-                        first_error = Some(error);
-                    }
-                }
+            let reading = self.find_reader(member, key, ReachReaders::Any).await;
+            if let Some(reader) = Self::record_reading(reading, &mut since, &mut first_error) {
+                return Ok(Reader::Found(reader));
             }
         }
-        if let Some(error) = first_error {
-            return Err(error);
+        first_error.map_or(Ok(Reader::Absent(since)), Err)
+    }
+
+    fn record_reading(reading: Result<Reader>, since: &mut ReadSince, first_error: &mut Option<Anomaly>) -> Option<Uuid> {
+        match reading {
+            Ok(Reader::Found(reader)) => return Some(reader),
+            Ok(Reader::Absent(read)) => *since = since.earliest(read),
+            Err(error) => { first_error.get_or_insert(error); }
         }
-        Ok(Reader::Absent(since))
+        None
     }
 
     /// Whether `owner`, whose catalog a leaf was born with, answers for every object in `kept`: one of its current roots
@@ -1207,11 +1268,21 @@ impl<'a> Reachability<'a> {
     /// leaves them meanwhile is in a record. A no lets the leaf wait. It waits no longer than another member reads the
     /// object, because the leaf removes what nobody reads itself.
     async fn answered_by_owner(&self, owner: Uuid, kept: &[ObjectKey]) -> Result<bool> {
+        let wanted: BTreeSet<&ObjectKey> = kept.iter().collect();
+        let mut answered = BTreeSet::new();
+        self.answer_from_roots(owner, &wanted, &mut answered).await?;
+        if collection_step::still_seeks(answered.len(), wanted.len()) {
+            self.answer_from_records(owner, &wanted, &mut answered).await?;
+        }
+        Ok(rtdb_reclaim::kept_answered_by_owner(&answered, kept))
+    }
+
+    async fn answer_from_roots(
+        &self, owner: Uuid, wanted: &BTreeSet<&ObjectKey>, answered: &mut BTreeSet<ObjectKey>,
+    ) -> Result<()> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let wanted: BTreeSet<&ObjectKey> = kept.iter().collect();
-        let mut answered = BTreeSet::new();
         let disposed = collection.is_disposed(owner).await?;
         for root in current_roots_unbounded(store, owner, disposed).await?.cut.live {
             if !collection_step::still_seeks(answered.len(), wanted.len()) { break; }
@@ -1220,17 +1291,24 @@ impl<'a> Reachability<'a> {
                 collection_step::still_seeks(answered.len(), wanted.len())
             }).await?;
         }
-        if collection_step::still_seeks(answered.len(), wanted.len()) {
-            let records = collection.retirements(owner).await?;
-            let mut owed: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
-            let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
-            if let Some(record) = collection.final_retirement(owner).await? { owed.extend(record.retired_keys()); }
-            let claims = collection.claims(owner).await?;
-            let walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims, &seals).await?;
-            // An object behind a gap stays unanswered.
-            answered.extend(walked.seen().objects.iter().filter(|key| wanted.contains(key)).cloned());
-        }
-        Ok(rtdb_reclaim::kept_answered_by_owner(&answered, kept))
+        Ok(())
+    }
+
+    async fn answer_from_records(
+        &self, owner: Uuid, wanted: &BTreeSet<&ObjectKey>, answered: &mut BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        let storage = self.reclamation.storage;
+        let store = storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        let records = collection.retirements(owner).await?;
+        let mut owed: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
+        let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
+        if let Some(record) = collection.final_retirement(owner).await? { owed.extend(record.retired_keys()); }
+        let claims = collection.claims(owner).await?;
+        let walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims, &seals).await?;
+        // An object behind a gap stays unanswered.
+        answered.extend(walked.seen().objects.iter().filter(|key| wanted.contains(key)).cloned());
+        Ok(())
     }
 }
 
@@ -1310,6 +1388,10 @@ impl<'a> BranchProbes<'a> {
             Some(Remembered::TooLarge) => return self.catalog_matches(root, historical, |object| object == target).await,
             None => {}
         }
+        self.index_catalog_names(root, historical, target).await
+    }
+
+    async fn index_catalog_names(&self, root: CatalogRoot, historical: bool, target: &ObjectKey) -> Result<Walked<bool>> {
         let mut collected: Option<BTreeSet<ObjectKey>> = Some(BTreeSet::new());
         let mut found = false;
         let walked = self.walk(root, historical, |key| {
@@ -1394,6 +1476,14 @@ impl BirthEdges for PagedReads<'_, '_> {
     }
 }
 
+fn counted_roots(counted: Counted, roots: &MemberRoots) -> Option<&BTreeSet<CatalogRoot>> {
+    match counted {
+        Counted::ForkPins => Some(&roots.fork_pins),
+        Counted::Nothing => None,
+        Counted::All => Some(&roots.cut.live),
+    }
+}
+
 impl ReaderReads for PagedReads<'_, '_> {
     async fn roots(&self, database: Uuid) -> Result<(Word, bool)> {
         let store = self.probes.storage.store().as_ref();
@@ -1402,11 +1492,7 @@ impl ReaderReads for PagedReads<'_, '_> {
         let roots = current_roots_unbounded(store, database, disposed).await?;
         self.probes.decides_over(database, disposed, &roots);
         let word = roots.word();
-        let counted = match self.readers.counted(database, disposed) {
-            Counted::ForkPins => Some(&roots.fork_pins),
-            Counted::Nothing => None,
-            Counted::All => Some(&roots.cut.live),
-        };
+        let counted = counted_roots(self.readers.counted(database, disposed), &roots);
         for &root in counted.into_iter().flatten() {
             if self.probes.catalog_contains(root, self.object).await? { return Ok((word, true)); }
         }
@@ -1429,18 +1515,23 @@ impl WithdrawnRoots {
     async fn hold(&mut self, probes: &BranchProbes<'_>, key: &ObjectKey) -> bool {
         for &root in &self.roots {
             if self.unreadable.contains(&root) { return true; }
-            match probes.catalog_contains(root, key).await {
-                Ok(false) => {}
-                Ok(true) => return true,
-                Err(error) => {
-                    tracing::warn!(database = %root.0, position = root.1, code = error.code.name,
-                        "Keeping files because the catalog of a released root cannot be read");
-                    self.unreadable.insert(root);
-                    return true;
-                }
-            }
+            if Self::root_holds(probes, root, key, &mut self.unreadable).await { return true; }
         }
         false
+    }
+
+    async fn root_holds(
+        probes: &BranchProbes<'_>, root: CatalogRoot, key: &ObjectKey, unreadable: &mut BTreeSet<CatalogRoot>,
+    ) -> bool {
+        match probes.catalog_contains(root, key).await {
+            Ok(named) => named,
+            Err(error) => {
+                tracing::warn!(database = %root.0, position = root.1, code = error.code.name,
+                    "Keeping files because the catalog of a released root cannot be read");
+                unreadable.insert(root);
+                true
+            }
+        }
     }
 }
 
@@ -1472,17 +1563,23 @@ impl<'r> Retiring<'r> {
             ));
         }
         let mut objects = retirement_seals::settlement_order(recorded, &seals, &walked.seen().links);
-        for key in &objects {
-            if rtdb_unit_contract::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
+        Self::validate_retired_owners(db, &objects)?;
+        objects.retain(|key| !added.contains(key));
+        let whole = names_all(db, &walked);
+        Ok(Self { settlement, objects, seals, walked, whole })
+    }
+
+    fn validate_retired_owners(db: Uuid, objects: &[ObjectKey]) -> Result<()> {
+        for key in objects {
+            let owner = rtdb_unit_contract::unit_name::exclusive_database(key);
+            if !collection_w50_step::owner_admitted(owner.map(|owner| owner == db)) {
                 return Err(Anomaly::from_code(
                     crate::errors::COLLECTION_DATABASE,
                     format!("Retired object {} belongs to another database, not {db}", key.as_str()),
                 ));
             }
         }
-        objects.retain(|key| !added.contains(key));
-        let whole = names_all(db, &walked);
-        Ok(Self { settlement, objects, seals, walked, whole })
+        Ok(())
     }
 }
 
@@ -1655,26 +1752,31 @@ impl RootInventory {
         // deletion candidate. Reconcile once per key before ranking by position.
         for key in listed.union(&admitted).cloned() {
             let Some(bytes) = inventory.read_candidate(store, &key, &listed).await? else { continue };
-            let opened = durable_roots::RootObject::stored(member, &key, &bytes).and_then(|image| Ok((image.decode()?, image)));
-            let (decoded, image) = match opened {
-                Ok(opened) => opened,
-                // A released root owns nothing and is no base. Its claim retires the object by its name.
-                Err(error) if durable_roots::root_key_identity(member, &key).is_some_and(|root| !register.supplies(root)) => {
-                    tracing::warn!(database = %member, object = %key, code = error.code.name,
-                        "Passing over a damaged object of a released root");
-                    inventory.missing.push(key);
-                    continue;
-                }
-                Err(error) => {
-                    tracing::warn!(database = %member, object = %key, code = error.code.name,
-                        "A root object does not open. It proves nothing and is kept until a later root replaces it");
-                    inventory.damaged.push((key, error));
-                    continue;
-                }
-            };
-            inventory.include(register, target, key, decoded, image)?;
+            inventory.open_candidate(member, register, target, key, &bytes)?;
         }
         Ok(inventory)
+    }
+
+    fn open_candidate(
+        &mut self, member: Uuid, register: &RootRegister, target: Option<RegisteredRoot>, key: ObjectKey, bytes: &[u8],
+    ) -> Result<()> {
+        let opened = durable_roots::RootObject::stored(member, &key, bytes).and_then(|image| Ok((image.decode()?, image)));
+        match opened {
+            Ok((decoded, image)) => self.include(register, target, key, decoded, image),
+            Err(error) => {
+                let supplied = durable_roots::root_key_identity(member, &key).map(|root| register.supplies(root));
+                if collection_w50_step::released_damage(supplied) {
+                    tracing::warn!(database = %member, object = %key, code = error.code.name,
+                        "Passing over a damaged object of a released root");
+                    self.missing.push(key);
+                } else {
+                    tracing::warn!(database = %member, object = %key, code = error.code.name,
+                        "A root object does not open. It proves nothing and is kept until a later root replaces it");
+                    self.damaged.push((key, error));
+                }
+                Ok(())
+            }
+        }
     }
 
     async fn read_candidate(
@@ -1684,7 +1786,7 @@ impl RootInventory {
             Ok(Some(bytes)) => Ok(Some(bytes)),
             // A closed name takes no part in ranking. Its retirement may still need resuming.
             Ok(None) => {
-                if store.retirement_state(key).await? == RetirementState::Owed { self.missing.push(key.clone()); }
+                self.record_closed(key, store.retirement_state(key).await?);
                 Ok(None)
             }
             Err(error @ StorageError::MissingObject(_)) => {
@@ -1696,14 +1798,22 @@ impl RootInventory {
         }
     }
 
-    fn record_miss(&mut self, key: &ObjectKey, state: RetirementState, listed: bool, error: StorageError) -> Result<()> {
-        use collection_step::{Admission, RootMiss};
-        let admission = match state {
+    fn record_closed(&mut self, key: &ObjectKey, state: RetirementState) {
+        if state == RetirementState::Owed { self.missing.push(key.clone()); }
+    }
+
+    fn admission(state: RetirementState) -> collection_step::Admission {
+        use collection_step::Admission;
+        match state {
             RetirementState::Settled => Admission::Settled,
             RetirementState::Open => Admission::Open,
             RetirementState::Owed => Admission::Owed,
-        };
-        match collection_step::root_miss(admission, listed) {
+        }
+    }
+
+    fn record_miss(&mut self, key: &ObjectKey, state: RetirementState, listed: bool, error: StorageError) -> Result<()> {
+        use collection_step::RootMiss;
+        match collection_step::root_miss(Self::admission(state), listed) {
             RootMiss::Ignore => {}
             RootMiss::Resume => self.missing.push(key.clone()),
             RootMiss::Refuse => return Err(error.into()),
@@ -1716,8 +1826,9 @@ impl RootInventory {
         decoded: durable_roots::ColdRoot, image: durable_roots::ColdImage,
     ) -> Result<()> {
         if let durable_roots::ColdRoot::Root(root) = &decoded
-            && Some(history_floor::root_identity(root)) == target
-            && registered_image(register, root, &image).is_some()
+            && collection_w50_step::recovery_candidate(
+                Some(history_floor::root_identity(root)) == target, registered_image(register, root, &image).is_some(),
+            )
         {
             if collection_step::competes(self.selected().map(|(_, held)| held == root)) {
                 return Err(Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
@@ -1727,6 +1838,13 @@ impl RootInventory {
         }
         self.objects.push((key, decoded));
         Ok(())
+    }
+
+    fn covered_target(&self, member: Uuid, target: RegisteredRoot) -> Option<Covered> {
+        if let Some((_, root)) = self.selected() {
+            return Some(Covered::Image(Some(durable_roots::ColdRoot::Root(root.clone()))));
+        }
+        self.unopened(member, Some(target)).map(|(_, error)| Covered::Damaged(Some(target), error.clone()))
     }
 }
 
@@ -1763,21 +1881,22 @@ pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet
 }
 
 pub(super) async fn covered_root(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Covered> {
-    let Some(&target) = cut.published.last() else {
-        return Ok(match durable_roots::open_birth(store, member).await? {
-            Some(Ok(image)) => Covered::Image(Some(image.decode()?)),
-            Some(Err(error)) => Covered::Damaged(None, error),
-            None => Covered::Image(None),
-        });
-    };
+    let Some(&target) = cut.published.last() else { return covered_birth(store, member).await };
     if let Some(register) = CollectionRecords::new(store).read_root_register(member).await?
         && disposal_plan::register_matches_cut(register.epoch, cut.registered_epoch, register.root_published().max() == Some(target))
     {
         let inventory = RootInventory::read(store, member, &register).await?;
-        if let Some((_, root)) = inventory.selected() { return Ok(Covered::Image(Some(durable_roots::ColdRoot::Root(root.clone())))); }
-        if let Some((_, error)) = inventory.unopened(member, Some(target)) { return Ok(Covered::Damaged(Some(target), error.clone())); }
+        if let Some(covered) = inventory.covered_target(member, target) { return Ok(covered); }
     }
     Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
+}
+
+async fn covered_birth(store: &UnitStore, member: Uuid) -> Result<Covered> {
+    Ok(match durable_roots::open_birth(store, member).await? {
+        Some(Ok(image)) => Covered::Image(Some(image.decode()?)),
+        Some(Err(error)) => Covered::Damaged(None, error),
+        None => Covered::Image(None),
+    })
 }
 
 async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<MemberRoots> {
@@ -1804,20 +1923,25 @@ async fn pinned_cut(
     let register = records.read_root_register(member).await?;
     let pending: BTreeSet<_> = register.iter().flat_map(|register| register.pending().iter().copied()).collect();
     let mut cut = retained_cut(member, register.as_ref());
-    // The register names no owner. The successor of a lost replacement was born on a catalog of that one, which its birth and
-    // its reference name, so nothing of its own lies at position zero.
-    // A child that was born on a projection of its own does keep that catalog there.
-    if cut.live.iter().any(|&(_, at, _)| at == 0)
-        && lineage::incoming_birth_catalog(store, member).await?.is_some_and(|(owner, _)| owner != member)
-    {
-        cut.live.retain(|&(_, at, _)| at != 0);
-    }
+    exclude_inherited_birth(store, member, &mut cut).await?;
     admit_entries(0, cut.live.len(), limit)?;
     let manifest = lineage::lineage(store, member).await?;
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
         .map(|&(at, digest)| (member, at, digest)).collect();
     cut.live.extend(fork_pins.iter().copied());
     Ok((cut, pending, fork_pins))
+}
+
+async fn exclude_inherited_birth(store: &UnitStore, member: Uuid, cut: &mut RootSet) -> Result<()> {
+    // The register names no owner. The successor of a lost replacement was born on a catalog of that one, which its birth and
+    // its reference name, so nothing of its own lies at position zero.
+    // A child that was born on a projection of its own does keep that catalog there.
+    if !cut.live.iter().any(|&(_, at, _)| at == 0) { return Ok(()); }
+    let incoming = lineage::incoming_birth_catalog(store, member).await?;
+    if !collection_w50_step::owner_admitted(incoming.map(|(owner, _)| owner == member)) {
+        cut.live.retain(|&(_, at, _)| at != 0);
+    }
+    Ok(())
 }
 
 async fn member_birth(
@@ -1833,21 +1957,23 @@ async fn member_birth(
 }
 
 async fn read_birth_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<(Option<CatalogRoot>, Word)>> {
-    let records = CollectionRecords::new(store);
-    let birth = match covered_image(store, member, cut).await? {
-        Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.catalog_at().0, fork.catalog_root().digest)),
-        Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
-        Some(durable_roots::ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
-        Some(durable_roots::ColdRoot::Empty { .. }) => None,
-        None => {
-            // The first publication lets the birth object go, so the two readings can miss both.
-            if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
-            // It can also have ended since `disposed` was read.
-            let word = if records.disposal_started(member).await? { Word::Ended } else { Word::Rootless };
-            return Ok(Some((None, word)));
-        }
+    let Some(image) = covered_image(store, member, cut).await? else {
+        // The first publication lets the birth object go, so the two readings can miss both.
+        if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
+        // It can also have ended since `disposed` was read.
+        let word = if CollectionRecords::new(store).disposal_started(member).await? { Word::Ended } else { Word::Rootless };
+        return Ok(Some((None, word)));
     };
-    Ok(Some((birth, Word::Rooted)))
+    Ok(Some((birth_catalog(member, image), Word::Rooted)))
+}
+
+fn birth_catalog(member: Uuid, image: durable_roots::ColdRoot) -> Option<CatalogRoot> {
+    match image {
+        durable_roots::ColdRoot::Fork(fork) => Some((fork.catalog_owner(), fork.catalog_at().0, fork.catalog_root().digest)),
+        durable_roots::ColdRoot::Root(root) => Some((member, root.root_publish.through.0, root.root_publish.root)),
+        durable_roots::ColdRoot::Imported(imported) => Some((imported.owner, 0, imported.root_publish.root)),
+        durable_roots::ColdRoot::Empty { .. } => None,
+    }
 }
 
 async fn settle_one_birth_reference(
@@ -1859,15 +1985,22 @@ async fn settle_one_birth_reference(
         disposal_plan::BirthRefAction::RefuseDirectly => { lineage::refuse_birth(store, owner, child).await?; }
         disposal_plan::BirthRefAction::QueueUnadmitted => unadmitted.push((child, reference)),
         disposal_plan::BirthRefAction::CheckActive => {
-            if !lineage::release_birth_root(store, owner, child).await?
-                && !CollectionRecords::new(store).has_published_root(child).await?
-            {
-                if lineage::forget_unborn(store, child).await? {
-                    lineage::refuse_birth(store, owner, child).await?;
-                } else {
-                    held.insert(reference);
-                }
-            }
+            settle_active_birth(store, owner, child, reference, held).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn settle_active_birth(
+    store: &UnitStore, owner: Uuid, child: Uuid, reference: RegisteredRoot, held: &mut BTreeSet<RegisteredRoot>,
+) -> Result<()> {
+    if !lineage::release_birth_root(store, owner, child).await?
+        && !CollectionRecords::new(store).has_published_root(child).await?
+    {
+        if lineage::forget_unborn(store, child).await? {
+            lineage::refuse_birth(store, owner, child).await?;
+        } else {
+            held.insert(reference);
         }
     }
     Ok(())
@@ -1885,6 +2018,12 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
     if unadmitted.is_empty() { return Ok(()); }
     let roots = current_roots(store, owner, disposed).await?;
     held.extend(roots.cut.live.into_iter().filter(|(database, ..)| *database == owner).map(|(_, at, digest)| (at, digest)));
+    refuse_unheld_births(store, owner, unadmitted, &held).await
+}
+
+async fn refuse_unheld_births(
+    store: &UnitStore, owner: Uuid, unadmitted: Vec<(Uuid, RegisteredRoot)>, held: &BTreeSet<RegisteredRoot>,
+) -> Result<()> {
     for (child, reference) in unadmitted {
         if !held.contains(&reference) { lineage::refuse_birth(store, owner, child).await?; }
     }
@@ -1898,6 +2037,11 @@ fn raise_unsettled_birth(parent: Uuid, child: &str, reason: &Anomaly) {
 }
 
 impl Reclamation<'_> {
+    async fn predecessor_loss(&self, db: Uuid) -> Result<Option<(Uuid, ContinuedLoss)>> {
+        let Some(lost) = self.lost_predecessor(db).await? else { return Ok(None) };
+        Ok(self.read_loss(lost).await?.map(|loss| (lost, loss)))
+    }
+
     /// Closes a settled child's edge from the lineage manifest of its parent `database` without waking the parent. The edge of a child that
     /// may still be born stays ([`lineage::close_edge`]), and the answer is whether none is left.
     /// A collection pass follows because the edge may have been the last reference to the roots it pinned.

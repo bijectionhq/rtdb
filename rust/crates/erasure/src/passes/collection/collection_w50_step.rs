@@ -370,3 +370,44 @@ fn settled_relatives_and_ended_databases_need_no_review() {
     assert!(history_pending(false, false));
     assert!(!history_pending(false, true));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_none() <==> used >= limit,
+    match out { Some(next) => next as int == used as int + 1, None => used >= limit },
+))]
+pub(super) fn next_reread(used: usize, limit: usize) -> Option<usize> {
+    if used < limit { Some(used + 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> same_owner == Some(false)))]
+pub(super) fn owner_admitted(same_owner: Option<bool>) -> bool {
+    match same_owner { Some(same) => same, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> supplied == Some(false)))]
+pub(super) fn released_damage(supplied: Option<bool>) -> bool {
+    match supplied { Some(live) => !live, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !target || !registered))]
+pub(super) fn recovery_candidate(target: bool, registered: bool) -> bool {
+    target && registered
+}
+
+#[test]
+fn the_last_reread_is_charged_once() {
+    assert_eq!(next_reread(usize::MAX - 1, usize::MAX), Some(usize::MAX));
+    assert_eq!(next_reread(usize::MAX, usize::MAX), None);
+    assert_eq!(next_reread(0, 0), None);
+}
+
+#[test]
+fn unknown_ownership_and_unidentified_damage_have_different_consequences() {
+    assert!(owner_admitted(None));
+    assert!(!owner_admitted(Some(false)));
+    assert!(!released_damage(None));
+    assert!(released_damage(Some(false)));
+    assert!(!recovery_candidate(true, false));
+    assert!(!recovery_candidate(false, true));
+    assert!(recovery_candidate(true, true));
+}

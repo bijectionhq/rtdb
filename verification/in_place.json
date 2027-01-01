@@ -61117,7 +61117,11 @@
         "rtdb_erasure::passes::erasure::swap::swap_step::original_known": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::repair_allowed": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_w31_step::checks_archive": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
-        "rtdb_erasure::passes::erasure::swap::swap_w31_step::repair_publisher": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs"
+        "rtdb_erasure::passes::erasure::swap::swap_w31_step::repair_publisher": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::next_reread": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::owner_admitted": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::recovery_candidate": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::released_damage": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64463,6 +64467,34 @@
           "find": "&& source_owned && target_owned",
           "replace": "&& source_owned",
           "defect": "Accept a target outside the publisher's erase."
+        },
+        "erasure_next_reread": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::next_reread",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "if used < limit { Some(used + 1)",
+          "replace": "if used < limit { Some(used)",
+          "defect": "Leave a reread uncharged."
+        },
+        "erasure_owner_admitted": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::owner_admitted",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "Some(same) => same, None => true",
+          "replace": "Some(same) => same, None => false",
+          "defect": "Reject a shared object."
+        },
+        "erasure_recovery_candidate": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::recovery_candidate",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    target && registered\n",
+          "replace": "    target || registered\n",
+          "defect": "Choose an unregistered target."
+        },
+        "erasure_released_damage": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::released_damage",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "Some(live) => !live, None => false",
+          "replace": "Some(live) => !live, None => true",
+          "defect": "Discard unidentified damage."
         }
       },
       "left_out": {
