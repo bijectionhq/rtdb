@@ -388,11 +388,28 @@ fn source_fields(declared: &Schema, mut infer: impl FnMut(usize, &Field) -> Resu
 
 /// The fields of rows that stand in the plan. A field keeps its declared type where every cell has the type it was planned with.
 fn literal_schema(declared: &Schema, pages: &[Vec<Vec<Expr>>], emitter: &Emitter<'_>) -> Result<Schema> {
+    let mut rows = pages.iter().flatten();
+    let Some(first) = rows.next() else { return Ok(declared.clone()); };
+    let empty = Schema::default();
+    let short = || invalid(super::errors::RUNTIME_PLAN, "A literal row is shorter than its schema");
+    let Some(second) = rows.next() else {
+        return source_fields(declared, |index, _| {
+            let cell = first.get(index).ok_or_else(short)?;
+            if matches!(cell, Expr::Literal(_)) { return Ok(None); }
+            let ty = expression_type(cell, &empty, emitter)?;
+            Ok(schema_step::output_type(cell.data_type() == ty, None, || Some(L::join_all([&ty]))))
+        });
+    };
+    // Check width at the start of each column, before any of its expressions can fail.
+    let width = rows.fold(first.len().min(second.len()), |width, row| width.min(row.len()));
+    let mut types = Vec::new();
     source_fields(declared, |index, _| {
-        let cells = pages.iter().flatten().map(|row| row.get(index)
-            .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "A literal row is shorter than its schema"))).collect::<Result<Vec<_>>>()?;
-        let types = cells.iter().map(|cell| expression_type(cell, &Schema::default(), emitter)).collect::<Result<Vec<_>>>()?;
-        let agrees = cells.iter().zip(&types).all(|(cell, ty)| cell.data_type() == *ty);
+        if index >= width { return Err(short()); }
+        types.clear();
+        let cells = pages.iter().flatten().filter_map(|row| row.get(index));
+        if cells.clone().all(|cell| matches!(cell, Expr::Literal(_))) { return Ok(None); }
+        for cell in cells.clone() { types.push(expression_type(cell, &empty, emitter)?); }
+        let agrees = cells.zip(&types).all(|(cell, ty)| matches!(cell, Expr::Literal(_)) || cell.data_type() == *ty);
         Ok(schema_step::output_type(agrees, None, || Some(L::join_all(&types))))
     })
 }
@@ -673,6 +690,32 @@ mod parameter_tests {
     fn unknown_parameter_annotations_infer_the_admitted_cell_type() {
         let input = parameter(0, L::Null);
         assert_eq!(parameter_types(&input, &[Value::I64(7)], EmissionMode::Execution), [L::Scalar(ScalarType::I64)]);
+    }
+
+    #[test]
+    fn literal_pages_retype_only_changed_columns_and_join_in_page_order() {
+        let memory = MemoryBudget::new(1 << 20);
+        let reservation = memory.reserve(4096).unwrap();
+        let integer = L::Scalar(ScalarType::I64);
+        let text = L::Scalar(ScalarType::Utf8);
+        let types = [text.clone(), integer.clone()];
+        let emitter = Emitter { parameters: &types, locals: &BTreeMap::new(), mode: EmissionMode::ArrowFields, outer: &[], reservation: &reservation, memory: &memory };
+        let declared = Schema::new(vec![field(0, integer.clone()), field(1, L::Null), field(2, L::Null)]).unwrap();
+        let emit = |pages: &[Vec<Vec<Expr>>]| literal_schema(&declared, pages, &emitter);
+        let slot = |index| Expr::Parameter { index, data_type: L::Null };
+        let row = || vec![Expr::Literal(Value::I64(1)), slot(0), slot(1)];
+        let single = emit(&[vec![], vec![row()], vec![]]).unwrap();
+        assert_eq!(single.fields(), &[field(0, integer.clone()), field(1, text.clone()), field(2, integer.clone())]);
+        let other = vec![Expr::Literal(Value::I64(2)), slot(1), Expr::Literal(Value::Null)];
+        let both = emit(&[vec![row()], vec![], vec![other]]).unwrap();
+        assert_eq!(both.fields(), &[field(0, integer.clone()), field(1, L::join_all([&text, &integer])), field(2, integer.maybe())]);
+        let literals = vec![Expr::Literal(Value::I64(1)), Expr::Literal(Value::Null), Expr::Literal(Value::Null)];
+        for pages in [vec![], vec![vec![]], vec![vec![literals.clone()]], vec![vec![literals.clone(), literals]]] {
+            assert!(std::ptr::eq(emit(&pages).unwrap().fields(), declared.fields()));
+        }
+        let missing = Expr::column(ColumnId(9), L::Null);
+        let width_error = emit(&[vec![vec![]]]).unwrap_err();
+        assert_eq!(emit(&[vec![vec![missing], vec![]]]).unwrap_err(), width_error);
     }
 
     #[test]
