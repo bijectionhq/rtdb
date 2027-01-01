@@ -12319,6 +12319,7 @@ rust/crates/erase-ledger/src/closed_units.rs	admits	shell	checks any run filter 
 rust/crates/erase-ledger/src/closed_units.rs	ask	shell	mutex state transition delegated to verified kept::{step,stand,call} and fetch dispatch
 rust/crates/erase-ledger/src/closed_units.rs	bytes	shell	sums filter bit lengths with verified kept slot/line byte constants
 rust/crates/erase-ledger/src/closed_units.rs	charged_to	shell	constructs Answers with verified kept::most_kept limit and initial reservation
+rust/crates/erase-ledger/src/closed_units.rs	chosen_markers	shell	Seeds UUID buckets for chosen runs and feeds listed matches to runs::append_marker in order.
 rust/crates/erase-ledger/src/closed_units.rs	close	shell	writes run filter, pages, and marker using verified runs::joined_from and pages::{filter_of,dealt,gather}
 rust/crates/erase-ledger/src/closed_units.rs	collect_due_units	shell	loops until due units are collected; due and retry checks delegated to verified runs::{is_due,retry_was_overtaken}
 rust/crates/erase-ledger/src/closed_units.rs	decode	shell	delegates tag and digest alignment to pages::complete_page, advances the Bytes buffer or reports corruption
@@ -12327,6 +12328,7 @@ rust/crates/erase-ledger/src/closed_units.rs	drop	shell	releases page handle or 
 rust/crates/erase-ledger/src/closed_units.rs	entries	shell	projects reached settled entry count
 rust/crates/erase-ledger/src/closed_units.rs	fetch	shell	starts the shared page read in the runs' task group and leaves its result with Fetch for delivery on drop
 rust/crates/erase-ledger/src/closed_units.rs	filter	shell	formats filter object key or looks up cached filter by run id
+rust/crates/erase-ledger/src/closed_units.rs	filters_by_run	shell	Pairs run UUIDs with borrowed filters and delegates duplicate resolution to runs::first_filter.
 rust/crates/erase-ledger/src/closed_units.rs	found	shell	records completed fetch outcome in mutex slot map
 rust/crates/erase-ledger/src/ledger_storage.rs	fresh	shell	generates random UUID from entropy effect
 rust/crates/erase-ledger/src/closed_units.rs	give_back	shell	evicts expired slots via verified kept::may_leave and settles memory reservation to kept::price

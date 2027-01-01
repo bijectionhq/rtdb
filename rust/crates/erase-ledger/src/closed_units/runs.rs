@@ -248,6 +248,25 @@ pub(crate) fn is_due(held: u64, settled: u64, awaited: bool) -> bool {
     held < settled && (awaited || settled - held >= DUE_ENTRIES)
 }
 
+/// A repeated run keeps the filter from its first appearance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match known { Some(first) => first, None => candidate },
+))]
+pub(super) fn first_filter<T>(known: Option<T>, candidate: T) -> T {
+    match known {
+        Some(first) => first,
+        None => candidate,
+    }
+}
+
+/// Each further marker for a selected run follows all earlier alternatives, even a duplicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(alternatives)@ == old(alternatives)@.push(marker),
+))]
+pub(super) fn append_marker<T>(alternatives: &mut Vec<T>, marker: T) {
+    alternatives.push(marker);
+}
+
 /// Whether runs that hold the first `entries` entries hold all that a caller relies on: each of the first `relied`, whose units
 /// nobody else knows, or will know once an entry left the ledger. Where they do not, a marker is lost, and no unit is answered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (relied <= entries)))]

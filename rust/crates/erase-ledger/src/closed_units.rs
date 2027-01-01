@@ -238,7 +238,8 @@ impl ClosedUnits {
     fn filters_by_run(&self) -> BTreeMap<Uuid, &Arc<PackedBits>> {
         let mut known = BTreeMap::new();
         for (run, filter) in self.standing.chosen.iter().zip(&self.filters) {
-            known.entry(run.run).or_insert(filter);
+            let first = runs::first_filter(known.get(&run.run).copied(), filter);
+            known.insert(run.run, first);
         }
         known
     }
@@ -624,7 +625,7 @@ fn chosen_markers(chosen: &[Run], named: Vec<Run>) -> BTreeMap<Uuid, Vec<Run>> {
     let mut markers = BTreeMap::new();
     for run in chosen { markers.entry(run.run).or_insert_with(|| Vec::with_capacity(1)); }
     for marker in named {
-        if let Some(alternatives) = markers.get_mut(&marker.run) { alternatives.push(marker); }
+        if let Some(alternatives) = markers.get_mut(&marker.run) { runs::append_marker(alternatives, marker); }
     }
     markers
 }
@@ -780,6 +781,20 @@ mod tests {
         assert_eq!(alternatives.len(), 2);
         assert_eq!(alternatives[&selected[0].run], [marker(1, 3), marker(1, 7)]);
         assert_eq!(alternatives[&selected[1].run], [marker(4, 9), marker(4, 5), marker(4, 9)]);
+    }
+
+    #[test]
+    fn a_repeated_run_reuses_its_first_filter() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=1).await;
+            ledger.close(1, true).await.unwrap();
+            let mut closed = ledger.opened().await;
+            closed.standing.chosen.push(closed.standing.chosen[0]);
+            closed.filters.push(Arc::new(filter_of(&[unit(1)])));
+            let known = closed.filters_by_run();
+            assert_eq!(known.len(), 1);
+            assert!(Arc::ptr_eq(known[&closed.standing.chosen[0].run], &closed.filters[0]));
+        })
     }
 
     #[test]

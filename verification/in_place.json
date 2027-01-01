@@ -60396,7 +60396,9 @@
         "rtdb_erase_ledger::closed_units::own::may_note": "rust/crates/erase-ledger/src/closed_units/own.rs",
         "rtdb_erase_ledger::purge::purge_step::report_shape": "rust/crates/erase-ledger/src/purge_step.rs",
         "rtdb_erase_ledger::purge::purge_step::durable_settled": "rust/crates/erase-ledger/src/purge_step.rs",
-        "rtdb_erase_ledger::purge::purge_step::report_admitted": "rust/crates/erase-ledger/src/purge_step.rs"
+        "rtdb_erase_ledger::purge::purge_step::report_admitted": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::closed_units::runs::first_filter": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+        "rtdb_erase_ledger::closed_units::runs::append_marker": "rust/crates/erase-ledger/src/closed_units/runs.rs"
       },
       "controls": {
         "a_partial_closed_unit_is_accepted": {
@@ -61423,8 +61425,8 @@
         "no_run_goes_on": {
           "function": "rtdb_erase_ledger::closed_units::runs::next_run",
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
-          "find": "        at += 1;\n    }\n    best\n}",
-          "replace": "        at += 1;\n    }\n    None\n}",
+          "find": "if let Some(best) = best { return Some((best, at)); }",
+          "replace": "if best.is_some() { return None; }",
           "defect": "Ends the cover before a run that goes on."
         },
         "a_known_ancestor_is_inherited_twice": {
@@ -62273,6 +62275,20 @@
           "find": "    receipt && !misses && holds && settlement\n}",
           "replace": "    receipt && holds && settlement\n}",
           "defect": "Reports an erase that the retirement does not cover."
+        },
+        "closed_filter_last_wins": {
+          "function": "rtdb_erase_ledger::closed_units::runs::first_filter",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "Some(first) => first,\n        None => candidate,",
+          "replace": "Some(_) => candidate,\n        None => candidate,",
+          "defect": "Replace the first filter on a repeated run."
+        },
+        "closed_marker_dropped": {
+          "function": "rtdb_erase_ledger::closed_units::runs::append_marker",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "alternatives.push(marker);",
+          "replace": "drop(marker);",
+          "defect": "Discard a listed marker of a selected run."
         }
       }
     },
