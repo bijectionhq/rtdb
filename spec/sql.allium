@@ -349,6 +349,8 @@
 -- A hashed mark binds one time zone for both inputs and can read each flat probe key once to decide its presence and bucket.
 -- A mark may reuse its comparison program across pages, spilled parts and correlated rows with the same input schemas.
 -- It binds only at a reached page and evaluates each comparison with the current row's arguments.
+-- A mark can accumulate its value and validity bits in the result buffers across spill turns.
+-- It keeps unresolved comparison failures in probe order until a true comparison settles the corresponding row or the candidates end.
 -- A spill split can send a whole nonempty page to one part when every hash names that part.
 -- A join writes a full Arrow frame directly after any pending partial frame, charging queue capacity only for the records it buffers.
 -- A grouping or window partition can bind the original buffers of a selected key, counting absent sources as NULL.

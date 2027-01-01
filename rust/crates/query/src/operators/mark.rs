@@ -1,8 +1,10 @@
 use super::{BatchInput, BatchShape};
 use std::sync::Arc;
 
+use arrow_array::BooleanArray;
+use arrow_buffer::{BooleanBufferBuilder, NullBuffer};
 use async_trait::async_trait;
-use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{
     BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, compact_arrow_rows,
     distinct_charges, gather::{SelectionCustody, project_columns},
@@ -717,8 +719,59 @@ struct HeldFrames {
     frames: std::ops::Range<usize>,
 }
 
-/// What each row of a page has met so far.
-type Marks = PaidVec<Result<Option<bool>>>;
+/// The Arrow result under construction across turns of a build partition.
+/// Only an unresolved comparison error needs storage beyond the two bitmaps.
+struct Marks {
+    values: BooleanBufferBuilder,
+    valid: Option<BooleanBufferBuilder>,
+    failures: PaidVec<(usize, Anomaly)>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl Marks {
+    fn new(rows: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let bytes = mark_step::marked_output_reservation_bytes(rows.div_ceil(8)).ok_or_else(mark_size)?;
+        let reservation = memory.reserve(bytes)?;
+        let mut values = BooleanBufferBuilder::new(rows);
+        values.advance(rows);
+        Ok(Self { values, valid: None, failures: PaidVec::new(memory), reservation })
+    }
+
+    fn all_settled(&self) -> bool {
+        (0..self.values.len()).all(|row| self.values.get_bit(row))
+    }
+
+    /// Take failures in probe order. A later true comparison can still settle any of them.
+    fn take_failures(&mut self) -> PaidVec<(usize, Anomaly)> {
+        std::mem::replace(&mut self.failures, PaidVec::new(self.reservation.budget()))
+    }
+
+    fn answer(&self, row: usize) -> Option<bool> {
+        self.valid.as_ref().is_none_or(|valid| valid.get_bit(row)).then(|| self.values.get_bit(row))
+    }
+
+    fn record(&mut self, row: usize, mark: Result<Option<bool>>) -> Result<()> {
+        let answer = match mark {
+            Ok(answer) => answer,
+            Err(error) => return self.failures.push((row, error)),
+        };
+        if answer.is_none() && self.valid.is_none() {
+            let len = self.values.len();
+            let mut valid = BooleanBufferBuilder::new(len);
+            valid.append_n(len, true);
+            self.valid = Some(valid);
+        }
+        if let Some(valid) = &mut self.valid { valid.set_bit(row, answer.is_some()); }
+        self.values.set_bit(row, truth::absorbs(false, answer));
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(BooleanArray, Arc<MemoryReservation>)> {
+        if let Some((_, error)) = self.failures.into_iter().next() { return Err(error); }
+        let nulls = self.valid.map(|valid| NullBuffer::new(valid.build())).filter(|mask| mask.null_count() != 0);
+        Ok((BooleanArray::new(self.values.build(), nulls), self.reservation))
+    }
+}
 
 impl Drop for SharedBatchMark {
     fn drop(&mut self) {
@@ -877,7 +930,7 @@ impl SharedBatchMark {
     }
 
     async fn compare_parts_batch(&mut self, parts: &mut MarkParts, part: usize, batch: &ColumnBatch) -> Result<Marks> {
-        let mut marks = self.no_marks(batch)?;
+        let mut marks = Marks::new(batch.len, self.work.memory())?;
         let frames = parts.build.frames(part)?;
         let mut next = 0;
         loop {
@@ -890,7 +943,7 @@ impl SharedBatchMark {
             self.compare(batch, &held.candidates, &mut marks).await?;
             next = held.frames.end;
             parts.held = Some(held);
-            if mark_step::parts_turn_finished(next, frames, marks.iter().all(settled)) { break; }
+            if mark_step::parts_turn_finished(next, frames, marks.all_settled()) { break; }
         }
         Ok(marks)
     }
@@ -939,14 +992,8 @@ impl SharedBatchMark {
         Ok(HeldFrames { candidates: CandidatePages::Memory { pages, places: Some(places) }, frames: start..end })
     }
 
-    fn no_marks(&self, batch: &ColumnBatch) -> Result<Marks> {
-        let mut marks = PaidVec::with_capacity(self.work.memory(), batch.len)?;
-        for _ in 0..batch.len { marks.push(Ok(Some(false)))?; }
-        Ok(marks)
-    }
-
     async fn apply(&mut self, batch: ColumnBatch, candidates: &CandidatePages) -> Result<ColumnBatch> {
-        let mut marks = self.no_marks(&batch)?;
+        let mut marks = Marks::new(batch.len, self.work.memory())?;
         self.compare(&batch, candidates, &mut marks).await?;
         self.marked(batch, marks)
     }
@@ -1063,18 +1110,24 @@ impl SharedBatchMark {
             _ => None,
         };
         let mut first_page = None;
-        for (row, mark) in marks.iter_mut().enumerate() {
+        let mut failures = marks.take_failures().into_iter().peekable();
+        for row in 0..batch.len {
             self.work.check_cancelled_at(row)?;
-            if settled(mark) { continue; }
+            let mut mark = match failures.next_if(|(at, _)| *at == row) {
+                Some((_, error)) => Err(error),
+                None => Ok(marks.answer(row)),
+            };
+            if settled(&mark) { continue; }
             let probe = BatchRow { batch, row, admit_dates: true };
             match candidates {
                 CandidatePages::Memory { pages, places: Some(places) } =>
-                    self.compare_indexed_row(&probe, (pages, places), flat.as_ref(), invocation, mark, keys).await?,
+                    self.compare_indexed_row(&probe, (pages, places), flat.as_ref(), invocation, &mut mark, keys).await?,
                 CandidatePages::Memory { pages, places: None } =>
-                    self.compare_memory_pages_row(&probe, pages, invocation, mark, keys).await?,
+                    self.compare_memory_pages_row(&probe, pages, invocation, &mut mark, keys).await?,
                 CandidatePages::Spill { width, multiple_pages, .. } =>
-                    self.compare_spilled_row(&probe, &mut spill, &mut first_page, *width, *multiple_pages, invocation, mark, keys).await?,
+                    self.compare_spilled_row(&probe, &mut spill, &mut first_page, *width, *multiple_pages, invocation, &mut mark, keys).await?,
             }
+            marks.record(row, mark)?;
         }
         Ok(())
     }
@@ -1082,16 +1135,13 @@ impl SharedBatchMark {
     /// The rows of `batch` beside their marks, without their keys. The first mark that is a failure is the failure of the query.
     fn marked(&self, mut batch: ColumnBatch, found: Marks) -> Result<ColumnBatch> {
         let memory = self.work.memory();
-        let bytes = mark_step::marked_output_reservation_bytes(batch.len).ok_or_else(mark_size)?;
-        let reservation = memory.reserve(bytes)?;
-        let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
-        for mark in found { marks.append_option(mark?); }
+        let (marks, reservation) = found.finish()?;
         if let Some((layout, _)) = &self.keys && mark_step::needs_key_column_strip(layout.right.original.len(), batch.columns.len()) {
             batch.truncate_columns(layout.right.original.len());
         }
         let ty = LogicalType::Scalar(ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
-        batch.append_column(Column::Arrow { array: Arc::new(marks.finish()), field, logical: Some(ty) }, reservation, memory)?;
+        batch.append_column(Column::Arrow { array: Arc::new(marks), field, logical: Some(ty) }, reservation, memory)?;
         Ok(batch)
     }
 
@@ -1161,6 +1211,66 @@ mod membership_key_tests {
     use super::*;
     use arrow_array::ArrayRef;
     use arrow_schema::{DataType, Field as ArrowField};
+
+    #[test]
+    fn mark_turns_share_the_final_arrow_buffers_and_only_fund_failures_as_needed() {
+        use arrow_array::Array;
+
+        let rows = 65_539usize;
+        let bytes = 2 * rows.div_ceil(8) + 256;
+        let denied = MemoryBudget::new(bytes - 1);
+        assert!(Marks::new(rows, &denied).err().unwrap().is_memory_exhausted());
+        assert_eq!(denied.used_bytes(), 0);
+        let memory = MemoryBudget::new(bytes);
+        let mut marks = Marks::new(rows, &memory).unwrap();
+        assert!(marks.valid.is_none());
+        assert!(!marks.all_settled());
+        for row in [0, 63, 64, rows - 1] {
+            marks.record(row, Ok(None)).unwrap();
+            assert_eq!(marks.answer(row), None);
+        }
+        marks.record(63, Ok(Some(true))).unwrap();
+        marks.record(rows - 1, Ok(Some(true))).unwrap();
+        let address = marks.values.as_slice().as_ptr();
+        let (array, charge) = marks.finish().unwrap();
+        assert_eq!(array.values().values().as_ptr(), address);
+        assert_eq!((array.len(), array.null_count(), array.true_count()), (rows, 2, 2));
+        assert!(array.is_null(0) && array.is_null(64));
+        assert!(array.value(63) && array.value(rows - 1));
+        assert!(!array.value(65));
+        drop((array, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_later_true_settles_a_failed_mark_and_the_first_remaining_failure_wins() {
+        let memory = MemoryBudget::new(1 << 20);
+        let mut marks = Marks::new(7, &memory).unwrap();
+        let initial = memory.used_bytes();
+        marks.record(0, Ok(None)).unwrap();
+        for row in [1, 3, 6] {
+            marks.record(row, Err(invalid(super::super::errors::MARK_TYPE, format!("row {row}")))).unwrap();
+        }
+        assert!(memory.used_bytes() > initial);
+        let mut previous = marks.take_failures().into_iter();
+        marks.record(0, Ok(Some(true))).unwrap();
+        for (row, error) in previous.by_ref() {
+            let next = truth::joined(false, Err(error), || Ok(Ok(Some(row == 1)))).unwrap();
+            marks.record(row, next).unwrap();
+        }
+        drop(previous);
+        assert_eq!(marks.answer(1), Some(true));
+        assert_eq!(marks.finish().err().unwrap().message.as_deref(), Some("row 3"));
+        let mut marks = Marks::new(1, &memory).unwrap();
+        marks.record(0, Ok(None)).unwrap();
+        marks.record(0, Ok(Some(true))).unwrap();
+        assert!(marks.all_settled());
+        let (array, charge) = marks.finish().unwrap();
+        assert!(array.value(0));
+        assert!(arrow_array::Array::nulls(&array).is_none());
+        drop((array, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[tokio::test]
     async fn a_mark_binds_at_the_first_dependent_page_and_reuses_only_the_program() {
