@@ -217,18 +217,19 @@ fn is_write_history(artefact: &publication::DerivedFile) -> bool {
 }
 
 /// Reaches the supplied objects whole where the file passes `gate`.
-fn derived<'a>(
-    kind: PageKind, site: &Site<'a>, erased: &ErasedSubjects,
+fn derived<'a, Objects: Iterator<Item = &'a publication::PhysicalObject>>(
+    reached: &mut Vec<ObjectReach>, kind: PageKind, site: &Site<'a>, erased: &ErasedSubjects,
     gate: fn(&TableRef, &publication::File, &ErasedSubjects) -> Result<bool>,
-    objects: impl FnOnce(&'a publication::File) -> Vec<&'a publication::PhysicalObject>,
-) -> Result<Vec<ObjectReach>> {
-    let Site::File { table, file } = site else { return Ok(Vec::new()) };
-    if !gate(table, file, erased)? { return Ok(Vec::new()) }
-    let mut reached = Vec::new();
-    for physical in objects(file) {
+    objects: impl FnOnce(&'a publication::File) -> Objects,
+) -> Result<()> {
+    let Site::File { table, file } = site else { return Ok(()) };
+    if !gate(table, file, erased)? { return Ok(()) }
+    let objects = objects(file);
+    reached.reserve(objects.size_hint().0);
+    for physical in objects {
         reached.push(ObjectReach { kind, object: object_key(physical)?, reach: Reach::Whole });
     }
-    Ok(reached)
+    Ok(())
 }
 
 /// A file's write-history objects, which record every entity's versions.
@@ -238,8 +239,11 @@ pub struct WriteHistoryLocator;
 impl Locator for WriteHistoryLocator {
     fn kind(&self) -> PageKind { PageKind::WriteHistory }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        derived(self.kind(), site, erased, may_hold, |file| file.artefacts.iter().filter(|artefact| is_write_history(artefact))
-            .filter_map(|artefact| artefact.object.as_ref()).collect())
+        let mut reached = Vec::new();
+        derived(&mut reached, self.kind(), site, erased, may_hold, |file| {
+            file.artefacts.iter().filter(|artefact| is_write_history(artefact)).filter_map(|artefact| artefact.object.as_ref())
+        })?;
+        Ok(reached)
     }
 }
 
@@ -250,10 +254,11 @@ pub struct ArtefactLocator;
 impl Locator for ArtefactLocator {
     fn kind(&self) -> PageKind { PageKind::Artefact }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        let mut reached = derived(self.kind(), site, erased, may_hold, |file| file.unit_set.iter().collect())?;
-        reached.extend(derived(self.kind(), site, erased, may_end, |file| {
-            file.index_backfills.iter().flat_map(publication::IndexBackfill::objects).collect()
-        })?);
+        let mut reached = Vec::new();
+        derived(&mut reached, self.kind(), site, erased, may_hold, |file| file.unit_set.iter())?;
+        derived(&mut reached, self.kind(), site, erased, may_end, |file| {
+            file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)
+        })?;
         Ok(reached)
     }
 }
@@ -304,18 +309,27 @@ pub fn locators() -> [&'static dyn Locator; 7] {
 pub async fn footprint(site: &Site<'_>, erased: &ErasedSubjects, index: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
     let mut reached: Vec<ObjectReach> = Vec::new();
     for locator in locators() {
-        for found in locator.reach(site, erased, index).await? {
-            merge_reach(&mut reached, found);
-        }
+        let found = locator.reach(site, erased, index).await?;
+        if reached.is_empty() { reached = found; } else { reached.extend(found); }
     }
+    merge_reach(&mut reached);
     Ok(reached)
 }
 
-fn merge_reach(reached: &mut Vec<ObjectReach>, found: ObjectReach) {
-    match reached.iter_mut().find(|known| known.object == found.object) {
-        Some(known) => known.reach = std::mem::replace(&mut known.reach, Reach::Untouched).union(found.reach),
-        None => reached.push(found),
-    }
+/// Group references by key without copying keys or moving page sets.
+/// A stable sort leaves the first locator at the front of each group, in its original output slot.
+fn merge_reach(reached: &mut Vec<ObjectReach>) {
+    if reached.is_sorted_by(|a, b| a.object < b.object) { return; }
+    let count = reached.len();
+    let mut by_key: Vec<_> = reached.iter_mut().collect();
+    by_key.sort_by(|a, b| a.object.cmp(&b.object));
+    by_key.dedup_by(|later, first| {
+        if later.object != first.object { return false; }
+        let prior = std::mem::replace(&mut first.reach, Reach::Untouched);
+        first.reach = prior.union(std::mem::replace(&mut later.reach, Reach::Untouched));
+        true
+    });
+    if by_key.len() < count { reached.retain(|found| found.reach.touched()); }
 }
 
 #[cfg(test)]
@@ -375,6 +389,38 @@ mod tests {
         assert_eq!(Reach::pages(BTreeSet::new()), Reach::Untouched);
         assert_eq!(Reach::pages([1].into()).union(Reach::pages([3].into())), Reach::Pages([1, 3].into()));
         assert_eq!(Reach::pages([1].into()).union(Reach::Whole), Reach::Whole);
+    }
+
+    #[tokio::test]
+    async fn repeated_backfills_keep_the_first_locator_and_order_when_a_page_reaches_the_whole_object() {
+        let (table, erased) = subjects();
+        let mut descriptor = file(50);
+        descriptor.unit_set = Some(sealed(1, 8));
+        descriptor.index_backfills.push(publication::IndexBackfill {
+            identity: Some(vec![5; 32]), generation: Some(1),
+            outcome: Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns {
+                objects: [5, 1, 3, 5, 2, 8, 1].map(|seq| sealed(10, seq)).into(),
+            })),
+            planned: None,
+        });
+        let site = Site::File { table: &table, file: &descriptor };
+        let reached = footprint(&site, &erased, &Routed(Some([4].into()))).await.unwrap();
+        let expected = [1, 2, 8, 5, 3].map(|seq| object_key(&sealed(1, seq)).unwrap());
+        assert_eq!(reached.iter().map(|one| &one.object).collect::<Vec<_>>(), expected.each_ref());
+        assert_eq!(reached[0].kind, PageKind::Data);
+        assert_eq!(reached[1].kind, PageKind::Statistics);
+        assert!(reached.iter().all(|one| one.reach == Reach::Whole));
+    }
+
+    #[test]
+    fn adjacent_and_separated_routes_union_pages_in_the_first_slot() {
+        let mut reached: Vec<_> = [2, 2, 1, 2, 1].into_iter().zip(0..).map(|(seq, page)| ObjectReach {
+            kind: PageKind::Data, object: object_key(&sealed(10, seq)).unwrap(), reach: Reach::pages([page].into()),
+        }).collect();
+        merge_reach(&mut reached);
+        assert_eq!(reached.len(), 2);
+        assert_eq!(reached[0].reach, Reach::Pages([0, 1, 3].into()));
+        assert_eq!(reached[1].reach, Reach::Pages([2, 4].into()));
     }
 
     #[tokio::test]
