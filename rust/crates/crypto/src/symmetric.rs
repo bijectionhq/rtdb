@@ -76,7 +76,8 @@ impl Aes256Gcm {
         Ok(tag.as_ref().try_into().expect("AES-GCM uses a 16-byte tag"))
     }
 
-    #[cfg(test)]
+    /// Authenticates a borrowed tag while opening the body in its destination.
+    /// On failure the caller must discard and wipe the entire buffer.
     pub fn open_detached(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], tag: &[u8; GCM_TAG_BYTES], ciphertext: &mut [u8],
     ) -> Result<(), Unspecified> {
@@ -185,6 +186,24 @@ mod tests {
         }
         let too_many = [b"".as_slice(); aes_siv::siv::MAX_HEADERS + 1];
         assert!(cipher.seal(&too_many, b"secret").is_err());
+    }
+
+    #[test]
+    fn detached_gcm_opens_appended_tags_including_empty_bodies() {
+        let cipher = Aes256Gcm::new(&[5; 32]);
+        for n in [0u8, 1, 16, 33] {
+            let nonce = [n; GCM_NONCE_BYTES];
+            let mut wire = vec![3; usize::from(n)];
+            cipher.seal_in_place_append_tag(nonce, b"frame", &mut wire).unwrap();
+            let (body, tag) = wire.split_last_chunk::<GCM_TAG_BYTES>().unwrap();
+            let mut opened = Zeroizing::new(body.to_vec());
+            cipher.open_detached(nonce, b"frame", tag, &mut opened).unwrap();
+            assert_eq!(opened.as_slice(), vec![3; usize::from(n)]);
+            let mut damaged = *tag;
+            damaged[15] ^= 1;
+            let mut rejected = Zeroizing::new(body.to_vec());
+            assert!(cipher.open_detached(nonce, b"frame", &damaged, &mut rejected).is_err());
+        }
     }
 
     #[test]

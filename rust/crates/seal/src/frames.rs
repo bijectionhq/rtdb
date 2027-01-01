@@ -559,13 +559,17 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     chunks: Range<usize>,
     sealed_chunks: &[u8],
 ) -> std::result::Result<Zeroizing<Vec<u8>>, FrameError<K::Error>> {
-    // Both buffers are full size from the start: one that grows leaves its earlier bytes behind in freed memory.
+    // Reserve all plaintext up front so reallocation never leaves an earlier copy behind.
     let entries = header.entries_at(chunks.clone())?;
+    if let (Some(first), Some(last)) = (entries.first(), entries.last())
+        && usize::try_from(last.start - first.start + u64::from(last.length)).is_err()
+    {
+        return Err(invalid_frame("Frame plaintext length overflows").into());
+    }
+    let first_chunk = chunks.start;
     let lengths = || entries.iter().map(|entry| entry.length as usize);
     let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));
-    let mut buffer = Zeroizing::new(Vec::with_capacity(
-        lengths().fold(0, usize::max).saturating_add(GCM_TAG_BYTES).min(sealed_chunks.len()),
-    ));
+    let mut buffer = Zeroizing::new(chunk_aad::<S>(header, binding, first_chunk));
     let mut rest = sealed_chunks;
     for (chunk, entry) in chunks.zip(entries) {
         let (bytes, tail) = split_chunk(rest, entry.length)?;
@@ -573,12 +577,18 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
             .chunk_key(entry.page, code_of(entry.code), &header.salt)
             .map_err(FrameError::Key)?
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
-        buffer.clear();
-        buffer.extend_from_slice(bytes);
-        let opened = Aes256Gcm::new(material.expose())
-            .open(chunk_nonce(chunk as u64), &chunk_aad::<S>(header, binding, chunk), &mut buffer)
+        // Only the absolute final chunk authenticates a different end marker.
+        if chunk != first_chunk && chunk + 1 == header.entries.len() {
+            buffer = Zeroizing::new(chunk_aad::<S>(header, binding, chunk));
+        }
+        let (body, tag) = bytes.split_last_chunk::<GCM_TAG_BYTES>()
+            .ok_or_else(|| invalid_frame("A frame chunk is truncated"))?;
+        let start = plaintext.len();
+        plaintext.extend_from_slice(body);
+        let destination = plaintext.get_mut(start..).ok_or_else(|| invalid_frame("Frame chunk offset overflows"))?;
+        Aes256Gcm::new(material.expose())
+            .open_detached(chunk_nonce(chunk as u64), &buffer, tag, destination)
             .map_err(|_| invalid_frame("A frame chunk failed authentication"))?;
-        plaintext.extend_from_slice(opened);
         rest = tail;
     }
     if !rest.is_empty() {
@@ -759,6 +769,36 @@ mod tests {
                 refused(&key, &binding, &Sealed::<UnitSource>::from_bytes(bytes));
             }
         }
+    }
+
+    #[test]
+    fn every_chunk_window_authenticates_its_absolute_position_and_empty_tags() {
+        let chunk = |length| Chunk { length, of: ChunkOf::Page };
+        let layout = PageLayout::new(vec![vec![chunk(1), chunk(0)], vec![chunk(2), chunk(3), chunk(0)]]).unwrap();
+        let key = KeyMaterial::<UnitSource>::new([9; 32]);
+        let binding = Binding::new("test/windows");
+        let body = b"abcdef";
+        let sealed = Frames::seal(&key, &binding, &layout, [7; 16], body).unwrap().unwrap();
+        let header = FrameHeader::parse(sealed.as_bytes()).unwrap();
+        let offsets = [0, 1, 1, 3, 6, 6];
+        for start in 0..header.chunk_count() {
+            for end in start + 1..=header.chunk_count() {
+                let physical = header.physical(&(start..end));
+                let window = &sealed.as_bytes()[physical.start as usize..physical.end as usize];
+                let open = |bytes: &[u8]| Frames::open_chunks(&key, &binding, &header, start..end, bytes);
+                assert_eq!(open(window).unwrap().as_slice(), &body[offsets[start]..offsets[end]]);
+                assert!(open(&window[1..]).is_err());
+                let mut damaged = window.to_vec();
+                *damaged.last_mut().unwrap() ^= 1;
+                assert!(open(&damaged).is_err());
+                let mut extra = window.to_vec();
+                extra.push(0);
+                assert!(open(&extra).is_err());
+            }
+        }
+        let empty = header.physical(&(1..2));
+        let tag = &sealed.as_bytes()[empty.start as usize..empty.end as usize];
+        assert!(Frames::open_chunks(&key, &binding, &header, 4..5, tag).is_err());
     }
 
     #[test]
