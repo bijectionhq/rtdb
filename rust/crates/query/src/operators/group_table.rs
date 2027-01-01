@@ -15,11 +15,11 @@ use arrow_array::{Array, ArrayRef, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_budget::paid::PaidVec;
-use rtdb_columnar::{BatchWork, Column, ColumnBatch};
+use rtdb_columnar::{BatchWork, Column, ColumnBatch, SelectedColumn, SelectedRows};
 use rtdb_plan::Schema;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
-use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
+use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place, flat_layout};
 use super::group_order::{Numbers, Refused};
 use super::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use super::BatchShape;
@@ -216,10 +216,56 @@ impl KeyStore {
     }
 }
 
+/// A projection keeps the source buffers alive for this batch. Bind each source once, even
+/// when its cells are interleaved with those of another source. An absent source reads as NULL.
+#[derive(Clone, Copy)]
+enum GroupColumn<'a> {
+    Direct(KeyColumn<'a>),
+    Selected(&'a SelectedRows, &'a [KeyColumn<'a>]),
+}
+
+impl<'a> GroupColumn<'a> {
+    fn selected(
+        column: &'a SelectedColumn, rows: usize, wanted: KeyKind, readers: &'a mut [KeyColumn<'a>], work: &impl BatchWork,
+    ) -> Result<Option<Self>> {
+        if column.cells.len() != rows { return Ok(None); }
+        for (i, (source, reader)) in column.sources.iter().zip(readers.iter_mut()).enumerate() {
+            work.check_cancelled_at(i)?;
+            let Some((array, field, logical, _)) = source else { continue };
+            let Some((array, logical)) = flat_layout(array.as_ref(), field, logical.as_ref(), array.len()) else {
+                return Ok(None);
+            };
+            let Some((kind, key)) = KeyColumn::from_flat(array, logical) else { return Ok(None) };
+            if !group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)) { return Ok(None); }
+            *reader = key;
+        }
+        // A failed binding must transfer the whole batch before the first admission.
+        for row in 0..rows {
+            work.check_cancelled_at(row)?;
+            let Some((source, offset)) = column.cells.get(row) else { return Ok(None) };
+            let Some(vector) = column.sources.get(source) else { return Ok(None) };
+            if vector.as_ref().is_some_and(|(array, ..)| offset >= array.len()) { return Ok(None); }
+        }
+        Ok(Some(Self::Selected(&column.cells, readers)))
+    }
+
+    #[inline]
+    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "Binding covered each selected cell and its source.")]
+    fn cell(self, row: usize) -> KeyCell<'a> {
+        match self {
+            Self::Direct(column) => column.cell(row),
+            Self::Selected(cells, columns) => {
+                let (source, offset) = cells.get(row).expect("a bound selection covers the batch");
+                columns[source].cell(offset)
+            }
+        }
+    }
+}
+
 /// The key of a row over several columns. A NULL cell is a part like any other.
 #[derive(Clone, Copy)]
 enum RowKey<'k> {
-    Batch(&'k [KeyColumn<'k>], usize),
+    Batch(&'k [GroupColumn<'k>], usize),
     Held(&'k [KeyStore], usize),
 }
 
@@ -528,7 +574,7 @@ impl GroupTable {
         group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)).then_some(column)
     }
 
-    pub(crate) fn can_bind_batch(&self, batch: &ColumnBatch, positions: &[usize]) -> bool {
+    pub(crate) fn can_bind_arrow_batch(&self, batch: &ColumnBatch, positions: &[usize]) -> bool {
         group_table_step::batch_positions_match(positions.len(), self.kinds.len())
             && positions.iter().zip(&self.kinds).all(|(&at, &kind)| Self::bind(batch, at, kind).is_some())
     }
@@ -557,19 +603,48 @@ impl GroupTable {
     ) -> Result<bool> {
         if !group_table_step::batch_positions_match(positions.len(), self.kinds.len()) { return Ok(false); }
         let (rows, memory) = (batch.len, &self.memory);
-        let mut inline = [KeyColumn::Nulls; 2];
+        let mut inline = [GroupColumn::Direct(KeyColumn::Nulls); 2];
         let mut wide;
         let bound = match inline.get_mut(..positions.len()) {
             Some(keys) => keys,
             None => {
                 wide = PaidVec::with_capacity(memory, positions.len())?;
-                wide.fill_to(positions.len(), KeyColumn::Nulls)?;
+                wide.fill_to(positions.len(), GroupColumn::Direct(KeyColumn::Nulls))?;
                 &mut wide[..]
             }
         };
+        let source_count = positions.iter().try_fold(0usize, |total, &at| match batch.columns.get(at)? {
+            Column::Arrow { .. } => Some(total),
+            Column::Selected(column) => total.checked_add(column.sources.len()),
+        });
+        let Some(count) = source_count else { return Ok(false) };
+        let mut inline_sources = [KeyColumn::Nulls; 4];
+        let mut wide_sources;
+        let _funding;
+        let mut readers = match inline_sources.get_mut(..count) {
+            Some(sources) => sources,
+            None => {
+                let Some(bytes) = count.checked_mul(size_of::<KeyColumn<'_>>()) else { return Ok(false) };
+                let Some(funding) = memory.try_reserve(bytes) else { return Ok(false) };
+                _funding = funding;
+                wide_sources = vec![KeyColumn::Nulls; count];
+                &mut wide_sources[..]
+            }
+        };
         for ((key, &at), &kind) in bound.iter_mut().zip(positions).zip(&self.kinds) {
-            let Some(column) = Self::bind(batch, at, kind) else { return Ok(false) };
-            *key = column;
+            *key = match batch.columns.get(at) {
+                Some(Column::Arrow { .. }) => {
+                    let Some(column) = Self::bind(batch, at, kind) else { return Ok(false) };
+                    GroupColumn::Direct(column)
+                }
+                Some(Column::Selected(column)) => {
+                    let Some((sources, rest)) = readers.split_at_mut_checked(column.sources.len()) else { return Ok(false) };
+                    readers = rest;
+                    let Some(column) = GroupColumn::selected(column, rows, kind, sources, work)? else { return Ok(false) };
+                    column
+                }
+                None => return Ok(false),
+            };
         }
         match (&mut self.groups, &*bound) {
             (KeyGroups::Integers(groups), [column]) => admit_integers_batch(groups, column, rows, memory, work, admit)?,
@@ -622,28 +697,31 @@ impl GroupTable {
 #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of the batch.")]
 fn admit_integers_batch(
     groups: &mut Groups<Integers>,
-    column: &KeyColumn<'_>,
+    column: &GroupColumn<'_>,
     rows: usize,
     memory: &Arc<MemoryBudget>,
     work: &impl BatchWork,
     admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
     match *column {
-        KeyColumn::I64(values, None) => {
+        GroupColumn::Direct(KeyColumn::I64(values, None)) => {
             let values = &values[..rows];
             admit_rows(groups, rows, |row| Some(values[row]), memory, work, admit)
         }
-        KeyColumn::I64(values, Some(nulls)) => {
+        GroupColumn::Direct(KeyColumn::I64(values, Some(nulls))) => {
             let values = &values[..rows];
             admit_rows(groups, rows, |row| nulls.is_valid(row).then(|| values[row]), memory, work, admit)
         }
-        _ => admit_rows(groups, rows, |_| None, memory, work, admit),
+        _ => admit_rows(groups, rows, |row| match column.cell(row) {
+            KeyCell::I64(value) => Some(value),
+            _ => None,
+        }, memory, work, admit),
     }
 }
 
 fn admit_bools_batch(
     groups: &mut BoolGroups,
-    column: &KeyColumn<'_>,
+    column: &GroupColumn<'_>,
     rows: usize,
     memory: &Arc<MemoryBudget>,
     work: &impl BatchWork,
@@ -657,20 +735,23 @@ fn admit_bools_batch(
 
 fn admit_texts_batch(
     groups: &mut Groups<Texts>,
-    column: &KeyColumn<'_>,
+    column: &GroupColumn<'_>,
     rows: usize,
     memory: &Arc<MemoryBudget>,
     work: &impl BatchWork,
     admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
     match *column {
-        KeyColumn::Utf8(texts) => match texts.nulls() {
+        GroupColumn::Direct(KeyColumn::Utf8(texts)) => match texts.nulls() {
             None => admit_rows(groups, rows, |row| Some(texts.value(row).as_bytes()), memory, work, admit),
             Some(nulls) => admit_rows(
                 groups, rows, |row| nulls.is_valid(row).then(|| texts.value(row).as_bytes()), memory, work, admit,
             ),
         },
-        _ => admit_rows(groups, rows, |_| None, memory, work, admit),
+        _ => admit_rows(groups, rows, |row| match column.cell(row) {
+            KeyCell::Bytes(value) => Some(value),
+            _ => None,
+        }, memory, work, admit),
     }
 }
 
@@ -833,6 +914,94 @@ mod tests {
     }
 
     #[test]
+    fn selected_keys_keep_first_seen_order_across_sources_absences_and_direct_pages() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = Work(Arc::clone(&memory));
+        let schema = schema(&[
+            LogicalType::Scalar(ScalarType::I64).maybe(),
+            LogicalType::Scalar(ScalarType::Utf8).maybe(),
+            LogicalType::Scalar(ScalarType::Bool).maybe(),
+        ]);
+        let prior = batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![Some(-2), None])),
+            Arc::new(StringArray::from(vec![Some("a"), None])),
+            Arc::new(BooleanArray::from(vec![Some(true), None])),
+        ], &memory);
+        let picks = Arc::new(vec![(0, 1), (2, 0), (1, 7), (0, 0), (2, 1), (2, 0), (0, 2), (1, 0)]);
+        let selected = |at: usize, left: ArrayRef, right: ArrayRef| {
+            let field = &schema.fields()[at];
+            let source = |array| Some((
+                array, Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+                Some(field.data_type.clone()), None,
+            ));
+            Column::Selected(SelectedColumn::new(vec![source(left), None, source(right)], Arc::clone(&picks)))
+        };
+        let page = ColumnBatch::settled(vec![
+            selected(0,
+                Arc::new(Int64Array::from(vec![Some(5), Some(-2), None])),
+                Arc::new(Int64Array::from(vec![5, 6]))),
+            selected(1,
+                Arc::new(StringArray::from(vec![Some(""), Some("a"), None])),
+                Arc::new(StringArray::from(vec!["b", "a"]))),
+            selected(2,
+                Arc::new(BooleanArray::from(vec![Some(true), Some(true), None])),
+                Arc::new(BooleanArray::from(vec![false, false]))),
+        ], picks.len(), memory.reserve(4096).unwrap()).unwrap();
+        let held = memory.used_bytes();
+        for positions in [&[0][..], &[1], &[2], &[0, 1, 2]] {
+            let keys = Schema::new(positions.iter().map(|&at| schema.fields()[at].clone()).collect()).unwrap();
+            let mut table = GroupTable::try_new(&keys, &memory).unwrap().unwrap();
+            let mut groups = Vec::new();
+            for batch in [&prior, &page, &prior] {
+                assert!(table.try_admit_batch(batch, positions, &work, |row, group, new| {
+                    let key: Vec<_> = positions.iter().map(|&at| batch.columns[at].value(row).unwrap()).collect();
+                    let found = groups.iter().position(|old| *old == key);
+                    assert_eq!((group, new), (found.unwrap_or(groups.len()), found.is_none()));
+                    if new { groups.push(key); }
+                    Ok(true)
+                }).unwrap());
+            }
+            let out = table.into_group_keys(&keys).unwrap().unwrap();
+            assert_eq!(out.len, groups.len());
+            for (row, group) in groups.iter().enumerate() {
+                let key: Vec<_> = out.columns.iter().map(|column| column.value(row).unwrap()).collect();
+                assert_eq!(&key, group);
+            }
+            drop(out);
+            assert_eq!(memory.used_bytes(), held);
+        }
+    }
+
+    #[test]
+    fn a_selected_group_binds_every_source_and_offset_before_admission() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = Work(Arc::clone(&memory));
+        let integer = LogicalType::Scalar(ScalarType::I64);
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let keys = schema(std::slice::from_ref(&integer));
+        let mut table = GroupTable::try_new(&keys, &memory).unwrap().unwrap();
+        let source = |logical: &LogicalType, array: ArrayRef| {
+            Some((array, Arc::new(rtdb_columnar::to_field("k0", logical).unwrap()), Some(logical.clone()), None))
+        };
+        let valid = source(&integer, Arc::new(Int64Array::from(vec![7])));
+        let wrong = source(&text, Arc::new(StringArray::from(vec!["seven"])));
+        let held = memory.used_bytes();
+        for (last, offset, exhaust) in [(wrong, 0, false), (valid.clone(), 1, false), (valid.clone(), 0, true)] {
+            let column = SelectedColumn::new(
+                vec![valid.clone(), None, None, None, last], Arc::new(vec![(0, 0), (4, offset)]),
+            );
+            let page = ColumnBatch::settled(vec![Column::Selected(column)], 2, memory.reserve(4096).unwrap()).unwrap();
+            let block = if exhaust {
+                Some(memory.reserve(memory.available_bytes()).unwrap())
+            } else { None };
+            assert!(!table.try_admit_batch(&page, &[0], &work, |_, _, _| panic!()).unwrap());
+            assert_eq!(table.len(), 0);
+            drop((page, block));
+            assert_eq!(memory.used_bytes(), held);
+        }
+    }
+
+    #[test]
     fn binding_checks_every_key_before_admission_even_outside_inline_storage() {
         let memory = MemoryBudget::new(1 << 20);
         let work = Work(Arc::clone(&memory));
@@ -846,12 +1015,12 @@ mod tests {
             let mut positions = (0..width).collect::<Vec<_>>();
             positions[width - 1] = 3;
             for wrong in [&positions[..width - 1], positions.as_slice()] {
-                assert!(!table.can_bind_batch(&page, wrong));
+                assert!(!table.can_bind_arrow_batch(&page, wrong));
                 assert!(!table.try_admit_batch(&page, wrong, &work, |_, _, _| panic!()).unwrap());
             }
             assert_eq!(memory.used_bytes(), baseline);
             positions[width - 1] = width - 1;
-            assert!(table.can_bind_batch(&page, &positions));
+            assert!(table.can_bind_arrow_batch(&page, &positions));
             assert!(table.try_admit_batch(&page, &positions, &work, |_, _, _| Ok(true)).unwrap());
             assert_eq!(table.len(), 1);
         }

@@ -1331,7 +1331,7 @@ fn can_run_grouped_parallel(
         config.should_parallelize(batch.len),
         spill_allowance,
         batch.columns.iter().all(|c| matches!(c, Column::Arrow { .. })),
-        global_table.can_bind_batch(batch, group_positions),
+        global_table.can_bind_arrow_batch(batch, group_positions),
         targets.iter().all(|target| target.suits_workers(batch)),
     )
 }

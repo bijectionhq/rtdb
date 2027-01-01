@@ -44,8 +44,13 @@ fn selected_partition_keys_keep_the_numbers_of_earlier_flat_pages() {
             Column::Selected(rtdb_columnar::SelectedColumn::new(vec![Some(source)], Arc::clone(&picks)))
         }).collect();
         let selected = ColumnBatch::settled(columns, picks.len(), memory.reserve(1024).unwrap()).unwrap();
+        let mut tagged = ColumnBatch::from_rows(&[row(6, 9), row(7, 7)], memory).unwrap();
+        for column in &mut tagged.columns {
+            let Column::Arrow { field, .. } = column else { panic!("expected an Arrow column"); };
+            Arc::make_mut(field).metadata_mut().insert("test", "partition");
+        }
         let mut seen = Vec::new();
-        for (page, flat) in [(&first, true), (&selected, false), (&later, false)] {
+        for (page, flat) in [(&first, true), (&selected, true), (&later, true), (&tagged, false), (&selected, false)] {
             partitions.identify(page, BatchShape::Native, &work, |_, group, new| {
                 seen.push((group, new));
                 Ok(())
@@ -54,7 +59,8 @@ fn selected_partition_keys_keep_the_numbers_of_earlier_flat_pages() {
         }
         assert_eq!(seen, [
             (0, true), (1, true), (0, false), (0, false), (1, false), (2, true), (2, false),
-            (2, false), (0, false), (1, false),
+            (2, false), (0, false), (1, false), (0, false), (3, true),
+            (0, false), (1, false), (2, false), (2, false),
         ]);
     }
     assert_eq!(memory.used_bytes(), baseline);

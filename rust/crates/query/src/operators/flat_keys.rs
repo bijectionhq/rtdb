@@ -77,6 +77,10 @@ impl<'a> KeyColumn<'a> {
     /// The cells of a flat column of `len` rows and their kind. A column of the null type has no kind and fits any.
     pub(crate) fn bind(column: &'a Column, len: usize) -> Option<(Option<KeyKind>, Self)> {
         let (array, logical) = flat(column, len)?;
+        Self::from_flat(array, logical)
+    }
+
+    pub(crate) fn from_flat(array: &'a dyn Array, logical: Option<&LogicalType>) -> Option<(Option<KeyKind>, Self)> {
         let column = ColumnKind::of(array.data_type())?;
         let Some(kind) = binding::physical(column)? else { return Some((None, Self::Nulls)); };
         let cells = Self::reader(kind, array)?;
@@ -119,14 +123,19 @@ fn integers<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<Ke
 /// The array of a column that is `len` flat cells of its declared type, and its logical type.
 pub(crate) fn flat(column: &Column, len: usize) -> Option<(&dyn Array, Option<&LogicalType>)> {
     let Column::Arrow { array, field, logical } = column else { return None };
+    flat_layout(array.as_ref(), field, logical.as_ref(), len)
+}
+
+pub(crate) fn flat_layout<'a>(
+    array: &'a dyn Array, field: &arrow_schema::Field, logical: Option<&'a LogicalType>, len: usize,
+) -> Option<(&'a dyn Array, Option<&'a LogicalType>)> {
     if !step::is_flat(array.len(), len, array.data_type() == field.data_type(), field.metadata().len()) {
         return None;
     }
-    let logical = logical.as_ref();
     if !step::holds_cells(logical.map(|logical| matches!(without_nullability(logical), LogicalType::Nothing))) {
         return None;
     }
-    Some((array.as_ref(), logical))
+    Some((array, logical))
 }
 
 /// The values of a primitive array, and its nulls when it has any.

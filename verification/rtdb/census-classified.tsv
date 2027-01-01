@@ -27142,6 +27142,8 @@ rust/crates/query/src/operators/expressions/lists.rs	numeric_list_end	shell	Supp
 rust/crates/query/src/operators/flat_keys.rs	bind	shell	Downcasts each Arrow layout by its physical key kind, binding Nulls only for kindless arrays and consulting agrees and kind_stands for a declared type.
 rust/crates/query/src/operators/flat_keys.rs	cell	shell	Forwards validity and a lazy physical read to read_cell_step
 rust/crates/query/src/operators/flat_keys.rs	flat	shell	Borrows the array and logical type only after is_flat and holds_cells admit them.
+rust/crates/query/src/operators/flat_keys.rs	flat_layout	shell	Borrows an Arrow source on the same shape, field and logical checks as a direct column.
+rust/crates/query/src/operators/flat_keys.rs	from_flat	shell	Binds one flat physical array by its kind and checks its logical declaration.
 rust/crates/query/src/operators/flat_keys.rs	integers	shell	Wraps a primitive view from words in the integer column variant.
 rust/crates/query/src/operators/flat_keys.rs	new	shell	Wraps the nonzero word from place_word in the packed index type.
 rust/crates/query/src/operators/flat_keys.rs	number	shell	Passes the occupied slot's nonzero word to place_number.
@@ -27153,7 +27155,7 @@ rust/crates/query/src/operators/group_table.rs	admit_integers_batch	shell	thin g
 rust/crates/query/src/operators/group_table.rs	admit_rows	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	admit_texts_batch	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	bind	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
-rust/crates/query/src/operators/group_table.rs	can_bind_batch	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
+rust/crates/query/src/operators/group_table.rs	can_bind_arrow_batch	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	cell	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	default	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	find	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
@@ -27180,6 +27182,7 @@ rust/crates/query/src/operators/group_table.rs	push	shell	thin group table wrapp
 rust/crates/query/src/operators/group_table.rs	retained_bytes	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	some_null	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	sync_reservation	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
+rust/crates/query/src/operators/group_table.rs	selected	shell	Binds every selected source through the flat key reader and checks each address before admission.
 rust/crates/query/src/operators/group_table.rs	try_admit_batch	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	try_new	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	width	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step

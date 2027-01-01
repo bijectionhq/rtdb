@@ -335,6 +335,8 @@
 -- A hashed mark binds one time zone for both inputs and can read each flat probe key once to decide its presence and bucket.
 -- A spill split can send a whole nonempty page to one part when every hash names that part.
 -- A join writes a full Arrow frame directly after any pending partial frame, charging queue capacity only for the records it buffers.
+-- A grouping or window partition can bind the original buffers of a selected key, counting absent sources as NULL.
+-- It verifies every source and selected row before numbering the first group of the batch.
 -- Joins, groupings and set operations retain the input order within each part, including after a further split on higher bits.
 -- A hash collision still requires equality of the keys, including across numeric widths and build pages.
 -- An exact validity bitmap contributes the presence of NULL only within the selected rows of a nonempty key page.
