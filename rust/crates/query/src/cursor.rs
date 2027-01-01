@@ -783,12 +783,13 @@ fn project_bound_columns(
     );
     let Some((base_schema, base_row, layers)) = collect_projection_layers(relation) else { return Ok(None); };
     let empty = Schema::default();
-    let Some(mut columns) = eval_projection_row(base_row, &empty, &[], &parameters, &bound_params, &eval_ctx, context)? else {
+    let Some(mut columns) = eval_projection_layer(base_row.iter(), &empty, &[], &parameters, &bound_params, &eval_ctx, context)? else {
         return Ok(None);
     };
     let mut schema = base_schema;
     for (output, expressions) in layers.into_iter().rev() {
-        let Some(projected) = eval_projection_named(expressions, schema, &columns, &parameters, &bound_params, &eval_ctx, context)? else {
+        let expressions = expressions.iter().map(|named| &named.expr);
+        let Some(projected) = eval_projection_layer(expressions, schema, &columns, &parameters, &bound_params, &eval_ctx, context)? else {
             return Ok(None);
         };
         (schema, columns) = (output, projected);
@@ -815,33 +816,19 @@ fn collect_projection_layers(mut relation: &Relation) -> Option<(&Schema, &[Expr
     }
 }
 
-fn eval_projection_row(
-    row: &[Expr], schema: &Schema, input: &[rtdb_columnar::Column], parameters: &rtdb_columnar::ColumnBatch,
+fn eval_projection_layer<'a>(
+    expressions: impl ExactSizeIterator<Item = &'a Expr>, schema: &Schema, input: &[rtdb_columnar::Column],
+    parameters: &rtdb_columnar::ColumnBatch,
     bound_params: &BoundParameters, eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
 ) -> Result<Option<Vec<rtdb_columnar::Column>>> {
-    let mut columns = Vec::with_capacity(row.len());
-    for expression in row {
+    let mut columns = Vec::with_capacity(expressions.len());
+    for expression in expressions {
         let Some(column) = eval_bound_column(expression, schema, input, parameters, bound_params, eval_ctx, context)? else {
             return Ok(None);
         };
         columns.push(column);
     }
     Ok(Some(columns))
-}
-
-fn eval_projection_named(
-    expressions: &[rtdb_plan::NamedExpr], schema: &Schema, input: &[rtdb_columnar::Column],
-    parameters: &rtdb_columnar::ColumnBatch, bound_params: &BoundParameters,
-    eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
-) -> Result<Option<Vec<rtdb_columnar::Column>>> {
-    let mut projected = Vec::with_capacity(expressions.len());
-    for expression in expressions {
-        let Some(column) = eval_bound_column(&expression.expr, schema, input, parameters, bound_params, eval_ctx, context)? else {
-            return Ok(None);
-        };
-        projected.push(column);
-    }
-    Ok(Some(projected))
 }
 
 fn eval_bound_column(
