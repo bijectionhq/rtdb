@@ -26,14 +26,20 @@ pub enum DiffFrontKind {
     Row,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowAction {
+    EmitRemoved,
+    EmitInserted,
+    CompareRows,
+}
+
 /// One step of the lock-step tree diff loop in `diff`.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffAction {
     Done,
-    EmitRemoved,
-    EmitInserted,
-    CompareRows,
+    Rows(RowAction),
     SkipShared,
     Expand,
 }
@@ -179,12 +185,12 @@ pub fn keys_range_mode(end_empty: bool, start_lt_end: bool) -> KeysRangeMode {
 #[cfg_attr(verus_keep_ghost, verus_spec(action =>
     ensures
         action is Done <==> (base_kind is Empty && head_kind is Empty),
-        action is EmitRemoved <==> (base_kind is Row && (head_kind is Empty || head_after_base)),
-        action is EmitInserted <==> (
+        action == DiffAction::Rows(RowAction::EmitRemoved) <==> (base_kind is Row && (head_kind is Empty || head_after_base)),
+        action == DiffAction::Rows(RowAction::EmitInserted) <==> (
             !(base_kind is Row && (head_kind is Empty || head_after_base))
             && head_kind is Row && (base_kind is Empty || base_after_head)
         ),
-        action is CompareRows <==> (
+        action == DiffAction::Rows(RowAction::CompareRows) <==> (
             base_kind is Row && head_kind is Row && !head_after_base && !base_after_head
         ),
         action is SkipShared <==> (
@@ -211,11 +217,11 @@ pub fn diff_step_action(
 ) -> DiffAction {
     match (base_kind, head_kind) {
         (DiffFrontKind::Empty, DiffFrontKind::Empty) => DiffAction::Done,
-        (DiffFrontKind::Row, DiffFrontKind::Empty) => DiffAction::EmitRemoved,
-        (DiffFrontKind::Row, _) if head_after_base => DiffAction::EmitRemoved,
-        (DiffFrontKind::Empty, DiffFrontKind::Row) => DiffAction::EmitInserted,
-        (_, DiffFrontKind::Row) if base_after_head => DiffAction::EmitInserted,
-        (DiffFrontKind::Row, DiffFrontKind::Row) => DiffAction::CompareRows,
+        (DiffFrontKind::Row, DiffFrontKind::Empty) => DiffAction::Rows(RowAction::EmitRemoved),
+        (DiffFrontKind::Row, _) if head_after_base => DiffAction::Rows(RowAction::EmitRemoved),
+        (DiffFrontKind::Empty, DiffFrontKind::Row) => DiffAction::Rows(RowAction::EmitInserted),
+        (_, DiffFrontKind::Row) if base_after_head => DiffAction::Rows(RowAction::EmitInserted),
+        (DiffFrontKind::Row, DiffFrontKind::Row) => DiffAction::Rows(RowAction::CompareRows),
         (DiffFrontKind::Empty, _) | (_, DiffFrontKind::Empty) => DiffAction::Expand,
         (_, _) if same_page => DiffAction::SkipShared,
         (_, _) => DiffAction::Expand,
@@ -264,4 +270,11 @@ pub fn diff_row_replaced(values_equal: bool) -> bool {
 ))]
 pub fn unclosed_page_descend(is_closed: bool, is_new: bool, height: u8) -> bool {
     !is_closed && is_new && height > 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (pages > 1),
+))]
+pub(super) fn needs_parent(pages: usize) -> bool {
+    pages > 1
 }

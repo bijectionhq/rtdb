@@ -176,14 +176,16 @@ impl Writer<'_> {
                     published.push(self.write(Page::Leaf(page), 0).await?);
                 }
             }
-            Items::Edges(edges) => {
-                let Some(height) = edges.first().map(|edge| edge.root.height + 1) else {
-                    return Ok(published);
-                };
-                for page in split_step::cut_balanced(edges, MAX_FANOUT) {
-                    published.push(self.write(Page::Branch(page), height).await?);
-                }
-            }
+            Items::Edges(edges) => return self.publish_edges(edges).await,
+        }
+        Ok(published)
+    }
+
+    async fn publish_edges(&mut self, edges: Vec<Edge>) -> Result<Vec<Edge>> {
+        let mut published = Vec::new();
+        let Some(height) = edges.first().map(|edge| edge.root.height + 1) else { return Ok(published) };
+        for page in split_step::cut_balanced(edges, MAX_FANOUT) {
+            published.push(self.write(Page::Branch(page), height).await?);
         }
         Ok(published)
     }
@@ -280,14 +282,24 @@ impl Writer<'_> {
                 Items::Edges(mut edges) => Ok(edges.pop()),
                 Items::Rows(_) => Err(invalid("A run of rows is no edge")),
             },
-            split_step::Top::Pages => {
-                let mut edges = self.publish(run).await?;
-                while edges.len() > 1 {
-                    edges = self.publish(Run::new(Items::Edges(edges), None)).await?;
-                }
-                Ok(edges.pop())
-            }
+            split_step::Top::Pages => self.publish_root(run).await,
         }
+    }
+
+    async fn publish_root(&mut self, run: Run) -> Result<Option<Edge>> {
+        let mut edges = self.publish(run).await?;
+        while cow_tree_step::needs_parent(edges.len()) {
+            edges = self.publish(Run::new(Items::Edges(edges), None)).await?;
+        }
+        Ok(edges.pop())
+    }
+
+    async fn join_left(&mut self, out: &mut Vec<Edge>, run: Run, height: u8) -> Result<()> {
+        let left = out.pop().ok_or_else(|| invalid("A short run has no page before it"))?;
+        let left = self.items_of(&left).await?;
+        let run = self.join(left, run).await?;
+        out.extend(self.cut(run, height).await?);
+        Ok(())
     }
 
     async fn place_rewritten_child(
@@ -303,14 +315,7 @@ impl Writer<'_> {
             split_step::Placement::Skip => {}
             split_step::Placement::Cut => out.extend(self.cut(run, height).await?),
             split_step::Placement::Carry => *carry = Some(run),
-            split_step::Placement::JoinLeft => {
-                let Some(left) = out.pop() else {
-                    return Err(invalid("A short run has no page before it"));
-                };
-                let left = self.items_of(&left).await?;
-                let run = self.join(left, run).await?;
-                out.extend(self.cut(run, height).await?);
-            }
+            split_step::Placement::JoinLeft => self.join_left(out, run, height).await?,
             split_step::Placement::Return => return Ok(Some(run)),
         }
         Ok(None)
@@ -346,25 +351,29 @@ impl Writer<'_> {
                     return Ok(Run::new(Items::Rows(merge(rows.into_rows(None), edits)), charge));
                 }
             };
-            let mut out = Vec::new();
-            let mut carry: Option<Run> = None;
-            let mut remaining = edits;
-            let mut children = children.into_iter().peekable();
-            while let Some(child) = children.next() {
-                let (touching, rest) = split_edits_for_child(remaining, children.peek());
-                remaining = rest;
-                if cow_tree_step::should_skip_child(touching.is_empty(), carry.is_some()) {
-                    out.push(child);
-                    continue;
-                }
-                let height = child.root.height;
-                let run = self.rewrite_child_run(&child, touching, carry.take()).await?;
-                if let Some(short) = self.place_rewritten_child(run, height, children.peek().is_some(), &mut out, &mut carry).await? {
-                    return Ok(short);
-                }
-            }
-            Ok(Run::new(Items::Edges(out), charge))
+            self.rewrite_edges(children, edits, charge).await
         })
+    }
+
+    async fn rewrite_edges(&mut self, children: Vec<Edge>, edits: &[Edit], charge: Option<Arc<MemoryReservation>>) -> Result<Run> {
+        let mut out = Vec::new();
+        let mut carry: Option<Run> = None;
+        let mut remaining = edits;
+        let mut children = children.into_iter().peekable();
+        while let Some(child) = children.next() {
+            let (touching, rest) = split_edits_for_child(remaining, children.peek());
+            remaining = rest;
+            if cow_tree_step::should_skip_child(touching.is_empty(), carry.is_some()) {
+                out.push(child);
+                continue;
+            }
+            let height = child.root.height;
+            let run = self.rewrite_child_run(&child, touching, carry.take()).await?;
+            if let Some(short) = self.place_rewritten_child(run, height, children.peek().is_some(), &mut out, &mut carry).await? {
+                return Ok(short);
+            }
+        }
+        Ok(Run::new(Items::Edges(out), charge))
     }
 }
 
@@ -573,31 +582,30 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     Box::pin(async move {
         let (page, _charge) = load(store, root, edge, Some(memory)).await?;
         match page {
-            DecodedPage::Leaf(rows) => {
-                // Release the page owner's storage reservation before the visitor does its own admission.
-                for value in keys.rows(rows) {
-                    if !row(value)? {
-                        return Ok(false);
-                    }
-                }
-            }
-            DecodedPage::Branch(children) => {
-                // Child fetches may need the cache reservation released by consuming the branch.
-                let children = keys.edges(children);
-                if rtdb_buggify::buggify!("cow_tree::pause_branch_descent") {
-                    rtdb_effects::yield_now().await;
-                }
-                for child in &children {
-                    if !visit_page(store, &child.root, Some(child), keys, memory, row)
-                        .await?
-                    {
-                        return Ok(false);
-                    }
-                }
-            }
+            DecodedPage::Leaf(rows) => visit_rows(keys.rows(rows), row),
+            DecodedPage::Branch(children) => visit_children(store, keys.edges(children), keys, memory, row).await,
         }
-        Ok(true)
     })
+}
+
+fn visit_rows(rows: Vec<Row>, row: &mut impl FnMut(Row) -> Result<bool>) -> Result<bool> {
+    for value in rows {
+        if !row(value)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+async fn visit_children(
+    store: &dyn PageReader, children: Vec<Edge>, keys: Keys<'_>, memory: &Arc<MemoryBudget>,
+    row: &mut (impl FnMut(Row) -> Result<bool> + Send),
+) -> Result<bool> {
+    if rtdb_buggify::buggify!("cow_tree::pause_branch_descent") {
+        rtdb_effects::yield_now().await;
+    }
+    for child in &children {
+        if !visit_page(store, &child.root, Some(child), keys, memory, row).await? { return Ok(false); }
+    }
+    Ok(true)
 }
 
 /// One key in a range whose row differs between a base tree and a head tree.
@@ -639,29 +647,40 @@ async fn diff_step(
     let action = diff_classify_fronts(base.front(), head.front());
     match action {
         cow_tree_step::DiffAction::Done => Ok(None),
-        cow_tree_step::DiffAction::EmitRemoved => Ok(Some(Some(Difference::Removed(base.pop_row()?)))),
-        cow_tree_step::DiffAction::EmitInserted => Ok(Some(Some(Difference::Inserted(head.pop_row()?)))),
-        cow_tree_step::DiffAction::CompareRows => Ok(Some(diff_compare_rows(base, head)?)),
+        cow_tree_step::DiffAction::Rows(action) => diff_rows(action, base, head).map(Some),
         cow_tree_step::DiffAction::SkipShared => {
             base.pending.pop();
             head.pending.pop();
             Ok(Some(None))
         }
         cow_tree_step::DiffAction::Expand => {
-            if DiffItem::expands_before(base.front(), head.front()) {
-                base.expand(store, keys, memory).await?;
-            } else {
-                head.expand(store, keys, memory).await?;
-            }
+            let cursor = expansion_cursor(base, head);
+            cursor.expand(store, keys, memory).await?;
             Ok(Some(None))
         }
     }
 }
 
+fn expansion_cursor<'a>(base: &'a mut DiffCursor, head: &'a mut DiffCursor) -> &'a mut DiffCursor {
+    if DiffItem::expands_before(base.front(), head.front()) { base } else { head }
+}
+
+fn diff_rows(action: cow_tree_step::RowAction, base: &mut DiffCursor, head: &mut DiffCursor) -> Result<Option<Difference>> {
+    match action {
+        cow_tree_step::RowAction::EmitRemoved => Ok(Some(Difference::Removed(base.pop_row()?))),
+        cow_tree_step::RowAction::EmitInserted => Ok(Some(Difference::Inserted(head.pop_row()?))),
+        cow_tree_step::RowAction::CompareRows => diff_compare_rows(base, head),
+    }
+}
+
+fn after_row(first: Option<&DiffItem>, second: Option<&DiffItem>) -> bool {
+    matches!((first, second), (Some(DiffItem::Row(row)), Some(other)) if other.starts_after(&row.key))
+}
+
 fn diff_classify_fronts(base: Option<&DiffItem>, head: Option<&DiffItem>) -> cow_tree_step::DiffAction {
-    let head_after_base = matches!((base, head), (Some(DiffItem::Row(row)), Some(other)) if other.starts_after(&row.key));
-    let base_after_head = matches!((base, head), (Some(other), Some(DiffItem::Row(row))) if other.starts_after(&row.key));
-    let same_page = matches!((base, head), (Some(left), Some(right)) if left.shares_page(right));
+    let head_after_base = after_row(base, head);
+    let base_after_head = after_row(head, base);
+    let same_page = base.zip(head).is_some_and(|(left, right)| left.shares_page(right));
     cow_tree_step::diff_step_action(
         DiffItem::front_kind(base),
         DiffItem::front_kind(head),
@@ -699,13 +718,16 @@ pub async fn diff(
     let mut base = DiffCursor::new(base);
     let mut head = DiffCursor::new(head);
     while let Some(next) = diff_step(store, keys, memory, &mut base, &mut head).await? {
-        if let Some(next) = next
-            && !difference(next)?
-        {
-            return Ok(());
-        }
+        if !emit_difference(next, &mut difference)? { return Ok(()); }
     }
     Ok(())
+}
+
+fn emit_difference(next: Option<Difference>, difference: &mut impl FnMut(Difference) -> Result<bool>) -> Result<bool> {
+    match next {
+        Some(change) => difference(change),
+        None => Ok(true),
+    }
 }
 
 enum DiffItem {
@@ -788,12 +810,21 @@ impl DiffCursor {
     }
 
     async fn expand(&mut self, store: &dyn PageReader, keys: Keys<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let (root, edge) = match self.pending.pop() {
+        let (root, edge) = self.pop_page()?;
+        let (page, charge) = load(store, &root, edge.as_ref(), Some(memory)).await?;
+        self.push_page(page, charge, keys);
+        Ok(())
+    }
+
+    fn pop_page(&mut self) -> Result<(RootRef, Option<Edge>)> {
+        Ok(match self.pending.pop() {
             Some(DiffItem::Root(root)) => (root, None),
             Some(DiffItem::Subtree(edge)) => (edge.root.clone(), Some(edge)),
             Some(DiffItem::Row(_)) | None => return Err(invalid("The front of a diff is not a page")),
-        };
-        let (page, charge) = load(store, &root, edge.as_ref(), Some(memory)).await?;
+        })
+    }
+
+    fn push_page(&mut self, page: DecodedPage, charge: Option<Arc<MemoryReservation>>, keys: Keys<'_>) {
         match page {
             DecodedPage::Branch(children) => {
                 self.pending.extend(keys.edges(children).into_iter().rev().map(DiffItem::Subtree));
@@ -806,12 +837,18 @@ impl DiffCursor {
                 self.pending.extend(rows.into_iter().rev().map(DiffItem::Row));
             }
         }
-        Ok(())
     }
 }
 
 pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<RootRef>> {
     reachable_many(store, [root.clone()]).await
+}
+
+async fn queue_children(store: &dyn PageReader, reference: &RootRef, edge: Option<&Edge>, pending: &mut Vec<(RootRef, Option<Edge>)>) -> Result<()> {
+    if let (DecodedPage::Branch(children), _) = load(store, reference, edge, None).await? {
+        pending.extend(children.into_edges(None).into_iter().map(|edge| (edge.root.clone(), Some(edge))));
+    }
+    Ok(())
 }
 
 async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>) -> Result<Vec<RootRef>> {
@@ -826,15 +863,7 @@ async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = 
         if rtdb_buggify::buggify!("cow_tree::pause_reachability_walk") {
             rtdb_effects::yield_now().await;
         }
-        let (page, _) = load(store, &reference, edge.as_ref(), None).await?;
-        if let DecodedPage::Branch(children) = page {
-            pending.extend(
-                children
-                    .into_edges(None)
-                    .into_iter()
-                    .map(|edge| (edge.root.clone(), Some(edge))),
-            );
-        }
+        queue_children(store, &reference, edge.as_ref(), &mut pending).await?;
         entry.insert(reference);
     }
     Ok(visited.into_values().collect())
@@ -853,9 +882,7 @@ pub async fn unclosed_pages(
         let is_closed = closed.contains(&reference.address);
         let is_new = !is_closed && found.insert(reference.address);
         if !cow_tree_step::unclosed_page_descend(is_closed, is_new, reference.height) { continue; }
-        if let (DecodedPage::Branch(children), _) = load(store, &reference, edge.as_ref(), None).await? {
-            pending.extend(children.into_edges(None).into_iter().map(|edge| (edge.root.clone(), Some(edge))));
-        }
+        queue_children(store, &reference, edge.as_ref(), &mut pending).await?;
     }
     Ok(found)
 }

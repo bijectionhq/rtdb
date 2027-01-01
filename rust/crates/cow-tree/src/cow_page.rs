@@ -206,20 +206,28 @@ impl Page {
     /// Refuses what a reader of a page of `height` refuses, and a page whose cells alone pass the page limit.
     #[allow(clippy::indexing_slicing, reason = "`in_order` asks for the rows below the count that it gets.")]
     fn check(&self, height: u8) -> Result<()> {
+        self.check_height(height)?;
         let (rows, bytes) = match self {
-            Self::Leaf(rows) if cow_page_step::is_leaf(height) => {
+            Self::Leaf(rows) => {
                 if !in_order(rows.len(), |row| (rows[row].key.as_slice(), rows[row].key.as_slice())) { return Err(leaf_order()); }
                 (rows.len(), rows.iter().fold(0usize, |sum, row| sum.saturating_add(row.key.len()).saturating_add(row.value.len())))
             }
-            Self::Branch(edges) if edges.iter().all(|edge| cow_page_step::child_of(edge.root.height, height)) => {
+            Self::Branch(edges) => {
                 if !in_order(edges.len(), |row| (edges[row].first.as_slice(), edges[row].last.as_slice())) { return Err(branch_order()); }
                 (edges.len(), edges.iter().fold(0usize, |sum, edge| {
                     sum.saturating_add(edge.first.len()).saturating_add(edge.last.len()).saturating_add(edge.root.summary.len())
                 }))
             }
-            Self::Leaf(_) | Self::Branch(_) => return Err(invalid("A page does not hold what its height names")),
         };
         check_capacity(height, rows, bytes)
+    }
+    fn check_height(&self, height: u8) -> Result<()> {
+        let valid = match self {
+            Self::Leaf(_) => cow_page_step::is_leaf(height),
+            Self::Branch(edges) => edges.iter().all(|edge| cow_page_step::child_of(edge.root.height, height)),
+        };
+        if !valid { return Err(invalid("A page does not hold what its height names")); }
+        Ok(())
     }
 }
 
@@ -266,6 +274,21 @@ fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
 /// The stored form of `page` and its description. A page that [`decode_referenced`] would refuse is refused here.
 pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
     page.check(height)?;
+    let columns = page_columns(page)?;
+    let schema = Arc::clone(schema(height));
+    let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
+    // The columns were built here and have no null, so nothing has to be copied.
+    if !rtdb_columnar::page_holds_only_rows(&batch)? { return Err(invalid("A page holds more than its rows")); }
+    let mut bytes = Vec::new();
+    {
+        let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(|error| invalid(error.to_string()))?;
+        writer.write(&batch).map_err(|error| invalid(error.to_string()))?;
+        writer.finish().map_err(|error| invalid(error.to_string()))?;
+    }
+    Ok((PageDescriptor::of(&bytes, height)?, bytes.into()))
+}
+
+fn page_columns(page: &Page) -> Result<Vec<Arc<dyn Array>>> {
     let columns: Vec<Arc<dyn Array>> = match page {
         Page::Leaf(rows) => vec![
             Arc::new(binary(rows.iter().map(|row| row.key.as_slice()))),
@@ -292,17 +315,7 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
             ]
         }
     };
-    let schema = Arc::clone(schema(height));
-    let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
-    // The columns were built here and have no null, so nothing has to be copied.
-    if !rtdb_columnar::page_holds_only_rows(&batch)? { return Err(invalid("A page holds more than its rows")); }
-    let mut bytes = Vec::new();
-    {
-        let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(|error| invalid(error.to_string()))?;
-        writer.write(&batch).map_err(|error| invalid(error.to_string()))?;
-        writer.finish().map_err(|error| invalid(error.to_string()))?;
-    }
-    Ok((PageDescriptor::of(&bytes, height)?, bytes.into()))
+    Ok(columns)
 }
 
 pub enum DecodedPage {
@@ -329,6 +342,12 @@ impl LeafRows {
         self.keys.len()
     }
 
+    fn prefetch(&self, row: usize, end: usize) {
+        let Some(next) = cow_page_step::prefetch_row(row, end) else { return };
+        if let Some(byte) = self.keys.value(next).first() { prefetch_read_l1(byte); }
+        if let Some(byte) = self.values.value(next).first() { prefetch_read_l1(byte); }
+    }
+
     pub fn into_rows(self, range: Option<&Range<Vec<u8>>>) -> Vec<Row> {
         let count = self.keys.len();
         // `decode` admitted the order of the keys.
@@ -337,14 +356,7 @@ impl LeafRows {
         });
         (first..end)
             .map(|row| {
-                if let Some(next) = cow_page_step::prefetch_row(row, end) {
-                    if let Some(byte) = self.keys.value(next).first() {
-                        prefetch_read_l1(byte);
-                    }
-                    if let Some(byte) = self.values.value(next).first() {
-                        prefetch_read_l1(byte);
-                    }
-                }
+                self.prefetch(row, end);
                 Row { key: self.keys.value(row).to_vec(), value: self.values.value(row).to_vec() }
             })
             .collect()
@@ -425,6 +437,19 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     ) {
         return Err(invalid("Arrow block differs from its footer"));
     }
+    read_page_batch(&bytes, body, actual, message, height)
+}
+
+fn check_cells(batch: &RecordBatch) -> Result<()> {
+    if batch.columns().iter().any(|column| !cow_page_step::dense_column(column.null_count())) {
+        return Err(invalid("Invalid Arrow page rows"));
+    }
+    Ok(())
+}
+
+fn read_page_batch(
+    bytes: &Buffer, body: Range<usize>, actual: SchemaRef, message: rtdb_arrow_ipc::Message<'_>, height: u8,
+) -> Result<RecordBatch> {
     let batch = message
         .header_as_record_batch()
         .ok_or_else(|| invalid("Missing Arrow batch"))?;
@@ -439,27 +464,14 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         field::span(offset, length, body.len()).map_err(|_| invalid("Arrow buffer exceeds its message body"))?;
     }
     let body = bytes.slice_with_length(body.start, body.len());
-    read_record_batch(
-        &body,
-        batch,
-        actual,
-        &Default::default(),
-        None,
-        &message.version(),
-    )
+    read_record_batch(&body, batch, actual, &Default::default(), None, &message.version())
     .map_err(|error| invalid(error.to_string()))
 }
 
 fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
     let batch = decode_batch(Buffer::from(bytes), height)?;
+    check_cells(&batch)?;
     let count = batch.num_rows();
-    if batch
-        .columns()
-        .iter()
-        .any(|column| column.null_count() != 0)
-    {
-        return Err(invalid("Invalid Arrow page rows"));
-    }
     let binary = |i| binary_column(&batch, i);
     if cow_page_step::is_leaf(height) {
         let (keys, values) = (binary(0)?, binary(1)?);
@@ -477,11 +489,8 @@ fn binary_column(batch: &RecordBatch, index: usize) -> Result<&BinaryArray> {
         .ok_or_else(|| invalid("Unexpected Arrow page layout"))
 }
 
-fn decode_branch(batch: &RecordBatch, height: u8) -> Result<DecodedPage> {
-    let count = batch.num_rows();
-    let binary = |i| binary_column(batch, i);
-    let (firsts, lasts, summaries) = (binary(0)?, binary(1)?, binary(4)?);
-    let digests = batch
+fn branch_digests(batch: &RecordBatch) -> Result<Vec<PageDigest>> {
+    batch
         .column(2)
         .as_any()
         .downcast_ref::<FixedSizeBinaryArray>()
@@ -489,7 +498,14 @@ fn decode_branch(batch: &RecordBatch, height: u8) -> Result<DecodedPage> {
         .iter()
         .map(|digest| digest.and_then(|digest| digest.try_into().ok()).map(PageDigest))
         .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| invalid("Unexpected Arrow page layout"))?;
+        .ok_or_else(|| invalid("Unexpected Arrow page layout"))
+}
+
+fn decode_branch(batch: &RecordBatch, height: u8) -> Result<DecodedPage> {
+    let count = batch.num_rows();
+    let binary = |i| binary_column(batch, i);
+    let (firsts, lasts, summaries) = (binary(0)?, binary(1)?, binary(4)?);
+    let digests = branch_digests(batch)?;
     let lengths = batch
         .column(3)
         .as_any()

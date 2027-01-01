@@ -10117,6 +10117,15 @@ rust/crates/conformance/src/vectors.rs	uniqueness	shell	Lists unique holder edit
 rust/crates/conformance/src/vectors.rs	vectors	shell	Concatenates the fixed scenario roster at the supplied epoch.
 rust/crates/conformance/src/vectors.rs	visibility_declarations	shell	Wires labelled and unlabelled rows to fixed declaration, drop and edit steps.
 rust/crates/conformance/src/vectors.rs	visibility_table	shell	Supplies the nullable label and counter columns for a visibility declaration.
+rust/crates/cow-tree/src/cow_page.rs	branch_digests	shell	Decodes fixed-width digest cells and rejects invalid widths.
+rust/crates/cow-tree/src/cow_page.rs	check_cells	shell	Checks each decoded column against the dense cell rule.
+rust/crates/cow-tree/src/cow_page.rs	check_height	shell	Checks the encoded height using leaf and child height rules.
+rust/crates/cow-tree/src/cow_page.rs	decode_allocation	shell	Opens the allocation and projects its physical address.
+rust/crates/cow-tree/src/cow_page.rs	invalid	shell	Constructs the typed page anomaly.
+rust/crates/cow-tree/src/cow_page.rs	invalid_reference	shell	Maps a reference refusal to the page anomaly.
+rust/crates/cow-tree/src/cow_page.rs	page_columns	shell	Builds typed Arrow arrays for the checked page.
+rust/crates/cow-tree/src/cow_page.rs	prefetch	shell	Prefetches both cells selected by prefetch_row.
+rust/crates/cow-tree/src/cow_page.rs	read_page_batch	shell	Checks Arrow row and buffer limits before reading the batch.
 rust/crates/cow-tree/src/cow_page.rs	allocation	shell	converts between stored and physical allocation addresses
 rust/crates/cow-tree/src/cow_page.rs	at	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	binary	shell	appends slices to the Arrow binary builder
@@ -10143,6 +10152,19 @@ rust/crates/cow-tree/src/cow_page.rs	schema	shell	selects the Arrow schema for t
 rust/crates/cow-tree/src/cow_page.rs	try_from	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	validate	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	validate_reference	shell	maps reference bounds failure to a typed anomaly
+rust/crates/cow-tree/src/lib.rs	after_row	shell	Compares the other lower fence with the row key.
+rust/crates/cow-tree/src/lib.rs	diff_rows	shell	Executes the row action emitted by diff_step_action.
+rust/crates/cow-tree/src/lib.rs	emit_difference	shell	Passes emitted differences to the visitor.
+rust/crates/cow-tree/src/lib.rs	expansion_cursor	shell	Borrows the cursor selected by diff_expand_base_first.
+rust/crates/cow-tree/src/lib.rs	join_left	shell	Reads and cuts the left sibling selected by placement.
+rust/crates/cow-tree/src/lib.rs	pop_page	shell	Takes the next page reference from the cursor.
+rust/crates/cow-tree/src/lib.rs	publish_edges	shell	Writes balanced child groups at their parent height.
+rust/crates/cow-tree/src/lib.rs	publish_root	shell	Publishes successive levels until the parent rule stops.
+rust/crates/cow-tree/src/lib.rs	push_page	shell	Queues selected edges or reserved leaf rows in stack order.
+rust/crates/cow-tree/src/lib.rs	queue_children	shell	Loads an authenticated page and queues its children.
+rust/crates/cow-tree/src/lib.rs	rewrite_edges	shell	Applies child edits using the carry and placement decisions.
+rust/crates/cow-tree/src/lib.rs	visit_children	shell	Loads selected children in order until the visitor stops.
+rust/crates/cow-tree/src/lib.rs	visit_rows	shell	Delivers selected rows until the visitor stops.
 rust/crates/cow-tree/src/lib.rs	apply	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/cow-tree/src/lib.rs	cut	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/cow-tree/src/lib.rs	diff	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step

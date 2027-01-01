@@ -83,3 +83,10 @@ pub(crate) fn batch_allowed(rows: i64, limit: usize, variadic: bool) -> bool {
 pub(crate) fn prefetch_row(row: usize, end: usize) -> Option<usize> {
     if row + 4 < end { Some(row + 4) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (nulls == 0),
+))]
+pub(super) fn dense_column(nulls: usize) -> bool {
+    nulls == 0
+}
