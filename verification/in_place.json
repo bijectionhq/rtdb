@@ -118338,6 +118338,62 @@
           "find": "<==> parts_cover(nodes, parts, leaf) || part_reaches(nodes, part, leaf),",
           "replace": "<==> parts_cover(nodes, parts, leaf) && part_reaches(nodes, part, leaf),",
           "defect": "Cover a leaf only if the new part and an earlier one both reach it."
+        },
+        "keys_EndRun_lose_failure": {
+          "function": "rtdb_keys::bucket::end_runs::EndRun::step",
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "Next::Done(Err(EndRefusal::Failed(why)))",
+          "replace": "Next::Done(Err(EndRefusal::Drifted))",
+          "defect": "Lose the original failure in EndRun."
+        },
+        "keys_FamilyKeyRun_lose_failure": {
+          "function": "rtdb_keys::family_key_run::FamilyKeyRun::step",
+          "file": "rust/crates/keys/src/family_key_run.rs",
+          "find": "Next::Done(Err(Refusal::Failed(why)))",
+          "replace": "Next::Done(Err(Refusal::Other))",
+          "defect": "Lose the original failure in FamilyKeyRun."
+        },
+        "keys_KekRun_lose_failure": {
+          "function": "rtdb_keys::kek_run::KekRun::step",
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "Next::Done(Err(Refusal::Failed(why)))",
+          "replace": "Next::Done(Err(Refusal::Late))",
+          "defect": "Lose the original failure in KekRun."
+        },
+        "keys_LeaseRun_lose_failure": {
+          "function": "rtdb_keys::lease_run::LeaseRun::step",
+          "file": "rust/crates/keys/src/lease_run.rs",
+          "find": "Next::Done(Err(Refusal::Failed(why)))",
+          "replace": "Next::Done(Err(Refusal::Late))",
+          "defect": "Lose the original failure in LeaseRun."
+        },
+        "keys_MakeRun_lose_failure": {
+          "function": "rtdb_keys::bucket::make_run::MakeRun::step",
+          "file": "rust/crates/keys/src/bucket/make_run.rs",
+          "find": "Next::Done(Err(Refusal::Failed(why)))",
+          "replace": "Next::Done(Err(Refusal::Destroyed))",
+          "defect": "Lose the original failure in MakeRun."
+        },
+        "keys_MintRun_lose_failure": {
+          "function": "rtdb_keys::database_keys::series_runs::MintRun::step",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Next::Done(Err(MintRefusal::Failed(why)))",
+          "replace": "Next::Done(Err(MintRefusal::Gap))",
+          "defect": "Lose the original failure in MintRun."
+        },
+        "keys_SeriesEndRun_lose_failure": {
+          "function": "rtdb_keys::database_keys::series_runs::SeriesEndRun::step",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Next::Done(Err(EndRefusal::Failed(why)))",
+          "replace": "Next::Done(Err(EndRefusal::Overflow))",
+          "defect": "Lose the original failure in SeriesEndRun."
+        },
+        "keys_StateRun_lose_failure": {
+          "function": "rtdb_keys::bucket::end_runs::StateRun::step",
+          "file": "rust/crates/keys/src/bucket/end_runs.rs",
+          "find": "(Seen::Failed(why), _) => Next::Done(Err(why)),",
+          "replace": "(Seen::Failed(_), _) => Next::Done(Ok(RegionalKey::Destroyed)),",
+          "defect": "Lose the original failure in StateRun."
         }
       }
     },

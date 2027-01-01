@@ -108,6 +108,9 @@ impl<E> Law<Bury, Buried<E>, Result<(), EndRefusal<E>>> for EndRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Bury, Buried<E>, Result<(), EndRefusal<E>>> for EndRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Buried::Failed(why) ==> out == Next::<Bury, EndRun, Result<(), EndRefusal<E>>>::Done(Err(EndRefusal::Failed(why))),
+    ))]
     fn step(self, answer: Buried<E>) -> EndStep<E> {
         match (answer, self.region) {
             (Buried::Failed(why), _) => Next::Done(Err(EndRefusal::Failed(why))),
@@ -186,6 +189,9 @@ impl<E> Law<Look, Seen<E>, Result<RegionalKey, E>> for StateRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Look, Seen<E>, Result<RegionalKey, E>> for StateRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Seen::Failed(why) ==> out == Next::<Look, StateRun, Result<RegionalKey, E>>::Done(Err(why)),
+    ))]
     fn step(self, answer: Seen<E>) -> StateStep<E> {
         match (answer, self.region) {
             (Seen::Failed(why), _) => Next::Done(Err(why)),

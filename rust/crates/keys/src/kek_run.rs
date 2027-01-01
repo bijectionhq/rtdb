@@ -160,6 +160,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for KekRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for KekRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(why) ==> out == Next::<Ask, KekRun, End<E>>::Done(Err(Refusal::Failed(why))),
+    ))]
     fn step(self, answer: Told<E>) -> Step<E> {
         let KekRun { at, seals } = self;
         let at = match (at, answer) {

@@ -22037,6 +22037,7 @@ rust/crates/keys/src/bucket.rs	admit_change	shell	asks both media again until th
 rust/crates/keys/src/bucket.rs	answer	shell	carries out the one step that make_run asks for
 rust/crates/keys/src/bucket.rs	bind	shell	adds each pair of the wrap context to the binding
 rust/crates/keys/src/bucket.rs	check	shell	reads the posture of both media; media_step decides the drift
+rust/crates/keys/src/bucket.rs	context	shell	Passes the service domain and generation to wrap_context.
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)
@@ -22058,6 +22059,21 @@ rust/crates/keys/src/bucket.rs	unwrap	shell	fetches the master and passes it to 
 rust/crates/keys/src/bucket.rs	unwrap_to_lease	shell	passes the call to unwrap_master and copies the end of the lease
 rust/crates/keys/src/bucket.rs	with_retirement	shell	passes the service to KeyRetirement::for_service
 rust/crates/keys/src/bucket.rs	wrap	shell	fetches the master and passes it to wrap_with_key
+rust/crates/keys/src/bucket.rs	wrap_context	shell	Formats the domain, database id and generation for the wrapping service.
+rust/crates/keys/src/keyrings.rs	key_runtime	shell	Clones the monotonic clock and entropy handles into the key home runtime.
+rust/crates/keys/src/keyrings.rs	keyring_name	shell	Forwards the fixed keyring identifier to KeyringName::of_id.
+rust/crates/keys/src/keyrings/custody.rs	path	shell	Formats the lineage, origin and group into the custody storage path.
+rust/crates/keys/src/keyrings/keyring.rs	of_id	shell	Encodes all sixteen identifier bytes as the keyring name.
+rust/crates/keys/src/keyrings/keyring.rs	path	shell	Formats the lineage and keyring name beneath the keyrings prefix.
+rust/crates/keys/src/keyrings/keyring/format.rs	read_subtree	shell	Reads a fixed header and passes it to subtree_fields, preserving a short read.
+rust/crates/keys/src/keyrings/keyring/format.rs	read_successor	shell	Decodes the source and patch page images in order, propagating either codec failure.
+rust/crates/keys/src/keyrings/lineage_secrets.rs	path	shell	Formats the lineage id under the lineage prefix.
+rust/crates/keys/src/lineage.rs	table	shell	Clones the id and table handles into TableIids.
+rust/crates/keys/src/pool_keys.rs	context	shell	Passes purpose, domain and path bytes to wrapping_context.
+rust/crates/keys/src/pool_keys.rs	missing	shell	Renders the missing pool key with its purpose.
+rust/crates/keys/src/unit.rs	binding	shell	Binds the object and locator under the unit frame domain.
+rust/crates/keys/src/unit.rs	chunk_count	shell	Forwards the decoded frame chunk count.
+rust/crates/keys/src/unit.rs	page_count	shell	Forwards the decoded frame page count.
 rust/crates/keys-fs/src/lib.rs	absence	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys-fs/src/lib.rs	blocking	shell	runs one blocking operation through offload and names the action in its error; open callees: offload (this file)
 rust/crates/keys-fs/src/lib.rs	create	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
