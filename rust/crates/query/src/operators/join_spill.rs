@@ -62,10 +62,13 @@ type LaidOut = (RecordBatch, Vec<Arc<MemoryReservation>>, Arc<MemoryReservation>
 
 /// Whether a column stored as `field` of type `ty` is written as it is for `target` of type `logical`.
 fn fits_layout(field: &arrow_schema::Field, ty: &LogicalType, target: &arrow_schema::Field, logical: &LogicalType) -> bool {
-    step::same_layout(
-        field.data_type() == target.data_type(), field.metadata() == target.metadata(),
-        ty.clone().maybe() == logical.clone().maybe(),
-    )
+    use LogicalType::{List, Maybe, Scalar, Struct};
+    let same_type = match (ty, logical) {
+        (Maybe(inner), plain @ (Scalar(_) | List { .. } | Struct(_)))
+        | (plain @ (Scalar(_) | List { .. } | Struct(_)), Maybe(inner)) => inner.as_ref() == plain,
+        _ => ty == logical || ty.clone().maybe() == logical.clone().maybe(),
+    };
+    step::same_layout(field.data_type() == target.data_type(), field.metadata() == target.metadata(), same_type)
 }
 
 /// The array of a column in its spilled form. A copy that it takes is charged to `copied`.
@@ -86,7 +89,7 @@ fn spilled_array(
 }
 
 struct SpillSchema {
-    physical: SchemaRef,
+    physical: Option<SchemaRef>,
     logical: Arc<Schema>,
     batch_metadata: usize,
     _reservation: Arc<MemoryReservation>,
@@ -102,7 +105,7 @@ impl SpillSchema {
         }).collect::<Result<Vec<_>>>()?;
         let batch_metadata = step::charge_bytes(schema.len(), size_of::<Column>(), logical_metadata).ok_or_else(size_error)?;
         Ok(Self {
-            physical: Arc::new(ArrowSchema::new(fields)),
+            physical: compatible_schema(schema).then(|| Arc::new(ArrowSchema::new(fields))),
             logical: Arc::new(schema.clone()),
             batch_metadata,
             _reservation: reservation,
@@ -111,23 +114,23 @@ impl SpillSchema {
 
     /// The batch as one Arrow record, or `None` where some type or column of it has no fixed layout.
     fn record(&self, source: &ColumnBatch, context: &dyn JoinWork) -> Result<Option<LaidOut>> {
-        if !compatible_schema(&self.logical) { return Ok(None); }
+        let Some(physical) = &self.physical else { return Ok(None) };
         if source.columns.len() != self.logical.len() { return Ok(None); }
         let metadata = step::record_bytes(source.columns.len()).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(metadata)?;
         let mut copied = Vec::new();
-        let Some(arrays) = self.arrays(source, context.memory(), &mut copied)? else { return Ok(None); };
+        let Some(arrays) = self.arrays(physical, source, context.memory(), &mut copied)? else { return Ok(None); };
         let options = RecordBatchOptions::new().with_row_count(Some(source.len));
-        let record = RecordBatch::try_new_with_options(Arc::clone(&self.physical), arrays, &options).map_err(|_| layout_error())?;
+        let record = RecordBatch::try_new_with_options(Arc::clone(physical), arrays, &options).map_err(|_| layout_error())?;
         Ok(Some((record, copied, reservation)))
     }
 
     /// An array for each column of `source`, or `None` where one cannot be written in its spilled form.
     fn arrays(
-        &self, source: &ColumnBatch, memory: &Arc<MemoryBudget>, copied: &mut Vec<Arc<MemoryReservation>>,
+        &self, physical: &ArrowSchema, source: &ColumnBatch, memory: &Arc<MemoryBudget>, copied: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Option<Vec<ArrayRef>>> {
         let mut arrays = Vec::with_capacity(source.columns.len());
-        for ((column, logical), target) in source.columns.iter().zip(self.logical.fields()).zip(self.physical.fields()) {
+        for ((column, logical), target) in source.columns.iter().zip(self.logical.fields()).zip(physical.fields()) {
             let Some(array) = spilled_array(column, &logical.data_type, target, memory, copied)? else { return Ok(None); };
             if !step::nulls_fit(target.is_nullable(), array.logical_null_count()) { return Ok(None); }
             arrays.push(array);
@@ -160,12 +163,15 @@ impl SpillSchema {
     }
 
     async fn read(&self, reader: &mut SpillReader, at: Option<SpillPosition>) -> Result<Option<ColumnBatch>> {
-        let physical = Arc::clone(&self.physical);
+        let physical = self.physical.clone();
         let width = self.logical.len();
         let batch_metadata = self.batch_metadata;
         reader.apply(move |reader| {
             if let Some(position) = at { reader.seek(&position)?; }
-            Self::read_blocking(reader, &physical, batch_metadata, width)
+            match physical {
+                Some(schema) => Self::read_blocking(reader, &schema, batch_metadata, width),
+                None => reader.read_columns(width),
+            }
         }).await
     }
 
@@ -262,10 +268,10 @@ impl BlockWriter {
 
     async fn flush(&mut self, context: &dyn JoinWork) -> Result<()> {
         context.check_cancelled()?;
-        if self.queued.is_empty() { return Ok(()); }
+        let Some(first) = self.queued.first() else { return Ok(()) };
+        let schema = first.record.schema();
         let mut queued = std::mem::replace(&mut self.queued, PaidVec::new(context.memory()));
         let memory = Arc::clone(context.memory());
-        let schema = Arc::clone(&self.schema.physical);
         self.queued = self.writer.apply(move |writer| {
             match queued.as_ref() {
                 [record] => record.write_single(writer, &memory)?,
@@ -416,21 +422,66 @@ mod tests {
     use std::collections::BTreeMap;
     use tokio_util::sync::CancellationToken;
 
-    #[tokio::test]
-    async fn whole_join_frames_skip_queue_storage_and_preserve_the_tail_on_either_side() {
+    #[test]
+    fn spill_layout_relaxes_only_the_top_level_nullability() {
+        let scalar = LogicalType::Scalar(ScalarType::I64);
+        let types = [
+            LogicalType::Nothing, LogicalType::Null, scalar.clone(), scalar.clone().maybe(),
+            LogicalType::list(scalar.clone()), LogicalType::list(scalar.clone()).maybe(), LogicalType::list(scalar.maybe()),
+        ];
+        for left in &types {
+            let field = rtdb_columnar::to_field("left", left).unwrap();
+            for right in &types {
+                let target = rtdb_columnar::to_field("right", right).unwrap();
+                let expected = field.data_type() == target.data_type() && field.metadata() == target.metadata()
+                    && left.clone().maybe() == right.clone().maybe();
+                assert_eq!(fits_layout(&field, left, &target, right), expected);
+            }
+        }
+    }
+
+    fn spill_context(memory: &Arc<MemoryBudget>) -> Arc<crate::QueryContext> {
         let database = crate::DatabaseSnapshot::without_partitions(
             Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source,
         );
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-        let memory = MemoryBudget::new(1 << 24);
-        let context = crate::QueryContext::new(
-            catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Database,
+        crate::QueryContext::new(
+            catalog, Arc::clone(memory), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Database,
             crate::QueryOptions::default(), &CancellationToken::new(),
-        ).unwrap();
+        ).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_spill_without_a_fixed_schema_replays_the_page_schema() {
+        let memory = MemoryBudget::new(1 << 24);
+        let context = spill_context(&memory);
+        let baseline = memory.used_bytes();
+        let value = Value::instant(37, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
+        let key = rtdb_plan::Binder::default().field("time", None, value.logical_type()).unwrap();
+        let schema = Schema::new(vec![key]).unwrap();
+        let mut columns = BlockWriter::new(&schema, context.as_ref()).await.unwrap();
+        assert!(columns.schema.physical.is_none());
+        let page = ColumnBatch::from_rows(&[vec![value.clone()]], &memory).unwrap();
+        columns.append(page, context.as_ref()).await.unwrap();
+        let blocks = columns.finish(context.as_ref()).await.unwrap();
+        let mut reader = context.spill_reader(&blocks.file).await.unwrap();
+        let page = blocks.schema.read(&mut reader, None).await.unwrap().unwrap();
+        assert_eq!(page.columns[0].value(0).unwrap(), value);
+        assert!(blocks.schema.read(&mut reader, None).await.unwrap().is_none());
+        drop((page, reader, blocks));
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+
+    #[tokio::test]
+    async fn whole_join_frames_skip_queue_storage_and_preserve_the_tail_on_either_side() {
+        let memory = MemoryBudget::new(1 << 24);
+        let context = spill_context(&memory);
         let key = rtdb_plan::Binder::default().field("k", None, LogicalType::Scalar(ScalarType::I64)).unwrap();
         let schema = Schema::new(vec![key]).unwrap();
         let baseline = memory.used_bytes();
         let mut writer = BlockWriter::new(&schema, context.as_ref()).await.unwrap();
+        assert!(writer.schema.physical.is_some());
         let page = |value, rows| ColumnBatch::from_rows(&vec![vec![Value::I64(value)]; rows], &memory).unwrap();
         assert_eq!(writer.queued.capacity(), 0);
         writer.append(page(1, FRAME_ROWS), context.as_ref()).await.unwrap();
