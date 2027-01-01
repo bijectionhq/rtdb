@@ -847,6 +847,7 @@ fn stage_unsettled(
     let catalog = base.snapshot().table_catalog();
     let addressed = record.metadata.addressed_table();
     let renewed = renewed_tables(&base.meta, record.metadata);
+    let receipt = receipt.prepare(base.snapshot().lineage_keys())?;
     let stage = |catalog: &TableCatalog| stage_over(
         base, catalog, cut, census_moment, record, &receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects),
     );
@@ -912,7 +913,7 @@ struct StagedIndexes {
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: &ReceiptRow<'_>,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: &PreparedReceipt,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
     mut due: DueRoom,
 ) -> Result<Staged> {
@@ -929,7 +930,7 @@ fn stage_over(
     meta = changes.stage_effects(base, record, cut, floor, memory, histories, address_admitted, &mut buffer, meta)?;
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
     let rows = RowStep::at(buffer.staged_events());
-    receipt.append(cut, &mut buffer)?;
+    receipt.append(&mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, receipts_table_ref())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     let RowChanges { row_slots, keyed_rows, reindexed, masked, mut labels, ended, .. } = changes;
@@ -1687,39 +1688,39 @@ impl<'a> ReceiptRow<'a> {
         }
     }
 
-    /// Each staging owns its event. The encoded body remains available if the catalog or counts require restaging.
-    pub(super) fn cells(&self, id: EntityId) -> Result<StructFields<Value>> {
+    pub(super) fn cells(self, id: EntityId) -> Result<StructFields<Value>> {
         let EntityId::Binary(bytes) = id else { return Err(crate::errors::invalid_record()); };
         Ok(StructFields::from([
             ("_id".into(), Value::Binary(bytes)),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
             (RECEIPT_KEY.into(), Value::Binary(self.key.as_bytes().to_vec())),
-            (RECEIPT_BODY.into(), Value::Binary(self.encoded.clone())),
+            (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
             (RECEIPT_UNITS.into(), Value::List(rtdb_storage_encoding::list_value::ListValue::from_binary_slices(self.units.iter().map(Vec::as_slice)))),
             (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
         ]))
     }
 
-    /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
-    pub(super) fn append<P: PutDocument>(&self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot, P>) -> Result<()> {
+    /// Catalog and count retries use the same anchored receipt in every staging.
+    pub(super) fn prepare(self, keys: &LineageKeys) -> Result<PreparedReceipt> {
         let table = receipts_table_ref();
         let id = self.id();
-        let iid = buffer.lineage_keys().row_iid_at(table, self.anchor, &id);
-        let cells = self.cells(id)?;
-        buffer.append_to(
-            table,
-            StoredEvent {
-                position: None,
-                origin: None,
-                entity_key: None,
-                iid,
-                system_from: cut.system_time,
-                commit_position: 0,
-                valid_time: Interval::ALL,
-                operation: StoredOperation::Put(cells),
-                recency: None,
-            },
-        )?;
+        let iid = keys.row_iid_at(table, self.anchor, &id);
+        Ok(PreparedReceipt { iid, cells: self.cells(id)? })
+    }
+}
+
+pub(super) struct PreparedReceipt {
+    iid: Iid,
+    cells: StructFields<Value>,
+}
+
+impl PreparedReceipt {
+    /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
+    pub(super) fn append<'a>(
+        &'a self, buffer: &mut TransactionBuffer<Snapshot, std::borrow::Cow<'a, StructFields<Value>>>,
+    ) -> Result<()> {
+        let table = receipts_table_ref();
+        buffer.put_borrowed_at_iid(table, self.iid, &self.cells, Interval::ALL)?;
         buffer.declare_static_document_types(table, receipts_columns_ref())
     }
 }

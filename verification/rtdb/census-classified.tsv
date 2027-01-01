@@ -19125,6 +19125,7 @@ rust/crates/fold-persisted/src/live/transaction.rs	iids	shell	looks the keys of 
 rust/crates/fold-persisted/src/live/transaction.rs	live_batch_hint	shell	the default for a base that holds no live batch: no hint
 rust/crates/fold-persisted/src/live/transaction.rs	new_borrowed	shell	Hands its arguments to new_with_doc.
 rust/crates/fold-persisted/src/live/transaction.rs	new_with_doc	shell	Starts an empty buffer after StagedWrite::new admits the transaction key over the basis of the base.
+rust/crates/fold-persisted/src/live/transaction.rs	put_borrowed_at_iid	shell	Stages a borrowed document at the caller's resolved IID through the same admission and event charge.
 rust/crates/fold-persisted/src/live/transaction.rs	put_borrowed	shell	Refuses a document without an _id, derives the IID of its row and stages one put that borrows the document.
 rust/crates/fold-persisted/src/live/transaction.rs	put_byte_key_borrowed	shell	Refuses an _id that is not binary; the placement decides how the IID is derived, as in put_byte_key_ref.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	check_feed_resume	shell	asks the lineage with its own arguments
@@ -36508,6 +36509,7 @@ rust/crates/tx/src/transact/db_writer.rs	stage	shell	thin orchestration shell de
 rust/crates/tx/src/transact/db_writer.rs	stage_effect	shell	Stages ledger and row effects in order and checks row progress and required signed addresses.
 rust/crates/tx/src/transact/db_writer.rs	stage_effects	shell	Stages ledger and row effects in order and checks row progress and required signed addresses.
 rust/crates/tx/src/transact/db_writer.rs	stage_indexes	shell	Routes authored and recorded text updates through index settlement and count validation.
+rust/crates/tx/src/transact/db_writer.rs	prepare	shell	Binds the receipt document and its anchored IID once to the lineage of the transaction's base.
 rust/crates/tx/src/transact/db_writer.rs	stage_over	shell	Coordinates metadata, table declarations and staging of a transaction at its ordered cut.
 rust/crates/tx/src/transact/db_writer.rs	stage_removal	shell	Stages ledger and row effects in order and checks row progress and required signed addresses.
 rust/crates/tx/src/transact/db_writer.rs	stage_unsettled	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules

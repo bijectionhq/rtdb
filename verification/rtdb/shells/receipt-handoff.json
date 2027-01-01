@@ -54,7 +54,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "staging appends the mandatory receipt before finalizing the buffer": "(?s)fn stage\\(.*?record: RecordBody<'_>, receipt: ReceiptRow<'_>,.*?fn stage_unsettled\\(.*?record: RecordBody<'_>, receipt: ReceiptRow<'_>,.*?fn stage_over\\(.*?record: RecordBody<'_>, receipt: &ReceiptRow<'_>,.*?let rows = RowStep::at\\(buffer\\.staged_events\\(\\)\\);\\s*receipt\\.append\\(cut, &mut buffer\\)\\?;\\s*rows\\.after\\([^;]*;\\s*let renewed = renewed_tables\\(before, metadata\\);(?:(?!\\n\\}\\n).)*?let ended = named_labels\\(keys, ended_source, ended\\);(?:(?!\\n\\}\\n).)*?;\\s*let write = buffer\\.stage\\(\\)\\?"
+        "staging appends the mandatory receipt before finalizing the buffer": "(?s)fn stage\\(.*?record: RecordBody<'_>, receipt: ReceiptRow<'_>,.*?fn stage_unsettled\\(.*?record: RecordBody<'_>, receipt: ReceiptRow<'_>,.*?fn stage_over\\(.*?record: RecordBody<'_>, receipt: &PreparedReceipt,.*?let rows = RowStep::at\\(buffer\\.staged_events\\(\\)\\);\\s*receipt\\.append\\(&mut buffer\\)\\?;\\s*rows\\.after\\([^;]*;\\s*let renewed = renewed_tables\\(before, metadata\\);(?:(?!\\n\\}\\n).)*?let ended = named_labels\\(keys, ended_source, ended\\);(?:(?!\\n\\}\\n).)*?;\\s*let write = buffer\\.stage\\(\\)\\?"
       }
     },
     {

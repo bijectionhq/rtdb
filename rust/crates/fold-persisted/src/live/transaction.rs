@@ -100,11 +100,7 @@ impl<'a, S: TransactionBase> TransactionBuffer<S, std::borrow::Cow<'a, StructFie
     pub fn put_borrowed(&mut self, table: &TableRef, document: &'a StructFields<Value>, valid_time: Interval) -> Result<()> {
         let id = document.get("_id").ok_or_else(|| invalid("Put document has no _id"))?.entity_id()?;
         let iid = self.row_iid(table, &id, Some(document))?;
-        self.append_pending_to(table, PendingEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid,
-            system_from: self.tx_key.system_time, valid_time,
-            operation: rtdb_format::event::Operation::Put(std::borrow::Cow::Borrowed(document)), recency: None,
-        })
+        self.put_borrowed_at_iid(table, iid, document, valid_time)
     }
 
     /// As [`Self::put_byte_key_ref`], borrowing `document` without cloning unless calendar date admission mutates it.
@@ -118,6 +114,13 @@ impl<'a, S: TransactionBase> TransactionBuffer<S, std::borrow::Cow<'a, StructFie
             let id = EntityId::Binary(key.clone());
             self.row_iid(table, &id, Some(document))?
         };
+        self.put_borrowed_at_iid(table, iid, document, valid_time)
+    }
+
+    /// Stages a borrowed put whose caller has already resolved its placement and IID.
+    pub fn put_borrowed_at_iid(
+        &mut self, table: &TableRef, iid: Iid, document: &'a StructFields<Value>, valid_time: Interval,
+    ) -> Result<()> {
         self.append_pending_to(table, PendingEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid,
             system_from: self.tx_key.system_time, valid_time,

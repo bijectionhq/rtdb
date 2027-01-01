@@ -455,15 +455,22 @@ async fn placed_receipts_are_staged_and_fetched_at_the_same_anchor_only() -> Res
     placed.anchor = Place::At([1, 2, 3, 4]);
     placed.receipt.basis = Basis::new(database, 1);
     let cut = placed.receipt.timed_cut();
-    let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+    let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new_borrowed(
         head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
     )?;
     let units = BTreeSet::new();
     let row = placed.row(&units)?;
-    row.append(cut, &mut buffer)?;
     let table = receipts_table_ref();
     let expected = head.snapshot().iids(table).at(placed.anchor, &row.id());
+    let prepared = row.prepare(buffer.lineage_keys())?;
+    prepared.append(&mut buffer)?;
     assert_eq!(buffer.last_buffered_event(table).unwrap().iid, expected);
+    let mut again = rtdb_fold_persisted::live::TransactionBuffer::new_borrowed(
+        head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
+    )?;
+    prepared.append(&mut again)?;
+    assert_eq!(again.last_buffered_event(table), buffer.last_buffered_event(table));
+    drop(again);
 
     let live = head.live().apply(&buffer.stage()?)?;
     let meta = Arc::new(head.meta.advance(cut)?);
@@ -516,10 +523,11 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
         };
         let empty = BTreeSet::new();
         let row = stored.row(&empty)?;
-        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new_borrowed(
             head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
         )?;
-        row.append(cut, &mut buffer)?;
+        let prepared = row.prepare(buffer.lineage_keys())?;
+        prepared.append(&mut buffer)?;
         let write = buffer.stage()?;
         let live = head.live().apply(&write)?;
         let meta = Arc::new(head.meta.advance(cut)?);
@@ -535,7 +543,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     // the event that actually carries the row.
     for (claimed, time) in [(1, Timestamp(30)), (3, Timestamp(29))] {
         let cut = Cut { basis: Basis::new(database, 3), system_time: Timestamp(30) };
-        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+        let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new_borrowed(
             head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
         )?;
         let forged = StoredReceipt {
@@ -546,7 +554,8 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
             },
             fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
         };
-        forged.row(&BTreeSet::new())?.append(cut, &mut buffer)?;
+        let prepared = forged.row(&BTreeSet::new())?.prepare(buffer.lineage_keys())?;
+        prepared.append(&mut buffer)?;
         let live = head.live().apply(&buffer.stage()?)?;
         let wrong = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(cut)?),
             live, head.snapshot().lineage_keys().clone())?;
@@ -663,10 +672,11 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
     };
     let empty = BTreeSet::new();
     let row = stored.row(&empty)?;
-    let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+    let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new_borrowed(
         base.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
     )?;
-    row.append(cut, &mut buffer)?;
+    let prepared = row.prepare(buffer.lineage_keys())?;
+    prepared.append(&mut buffer)?;
     let write = buffer.stage()?;
     let live = base.live().apply(&write)?;
     let meta = Arc::new(base.meta.advance(cut)?);
