@@ -19,6 +19,7 @@ verus! {
     }
 
     /// The 64-bit FNV-1a hash.
+    #[verifier::opaque]
     pub(super) open spec fn fingerprint_of(bytes: Seq<u8>) -> u64
         decreases bytes.len(),
     {
@@ -105,6 +106,8 @@ mod tests {
 pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(fingerprint_of); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= bytes@.len(),
@@ -114,6 +117,7 @@ pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
     while at < bytes.len() {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(fingerprint_of);
             let next = bytes@.take(at + 1);
             assert(next.drop_last() =~= bytes@.take(at as int));
             assert(next.last() == bytes@[at as int]);
