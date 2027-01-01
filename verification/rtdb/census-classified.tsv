@@ -15052,7 +15052,8 @@ rust/crates/flight-sql/src/upload.rs	new	shell	retains the command frame and con
 rust/crates/flight-sql/src/execute.rs	admit	shell	checks cancellation and erasure before dispatching admission
 rust/crates/flight-sql/src/execute.rs	admit_placed	shell	reopens the reader grant and checks identity and scope
 rust/crates/flight-sql/src/execute.rs	admit_stateless_read	shell	opens and narrows the reader before analytical statement admission
-rust/crates/flight-sql/src/execute.rs	announced_columns	shell	binds result columns and pairs them with their digest
+rust/crates/flight-sql/src/execute.rs	announced_fields	shell	Pairs each Arrow field name in order with the logical type from rtdb_columnar::from_field and maps conversion errors to gRPC status.
+rust/crates/flight-sql/src/execute.rs	planned_schema	shell	Asks StatementBinding::result_schema for the prepared result and forwards its ordered names and types to OwnedSchema::of_fields under the service memory budget.
 rust/crates/flight-sql/src/execute.rs	announced_digest	shell	hashes ordered schema fields after columnar conversion
 rust/crates/flight-sql/src/execute.rs	announced_schema	shell	compares the cursor schema with the announced ticket digest
 rust/crates/flight-sql/src/execute.rs	answer_stream	shell	hands off the schema and each frame under fresh grants
@@ -15070,7 +15071,7 @@ rust/crates/flight-sql/src/execute.rs	describe_stateless	shell	returns the state
 rust/crates/flight-sql/src/execute.rs	emit_read_endpoints	shell	cut_compatible, slice_count and partition_answer decide between slices and one run ticket
 rust/crates/flight-sql/src/execute.rs	empty_update_endpoints	shell	encodes the empty update ticket and its schema
 rust/crates/flight-sql/src/execute.rs	encode_endpoint	shell	reserves encoding space and applies ticket_fits to the framed length
-rust/crates/flight-sql/src/execute.rs	endpoint_columns	shell	chooses parameter types for announced_columns
+rust/crates/flight-sql/src/execute.rs	endpoint_columns	shell	Supplies uploaded query types or the prepared parameter types to planned_schema and pairs the wire schema with its announced_digest.
 rust/crates/flight-sql/src/execute.rs	endpoint_parameters	shell	encodes nonempty argument batches selected by has_arguments
 rust/crates/flight-sql/src/execute.rs	execute_control_update	shell	executes a permitted session control and checks the command result
 rust/crates/flight-sql/src/execute.rs	execute_inspection	shell	executes an inspection and extracts its row cursor
@@ -15084,7 +15085,7 @@ rust/crates/flight-sql/src/execute.rs	inline_show	shell	passes inspection metada
 rust/crates/flight-sql/src/execute.rs	next_data	shell	encodes the prefetched or next batch after check_fetch and reports judged losses
 rust/crates/flight-sql/src/execute.rs	not_an_update	shell	constructs the typed update refusal
 rust/crates/flight-sql/src/execute.rs	open_query	shell	passes the query and its parameters to execute_uploaded_query; open callees: query_types (grpc/src/flight/arrow.rs), execute_uploaded_query (session/src/statement_read.rs)
-rust/crates/flight-sql/src/execute.rs	parameterized_schema	shell	selects the schema from announced_columns
+rust/crates/flight-sql/src/execute.rs	parameterized_schema	shell	Returns the planned schema after announced_fields validates each type, propagating the first conversion error.
 rust/crates/flight-sql/src/execute.rs	partition_cursor	shell	rechecks reader scope and erasure on both sides of cursor creation
 rust/crates/flight-sql/src/execute.rs	partition_scope	shell	maps a refused scope_allowed verdict to permission denied
 rust/crates/flight-sql/src/execute.rs	plan_at_cut	shell	captures and prepares at the requested cut in on_newest_root (session/src/restart.rs)
