@@ -35,7 +35,8 @@ use super::row_step::RowStep;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns_ref, receipts_table, receipts_table_ref};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns_ref, receipts_table_ref};
+use rtdb_storage_encoding::index_key::{skip_ordered_component, split_ordered_component_cow};
 use {
     rtdb_storage_encoding::{id::{Iid, PLACEMENT_LOCALITY, Place}, coord::Cut as Basis, position::TransactionKey},
     rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
@@ -136,7 +137,7 @@ fn typed_put_key(effect: &Effect) -> Result<Option<&Vec<u8>>> {
 fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
     let EntityId::Binary(key) = id else { return None };
     if !typed_data_table(table) { return None; }
-    rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()))
+    rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| EntityId::Binary(place))
 }
 
 /// The iid that the typed row stored at `key` of `table`, whose placement class is `class`, lies under
@@ -775,36 +776,33 @@ fn stage_unsettled(
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
-    let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
+    let addressed = record.metadata.addressed_table();
     let renewed = renewed_tables(&base.meta, record.metadata);
     let stage = |catalog: &TableCatalog| stage_over(
         base, catalog, cut, census_moment, record, &receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects),
     );
-    if writer_step::stage_single_pass(renewed.is_empty(), names_each(catalog, &addressed)) { return stage(catalog); }
-    let estimate = estimated_catalog(catalog, &renewed, record, &addressed)?;
+    let known = addressed.is_none_or(|table| catalog.entry(table).is_some());
+    if writer_step::stage_single_pass(renewed.is_empty(), known) { return stage(catalog); }
+    let estimate = estimated_catalog(catalog, &renewed, record, addressed)?;
     let staged = stage(&estimate)?;
     let written = staged.write.register_tables(catalog)?;
-    if same_oids(&estimate, &written, &addressed) { return Ok(staged); }
+    if same_oid(&estimate, &written, addressed) { return Ok(staged); }
     let restaged = stage(&written)?;
-    require_stable(same_oids(&restaged.write.register_tables(catalog)?, &written, &addressed))?;
+    require_stable(same_oid(&restaged.write.register_tables(catalog)?, &written, addressed))?;
     Ok(restaged)
 }
 
-fn names_each(catalog: &TableCatalog, tables: &BTreeSet<&TableRef>) -> bool {
-    tables.iter().all(|table| catalog.entry(table).is_some())
-}
-
-fn same_oids(left: &TableCatalog, right: &TableCatalog, tables: &BTreeSet<&TableRef>) -> bool {
-    tables.iter().all(|table| left.entry(table).map(|entry| entry.oid) == right.entry(table).map(|entry| entry.oid))
+fn same_oid(left: &TableCatalog, right: &TableCatalog, addressed: Option<&TableRef>) -> bool {
+    addressed.is_none_or(|table| left.entry(table).map(|entry| entry.oid) == right.entry(table).map(|entry| entry.oid))
 }
 
 /// The catalog that a record is first staged over, with an entry for each table that it can register.
 fn estimated_catalog(
-    catalog: &TableCatalog, renewed: &BTreeSet<TableRef>, record: RecordBody<'_>, addressed: &BTreeSet<&TableRef>,
+    catalog: &TableCatalog, renewed: &BTreeSet<TableRef>, record: RecordBody<'_>, addressed: Option<&TableRef>,
 ) -> Result<TableCatalog> {
     let defined = record.metadata.defines().iter().map(|(table, _)| table);
     catalog.with_renewed_oids(renewed)?
-        .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())
+        .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed).cloned())
 }
 
 fn require_stable(same_oids: bool) -> Result<()> {
@@ -830,7 +828,7 @@ struct RowChanges<'a> {
     reindexed: IndexRows<'a>,
     masked: MaskedRows<'a>,
     counts_declared: bool,
-    labels: Vec<Vec<u8>>,
+    labels: Vec<&'a [u8]>,
     ended: BTreeSet<Vec<u8>>,
 }
 
@@ -863,12 +861,15 @@ fn stage_over(
     receipt.append(cut, &mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, receipts_table_ref())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
-    let RowChanges { row_slots, keyed_rows, reindexed, masked, labels, ended, .. } = changes;
+    let RowChanges { row_slots, keyed_rows, reindexed, masked, mut labels, ended, .. } = changes;
+    labels.sort_unstable();
+    labels.dedup();
     let ended = named_labels(keys, ended_source, ended);
     let labels = labels.iter().map(|label| rtdb_fold_persisted::persisted::batch_label(keys, label)).chain(ended.iter().cloned()).collect();
-    let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
+    let write = buffer.stage()?.with_labels(labels);
     require_layout(base, address_source, &write, memory)?;
     fold_census(&mut meta, keys, cut, metadata, &renewed, reindexed, &write, &masked)?;
+    let write = write.with_renewed_tables(renewed);
     let StagedIndexes { index, automatic_expiries, retiring, authors_local_writes } =
         stage_indexes(base, record, cut, histories, &write, &mut meta, &masked, &mut due, &mut sections)?;
     if restage_counts(&due, &sections, &write)? {
@@ -951,9 +952,9 @@ fn close_series(
 }
 
 impl<'a> RowChanges<'a> {
-    fn start(base: &HeadState, record: RecordBody<'_>, lost: BTreeSet<Vec<u8>>) -> Self {
+    fn start(base: &HeadState, record: RecordBody<'a>, lost: BTreeSet<Vec<u8>>) -> Self {
         let RecordBody { metadata, effects, ended_labels: ended_source, .. } = record;
-        let labels: Vec<_> = metadata.instant_edits().iter().map(|edit| edit.label.clone()).collect();
+        let labels = metadata.instant_edits().iter().map(|edit| edit.label.as_slice()).collect();
         let ended = match ended_source {
             RecordEndedLabels::Author => authored_labels(base, metadata, effects, lost),
             RecordEndedLabels::Carried(labels) => labels.clone(),
@@ -1033,7 +1034,7 @@ impl<'a> RowChanges<'a> {
         cells: &'a StructFields<Value>, valid: &Interval, typed_key: Option<&Vec<u8>>, erase_by: impl Fn() -> Result<Timestamp>,
     ) -> Result<DbHead> {
         if crate::erased_units::is_marker_table(table) { meta = meta.record_erase(erase_by()?)?; }
-        if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) { self.labels.push(label.to_vec()); }
+        if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) { self.labels.push(label); }
         // The id says how the row is stored, whoever decided the record. No untyped write has a byte id
         // ([`super::decide::author::ClearedArm`]).
         if writer_step::stores_byte_key(typed_key.is_some(), matches!(cells.get("_id"), Some(Value::Binary(_)))) {
@@ -1434,7 +1435,7 @@ pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
     if !effect.row_change().is_some_and(RowChange::stages_event) { return None; }
     let table = effect.written_table()?;
     (!rtdb_domain::typed_tables::engine_table(&table.schema, &table.table)
-        && *table != receipts_table()).then_some(table)
+        && !is_receipts_table(table)).then_some(table)
 }
 
 /// The count of staged events at the last one of `table`.
@@ -1485,7 +1486,7 @@ fn addressed_event<'a, S: TransactionBase, P: PutDocument>(
 /// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
 fn owes_an_address(effect: &Effect) -> bool {
     effect.row_change().zip(effect.changed_row()).is_some_and(|(change, (table, key))|
-        change.owes_an_address(typed_data_table(table), rtdb_storage_encoding::row_key::split_key(key).is_some()))
+        change.owes_an_address(typed_data_table(table), skip_ordered_component(key).is_some()))
 }
 
 fn erases_typed_row_whole(effect: &Effect) -> bool {
@@ -1504,8 +1505,8 @@ fn keyed_address_for_key(
     keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32],
 ) -> Result<Option<KeyedRowAddress>> {
     if !typed_data_table(table) { return Ok(None); }
+    let Some((place, _)) = split_ordered_component_cow(key) else { return Ok(None); };
     let row_hash = keys.row_coordinate(table, key);
-    let Some((place, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return Ok(None); };
     Ok(Some(KeyedRowAddress {
         writer_receipt, iid, place_digest: keys.change_place(table, &place), row_hash,
     }))
@@ -1563,7 +1564,6 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 /// the row's body, never its occupancy (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers). The attachment is not
 /// an application row's: it registers no unit, owes no erase ledger entry and is never checked against closed units.
 /// Its `decision` column holds what the commitment in the decision's frame binds besides the outcome, and a redaction removes it too.
-#[derive(Clone)]
 pub(crate) struct ReceiptRow<'a> {
     pub(crate) namespace: Option<[u8; 32]>,
     pub(crate) key: &'a rtdb_domain::retry_identity::RetryIdentity,
@@ -1613,15 +1613,17 @@ impl<'a> ReceiptRow<'a> {
         }
     }
 
-    pub(crate) fn cells(self) -> StructFields<Value> {
-        StructFields::from([
-            ("_id".into(), self.id().as_value()),
+    /// Each staging owns its event. The encoded body remains available if the catalog or counts require restaging.
+    pub(super) fn cells(&self, id: EntityId) -> Result<StructFields<Value>> {
+        let EntityId::Binary(bytes) = id else { return Err(crate::errors::invalid_record()); };
+        Ok(StructFields::from([
+            ("_id".into(), Value::Binary(bytes)),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
             (RECEIPT_KEY.into(), Value::Binary(self.key.as_bytes().to_vec())),
-            (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
-            (RECEIPT_UNITS.into(), Value::list(self.units.iter().map(|unit| Value::Binary(unit.clone())).collect())),
+            (RECEIPT_BODY.into(), Value::Binary(self.encoded.clone())),
+            (RECEIPT_UNITS.into(), Value::List(rtdb_storage_encoding::list_value::ListValue::from_binary_slices(self.units.iter().map(Vec::as_slice)))),
             (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
-        ])
+        ]))
     }
 
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
@@ -1629,14 +1631,7 @@ impl<'a> ReceiptRow<'a> {
         let table = receipts_table_ref();
         let id = self.id();
         let iid = buffer.iids(table).at(self.anchor, &id);
-        let cells = StructFields::from([
-            ("_id".into(), id.as_value()),
-            (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
-            (RECEIPT_KEY.into(), Value::Binary(self.key.as_bytes().to_vec())),
-            (RECEIPT_BODY.into(), Value::Binary(self.encoded.clone())),
-            (RECEIPT_UNITS.into(), Value::List(rtdb_storage_encoding::list_value::ListValue::from_binary_slices(self.units.iter().map(Vec::as_slice)))),
-            (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
-        ]);
+        let cells = self.cells(id)?;
         buffer.append_to(
             table,
             StoredEvent {

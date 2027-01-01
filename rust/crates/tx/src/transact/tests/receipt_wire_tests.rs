@@ -266,8 +266,13 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     let row = receipt.row(&units).unwrap();
     let id = row.id();
     assert_eq!(id, receipt_id(Some([1; 32]), expected_key.as_bytes()));
-    let cells = row.cells();
-    assert_eq!(cells.get("_id"), Some(&id.as_value()));
+    let EntityId::Binary(bytes) = &id else { panic!("a binary receipt id") };
+    let address = bytes.as_ptr();
+    let cells = row.cells(id).unwrap();
+    let Some(Value::Binary(bytes)) = cells.get("_id") else { panic!("a binary receipt id") };
+    assert_eq!(bytes.as_ptr(), address);
+    assert_eq!(cells.get("_id"), Some(&row.id().as_value()));
+    assert_eq!(row.cells(row.id()).unwrap(), cells);
     for column in receipts_columns().keys() {
         assert!(cells.contains_key(column), "missing {column}");
     }
@@ -315,7 +320,7 @@ fn an_unscoped_receipt_row_has_a_null_namespace() {
     let key = test_key(&[4; 16]);
     let units = BTreeSet::new();
     let row = ReceiptRow { namespace: None, key: &key, encoded: vec![1], anchor: rtdb_storage_encoding::id::Place::Home, units: &units, decision: None };
-    assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
+    assert_eq!(row.cells(row.id()).unwrap().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
 /// SHARD-v1 §11 F8 vectors: the lineage secret is `0x5a` × 32, the namespace `[1; 32]`, the key `attempt`, and the
@@ -358,7 +363,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
 
     for row in [home, anchored] {
         let anchor = row.anchor;
-        let cells = row.cells();
+        let cells = row.cells(row.id()).unwrap();
         let Some(Value::Binary(id)) = cells.get("_id") else { panic!("a binary _id") };
         assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(id, Some([1; 32]), key.as_bytes()),
             Some(anchor), "staging reads the anchor back from the row's _id");

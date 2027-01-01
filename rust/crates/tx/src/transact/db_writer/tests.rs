@@ -128,13 +128,25 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
 fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
-    let row = rtdb_storage_encoding::row_key::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
-    let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL, units: BTreeSet::new() };
-    let position = keyed_address_for_key(&keys, &table, keyed_slice(&effect).unwrap().1, iid, [4; 32]).unwrap().unwrap();
-    assert_eq!(position.writer_receipt, [4; 32]);
-    assert_eq!(position.iid, iid);
-    assert_eq!(position.row_hash, keys.row_coordinate(&table, &row));
-    assert_eq!(position.place_digest, keys.change_place(&table, b"input"));
-    assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
+    for place in [b"input".as_slice(), b"in\0put", b""] {
+        let row = rtdb_storage_encoding::row_key::row_key(place, b"x");
+        let id = EntityId::Binary(row.clone());
+        assert_eq!(key_place(&table, &id), Some(EntityId::Binary(place.to_vec())));
+        let effect = Effect::Delete { table: table.clone(), id, valid: Interval::ALL, units: BTreeSet::new() };
+        assert!(owes_an_address(&effect));
+        let position = keyed_address_for_key(&keys, &table, keyed_slice(&effect).unwrap().1, iid, [4; 32]).unwrap().unwrap();
+        assert_eq!(position.writer_receipt, [4; 32]);
+        assert_eq!(position.iid, iid);
+        assert_eq!(position.row_hash, keys.row_coordinate(&table, &row));
+        assert_eq!(position.place_digest, keys.change_place(&table, place));
+        assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
+    }
+    for row in [b"".as_slice(), b"in\0", b"in\0\x02", b"in\0\xff"] {
+        let id = EntityId::Binary(row.to_vec());
+        assert_eq!(key_place(&table, &id), None);
+        let effect = Effect::Delete { table: table.clone(), id, valid: Interval::ALL, units: BTreeSet::new() };
+        assert!(!owes_an_address(&effect));
+        assert!(keyed_address_for_key(&keys, &table, row, iid, [4; 32]).unwrap().is_none());
+    }
 }
