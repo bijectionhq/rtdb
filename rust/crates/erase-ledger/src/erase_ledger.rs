@@ -27,7 +27,7 @@ use rtdb_keys::keyrings::{L_KEY, KeyLeaseTime};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys};
 pub use crate::entry_read::{entry, written_entry};
 pub use crate::ledger_storage::{Entry, family_mask_digest, page_key, put_once, put_unit, stored_positions};
-use crate::ledger_storage::{ENTRY, PAGE, corrupt, decode_entry, entries, entry_key, pages, parse_hex_position, stored_listing, tagged};
+use crate::ledger_storage::{ENTRY, PAGE, corrupt, decode_entry, entries, entry_key, fold_ledger_names, pages, parse_hex_position, stored_listing, tagged};
 #[cfg(test)]
 use crate::ledger_storage::{evidence_of, page_prefix};
 use rtdb_fold_core::erasure::{
@@ -567,13 +567,6 @@ pub async fn puncture_left(
 pub struct UnloggedPunctures(BTreeSet<u64>);
 
 impl UnloggedPunctures {
-    /// The punctured positions of `markers` that no sibling among them logs.
-    fn of(markers: &[PunctureMarker]) -> Self {
-        let logged: BTreeSet<u64> = markers.iter().filter(|marker| marker.logged).map(|marker| marker.position).collect();
-        let punctured: BTreeSet<u64> = markers.iter().filter(|marker| !marker.logged).map(|marker| marker.position).collect();
-        Self(punctured.difference(&logged).copied().collect())
-    }
-
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
     pub fn len(&self) -> usize { self.0.len() }
     pub fn contains(&self, position: u64) -> bool { self.0.contains(&position) }
@@ -617,20 +610,47 @@ impl PunctureKey {
     /// The marker for whoever asks what `database` still has to log. The siblings of other databases say nothing to it.
     fn asked_by(self, database: LoggingDatabase) -> Option<PunctureMarker> {
         match self {
-            Self::Base { position } => Some(PunctureMarker { position, logged: false, label: "Punctured base" }),
-            Self::Logged { position, database: by } if by == database.0 => {
-                Some(PunctureMarker { position, logged: true, label: "Logged puncture" })
-            }
+            Self::Base { position } => Some(PunctureMarker::Base(position)),
+            Self::Logged { position, database: by } if by == database.0 => Some(PunctureMarker::Logged(position)),
             Self::Logged { .. } => None,
         }
     }
 }
 
 /// One marker of an erase whose swap punctured, or whose puncture the asking database's log carries.
-struct PunctureMarker {
-    position: u64,
-    logged: bool,
-    label: &'static str,
+enum PunctureMarker {
+    Base(u64),
+    Logged(u64),
+}
+
+impl PunctureMarker {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Base(_) => "Punctured base",
+            Self::Logged(_) => "Logged puncture",
+        }
+    }
+}
+
+/// Opened evidence only. A sibling can come before its base or between two listings of that base.
+#[derive(Default)]
+struct PendingPunctures {
+    unlogged: BTreeSet<u64>,
+    logged: BTreeSet<u64>,
+}
+
+impl PendingPunctures {
+    fn record(&mut self, marker: PunctureMarker) {
+        match marker {
+            PunctureMarker::Base(at) => {
+                if !self.logged.contains(&at) { self.unlogged.insert(at); }
+            }
+            PunctureMarker::Logged(at) => {
+                self.logged.insert(at);
+                self.unlogged.remove(&at);
+            }
+        }
+    }
 }
 
 async fn read_empty_puncture_marker(store: &UnitStore, key: &ObjectKey, label: &str) -> Result<bool> {
@@ -648,12 +668,24 @@ async fn read_empty_puncture_marker(store: &UnitStore, key: &ObjectKey, label: &
 /// opening read, passes over other databases' siblings unopened, and fails closed on any decode or opening error.
 pub async fn unlogged_punctures(store: &UnitStore, domain: &str, issuer: Uuid, database: LoggingDatabase) -> Result<UnloggedPunctures> {
     let directory = punctured_prefix(domain, issuer)?;
-    let mut markers = Vec::new();
-    for object in store.list(Some(directory.key())).await? {
-        let Some(marker) = PunctureKey::parse(&directory, &object.key)?.asked_by(database) else { continue };
-        if read_empty_puncture_marker(store, &object.key, marker.label).await? { markers.push(marker); }
+    // Complete the listing before opening any marker. An earlier opening error still precedes a later bad name.
+    let mut malformed = None;
+    let markers = fold_ledger_names(store, &directory, Vec::new(), |markers, key| {
+        if malformed.is_none() {
+            match PunctureKey::parse(&directory, &key).map(|name| name.asked_by(database)) {
+                Ok(Some(marker)) => markers.push((key, marker)),
+                Ok(None) => {}
+                Err(error) => malformed = Some(error),
+            }
+        }
+        Ok(())
+    }).await?;
+    let mut pending = PendingPunctures::default();
+    for (key, marker) in markers.into_value() {
+        if read_empty_puncture_marker(store, &key, marker.label()).await? { pending.record(marker); }
     }
-    Ok(UnloggedPunctures::of(&markers))
+    if let Some(error) = malformed { return Err(error); }
+    Ok(UnloggedPunctures(pending.unlogged))
 }
 
 /// The erases of one ledger as a deletion takes them.
@@ -3190,6 +3222,50 @@ mod tests {
                 assert_eq!(refused.code, crate::errors::ERASE_LEDGER);
                 raw.remove(&key).await;
             }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn opened_siblings_cancel_bases_in_any_order_even_across_repeats() {
+        use PunctureMarker::{Base, Logged};
+        for reverse in [false, true] {
+            let mut markers = [Base(9), Logged(4), Base(3), Base(4), Logged(3), Base(3), Base(1), Base(1), Logged(7)];
+            if reverse { markers.reverse(); }
+            let mut pending = PendingPunctures::default();
+            for marker in markers { pending.record(marker); }
+            assert_eq!(pending.logged, BTreeSet::from([3, 4, 7]));
+            assert_eq!(pending.unlogged, BTreeSet::from([1, 9]));
+        }
+    }
+
+    #[test]
+    fn a_puncture_walk_opens_only_relevant_names_in_order_across_pages() -> Result<()> {
+        crate::run(async {
+            let (raw, units) = sealed_store().await;
+            let (issuer, other, asking) = (Uuid::from_u128(55), Uuid::from_u128(56), LoggingDatabase(Uuid::from_u128(57)));
+            let directory = punctured_prefix("test", issuer)?;
+            let last = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT as u64;
+            for position in 0..last {
+                let sibling = directory.object(format!("{position:016x}/{}", other.simple()))?;
+                raw.plant(&sibling, Bytes::new()).await;
+            }
+            let (keys, sealing) = sealing_handle(&units, issuer).await;
+            record_punctured(&sealing, "test", issuer, 0).await?;
+            record_punctured(&sealing, "test", issuer, last).await?;
+            record_logged_puncture(&sealing, "test", issuer, last, asking).await?;
+            keys.publish().await.unwrap();
+            let owed = unlogged_punctures(&units, "test", issuer, asking).await?;
+            assert_eq!(owed.into_iter().collect::<Vec<_>>(), vec![0]);
+
+            let bad_name = directory.object("zzzzzzzzzzzzzzzz")?;
+            raw.plant(&bad_name, Bytes::new()).await;
+            let refused = unlogged_punctures(&units, "test", issuer, asking).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::ERASE_LEDGER);
+            let bad_body = directory.object(format!("{:016x}/{}", last + 1, asking.0.simple()))?;
+            raw.plant(&bad_body, Bytes::new()).await;
+            let earlier = unlogged_punctures(&units, "test", issuer, asking).await.unwrap_err();
+            assert!(matches!(earlier.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{earlier:?}");
             Ok(())
         })
     }
