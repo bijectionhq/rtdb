@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use bijection_effects::Tick;
 use bytes::Bytes;
 use futures::future::{join_all, try_join_all};
-use rtdb_log::{SourceId, StorageRefusal};
+use rtdb_log::{CommitHint, SourceId, StorageRefusal};
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_domain::feed_key::FeedInterval;
 
@@ -271,7 +271,9 @@ pub struct PoolFeed {
 
 impl PoolFeed {
     pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self {
-        let source = Arc::new(Observations { reader: source, clock: Arc::clone(&clock), pages: Pending::new(), heads: Pending::new() });
+        let source = Arc::new(Observations {
+            reader: source, clock: Arc::clone(&clock), pages: Pending::new(), births: Pending::new(), heads: Pending::new(),
+        });
         Self { clock, source, batches: Pending::new(), ends: Mutex::default() }
     }
 
@@ -520,29 +522,29 @@ impl PoolFeed {
 
     async fn names_selected(&self, selection: &FeedSelection, page: &CommitPage) -> std::result::Result<bool, FeedPollError> {
         if let FeedSelection::Database(db) = selection {
-            if !page.hints.iter().any(|commit| commit.database.uuid() == *db) {
-                return Ok(false);
-            }
-            return self.selected_key(selection, *db).await;
+            let latest = page.hints.iter().filter(|commit| commit.database.uuid() == *db).max_by_key(|commit| commit.through);
+            let Some(commit) = latest else { return Ok(false) };
+            return self.selected_key(selection, commit).await;
         }
         match page.hints.as_slice() {
             [] => return Ok(false),
-            [one] => return self.selected_key(selection, one.database.uuid()).await,
+            [one] => return self.selected_key(selection, one).await,
             _ => {}
         }
-        let mut named: Vec<_> = page.hints.iter().map(|commit| commit.database.uuid()).collect();
-        named.sort_unstable();
-        named.dedup();
-        for db in named {
-            if self.selected_key(selection, db).await? {
+        let mut named: Vec<_> = page.hints.iter().collect();
+        named.sort_unstable_by_key(|commit| (commit.database.uuid(), std::cmp::Reverse(commit.through)));
+        named.dedup_by_key(|commit| commit.database.uuid());
+        for commit in named {
+            if self.selected_key(selection, commit).await? {
                 return Ok(true);
             }
         }
         Ok(false)
     }
 
-    async fn selected_key(&self, selection: &FeedSelection, db: Uuid) -> std::result::Result<bool, FeedPollError> {
-        let lookup = self.source.feed_key(db).await.map(|key| key.map(|key| selection.tells(db, &key)));
+    async fn selected_key(&self, selection: &FeedSelection, commit: &CommitHint) -> std::result::Result<bool, FeedPollError> {
+        let db = commit.database.uuid();
+        let lookup = self.source.poll_birth(db, commit.through).await.map(|key| key.map(|key| selection.tells(db, &key)));
         page_step::key_selected(lookup).map_err(FeedPollError::Unread)
     }
 }
@@ -592,6 +594,7 @@ struct Observations {
     reader: Arc<dyn CommitSource>,
     clock: Arc<dyn bijection_effects::Monotonic>,
     pages: Arc<Pending<(SourceId, u64, u32), std::result::Result<CommitPage, StorageRefusal>>>,
+    births: Arc<Pending<(Uuid, Lsn), Result<Option<Bytes>>>>,
     heads: Arc<Pending<(Uuid, Lsn, Bytes), Result<Option<FeedChange>>>>,
 }
 
@@ -614,6 +617,12 @@ impl Observations {
     }
 
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> { self.reader.feed_key(db).await }
+
+    /// Waiters for the same commit share the birth record lookup and apply their own selection to its key.
+    async fn poll_birth(&self, db: Uuid, at: Lsn) -> Result<Option<Bytes>> {
+        let reader = Arc::clone(&self.reader);
+        self.births.join((db, at), move |key| async move { reader.feed_key(key.0).await }).await
+    }
 
     /// A claim bounds how early a shared read may have begun. A gap without one needs a fresh read.
     async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>> {

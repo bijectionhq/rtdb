@@ -56,6 +56,7 @@ struct Pool {
     asked_keys: Mutex<Vec<Uuid>>,
     unread: Mutex<Option<Anomaly>>,
     pause: Mutex<Option<Arc<Notify>>>,
+    pause_keys: Mutex<Option<Arc<Notify>>>,
     pause_pages: Mutex<Option<Arc<Notify>>>,
     observed: Mutex<Vec<(Uuid, Option<Lsn>)>>,
     reads: AtomicUsize,
@@ -72,6 +73,7 @@ impl Pool {
             asked_keys: Mutex::new(Vec::new()),
             unread: Mutex::new(None),
             pause: Mutex::new(None),
+            pause_keys: Mutex::new(None),
             pause_pages: Mutex::new(None),
             observed: Mutex::new(Vec::new()),
             reads: AtomicUsize::new(0),
@@ -119,6 +121,8 @@ impl CommitSource for Pool {
 
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> {
         self.asked_keys.lock().push(db);
+        let pause = self.pause_keys.lock().clone();
+        if let Some(pause) = pause { pause.notified().await; }
         Ok(self.heads.lock().get(&db).map(|(key, _)| Bytes::from_static(key)))
     }
 
@@ -249,6 +253,38 @@ async fn a_poll_reads_each_relevant_birth_once_in_database_order() {
     assert!(page_step::is_due(feed.poll_once(&only_c, &mut at).await.unwrap()));
     assert_eq!(&*pool.asked_keys.lock(), &[B, C]);
     assert_eq!(at, start);
+}
+
+#[tokio::test]
+async fn waiting_subscribers_share_birth_reads_at_the_latest_claim_and_filter_independently() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let start = feed.lookup().await.unwrap();
+    let matches = FeedSelection::Database(A);
+    let outside = FeedSelection::Intervals(vec![FeedInterval { start: b"b".to_vec(), end: None }]);
+    let (mut selected, mut skipped, mut later) = (start.clone(), start.clone(), start.clone());
+    pool.commit(&[FIRST], A);
+    pool.commit(&[FIRST], A);
+    *pool.pause_keys.lock() = Some(Arc::new(Notify::new()));
+    let mut first = Box::pin(feed.poll_once(&matches, &mut selected));
+    let mut second = Box::pin(feed.poll_once(&outside, &mut skipped));
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    assert_eq!(&*pool.asked_keys.lock(), &[A]);
+    pool.commit(&[FIRST], A);
+    let mut next = Box::pin(feed.poll_once(&matches, &mut later));
+    assert!(futures::poll!(&mut next).is_pending());
+    assert_eq!(&*pool.asked_keys.lock(), &[A, A]);
+    pool.pause_keys.lock().take().unwrap().notify_waiters();
+    assert!(matches!(first.await.unwrap(), Poll::Due));
+    assert!(matches!(second.await.unwrap(), Poll::More));
+    assert!(matches!(next.await.unwrap(), Poll::Due));
+    assert_eq!(selected, start);
+    assert_eq!(skipped.cursors()[0].since(), 2);
+    assert_eq!(later, start);
+    assert!(feed.source.births.is_empty());
+    assert!(matches!(feed.poll_once(&matches, &mut later).await.unwrap(), Poll::Due));
+    assert_eq!(&*pool.asked_keys.lock(), &[A, A, A]);
 }
 
 #[tokio::test]
