@@ -10,7 +10,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_body_step;
 
-use std::{pin::Pin, sync::{Arc, Mutex, PoisonError}, task::{Context, Poll}, time::Duration};
+use std::{pin::Pin, sync::{Arc, Mutex, OnceLock, PoisonError}, task::{Context, Poll}, time::Duration};
 
 use http_body::{Body as _, Frame, SizeHint};
 use request_body_step::{Charge, Framing};
@@ -20,7 +20,7 @@ use rtdb_wire::grpc::anomaly;
 use bijection_effects::{Monotonic, Pause};
 use tonic::{Status, body::Body, codegen::Bytes};
 
-/// A message up to this size is charged apart from larger ones, so a few large messages cannot refuse every small one.
+/// Before admission, charge a message up to this size apart from larger ones so a few large ones cannot refuse every small one.
 const SMALL: usize = 64 * 1024;
 /// How long a message in progress may take for each [`SMALL`] bytes of it, or for its rest, and how long a call may take to
 /// start its first message once its handler waits for it.
@@ -28,7 +28,15 @@ const STALL: Duration = Duration::from_secs(30);
 
 /// Where the messages of one kind of caller are charged while they arrive.
 #[derive(Clone)]
-pub struct RequestMemory {
+pub struct RequestMemory(Budgets);
+
+#[derive(Clone)]
+enum Budgets {
+    Single(Arc<MemoryBudget>),
+    Unadmitted(Arc<SizeClasses>),
+}
+
+struct SizeClasses {
     small: Arc<MemoryBudget>,
     large: Arc<MemoryBudget>,
 }
@@ -36,24 +44,44 @@ pub struct RequestMemory {
 impl RequestMemory {
     /// For callers already admitted, whose messages charge the call's own memory.
     pub fn admitted(memory: &Arc<MemoryBudget>) -> Self {
-        Self { small: Arc::clone(memory), large: Arc::clone(memory) }
+        Self(Budgets::Single(Arc::clone(memory)))
     }
+
+    fn alone() -> Self { Self(Budgets::Single(MemoryBudget::new(ALONE_BYTES))) }
 
     /// For callers whose message arrives before they are admitted: together they hold a part of `memory` and leave the
     /// rest to admitted work. A message of `largest` bytes always fits that part while it is decoded, when it is charged a
     /// second time, beside another that arrives, as far as `memory` itself allows.
     pub fn unadmitted(memory: &Arc<MemoryBudget>, largest: usize) -> Self {
         let limit = memory.limit_bytes();
-        Self {
+        Self(Budgets::Unadmitted(Arc::new(SizeClasses {
             small: memory.scope_with_limit(request_body_step::small_budget(limit, SMALL)),
             large: memory.scope_with_limit(request_body_step::large_budget(limit, largest)),
-        }
+        })))
     }
 
     /// Where a codec charges the messages of one such call before it decodes them.
-    pub fn decoding(&self) -> DecodeMemory { DecodeMemory { memory: self.clone(), held: Some(Arc::default()) } }
+    pub fn decoding(&self) -> DecodeMemory { DecodeMemory::retaining(self.clone()) }
 
-    fn of_size(&self, bytes: usize) -> &Arc<MemoryBudget> { if request_body_step::large_message(bytes, SMALL) { &self.large } else { &self.small } }
+    /// Where a streaming decoder charges only the message currently being decoded.
+    pub fn streaming(&self) -> DecodeMemory { DecodeMemory(Decoding::Message(self.clone())) }
+
+    fn of_size(&self, bytes: usize) -> &Arc<MemoryBudget> {
+        match &self.0 {
+            Budgets::Single(memory) => memory,
+            Budgets::Unadmitted(classes) => {
+                if request_body_step::large_message(bytes, SMALL) { &classes.large } else { &classes.small }
+            }
+        }
+    }
+
+    /// An admitted message stays in one budget at every size.
+    fn small_limit(&self) -> usize {
+        match &self.0 {
+            Budgets::Single(_) => usize::MAX,
+            Budgets::Unadmitted(_) => SMALL,
+        }
+    }
 
     /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
     /// calls: it may wait as long as it likes before its first message.
@@ -64,11 +92,35 @@ impl RequestMemory {
 }
 
 /// Where a codec charges a message before it decodes it, for the memory that the decoded message may take.
-#[derive(Clone)]
-pub struct DecodeMemory {
+pub struct DecodeMemory(Decoding);
+
+enum Decoding {
+    Call(Arc<CallCharge>),
+    Alone(OnceLock<Arc<CallCharge>>),
+    Message(RequestMemory),
+}
+
+struct CallCharge {
     memory: RequestMemory,
-    /// What the last message took, for as long as the call lives. Absent where the charge ends with the decoding.
-    held: Option<Arc<Mutex<Option<Arc<MemoryReservation>>>>>,
+    held: Mutex<Option<Arc<MemoryReservation>>>,
+}
+
+impl CallCharge {
+    fn new(memory: RequestMemory) -> Arc<Self> { Arc::new(Self { memory, held: Mutex::new(None) }) }
+
+    fn shared(slot: &OnceLock<Arc<Self>>) -> &Arc<Self> {
+        slot.get_or_init(|| Self::new(RequestMemory::alone()))
+    }
+}
+
+impl Clone for DecodeMemory {
+    fn clone(&self) -> Self {
+        match &self.0 {
+            Decoding::Call(call) => Self(Decoding::Call(Arc::clone(call))),
+            Decoding::Alone(slot) => Self(Decoding::Call(Arc::clone(CallCharge::shared(slot)))),
+            Decoding::Message(memory) => memory.streaming(),
+        }
+    }
 }
 
 /// What the messages of one call may take that no admission gave a budget.
@@ -81,29 +133,52 @@ impl DecodeMemory {
     }
 
     pub fn new(memory: &Arc<MemoryBudget>) -> Self {
-        RequestMemory::admitted(memory).decoding()
+        Self::retaining(RequestMemory::admitted(memory))
     }
 
+    fn retaining(memory: RequestMemory) -> Self { Self(Decoding::Call(CallCharge::new(memory))) }
+
     /// A budget of its own, for a call that no admission let in: an operator's, or one that a cell ingress forwards.
-    pub fn alone() -> Self { Self::new(&MemoryBudget::new(ALONE_BYTES)) }
+    /// The codec may replace this with an admitted budget before it is ever used or shared.
+    pub fn alone() -> Self { Self(Decoding::Alone(OnceLock::new())) }
 
     /// For a stream of messages, whose handler charges what it keeps of each as soon as it has it. A call that waits for its
     /// next message then holds nothing for the last one.
-    pub fn passing(self) -> Self { Self { held: None, ..self } }
+    pub fn passing(self) -> Self {
+        let memory = match self.0 {
+            Decoding::Call(call) => call.memory.clone(),
+            Decoding::Alone(slot) => slot.into_inner().map_or_else(RequestMemory::alone, |call| call.memory.clone()),
+            Decoding::Message(memory) => memory,
+        };
+        Self(Decoding::Message(memory))
+    }
 
     /// Charges `bytes` for the next message, in place of the one before. The codec holds the answer while it decodes.
     pub fn charge(&self, bytes: usize) -> Result<Arc<MemoryReservation>, Anomaly> {
-        let Some(held) = &self.held else { return self.memory.of_size(bytes).reserve(bytes) };
-        let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
+        let call = match &self.0 {
+            Decoding::Call(call) => call,
+            Decoding::Alone(slot) => CallCharge::shared(slot),
+            Decoding::Message(memory) => return memory.of_size(bytes).reserve(bytes),
+        };
+        let mut held = call.held.lock().unwrap_or_else(PoisonError::into_inner);
         *held = None;
-        let charge = self.memory.of_size(bytes).reserve(bytes)?;
+        let charge = call.memory.of_size(bytes).reserve(bytes)?;
         *held = Some(Arc::clone(&charge));
         Ok(charge)
     }
 
     /// Gives back the charge that the call holds, whose message another budget pays for from here.
     pub fn release(&self) {
-        if let Some(held) = &self.held { *held.lock().unwrap_or_else(PoisonError::into_inner) = None; }
+        let call = match &self.0 {
+            Decoding::Call(call) => call,
+            Decoding::Alone(slot) => match slot.get() {
+                Some(call) => call,
+                None => return,
+            },
+            Decoding::Message(_) => return,
+        };
+        let previous = call.held.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(previous);
     }
 }
 
@@ -118,7 +193,7 @@ struct MeteredBody {
     inner: Body,
     memory: RequestMemory,
     framing: Framing,
-    /// What the decoder holds, and whether it is charged as a large message.
+    /// What the decoder holds, and whether it is charged in the separate large-message budget.
     charge: Option<(bool, Arc<MemoryReservation>)>,
     /// When the message in progress must have grown by [`SMALL`], and its size when that was set.
     stall: Option<(Pause<'static>, usize)>,
@@ -128,8 +203,9 @@ struct MeteredBody {
 
 impl MeteredBody {
     fn hold(&mut self, bytes: usize) -> Result<(), Status> {
+        if self.charge.as_ref().is_some_and(|(_, held)| held.bytes() == bytes) { return Ok(()); }
         let exclusive = self.charge.as_mut().and_then(|(large, charge)| Arc::get_mut(charge).map(|held| (*large, held)));
-        match request_body_step::charge_for(bytes, SMALL, exclusive) {
+        match request_body_step::charge_for(bytes, self.memory.small_limit(), exclusive) {
             Charge::Release => self.charge = None,
             Charge::Settle(held) => return held.settle_to(bytes).map_err(anomaly),
             Charge::Reserve(large) => {
@@ -200,6 +276,39 @@ mod tests {
     use request_body_step::PREFIX;
 
     #[test]
+    fn an_unused_codec_allocates_no_private_budget_and_clones_release_the_same_charge() {
+        let decoder = DecodeMemory::alone();
+        decoder.release();
+        let Decoding::Alone(slot) = &decoder.0 else { panic!("expected an unbound codec") };
+        assert!(slot.get().is_none());
+        let handler = decoder.clone();
+        let charge = decoder.charge(42).unwrap();
+        let budget = Arc::clone(charge.budget());
+        drop(charge);
+        assert_eq!(budget.used_bytes(), 42);
+        handler.release();
+        assert_eq!(budget.used_bytes(), 0);
+        let stream = decoder.passing();
+        let next = stream.charge(71).unwrap();
+        assert!(Arc::ptr_eq(next.budget(), &budget));
+        drop(next);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn streaming_charges_stay_separate_by_size_before_admission() {
+        let node = MemoryBudget::new(1 << 24);
+        let memory = RequestMemory::unadmitted(&node, 1 << 20);
+        let stream = memory.streaming();
+        let small = stream.charge(SMALL).unwrap();
+        let large = stream.clone().charge(SMALL + 1).unwrap();
+        assert!(!Arc::ptr_eq(small.budget(), large.budget()));
+        assert_eq!((small.budget().used_bytes(), large.budget().used_bytes()), (SMALL, SMALL + 1));
+        drop((small, large));
+        assert_eq!(node.used_bytes(), 0);
+    }
+
+    #[test]
     fn a_decoded_message_is_charged_until_the_next_one_or_the_end_of_the_call() {
         let node = MemoryBudget::new(1000);
         let call = DecodeMemory::new(&node);
@@ -248,6 +357,25 @@ mod tests {
 
     async fn next(body: &mut Body) -> Option<Result<Frame<Bytes>, Status>> {
         std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await
+    }
+
+    #[tokio::test]
+    async fn an_admitted_fragment_crosses_the_size_boundary_without_paying_for_its_prefix_twice() {
+        let node = MemoryBudget::new(SMALL + PREFIX);
+        let mut first = message(SMALL as u32, SMALL);
+        let last = first.split_off(SMALL);
+        let first = Bytes::from(first);
+        let inner = Body::new(Unfinished(VecDeque::from([first.clone(), Bytes::from(last)])));
+        let memory = RequestMemory::admitted(&node);
+        let mut body = memory.meter(http::Request::new(inner), false, rtdb_effects::system::monotonic()).into_body();
+        let frame = next(&mut body).await.unwrap().unwrap();
+        assert_eq!(frame.data_ref().unwrap().as_ptr(), first.as_ptr());
+        assert_eq!(node.used_bytes(), SMALL);
+        assert!(next(&mut body).await.unwrap().is_ok());
+        assert_eq!(node.used_bytes(), SMALL + PREFIX);
+        assert_eq!(node.peak_bytes(), SMALL + PREFIX);
+        drop(body);
+        assert_eq!(node.used_bytes(), 0);
     }
 
     #[test]

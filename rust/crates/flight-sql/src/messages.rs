@@ -51,17 +51,18 @@ impl NamedService for ChargedFlight {
 
 /// Calls one method of the service through a codec that charges the request.
 macro_rules! charged {
-    ($self:ident, $request:ident, $shape:ident, $method:ident, $memory:ident) => {{
+    ($self:ident, $request:ident, $shape:ident, $method:ident, $charging:ident) => {{
         let (service, largest) = ($self.service.clone(), $self.largest);
+        let memory = $self.unadmitted.$charging();
         let mut request = $request;
         Box::pin(async move {
             // The call gives the charge back once it knows its caller, whose own memory then pays for the message.
-            request.extensions_mut().insert($memory.clone());
+            request.extensions_mut().insert(memory.clone());
             let handler = Handler(move |message| {
                 let service = service.clone();
                 async move { service.$method(message).await }
             });
-            let mut grpc = Grpc::new(ChargedCodec::new($memory))
+            let mut grpc = Grpc::new(ChargedCodec::new(memory))
                 .max_decoding_message_size(largest).max_encoding_message_size(largest);
             Ok(grpc.$shape(handler, request).await)
         })
@@ -105,16 +106,16 @@ impl Serve<http::Request<Body>> for ChargedFlight {
             Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
         };
         request.extensions_mut().insert(pending);
-        let memory = self.unadmitted.decoding();
         match request.uri().path().rsplit_once('/').map(|(_, method)| method) {
-            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, memory),
-            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, memory),
-            Some("GetSchema") => charged!(self, request, unary, get_schema, memory),
-            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, memory),
-            Some("DoAction") => charged!(self, request, server_streaming, do_action, memory),
-            Some("ListActions") => charged!(self, request, server_streaming, list_actions, memory),
+            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, decoding),
+            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, decoding),
+            Some("GetSchema") => charged!(self, request, unary, get_schema, decoding),
+            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, decoding),
+            Some("DoAction") => charged!(self, request, server_streaming, do_action, decoding),
+            Some("ListActions") => charged!(self, request, server_streaming, list_actions, decoding),
             Some("DoGet") => {
                 let (service, largest) = (self.service.clone(), self.largest);
+                let memory = self.unadmitted.decoding();
                 Box::pin(async move {
                     let ticket = match ticket_request(request, memory, largest).await {
                         Ok(ticket) => ticket,
@@ -126,11 +127,8 @@ impl Serve<http::Request<Body>> for ChargedFlight {
                     })
                 })
             }
-            Some("DoPut") => {
-                // The upload reads its messages after the login and charges what it keeps of each.
-                let memory = memory.passing();
-                charged!(self, request, streaming, do_put, memory)
-            }
+            // The upload reads its messages after the login and charges what it keeps of each.
+            Some("DoPut") => charged!(self, request, streaming, do_put, streaming),
             // A handshake and an exchange end without reading a message.
             _ => Serve::call(&mut self.generated, request),
         }
@@ -248,6 +246,21 @@ mod tests {
 
     fn ticket_body() -> http::Request<Body> {
         http::Request::new(Body::new(String::from("\0\0\0\0\x05\x0a\x03abc")))
+    }
+
+    #[tokio::test]
+    async fn an_upload_decoder_releases_each_frame_before_waiting_for_more() {
+        let node = rtdb_budget::memory::MemoryBudget::new(5);
+        let memory = RequestMemory::unadmitted(&node, 5);
+        let decoder = ChargedDecoder::<flight::FlightData>(PhantomData, memory.streaming());
+        let body = Body::new(String::from("\0\0\0\0\x05\x12\x03abc\0\0\0\0\x05\x12\x03def"));
+        let mut messages = tonic::Streaming::new_request(decoder, body, None, Some(5));
+        for header in [b"abc", b"def"] {
+            let frame = messages.message().await.unwrap().unwrap();
+            assert_eq!(frame.data_header.as_ref(), header);
+            assert_eq!(node.used_bytes(), 0);
+        }
+        assert_eq!(node.peak_bytes(), 5);
     }
 
     #[tokio::test]
