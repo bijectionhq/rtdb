@@ -155,25 +155,21 @@ struct CachedIndexes {
 
 impl Lowering<'_> {
     fn index_tables(&mut self, table: &TableName, need_units: bool, need_expires: bool) -> &CachedIndexes {
-        let hit = self.cached_indexes.as_ref().is_some_and(|cached| &cached.table == table);
-        if !hit {
-            self.cached_indexes = Some(CachedIndexes {
+        let cached = match self.cached_indexes.take() {
+            Some(cached) if cached.table == *table => cached,
+            _ => CachedIndexes {
                 table: table.clone(),
                 changes: Index::Changes.of(table),
                 places: Index::Places.of(table),
-                units: need_units.then(|| Index::Units.of(table)),
-                expires: need_expires.then(|| Index::Expires.of(table)),
-            });
-        } else if let Some(cached) = self.cached_indexes.as_mut() {
-            if need_units && cached.units.is_none() {
-                cached.units = Some(Index::Units.of(table));
-            }
-            if need_expires && cached.expires.is_none() {
-                cached.expires = Some(Index::Expires.of(table));
-            }
-        }
-        self.cached_indexes.as_ref().unwrap()
+                units: None,
+                expires: None,
+            },
+        };
+        let units = cached.units.or_else(|| need_units.then(|| Index::Units.of(table)));
+        let expires = cached.expires.or_else(|| need_expires.then(|| Index::Expires.of(table)));
+        self.cached_indexes.insert(CachedIndexes { units, expires, ..cached })
     }
+
     fn is_placed(&self, table: &TableName) -> bool {
         let table = table.table_ref();
         names_place((self.placed)(&table), self.defined_placed.contains(&table))

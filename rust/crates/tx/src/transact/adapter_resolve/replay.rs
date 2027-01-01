@@ -510,8 +510,7 @@ fn same_row_put_direct(
         let Some(actual) = stored.get(name) else { return Ok(false) };
         if !same_typed_cell(actual, val)? { return Ok(false); }
     }
-    let expected_len = 4 + usize::from(row.expires.is_some()) + non_null;
-    Ok(stored.len() == expected_len)
+    Ok(record_step::typed_row_width(stored.len(), row.expires.is_some(), non_null))
 }
 
 fn check_index_entry_put(
@@ -522,28 +521,14 @@ fn check_index_entry_put(
     let Some(Effect::Put { table: put, valid, cells: stored }) = actual else {
         return false;
     };
-    if view.meta.definition(put, basis).is_some_and(|d| d.ttl_micros.is_some()) {
-        return false;
-    }
-    if !table_matches_index(put, table, index) || *valid != from_commit {
-        return false;
-    }
-    let written_basis = SystemColumn::WrittenBasis.name();
-    let expected_len = 3 + usize::from(is_placed);
-    if stored.len() != expected_len { return false; }
-    if !matches!(stored.get("_id"), Some(Value::Binary(b)) if b.as_slice() == expected_id) {
-        return false;
-    }
-    if !matches!(stored.get(written_basis), Some(Value::Binary(b)) if b.as_slice() == basis_bytes) {
-        return false;
-    }
-    if !matches!(stored.get(index::ROW_CELL), Some(Value::Binary(b)) if b.as_slice() == expected_row) {
-        return false;
-    }
-    if is_placed && !matches!(stored.get(typed::KEY_PREFIX), Some(Value::Binary(b)) if b.as_slice() == place) {
-        return false;
-    }
-    true
+    let holds = |name: &str, expected: &[u8]| matches!(stored.get(name), Some(Value::Binary(held)) if held.as_slice() == expected);
+    record_step::index_entry_agrees(
+        view.meta.definition(put, basis).is_some_and(|d| d.ttl_micros.is_some()),
+        table_matches_index(put, table, index) && *valid == from_commit,
+        stored.len(),
+        holds("_id", expected_id) && holds(SystemColumn::WrittenBasis.name(), basis_bytes) && holds(index::ROW_CELL, expected_row),
+        is_placed.then(|| holds(typed::KEY_PREFIX, place)),
+    )
 }
 
 /// Zero-allocation streaming verification for pure non-bound `Write::Put` batches without TTLs.
@@ -557,9 +542,8 @@ fn check_plain_puts_fast(
     for write in writes {
         match write {
             adapter::Write::Put { table, row } => {
-                if rtdb_bounds::bound::is_bound_table(table)
-                    || row.columns.keys().any(|k| k.starts_with('_'))
-                {
+                let reserved = row.columns.keys().any(|k| k.starts_with('_'));
+                if !record_step::plain_put(rtdb_bounds::bound::is_bound_table(table), reserved) {
                     return Ok(false);
                 }
             }

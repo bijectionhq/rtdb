@@ -209572,6 +209572,9 @@
         "rtdb_tx::transact::adapter_resolve::replay::record_step::ordinals_fit": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::placing": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::tells_room": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::index_entry_agrees": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::plain_put": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::typed_row_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::replay_w31_step::is_stray": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::replay_w32_step::discloses": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::replay_w32_step::fold_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
@@ -209862,6 +209865,15 @@
         "rtdb_tx::transact::outcome::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::request_binding": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::router_retirement": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::entry_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::number_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::payload_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::signed_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::timestamp_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::write_header": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::write_number": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::write_payload": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::write_signed": "rust/crates/tx/src/transact/outcome/wire_step.rs",
         "rtdb_tx::transact::peer::part::put": "rust/crates/tx/src/transact/peer/part.rs",
         "rtdb_tx::transact::peer::part::take": "rust/crates/tx/src/transact/peer/part.rs",
         "rtdb_tx::transact::peer::peer_step::digest_frame": "rust/crates/tx/src/transact/peer_step.rs",
@@ -210028,6 +210040,125 @@
         "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs"
       },
       "controls": {
+        "wire_number_len_forgets_the_key": {
+          "function": "rtdb_tx::transact::outcome::wire_step::number_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    varint::encoded_len(tag as u64 * 8) + varint::encoded_len(value)",
+          "replace": "    let _ = tag; varint::encoded_len(value)",
+          "defect": "A number is measured without the key before it."
+        },
+        "wire_write_number_as_payload": {
+          "function": "rtdb_tx::transact::outcome::wire_step::write_number",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    varint::append(out, tag as u64 * 8);",
+          "replace": "    varint::append(out, tag as u64 * 8 + 2);",
+          "defect": "A number is written under the key of a length-delimited field."
+        },
+        "wire_signed_len_without_zigzag": {
+          "function": "rtdb_tx::transact::outcome::wire_step::signed_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    number_len(tag, varint::zigzag(value))",
+          "replace": "    number_len(tag, value as u64)",
+          "defect": "A signed number is measured as if it were written in two's complement."
+        },
+        "wire_write_signed_without_zigzag": {
+          "function": "rtdb_tx::transact::outcome::wire_step::write_signed",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    write_number(tag, varint::zigzag(value), out);",
+          "replace": "    write_number(tag, value as u64, out);",
+          "defect": "A signed number is written in two's complement where its reader expects ZigZag."
+        },
+        "wire_payload_len_forgets_the_length": {
+          "function": "rtdb_tx::transact::outcome::wire_step::payload_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "(varint::encoded_len(tag as u64 * 8 + 2) + varint::encoded_len(len as u64)).saturating_add(len)",
+          "replace": "varint::encoded_len(tag as u64 * 8 + 2).saturating_add(len)",
+          "defect": "A length-delimited field is measured without its length prefix."
+        },
+        "wire_write_header_as_number": {
+          "function": "rtdb_tx::transact::outcome::wire_step::write_header",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    varint::append(out, tag as u64 * 8 + 2);",
+          "replace": "    varint::append(out, tag as u64 * 8);",
+          "defect": "A length-delimited field is opened under the key of a number."
+        },
+        "wire_write_payload_drops_the_value": {
+          "function": "rtdb_tx::transact::outcome::wire_step::write_payload",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    out.extend_from_slice(value);\n",
+          "replace": "",
+          "defect": "A field declares the length of a value that it does not write."
+        },
+        "wire_entry_len_forgets_the_name": {
+          "function": "rtdb_tx::transact::outcome::wire_step::entry_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    payload_len(1, name).saturating_add(payload_len(2, value))",
+          "replace": "    let _ = name; payload_len(2, value)",
+          "defect": "A map entry is measured without its name."
+        },
+        "wire_timestamp_len_forgets_the_zone": {
+          "function": "rtdb_tx::transact::outcome::wire_step::timestamp_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "        Some(len) => fixed.saturating_add(payload_len(3, len)),",
+          "replace": "        Some(_) => fixed,",
+          "defect": "A zoned timestamp is measured without its zone."
+        },
+        "plain_put_replays_a_reserved_column": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::plain_put",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !bound && !reserved\n",
+          "replace": "    let _ = reserved; !bound\n",
+          "defect": "A request that names a reserved column skips the lowering that refuses it."
+        },
+        "plain_put_replays_a_bound_table": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::plain_put",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !bound && !reserved\n",
+          "replace": "    let _ = bound; !reserved\n",
+          "defect": "A put to a bound table is replayed as one that keeps index entries."
+        },
+        "typed_row_width_admits_an_extra_cell": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::typed_row_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    stored >= system && stored - system == columns",
+          "replace": "    stored >= system && stored - system >= columns",
+          "defect": "A stored row that holds a cell its request never wrote is accepted."
+        },
+        "typed_row_width_forgets_the_expiry": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::typed_row_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    let system: usize = if expires { 5 } else { 4 };",
+          "replace": "    let _ = expires; let system: usize = 4;",
+          "defect": "A row that expires is counted without its expiry cell."
+        },
+        "index_entry_agrees_on_another_place": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::index_entry_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    let placed = match place {\n        Some(named) => named && width == 4,",
+          "replace": "    let placed = match place {\n        Some(_) => width == 4,",
+          "defect": "An index entry that names the place of another row is accepted."
+        },
+        "index_entry_agrees_with_an_extra_cell": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::index_entry_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "        None => width == 3,\n    };",
+          "replace": "        None => width >= 3,\n    };",
+          "defect": "An entry of an unplaced table that holds an uncompared cell is accepted."
+        },
+        "index_entry_agrees_under_a_ttl": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::index_entry_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !expiring && addressed && cells_agree && placed",
+          "replace": "    let _ = expiring; addressed && cells_agree && placed",
+          "defect": "An entry whose table sets a time to live is accepted without the split that lowering makes."
+        },
+        "index_entry_agrees_elsewhere": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::index_entry_agrees",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    !expiring && addressed && cells_agree && placed",
+          "replace": "    let _ = addressed; !expiring && cells_agree && placed",
+          "defect": "An entry of another table or valid interval is accepted."
+        },
         "owned_put_drops_the_trailing_deletion": {
           "function": "rtdb_tx::transact::candidate_step::owned_put",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",

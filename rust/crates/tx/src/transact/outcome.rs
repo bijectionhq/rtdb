@@ -18,6 +18,8 @@ use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod outcome_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod wire_step;
 use outcome_step::AdmissionRoute;
 
 impl TransactionRecord {
@@ -215,53 +217,11 @@ fn record_fields(tx: &ResolvedTransact, include_metadata: bool) -> Result<proto:
 
 mod wire_encode {
     use super::*;
-    use prost::encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len};
+    use super::wire_step::{
+        entry_len, number_len, payload_len, signed_len, timestamp_len, write_header, write_number, write_payload, write_signed,
+    };
+    use prost::encoding::{WireType, encode_key, key_len};
     use rtdb_storage_encoding::logical::TimeUnit;
-
-    #[inline]
-    fn zigzag_i64(v: i64) -> u64 {
-        ((v << 1) ^ (v >> 63)) as u64
-    }
-
-    #[inline]
-    fn opt_sint64_len(tag: u32, v: i64) -> usize {
-        key_len(tag) + encoded_len_varint(zigzag_i64(v))
-    }
-
-    #[inline]
-    fn write_opt_sint64(tag: u32, v: i64, buf: &mut Vec<u8>) {
-        encode_key(tag, WireType::Varint, buf);
-        encode_varint(zigzag_i64(v), buf);
-    }
-
-    #[inline]
-    fn opt_uint64_len(tag: u32, v: u64) -> usize {
-        key_len(tag) + encoded_len_varint(v)
-    }
-
-    #[inline]
-    fn write_opt_uint64(tag: u32, v: u64, buf: &mut Vec<u8>) {
-        encode_key(tag, WireType::Varint, buf);
-        encode_varint(v, buf);
-    }
-
-    #[inline]
-    fn opt_bytes_len(tag: u32, len: usize) -> usize {
-        key_len(tag) + encoded_len_varint(len as u64) + len
-    }
-
-    #[inline]
-    fn write_opt_bytes(tag: u32, bytes: &[u8], buf: &mut Vec<u8>) {
-        encode_key(tag, WireType::LengthDelimited, buf);
-        encode_varint(bytes.len() as u64, buf);
-        buf.extend_from_slice(bytes);
-    }
-
-    #[inline]
-    fn write_msg_header(tag: u32, body_len: usize, buf: &mut Vec<u8>) {
-        encode_key(tag, WireType::LengthDelimited, buf);
-        encode_varint(body_len as u64, buf);
-    }
 
     #[inline]
     fn time_unit_code(unit: TimeUnit) -> u64 {
@@ -282,31 +242,27 @@ mod wire_encode {
 
     fn value_body_len(value: &Value) -> usize {
         match value {
-            Value::Undefined => opt_bytes_len(1, 0),
-            Value::Null => opt_bytes_len(2, 0),
-            Value::Bool(b) => opt_uint64_len(3, u64::from(*b)),
-            Value::I64(v) => opt_sint64_len(7, *v),
+            Value::Undefined => payload_len(1, 0),
+            Value::Null => payload_len(2, 0),
+            Value::Bool(b) => number_len(3, u64::from(*b)),
+            Value::I64(v) => signed_len(7, *v),
             Value::F64(_) => key_len(14) + 8,
-            Value::Utf8(s) => opt_bytes_len(15, s.len()),
-            Value::Binary(b) => opt_bytes_len(16, b.len()),
-            Value::FixedSizeBinary(b) => opt_bytes_len(17, b.len()),
+            Value::Utf8(s) => payload_len(15, s.len()),
+            Value::Binary(b) => payload_len(16, b.len()),
+            Value::FixedSizeBinary(b) => payload_len(17, b.len()),
             Value::Timestamp { value, unit, timezone, .. } => {
-                let mut inner = opt_sint64_len(1, *value) + opt_uint64_len(2, time_unit_code(*unit));
-                if let Some(tz) = timezone {
-                    inner += opt_bytes_len(3, tz.len());
-                }
-                opt_bytes_len(23, inner)
+                payload_len(23, timestamp_len(*value, time_unit_code(*unit), timezone.as_ref().map(|tz| tz.len())))
             }
             Value::List(list) if is_all_binary_list(list) => {
                 let view = list.view();
                 let mut inner = 0usize;
                 for i in 0..list.len() {
                     if let Some(b) = view.binary(i) {
-                        let elem_len = opt_bytes_len(16, b.len());
-                        inner += opt_bytes_len(1, elem_len);
+                        let elem_len = payload_len(16, b.len());
+                        inner += payload_len(1, elem_len);
                     }
                 }
-                opt_bytes_len(35, inner)
+                payload_len(35, inner)
             }
             other => family::value_of(other).encoded_len(),
         }
@@ -314,27 +270,24 @@ mod wire_encode {
 
     fn write_value_body(value: &Value, buf: &mut Vec<u8>) {
         match value {
-            Value::Undefined => write_msg_header(1, 0, buf),
-            Value::Null => write_msg_header(2, 0, buf),
-            Value::Bool(b) => write_opt_uint64(3, u64::from(*b), buf),
-            Value::I64(v) => write_opt_sint64(7, *v, buf),
+            Value::Undefined => write_header(1, 0, buf),
+            Value::Null => write_header(2, 0, buf),
+            Value::Bool(b) => write_number(3, u64::from(*b), buf),
+            Value::I64(v) => write_signed(7, *v, buf),
             Value::F64(v) => {
                 encode_key(14, WireType::SixtyFourBit, buf);
                 buf.extend_from_slice(&v.to_bits().to_le_bytes());
             }
-            Value::Utf8(s) => write_opt_bytes(15, s.as_bytes(), buf),
-            Value::Binary(b) => write_opt_bytes(16, b, buf),
-            Value::FixedSizeBinary(b) => write_opt_bytes(17, b, buf),
+            Value::Utf8(s) => write_payload(15, s.as_bytes(), buf),
+            Value::Binary(b) => write_payload(16, b, buf),
+            Value::FixedSizeBinary(b) => write_payload(17, b, buf),
             Value::Timestamp { value, unit, timezone, .. } => {
-                let mut inner = opt_sint64_len(1, *value) + opt_uint64_len(2, time_unit_code(*unit));
+                let inner = timestamp_len(*value, time_unit_code(*unit), timezone.as_ref().map(|tz| tz.len()));
+                write_header(23, inner, buf);
+                write_signed(1, *value, buf);
+                write_number(2, time_unit_code(*unit), buf);
                 if let Some(tz) = timezone {
-                    inner += opt_bytes_len(3, tz.len());
-                }
-                write_msg_header(23, inner, buf);
-                write_opt_sint64(1, *value, buf);
-                write_opt_uint64(2, time_unit_code(*unit), buf);
-                if let Some(tz) = timezone {
-                    write_opt_bytes(3, tz.as_bytes(), buf);
+                    write_payload(3, tz.as_bytes(), buf);
                 }
             }
             Value::List(list) if is_all_binary_list(list) => {
@@ -342,16 +295,16 @@ mod wire_encode {
                 let mut inner = 0usize;
                 for i in 0..list.len() {
                     if let Some(b) = view.binary(i) {
-                        let elem_len = opt_bytes_len(16, b.len());
-                        inner += opt_bytes_len(1, elem_len);
+                        let elem_len = payload_len(16, b.len());
+                        inner += payload_len(1, elem_len);
                     }
                 }
-                write_msg_header(35, inner, buf);
+                write_header(35, inner, buf);
                 for i in 0..list.len() {
                     if let Some(b) = view.binary(i) {
-                        let elem_len = opt_bytes_len(16, b.len());
-                        write_msg_header(1, elem_len, buf);
-                        write_opt_bytes(16, b, buf);
+                        let elem_len = payload_len(16, b.len());
+                        write_header(1, elem_len, buf);
+                        write_payload(16, b, buf);
                     }
                 }
             }
@@ -362,36 +315,36 @@ mod wire_encode {
     }
 
     fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> (usize, usize, usize, usize) {
-        let table_len = opt_bytes_len(1, table.schema.len()) + opt_bytes_len(2, table.table.len());
-        let valid_len = opt_sint64_len(1, valid.lower().0) + opt_sint64_len(2, valid.upper().0);
+        let table_len = payload_len(1, table.schema.len()) + payload_len(2, table.table.len());
+        let valid_len = signed_len(1, valid.lower().0) + signed_len(2, valid.upper().0);
         let mut fields_len = 0usize;
         for (name, val) in cells {
             let v_len = value_body_len(val);
-            let f_len = opt_bytes_len(1, name.len()) + opt_bytes_len(2, v_len);
-            fields_len += opt_bytes_len(1, f_len);
+            let f_len = entry_len(name.len(), v_len);
+            fields_len += payload_len(1, f_len);
         }
-        let put_len = opt_bytes_len(1, table_len) + opt_bytes_len(2, valid_len) + opt_bytes_len(3, fields_len);
+        let put_len = payload_len(1, table_len) + payload_len(2, valid_len) + payload_len(3, fields_len);
         (put_len, table_len, valid_len, fields_len)
     }
 
     fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut Vec<u8>) {
         let (put_len, table_len, valid_len, fields_len) = put_effect_body_len(table, valid, cells);
-        let effect_len = opt_bytes_len(1, put_len);
-        write_msg_header(4, effect_len, buf);
-        write_msg_header(1, put_len, buf);
-        write_msg_header(1, table_len, buf);
-        write_opt_bytes(1, table.schema.as_bytes(), buf);
-        write_opt_bytes(2, table.table.as_bytes(), buf);
-        write_msg_header(2, valid_len, buf);
-        write_opt_sint64(1, valid.lower().0, buf);
-        write_opt_sint64(2, valid.upper().0, buf);
-        write_msg_header(3, fields_len, buf);
+        let effect_len = payload_len(1, put_len);
+        write_header(4, effect_len, buf);
+        write_header(1, put_len, buf);
+        write_header(1, table_len, buf);
+        write_payload(1, table.schema.as_bytes(), buf);
+        write_payload(2, table.table.as_bytes(), buf);
+        write_header(2, valid_len, buf);
+        write_signed(1, valid.lower().0, buf);
+        write_signed(2, valid.upper().0, buf);
+        write_header(3, fields_len, buf);
         for (name, val) in cells {
             let v_len = value_body_len(val);
-            let f_len = opt_bytes_len(1, name.len()) + opt_bytes_len(2, v_len);
-            write_msg_header(1, f_len, buf);
-            write_opt_bytes(1, name.as_bytes(), buf);
-            write_msg_header(2, v_len, buf);
+            let f_len = entry_len(name.len(), v_len);
+            write_header(1, f_len, buf);
+            write_payload(1, name.as_bytes(), buf);
+            write_header(2, v_len, buf);
             write_value_body(val, buf);
         }
     }
@@ -415,51 +368,50 @@ mod wire_encode {
 
         let mut tail_len = 0usize;
         if let Some(meta) = &metadata {
-            tail_len += opt_bytes_len(3, meta.encoded_len());
+            tail_len += payload_len(3, meta.encoded_len());
         }
         let mut other_idx = 0usize;
         for (i, eff) in tx.effects.iter().enumerate() {
             if let Effect::Put { table, valid, cells } = eff {
                 let (put_len, ..) = put_effect_body_len(table, *valid, cells);
-                let eff_len = opt_bytes_len(1, put_len);
-                tail_len += opt_bytes_len(4, eff_len);
+                let eff_len = payload_len(1, put_len);
+                tail_len += payload_len(4, eff_len);
             } else {
                 let proto_eff = &other_effects[other_idx].1;
                 debug_assert_eq!(other_effects[other_idx].0, i);
                 other_idx += 1;
-                tail_len += opt_bytes_len(4, proto_eff.encoded_len());
+                tail_len += payload_len(4, proto_eff.encoded_len());
             }
         }
         if let Some(ns) = &tx.receipt_namespace {
-            tail_len += opt_bytes_len(5, ns.len());
+            tail_len += payload_len(5, ns.len());
         }
-        tail_len += opt_sint64_len(6, tx.admitted_at.0);
-        tail_len += opt_sint64_len(7, tx.census_moment.0);
+        tail_len += signed_len(6, tx.admitted_at.0);
+        tail_len += signed_len(7, tx.census_moment.0);
         if let Some(frame) = &tx.adapter_frame {
-            tail_len += opt_bytes_len(9, frame.len());
+            tail_len += payload_len(9, frame.len());
         }
         for unit in &dated_units {
-            tail_len += opt_bytes_len(14, unit.encoded_len());
+            tail_len += payload_len(14, unit.encoded_len());
         }
         for unit in &tx.receipt_units {
-            tail_len += opt_bytes_len(15, unit.len());
+            tail_len += payload_len(15, unit.len());
         }
         for label in &tx.ended_labels {
-            tail_len += opt_bytes_len(16, label.len());
+            tail_len += payload_len(16, label.len());
         }
-        tail_len += opt_bytes_len(17, request.as_bytes().len());
+        tail_len += payload_len(17, request.as_bytes().len());
         if let Some(count) = receipt_units_count {
-            tail_len += opt_uint64_len(19, count);
+            tail_len += number_len(19, count);
         }
         if let Some(count) = ended_labels_count {
-            tail_len += opt_uint64_len(20, count);
+            tail_len += number_len(20, count);
         }
 
         let (length, write) = receipt_writer(&tx.receipt, false)?;
         recorded::encode_record(&tx.fingerprint, length, tail_len, write, |mut bytes| {
-            let start = bytes.len();
             if let Some(meta) = &metadata {
-                write_msg_header(3, meta.encoded_len(), &mut bytes);
+                write_header(3, meta.encoded_len(), &mut bytes);
                 meta.encode(&mut bytes).ok()?;
             }
             let mut other_idx = 0usize;
@@ -469,37 +421,34 @@ mod wire_encode {
                 } else {
                     let proto_eff = &other_effects[other_idx].1;
                     other_idx += 1;
-                    write_msg_header(4, proto_eff.encoded_len(), &mut bytes);
+                    write_header(4, proto_eff.encoded_len(), &mut bytes);
                     proto_eff.encode(&mut bytes).ok()?;
                 }
             }
             if let Some(ns) = &tx.receipt_namespace {
-                write_opt_bytes(5, ns, &mut bytes);
+                write_payload(5, ns, &mut bytes);
             }
-            write_opt_sint64(6, tx.admitted_at.0, &mut bytes);
-            write_opt_sint64(7, tx.census_moment.0, &mut bytes);
+            write_signed(6, tx.admitted_at.0, &mut bytes);
+            write_signed(7, tx.census_moment.0, &mut bytes);
             if let Some(frame) = &tx.adapter_frame {
-                write_opt_bytes(9, frame, &mut bytes);
+                write_payload(9, frame, &mut bytes);
             }
             for unit in &dated_units {
-                write_msg_header(14, unit.encoded_len(), &mut bytes);
+                write_header(14, unit.encoded_len(), &mut bytes);
                 unit.encode(&mut bytes).ok()?;
             }
             for unit in &tx.receipt_units {
-                write_opt_bytes(15, unit, &mut bytes);
+                write_payload(15, unit, &mut bytes);
             }
             for label in &tx.ended_labels {
-                write_opt_bytes(16, label, &mut bytes);
+                write_payload(16, label, &mut bytes);
             }
-            write_opt_bytes(17, request.as_bytes(), &mut bytes);
+            write_payload(17, request.as_bytes(), &mut bytes);
             if let Some(count) = receipt_units_count {
-                write_opt_uint64(19, count, &mut bytes);
+                write_number(19, count, &mut bytes);
             }
             if let Some(count) = ended_labels_count {
-                write_opt_uint64(20, count, &mut bytes);
-            }
-            if bytes.len() - start != tail_len {
-                return None;
+                write_number(20, count, &mut bytes);
             }
             Some(bytes)
         }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length"))

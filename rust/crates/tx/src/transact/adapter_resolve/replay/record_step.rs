@@ -86,9 +86,70 @@ pub(super) fn image_width(stored: usize, cells: usize, has_id: bool, has_basis: 
     stored >= id + basis && stored - (id + basis) == cells
 }
 
+/// Whether a put can be replayed without lowering it. A bound table keeps no index entry, and a request that names a
+/// reserved column could stand in for a cell that [`typed_row_width`] counts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(bound || reserved)))]
+pub(super) fn plain_put(bound: bool, reserved: bool) -> bool {
+    !bound && !reserved
+}
+
+/// Whether a stored row holds its identity, basis, place and units, its expiry where it has one, its `columns` that are
+/// not null, and no other cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> stored == 4 + (if expires { 1int } else { 0int }) + columns,
+))]
+pub(super) fn typed_row_width(stored: usize, expires: bool, columns: usize) -> bool {
+    let system: usize = if expires { 5 } else { 4 };
+    stored >= system && stored - system == columns
+}
+
+/// Whether a stored index entry is the one that its row asks for. `place` tells whether the entry of a placed table names
+/// its row's place, and is none where the table is not placed. An entry holds no cell that was not compared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !expiring && addressed && cells_agree && match place {
+        Some(named) => named && width == 4,
+        None => width == 3,
+    },
+))]
+pub(super) fn index_entry_agrees(expiring: bool, addressed: bool, width: usize, cells_agree: bool, place: Option<bool>) -> bool {
+    let placed = match place {
+        Some(named) => named && width == 4,
+        None => width == 3,
+    };
+    !expiring && addressed && cells_agree && placed
+}
+
 #[cfg(test)]
 mod tests {
-    use super::image_width;
+    use super::{image_width, index_entry_agrees, plain_put, typed_row_width};
+
+    #[test]
+    fn a_plain_put_names_no_bound_table_and_no_reserved_column() {
+        assert!(plain_put(false, false));
+        assert!(!plain_put(true, false));
+        assert!(!plain_put(false, true));
+    }
+
+    #[test]
+    fn a_stored_row_holds_no_cell_beyond_its_request() {
+        assert!(typed_row_width(4, false, 0));
+        assert!(typed_row_width(7, true, 2));
+        assert!(!typed_row_width(7, false, 2));
+        assert!(!typed_row_width(6, true, 2));
+        assert!(!typed_row_width(3, false, usize::MAX));
+    }
+
+    #[test]
+    fn an_index_entry_names_its_place_exactly_where_its_table_is_placed() {
+        assert!(index_entry_agrees(false, true, 3, true, None));
+        assert!(index_entry_agrees(false, true, 4, true, Some(true)));
+        assert!(!index_entry_agrees(false, true, 4, true, None));
+        assert!(!index_entry_agrees(false, true, 3, true, Some(true)));
+        assert!(!index_entry_agrees(false, true, 4, true, Some(false)));
+        assert!(!index_entry_agrees(true, true, 3, true, None));
+        assert!(!index_entry_agrees(false, false, 3, true, None));
+        assert!(!index_entry_agrees(false, true, 3, false, None));
+    }
 
     #[test]
     fn a_stored_put_adds_only_the_cells_that_its_request_left_out() {

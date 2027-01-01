@@ -30842,6 +30842,7 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	engine_op	shell	maps eac
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	entry_op	shell	Supplies the placed and unplaced writer operations for index puts, erases and expiry ends to entry.lower.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	Projects version coordinates to EraseMark and forwards the erase to remove_posted, rejecting a missing batch
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_schema	shell	assembles the row reference and optional place column
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_tables	shell	Reuses the cached index names of the same table, or names them with Index::of, and adds the units and expires names on first need.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	is_placed	shell	Passes the head placement and the batch's prior definitions to names_place.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower	shell	prepends unit closure and delegates to lower_onto and lowered
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_definition	shell	Submit the checked placement for the table and indexes before their storage, record visibility and encode the definition at the batch position.
@@ -30860,6 +30861,7 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_delete	shell	che
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_put	shell	encodes the ledger cells with the written basis
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_put_key	shell	checks the block and permanent row verdicts and registers a unique ledger key
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	row_op	shell	translates a row edit with the placed key locality
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	row_op_owned	shell	Maps each row edit to its writer operation and names the place that split_key reads from the key of a placed table.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	settles_a_refusal	shell	passes the row change and owner to licensed for the refusal verdict
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	system_schema	shell	constructs the fixed binary place schema
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	from_commit	shell	Builds the interval from the commit time without an end; Interval::new refuses bounds in the wrong order.
@@ -30949,6 +30951,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_delete	shell	compare
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_erases	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_global_values	shell	Checks recorded counter, global and definition changes against their ordered inputs.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_globals	shell	Checks recorded counter, global and definition changes against their ordered inputs.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_index_entry_put	shell	Reads the cells of a stored index entry and hands their comparisons to record_step::index_entry_agrees, which decides.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_lowering	shell	Lowers the writes at the receipt cut and walks the recorded rows in order.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_maintenance	shell	Routes maintenance evidence through sweep, reclaim, seed and activation checks.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_manifest	shell	Checks record framing and binds the submitted request, receipt image and publication manifest.
@@ -30956,6 +30959,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_op	shell	Consumes ro
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_ordinals	shell	Matches adds and erase tokens to their operation ordinals through answers_operation and erasures::take.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_place	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_placed_erases	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_plain_puts_fast	shell	Walks the puts that record_step::plain_put admits beside the recorded effects, and answers false at any difference so that lower decides.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_put	shell	Consumes row effects in order, checking their identities, valid intervals and erasure versions.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_put_images	shell	consumes one ordered put stream and checks plain images with replay_w49_step::accept_put and additions with check_added_row
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_receipt_image	shell	Checks record framing and binds the submitted request, receipt image and publication manifest.
@@ -31003,9 +31007,13 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	replay_interval	shell	proj
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	retracts	shell	looks for a retract that covers the span
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_cell	shell	Compares two structs by record_effect::same_image and other values by equality or is_same; a cell that the request lacks never matches.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_put_image	shell	Compares the id, the written basis and through same_cell every other cell; record_step::image_width decides whether the cells are all that the request accounts for.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_row_put_direct	shell	Looks up and compares each expected cell of a stored row; record_step::typed_row_width decides that no other cell stands beside them.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_typed_cell	shell	Compares a stored cell with the storage form of a typed value, and passes the types without a direct form to same_cell.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_units_list	shell	Compares a stored binary list with the expected units, element by element in set order.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	seed_advances	shell	compares a seed with its page; change_step::seed_fits decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	seeds_only	shell	reads the seed and walks the ledger writes
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	storage_edit	shell	Tracks the table definition and placement in force at each lowered operation.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	table_matches_index	shell	Compares a stored table name with the schema, name and index suffix of the expected index table.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	valid_activation	shell	Routes maintenance evidence through sweep, reclaim, seed and activation checks.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	add_row	shell	Use first_after and first_of to record the earliest selected erase, then pass the version history and gap_covered result to row_images.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
@@ -31022,6 +31030,7 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	family_members	shell	collect
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	family_place	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	finish_changes	shell	Read expiries and definition writes and combine restore and schema positions using whole_change and first_of.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	image_position	shell	Pass redaction evidence to image_known and resolve edits through change_position and hidden_position.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	keys_in_ranges	shell	Reads the keys of each range through the key index and collects them with all_read.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	ledger_names_mask	shell	Pass each ledger target and exact-version membership result to same_mask.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	left	shell	maps stored events, masks and changed slices into typed images
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	place_changes	shell	maps stored events, masks and changed slices into typed images
@@ -31263,6 +31272,7 @@ rust/crates/tx/src/transact/candidate.rs	write	shell	thin candidate declaration 
 rust/crates/tx/src/transact/candidate.rs	write_definition	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	resolve_family	shell	Copies the issuer, position and units of a family erase into one effect with its part.
 rust/crates/tx/src/transact/candidate.rs	write_owned_put	shell	Splits the interval through put_intervals and stages what candidate_step::owned_put answers: the full write, nothing, or one put with its own version.
+rust/crates/tx/src/transact/candidate.rs	write_plain_put_owned	shell	Stamps the written basis and stages the live interval that put_intervals returns, if there is one.
 rust/crates/tx/src/transact/candidate/tally.rs	accumulate	shell	adds the signed steps of each group
 rust/crates/tx/src/transact/candidate/tally.rs	add_segment	shell	GroupedCount::sighted decides; adds one step at each end of the segment
 rust/crates/tx/src/transact/candidate/tally.rs	after_write	shell	selects the post-write history with needs_tolerant over all missing-column sets and propagates the chosen read
@@ -31578,11 +31588,13 @@ rust/crates/tx/src/transact/outcome.rs	effect_of	shell	decodes the row effects a
 rust/crates/tx/src/transact/outcome.rs	encode	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	encode_refusal	shell	Obtains a definite tag from refusal_code and serializes the anomaly as its details.
 rust/crates/tx/src/transact/outcome.rs	encode_tx	shell	encodes one message of the record family
+rust/crates/tx/src/transact/outcome.rs	encode_tx_direct	shell	Measures and writes the fields of a record in tag order through wire_step; recorded::encode_record refuses a tail that misses its declared length.
 rust/crates/tx/src/transact/outcome.rs	ended_labels_of	shell	wire fields refused as outcome_step says
 rust/crates/tx/src/transact/outcome.rs	erase_effect_of	shell	decodes the erase effects and hands any other kind to bound_effect_of
 rust/crates/tx/src/transact/outcome.rs	erase_kind	shell	encodes the erase effects and hands any other to bound_kind
 rust/crates/tx/src/transact/outcome.rs	erase_versions_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	evidence_of	shell	decodes one message and refuses it by a typed anomaly
+rust/crates/tx/src/transact/outcome.rs	is_all_binary_list	shell	Asks the list view whether each element is binary.
 rust/crates/tx/src/transact/outcome.rs	is_router_retirement	shell	Supplies router_retirement with the namespace, lazy admission check and decoded state of a single generation put.
 rust/crates/tx/src/transact/outcome.rs	kept_count_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	kept_count_of	shell	decodes one message and refuses it by a typed anomaly
@@ -31590,6 +31602,7 @@ rust/crates/tx/src/transact/outcome.rs	kept_event	shell	encodes one message of t
 rust/crates/tx/src/transact/outcome.rs	kept_event_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	opens_again	shell	Checks put values against the nesting limit and round-trips grouped counts, erased versions and expiry folds.
 rust/crates/tx/src/transact/outcome.rs	outcome_of	shell	decodes one message and refuses it by a typed anomaly
+rust/crates/tx/src/transact/outcome.rs	put_effect_body_len	shell	Sums the lengths that wire_step measures for the table, interval and cells of a put.
 rust/crates/tx/src/transact/outcome.rs	receipt_of	shell	Splits the recorded origin and answer, reconstructs the cut and evidence, and calls check_adapter_receipt before returning the original receipt.
 rust/crates/tx/src/transact/outcome.rs	receipt_units_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	receipt_writer	shell	Binds the origin, decision, erasure and requested adapter evidence to one answer_writer::Writer for both length and encoding.
@@ -31598,12 +31611,16 @@ rust/crates/tx/src/transact/outcome.rs	record_for_entry	shell	Encodes the batch 
 rust/crates/tx/src/transact/outcome.rs	record_plain_refusal	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	refusal_code	shell	Passes the payload and kind comparisons to fallback_code before refusal_label::canonical_tag checks the declared and received codes.
 rust/crates/tx/src/transact/outcome.rs	refuse_extensions	shell	wire fields refused as outcome_step says
+rust/crates/tx/src/transact/outcome.rs	time_unit_code	shell	Maps each time unit to the number of its protobuf enum.
 rust/crates/tx/src/transact/outcome.rs	trust_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	trust_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	validate_admission	shell	Dispatches each receipt namespace to the validator or refusal selected by admission_route.
 rust/crates/tx/src/transact/outcome.rs	validate_request	shell	Decodes the request and optional frame and passes key equality and both clock pairs to request_binding.
 rust/crates/tx/src/transact/outcome.rs	evidence_head	shell	Projects the database, version and system time of a cut into a head.
 rust/crates/tx/src/transact/outcome.rs	iid	shell	Copies the bytes of a row identity.
+rust/crates/tx/src/transact/outcome.rs	value_body_len	shell	Maps each value to its protobuf field and sums the lengths that wire_step measures; other values are measured by prost.
+rust/crates/tx/src/transact/outcome.rs	write_put_effect	shell	Writes the table, interval and cells of a put through wire_step under the lengths of put_effect_body_len.
+rust/crates/tx/src/transact/outcome.rs	write_value_body	shell	Maps each value to its protobuf field and writes it through wire_step; other values are written by prost.
 rust/crates/tx/src/transact/peer.rs	decode	shell	Opens the admission and checks its recorded and canonical commitments against the supplied payload
 rust/crates/tx/src/transact/peer.rs	encode	shell	Writes the digest frame, optional tag and evidence before the canonical request
 rust/crates/tx/src/transact/peer.rs	invalid	shell	Constructs the typed refusal for malformed peer encodings
