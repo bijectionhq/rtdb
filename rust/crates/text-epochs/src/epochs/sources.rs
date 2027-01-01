@@ -185,28 +185,32 @@ impl Sources {
     }
 
     pub(super) fn rewind(&self, cap: Version) -> Self {
-        Self(self.0.iter().filter_map(|(version, source)| {
+        let mut next = self.clone();
+        for (version, source) in &self.0 {
+            if source.images.get_max().is_some_and(|(at, _)| *at <= cap) { continue; }
             let images = source.images.range(..=cap).map(|(at, image)| (*at, image.clone())).collect::<OrdMap<_, _>>();
-            (!images.is_empty()).then(|| (*version, Arc::new(Source { label: source.label, images })))
-        }).collect())
+            if images.is_empty() {
+                next.0.remove(version);
+            } else {
+                next.0.insert(*version, Arc::new(Source { label: source.label, images }));
+            }
+        }
+        next
     }
 
     pub(super) fn restored(&self, at: Version, successor: &Self) -> Self {
         let mut next = self.clone();
+        let empty = PartitionDelta::default();
         for (version, previous) in &self.0 {
-            let mut source = previous.as_ref().clone();
-            let image = successor.image_at_version(version);
-            if source.current() != Some(&image) {
-                source.images.insert(at, image);
+            let image = successor.0.get(version).and_then(|source| source.current()).unwrap_or(&empty);
+            if previous.current() != Some(image) {
+                let mut source = previous.as_ref().clone();
+                source.images.insert(at, image.clone());
                 next.0.insert(*version, Arc::new(source));
             }
         }
         self.append_new(successor, &mut next);
         next
-    }
-
-    fn image_at_version(&self, version: &VersionId) -> PartitionDelta {
-        self.0.get(version).and_then(|source| source.current()).cloned().unwrap_or_default()
     }
 
     fn append_new(&self, successor: &Self, next: &mut Self) {
@@ -304,6 +308,35 @@ impl SourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewind_shares_complete_histories_clips_spanning_ones_and_drops_future_sources() -> Result<()> {
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 1, ordinal: 0 };
+        let delta = |documents| PartitionDelta {
+            corpus: CorpusDelta { documents, length: 5 * documents, frequencies: BTreeMap::from([(vec![7; 32], documents)]) },
+            expiries: BTreeMap::from([(250, documents)]),
+        };
+        let mut sources = Sources::default();
+        sources.apply(Version(10), &BTreeMap::from([(row(1), (None, delta(1))), (row(2), (None, delta(1)))]))?;
+        sources.apply(Version(20), &BTreeMap::from([(row(2), (None, delta(-1))), (row(3), (None, delta(1)))]))?;
+
+        assert!(sources.rewind(Version(9)).is_empty());
+        assert!(sources.rewind(Version(20)).0.ptr_eq(&sources.0));
+        let capped = sources.rewind(Version(10));
+        assert!(Arc::ptr_eq(&capped.0[&row(1)], &sources.0[&row(1)]));
+        assert_eq!(capped.0[&row(2)].current(), Some(&delta(1)));
+        assert!(!capped.contains(row(3)));
+        assert!(capped.valid(Version(10), Version(10), false));
+
+        let restored = capped.restored(Version(30), &sources);
+        assert!(Arc::ptr_eq(&restored.0[&row(1)], &sources.0[&row(1)]));
+        assert_eq!(restored.0[&row(2)].images[&Version(10)], delta(1));
+        assert_eq!(restored.0[&row(2)].images[&Version(30)], PartitionDelta::default());
+        assert!(Arc::ptr_eq(&restored.0[&row(3)], &sources.0[&row(3)]));
+        assert_eq!(restored.totals(), sources.totals());
+        assert_eq!(sources.0[&row(2)].images.get_max().unwrap().0, Version(20));
+        Ok(())
+    }
 
     #[test]
     fn erasure_stops_each_signed_image_before_its_successor_or_the_erase_cut() -> Result<()> {
