@@ -85,3 +85,10 @@ pub(crate) fn endpoint_field(bare: bool, zoned: bool) -> bool {
 pub(crate) fn last_endpoint(end: usize) -> Option<usize> {
     end.checked_sub(1)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (period && endpoints),
+))]
+pub(crate) fn period_layout(period: bool, endpoints: bool) -> bool {
+    period && endpoints
+}

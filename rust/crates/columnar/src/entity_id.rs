@@ -112,6 +112,13 @@ fn id_type(scalar: &ScalarType) -> IdType {
     match scalar {
         Utf8 => IdType::Utf8,
         Keyword => IdType::Keyword,
+        other => numeric_or_binary(other),
+    }
+}
+
+fn numeric_or_binary(scalar: &ScalarType) -> IdType {
+    use ScalarType::*;
+    match scalar {
         I8 | I16 | I32 | I64 => IdType::Signed,
         U8 | U16 | U32 | U64 => IdType::Unsigned,
         Binary => IdType::Binary,
@@ -142,6 +149,12 @@ fn borrow_leg(leg: Leg, raw: Raw<'_>) -> Option<EntityIdRef<'_>> {
         (Leg::String, Raw::Text(text)) => Some(EntityIdRef::String(text)),
         (Leg::Keyword, Raw::Text(text)) => Some(EntityIdRef::Keyword(text)),
         (Leg::Integer, raw) => raw.signed().map(EntityIdRef::Integer),
+        (leg, raw) => borrow_bytes(leg, raw),
+    }
+}
+
+fn borrow_bytes(leg: Leg, raw: Raw<'_>) -> Option<EntityIdRef<'_>> {
+    match (leg, raw) {
         (Leg::Binary, Raw::Bytes(bytes)) => Some(EntityIdRef::Binary(bytes)),
         (Leg::Uuid, Raw::Fixed(bytes)) => Some(EntityIdRef::Uuid(bytes.try_into().ok()?)),
         _ => None,

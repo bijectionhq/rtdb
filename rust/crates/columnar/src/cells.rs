@@ -71,6 +71,10 @@ pub mod periods {
         if null_field(field, logical) {
             return Some(None);
         }
+        timestamp_value(array, field, logical, row)
+    }
+
+    fn timestamp_value(array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>, row: usize) -> Option<Option<i64>> {
         if !cells_step::timestamp_cell(arrow_micros(field), logical.map(is_zoned_micros)) {
             return None;
         }
@@ -98,20 +102,24 @@ pub mod periods {
         if null_field(field, logical) {
             return Some(None);
         }
-        let DataType::FixedSizeList(child, width) = field.data_type() else {
-            return None;
-        };
-        let extension = field.extension_type_name() == Some(crate::ExtensionType::TimestampTzRange.name());
-        if !cells_step::period_field(*width, extension, logical.map(is_period)) {
-            return None;
-        }
-        if !cells_step::endpoint_field(child.metadata().is_empty(), arrow_micros(child)) {
-            return None;
-        }
+        if !period_layout(field, logical) { return None; }
+        period_value(array, field, row)
+    }
+
+    fn period_value(array: &dyn Array, field: &ArrowField, row: usize) -> Option<Option<Period>> {
         if array.is_null(row) {
             return Some(None);
         }
         read_period(array, field, row)
+    }
+
+    fn period_layout(field: &ArrowField, logical: Option<&LogicalType>) -> bool {
+        let DataType::FixedSizeList(child, width) = field.data_type() else { return false; };
+        let extension = field.extension_type_name() == Some(crate::ExtensionType::TimestampTzRange.name());
+        cells_step::period_layout(
+            cells_step::period_field(*width, extension, logical.map(is_period)),
+            cells_step::endpoint_field(child.metadata().is_empty(), arrow_micros(child)),
+        )
     }
 
     fn read_period(array: &dyn Array, field: &ArrowField, row: usize) -> Option<Option<Period>> {

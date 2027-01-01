@@ -34,19 +34,21 @@ pub fn validate_client_columns<'a>(fields: &Fields, columns: impl IntoIterator<I
 /// after, so the digits of a DECIMAL(10,2) in a leg that is named after a DECIMAL(10,4) would lose two places.
 fn own_leg_names(field: &Field) -> Result<()> {
     match field.data_type() {
-        DataType::Union(legs, _) => {
-            let types = from_field(field)?.legs();
-            for (_, leg) in legs.iter() {
-                own_leg_names(leg)?;
-                check_leg(field, leg, types.iter())?;
-            }
-            Ok(())
-        }
+        DataType::Union(legs, _) => union_names(field, legs),
         DataType::Struct(fields) => fields.iter().try_for_each(|field| own_leg_names(field)),
         DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) | DataType::RunEndEncoded(_, field) =>
             own_leg_names(field),
         _ => Ok(()),
     }
+}
+
+fn union_names(field: &Field, legs: &arrow_schema::UnionFields) -> Result<()> {
+    let types = from_field(field)?.legs();
+    for (_, leg) in legs.iter() {
+        own_leg_names(leg)?;
+        check_leg(field, leg, types.iter())?;
+    }
+    Ok(())
 }
 
 // A reader takes the first type of the name, including shared names such as `struct`.
@@ -70,16 +72,21 @@ fn can_be_refused(data_type: &DataType) -> bool {
 fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering> {
     let (kind, raw) = client_input_step::read_cell(raw_cell::read(array, row))?;
     let raw = client_input_step::judged_cell(is_judged(kind), raw)?;
-    let width = match raw {
+    if let Raw::Count64(ticks) = raw {
+        return Some(Entering::LocalTime { ticks, unit: TimeUnit::Second });
+    }
+    let (value, width) = client_input_step::unsigned_cell(raw.unsigned(), unsigned_width(raw)?)?;
+    Some(Entering::Unsigned { value, width })
+}
+
+fn unsigned_width(raw: Raw<'_>) -> Option<Width> {
+    Some(match raw {
         Raw::U8(_) => Width::W8,
         Raw::U16(_) => Width::W16,
         Raw::U32(_) => Width::W32,
         Raw::U64(_) => Width::W64,
-        Raw::Count64(ticks) => return Some(Entering::LocalTime { ticks, unit: TimeUnit::Second }),
         _ => return None,
-    };
-    let (value, width) = client_input_step::unsigned_cell(raw.unsigned(), width)?;
-    Some(Entering::Unsigned { value, width })
+    })
 }
 
 #[cfg(test)]

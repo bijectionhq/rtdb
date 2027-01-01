@@ -141,3 +141,10 @@ pub(super) fn is_one_page(spans: usize, pages: usize) -> bool {
 pub(super) fn is_nullable(declared: bool, nulls: usize) -> bool {
     declared || nulls != 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sole && stable),
+))]
+pub(crate) fn lend_page(sole: bool, stable: bool) -> bool {
+    sole && stable
+}

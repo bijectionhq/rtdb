@@ -79,3 +79,10 @@ pub(crate) fn component_tag(single: bool, singles: i8, doubles: i8) -> i8 {
 pub(crate) fn metadata<T>(array: T, same_type: bool) -> Result<T, T> {
     if same_type { Ok(array) } else { Err(array) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (null || float),
+))]
+pub(crate) fn numeric_leg(null: bool, float: bool) -> bool {
+    null || float
+}

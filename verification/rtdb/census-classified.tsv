@@ -7801,6 +7801,11 @@ rust/crates/columnar/src/apply.rs	retained_bytes	shell	adds each vector by kept_
 rust/crates/columnar/src/apply.rs	selected_vector	shell	owner_list gives the count and the charge of the owners; copies sources and owners
 rust/crates/columnar/src/apply.rs	uniform_child	shell	asks for one array of one layout, and passes on every error but a full budget
 rust/crates/columnar/src/apply.rs	unprojected	shell	refuses spans that are shared
+rust/crates/columnar/src/apply.rs	append_outer	shell	Lends contiguous outer spans or expands columns using ApplyOuter.
+rust/crates/columnar/src/apply.rs	first_column	shell	Projects the sole stable page admitted by lend_page.
+rust/crates/columnar/src/apply.rs	gather_fragment	shell	Funds uniform fragments and propagates errors other than memory exhaustion.
+rust/crates/columnar/src/apply.rs	selected_child	shell	Obtains a selected child and funds its transport after layout selection.
+rust/crates/columnar/src/apply.rs	stable_pages	shell	Checks each document column with is_stable.
 rust/crates/columnar/src/arguments.rs	admit	shell	Passes checked Arrow dimensions through raw funding and forwards the funded batch to from_funded.
 rust/crates/columnar/src/arguments.rs	allocation_size_overflow	shell	constructs the typed budget anomaly for checked charge overflow
 rust/crates/columnar/src/arguments.rs	check_limits	shell	projects the Arrow dimensions into check_shape
@@ -8052,6 +8057,7 @@ rust/crates/columnar/src/builders.rs	reach	shell	thin Arrow funded-builder wrapp
 rust/crates/columnar/src/builders.rs	reserve	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	sparse	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	with_capacity	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
+rust/crates/columnar/src/builders.rs	write_bit	shell	Grows the byte buffer at bitmap_needs_byte boundaries and sets the requested bit.
 rust/crates/columnar/src/cell.rs	add	shell	thin columnar Arrow cell wrapper delegating pure layout, null/undefined, span-selection, and byte-accounting steps to cell_step/parts
 rust/crates/columnar/src/cell.rs	add_child	shell	thin columnar Arrow cell wrapper delegating pure layout, null/undefined, span-selection, and byte-accounting steps to cell_step/parts
 rust/crates/columnar/src/cell.rs	binary	shell	thin columnar Arrow cell wrapper delegating pure layout, null/undefined, span-selection, and byte-accounting steps to cell_step/parts
@@ -8106,11 +8112,16 @@ rust/crates/columnar/src/cells.rs	null_field	shell	Checks Arrow nullability and 
 rust/crates/columnar/src/cells.rs	read_period	shell	Opens the child range and passes both timestamp counts to period construction
 rust/crates/columnar/src/cells.rs	ticks	shell	Projects a nullable 64-bit count and declines unsupported cell representations
 rust/crates/columnar/src/cells.rs	timestamp_ticks	shell	Validates the field and logical declaration before opening the count reader
+rust/crates/columnar/src/cells.rs	period_layout	shell	Projects fixed list metadata and endpoint evidence for cells_step.
+rust/crates/columnar/src/cells.rs	period_value	shell	Skips physical nulls before reading period endpoints.
+rust/crates/columnar/src/cells.rs	timestamp_value	shell	Checks timestamp_cell and reads ticks from the opened array.
 rust/crates/columnar/src/client_input.rs	can_be_refused	shell	Delegates column eligibility to the scalar table.
 rust/crates/columnar/src/client_input.rs	check_leg	shell	Resolves the first matching leg and reports the type conflict selected by client_input_step.
 rust/crates/columnar/src/client_input.rs	entering_cell	shell	Converts eligible raw cells to inputs for the coercion judge.
 rust/crates/columnar/src/client_input.rs	own_leg_names	shell	Walks nested Arrow fields and forwards each union leg to check_leg.
 rust/crates/columnar/src/client_input.rs	validate_client_columns	shell	Traverses Arrow columns and delegates each validation to the shared judges.
+rust/crates/columnar/src/client_input.rs	union_names	shell	Walks union legs and delegates name checks to check_leg.
+rust/crates/columnar/src/client_input.rs	unsigned_width	shell	Projects the unsigned storage width for unsigned_cell.
 rust/crates/columnar/src/conform.rs	adapt_batch	shell	page_bytes decides; puts the adapted columns under one charge
 rust/crates/columnar/src/conform.rs	adapted_column	shell	lacks_required and unchanged_leaf decide; hands over the column, or NULLs for one that is absent
 rust/crates/columnar/src/conform.rs	add	shell	one checked sum
@@ -8242,6 +8253,9 @@ rust/crates/columnar/src/decimal.rs	precision_error	shell	puts one fixed error c
 rust/crates/columnar/src/decimal.rs	validate_decimal_precision	shell	projected_coefficient checks the bit width and extends the sign before fits_precision judges the number
 rust/crates/columnar/src/decimal.rs	validate_projected_decimals	shell	gives the decimal test and the precision check to check_leaf_cells
 rust/crates/columnar/src/decimal.rs	visit	shell	walks a present cell down to its leaves and gives each to the check
+rust/crates/columnar/src/decimal.rs	holds_item	shell	Recurses into the child of a single-value container or calls the leaf predicate.
+rust/crates/columnar/src/decimal.rs	mapped_encoding	shell	Rebuilds encoded Arrow containers after recursively mapping their children.
+rust/crates/columnar/src/decimal.rs	mapped_sized_list	shell	Preserves list widths and map ordering while remapping child fields.
 rust/crates/columnar/src/documents.rs	compatible_dense_leg	shell	review_leg chooses refusal, normalization or a comparison with the decoded execution type
 rust/crates/columnar/src/documents.rs	compatible_document_field	shell	walks Arrow containers, checking metadata at every field, dense legs with compatible_dense_leg and scalar leaves with has_scalar
 rust/crates/columnar/src/documents.rs	compatible_document_metadata	shell	supplies preserves_metadata with no observation for an unmarked field and the exact conversion result for each marked field
@@ -8453,8 +8467,13 @@ rust/crates/columnar/src/entity_id.rs	is_same_integer	shell	compares the width a
 rust/crates/columnar/src/entity_id.rs	read_entity_id	shell	reads an id without owning its bytes
 rust/crates/columnar/src/entity_id.rs	read_id	shell	reads the logical type of a cell and borrows its id
 rust/crates/columnar/src/entity_id.rs	read_owned_entity_id	shell	reads an id that may own its bytes
+rust/crates/columnar/src/entity_id.rs	borrow_bytes	shell	Borrows binary or fixed UUID payloads after leg selection.
+rust/crates/columnar/src/entity_id.rs	numeric_or_binary	shell	Projects numeric and binary tags into IdType for id_step.
 rust/crates/columnar/src/execution.rs	admit_execution_scalar	shell	Forwards dates to the calendar object writer and each unsigned word to its matching raw_cell_step decoder, leaving other scalars unchanged.
 rust/crates/columnar/src/execution.rs	admit_execution_value	shell	Walks owned children including both map fields, delegating packed lists to admit_signed and leaves to admit_execution_scalar.
+rust/crates/columnar/src/execution.rs	admit_entry	shell	Applies execution admission to a map key before its value.
+rust/crates/columnar/src/execution.rs	admit_integer	shell	Projects unsigned variants through the matching signed raw cell step.
+rust/crates/columnar/src/execution.rs	admit_list	shell	Traverses unpacked values or delegates packed admission to ListValue.
 rust/crates/columnar/src/float_vector.rs	accepts_row	shell	Delegates to float_vector_step::null_target_leg
 rust/crates/columnar/src/float_vector.rs	append_component	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	append_padding	shell	Arrow vector conversion and builder dispatch around float_vector_step
@@ -8572,6 +8591,15 @@ rust/crates/columnar/src/float_vectors.rs	from_list	shell	Extracts the child fie
 rust/crates/columnar/src/float_vectors.rs	pack_float_vectors	shell	Reserves packed_floats from float_extent, builds the same list slots, restores the requested metadata and settles retained_column.
 rust/crates/columnar/src/float_vectors.rs	primitive_child	shell	Appends each decoded component or its null to the Arrow builder, propagating read and width errors.
 rust/crates/columnar/src/float_vectors.rs	arrow_error	shell	puts one fixed error code and the text of the Arrow error together
+rust/crates/columnar/src/float_vectors.rs	append_null	shell	Routes a null according to the preselected FloatNull leg.
+rust/crates/columnar/src/float_vectors.rs	child_layout	shell	Selects the Arrow child builder from the list item type.
+rust/crates/columnar/src/float_vectors.rs	double_component	shell	Projects double precision values and nulls for primitive_child.
+rust/crates/columnar/src/float_vectors.rs	numeric_float	shell	Projects the numeric_leg inputs from one logical union leg.
+rust/crates/columnar/src/float_vectors.rs	pack_extent	shell	Reserves packed_floats and settles the built column to retained_column.
+rust/crates/columnar/src/float_vectors.rs	restore_metadata	shell	Rebuilds Arrow metadata on the branch selected by metadata.
+rust/crates/columnar/src/float_vectors.rs	row_nulls	shell	Builds the Arrow null buffer using valid_row.
+rust/crates/columnar/src/float_vectors.rs	single_component	shell	Projects single precision values and nulls for primitive_child.
+rust/crates/columnar/src/float_vectors.rs	typed_values	shell	Requires typed_float to decode each unpacked list value.
 rust/crates/columnar/src/frame_digest.rs	frame_digest	shell	Feeds each borrowed frame part to sha2 in iteration order and returns the fixed-size digest.
 rust/crates/columnar/src/funded.rs	admit_raw	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

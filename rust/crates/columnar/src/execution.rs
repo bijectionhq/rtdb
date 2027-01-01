@@ -9,31 +9,46 @@ pub use rtdb_storage_encoding::logical::execution_type;
 /// Calendar objects are first narrowed by the vector object writer's storage rules.
 pub fn admit_execution_value(value: &mut Value) -> Result<()> {
     match value {
-        Value::List(values) | Value::FixedSizeList(values) => {
-            if let Some(values) = values.values_mut() {
-                values.iter_mut().try_for_each(admit_execution_value)?;
-            } else {
-                values.admit_signed();
-            }
-        }
+        Value::List(values) | Value::FixedSizeList(values) => admit_list(values)?,
         Value::Set(values) => values.iter_mut().try_for_each(admit_execution_value)?,
         Value::Struct(fields) => fields.values_mut().try_for_each(admit_execution_value)?,
-        Value::Map { entries, .. } => for (key, value) in entries { admit_execution_value(key)?; admit_execution_value(value)?; },
+        Value::Map { entries, .. } => entries.iter_mut().try_for_each(admit_entry)?,
         scalar => admit_execution_scalar(scalar)?,
     }
     Ok(())
 }
 
+fn admit_entry((key, value): &mut (Value, Value)) -> Result<()> {
+    admit_execution_value(key)?;
+    admit_execution_value(value)
+}
+
+fn admit_list(values: &mut rtdb_storage_encoding::list_value::ListValue) -> Result<()> {
+    if let Some(values) = values.values_mut() {
+        values.iter_mut().try_for_each(admit_execution_value)?;
+    } else {
+        values.admit_signed();
+    }
+    Ok(())
+}
+
 fn admit_execution_scalar(value: &mut Value) -> Result<()> {
+    if let Value::Date(date) = value {
+        *value = date.object_value()?;
+    } else {
+        admit_integer(value);
+    }
+    Ok(())
+}
+
+fn admit_integer(value: &mut Value) {
     match value {
-        Value::Date(date) => *value = date.object_value()?,
         Value::U8(raw) => *value = Value::I8(raw_cell_step::signed_byte(*raw)),
         Value::U16(raw) => *value = Value::I16(raw_cell_step::signed_short(*raw)),
         Value::U32(raw) => *value = Value::I32(raw_cell_step::signed_word(*raw)),
         Value::U64(raw) => *value = Value::I64(raw_cell_step::signed_long(*raw)),
         _ => (),
     }
-    Ok(())
 }
 
 #[cfg(test)]

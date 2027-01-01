@@ -183,22 +183,22 @@ impl FundedBitmapBuilder {
         let at = self.filled.len();
         let clear = builder_step::bitmap_clear_count(1, value);
         let filled = self.filled.after(1, clear, builder_overflow)?;
-        if self.lazy_true {
-            if value {
-                self.filled = filled;
-                return Ok(());
-            }
+        if builder_step::materialize_bit(self.lazy_true, value) {
             self.materialize_lazy(filled.len())?;
-            self.filled = filled;
-            return Ok(());
+        } else if !self.lazy_true {
+            self.write_bit(at, value)?;
         }
+        self.filled = filled;
+        Ok(())
+    }
+
+    fn write_bit(&mut self, at: usize, value: bool) -> Result<()> {
         if builder_step::bitmap_needs_byte(at) {
             try_push(&mut self.bytes, 0)?;
         }
         if value {
             bit_run::set(&mut self.bytes, at);
         }
-        self.filled = filled;
         Ok(())
     }
 

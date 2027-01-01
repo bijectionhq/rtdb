@@ -224,15 +224,25 @@ impl ApplyPages {
         context: &dyn BatchWork,
     ) -> Result<ColumnBatch> {
         let memory = context.memory();
+        let mut output = ColumnBatch::settled(Vec::new(), self.len(), memory.reserve(256)?)?;
+        self.append_outer(outer, context, &mut output)?;
+        for position in 0..width {
+            context.check_cancelled()?;
+            let (column, charge) = self.dependent_column(position, memory)?;
+            output.append_column(column, charge, memory)?;
+        }
+        Ok(output)
+    }
+
+    fn append_outer(&self, outer: &ColumnBatch, context: &dyn BatchWork, output: &mut ColumnBatch) -> Result<()> {
+        let memory = context.memory();
         let outer_span = self.spans.outer_range(0..self.len());
         let expansion = RowExpansion::ApplyOuter(Arc::clone(&self.spans) as Arc<dyn ApplyOuterSpans>);
-        let mut output = ColumnBatch::settled(Vec::new(), self.len(), memory.reserve(256)?)?;
         for (position, column) in outer.columns.iter().enumerate() {
             context.check_cancelled()?;
-            let view = match &outer_span {
-                Some(rows) => crate::spans::lend_column_span(outer, position, rows.clone(), memory)?,
-                None => None,
-            };
+            let view = outer_span.as_ref()
+                .map(|rows| crate::spans::lend_column_span(outer, position, rows.clone(), memory))
+                .transpose()?.flatten();
             let (column, charge) = match view {
                 Some(view) => view,
                 None => expanded_column(
@@ -245,12 +255,7 @@ impl ApplyPages {
             };
             output.append_column(column, charge, memory)?;
         }
-        for position in 0..width {
-            context.check_cancelled()?;
-            let (column, charge) = self.dependent_column(position, memory)?;
-            output.append_column(column, charge, memory)?;
-        }
-        Ok(output)
+        Ok(())
     }
 
     pub fn dependent_column(
@@ -381,6 +386,10 @@ impl ApplyPages {
             return Ok(child);
         }
 
+        self.selected_child(item, memory)
+    }
+
+    fn selected_child(&self, item: &Arc<ArrowField>, memory: &Arc<MemoryBudget>) -> Result<ListChild> {
         let (column, _inventory) = self.column(0, memory)?;
         let Column::Selected(selected) = column else {
             return Err(invalid(crate::errors::COLUMN_LIST, "Apply documents are Arrow structs"));
@@ -394,27 +403,34 @@ impl ApplyPages {
 
     /// The array of the only page, where it can be lent as it stands.
     fn lent_child(&self, item: &Arc<ArrowField>, reservation: &mut Arc<MemoryReservation>) -> Result<Option<ListChild>> {
-        if !apply_step::is_one_page(self.span_count(), self.pages.len()) {
-            return Ok(None);
-        }
-        let Some((page, column)) = self.pages.first().and_then(|page| Some((page, page.columns.first()?))) else {
-            return Ok(None);
-        };
+        let Some((page, column)) = self.first_column() else { return Ok(None); };
         let Column::Arrow { array, field, .. } = column else { return Ok(None) };
-        if !is_stable(column) {
-            return Ok(None);
-        }
         let descriptors = apply_step::descriptor_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
         admit(reservation, apply_step::fourfold(descriptors).ok_or_else(size_error)?)?;
         let lent = FundedColumn::admit_transport(Arc::clone(array), Arc::clone(page.column_reservation(0)), None)?;
         Ok(Some((Arc::new(field.as_ref().clone().with_name(item.name())), Arc::clone(lent.array()))))
     }
 
+    fn first_column(&self) -> Option<(&ColumnBatch, &Column)> {
+        let page = self.pages.first()?;
+        let column = page.columns.first()?;
+        let sole = apply_step::is_one_page(self.span_count(), self.pages.len());
+        apply_step::lend_page(sole, is_stable(column)).then_some((page, column))
+    }
+
+    fn stable_pages(&self) -> bool {
+        self.pages.iter().all(|page| page.columns.first().is_some_and(is_stable))
+    }
+
     /// The rows of all pages in one array of one layout. `None` where the pages have several, or no memory is left for it.
     fn uniform_child(&self, selected: &SelectedColumn, item: &Arc<ArrowField>, memory: &Arc<MemoryBudget>) -> Result<Option<ListChild>> {
-        if !self.pages.iter().all(|page| page.columns.first().is_some_and(is_stable)) {
+        if !self.stable_pages() {
             return Ok(None);
         }
+        self.gather_fragment(selected, item, memory)
+    }
+
+    fn gather_fragment(&self, selected: &SelectedColumn, item: &Arc<ArrowField>, memory: &Arc<MemoryBudget>) -> Result<Option<ListChild>> {
         match selected.uniform_fragment_vector(0..self.len(), memory) {
             Ok(Some(((array, field, _), charge))) => {
                 let field = Arc::new(field.as_ref().clone().with_name(item.name()));

@@ -176,3 +176,18 @@ pub fn dict_interner_accumulate(held: usize, added: usize) -> usize {
 pub fn dict_release_needed(held: usize) -> bool {
     held > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lazy && !value),
+))]
+pub(crate) fn materialize_bit(lazy: bool, value: bool) -> bool {
+    lazy && !value
+}
+
+#[test]
+fn only_first_clear_materializes_all_true_bits() {
+    assert!(materialize_bit(true, false));
+    assert!(!materialize_bit(true, true));
+    assert!(!materialize_bit(false, false));
+    assert!(!materialize_bit(false, true));
+}

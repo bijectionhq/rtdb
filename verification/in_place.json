@@ -42406,7 +42406,11 @@
         "rtdb_columnar::float_vector::float_vector_step::scalar_conversion": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
         "rtdb_columnar::float_vector::float_vector_step::sequence_element": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
         "rtdb_columnar::float_vector::float_vector_step::sequence_padding": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
-        "rtdb_columnar::float_vector::float_vector_step::struct_source": "rust/crates/columnar/src/float_vector/float_vector_step.rs"
+        "rtdb_columnar::float_vector::float_vector_step::struct_source": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::apply::apply_step::lend_page": "rust/crates/columnar/src/apply/apply_step.rs",
+        "rtdb_columnar::builders::builder_step::materialize_bit": "rust/crates/columnar/src/builders/builder_step.rs",
+        "rtdb_columnar::float_vectors::float_vectors_step::numeric_leg": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+        "rtdb_columnar::cells::cells_step::period_layout": "rust/crates/columnar/src/cells_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47370,6 +47374,34 @@
           "find": "    logical_struct && fields_fit\n",
           "replace": "    logical_struct\n",
           "defect": "Ignore discarded source fields."
+        },
+        "columnar_lend_page_mutant": {
+          "function": "rtdb_columnar::apply::apply_step::lend_page",
+          "file": "rust/crates/columnar/src/apply/apply_step.rs",
+          "find": "    sole && stable\n",
+          "replace": "    stable\n",
+          "defect": "Lend a single column from several pages."
+        },
+        "columnar_materialize_bit_mutant": {
+          "function": "rtdb_columnar::builders::builder_step::materialize_bit",
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    lazy && !value\n",
+          "replace": "    lazy && value\n",
+          "defect": "Materialize on true instead of false."
+        },
+        "columnar_numeric_leg_mutant": {
+          "function": "rtdb_columnar::float_vectors::float_vectors_step::numeric_leg",
+          "file": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+          "find": "    null || float\n",
+          "replace": "    float\n",
+          "defect": "Reject the null leg of a numeric vector."
+        },
+        "columnar_period_layout_mutant": {
+          "function": "rtdb_columnar::cells::cells_step::period_layout",
+          "file": "rust/crates/columnar/src/cells_step.rs",
+          "find": "    period && endpoints\n",
+          "replace": "    period\n",
+          "defect": "Skip endpoint storage validation."
         }
       },
       "left_out": {

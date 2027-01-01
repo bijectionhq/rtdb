@@ -32,6 +32,12 @@ fn holds(data_type: &DataType, wanted: fn(&DataType) -> bool) -> bool {
     match data_type {
         DataType::Struct(fields) => fields.iter().any(|field| holds(field.data_type(), wanted)),
         DataType::Union(fields, _) => fields.iter().any(|(_, field)| holds(field.data_type(), wanted)),
+        other => holds_item(other, wanted),
+    }
+}
+
+fn holds_item(data_type: &DataType, wanted: fn(&DataType) -> bool) -> bool {
+    match data_type {
         DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
         | DataType::RunEndEncoded(_, field) => holds(field.data_type(), wanted),
         _ => wanted(data_type),
@@ -100,6 +106,12 @@ fn mapped_type(value: &DataType, map: &mut impl FnMut(Field) -> Result<Field>) -
             let (ids, fields): (Vec<_>, Vec<_>) = fields.iter().map(|(id, value)| Ok((id, mapped_child(value, map)?))).collect::<Result<Vec<_>>>()?.into_iter().unzip();
             DataType::Union(UnionFields::try_new(ids, fields).map_err(crate::arrow_error)?, *mode)
         }
+        other => mapped_encoding(other, map)?,
+    })
+}
+
+fn mapped_encoding(value: &DataType, map: &mut impl FnMut(Field) -> Result<Field>) -> Result<DataType> {
+    Ok(match value {
         DataType::RunEndEncoded(ends, values) => DataType::RunEndEncoded(mapped_child(ends, map)?, mapped_child(values, map)?),
         DataType::Dictionary(key, value) => DataType::Dictionary(Box::new(mapped_type(key, map)?), Box::new(mapped_type(value, map)?)),
         value => mapped_list(value, map)?,
@@ -113,6 +125,12 @@ fn mapped_list(value: &DataType, map: &mut impl FnMut(Field) -> Result<Field>) -
         DataType::LargeList(value) => DataType::LargeList(mapped_child(value, map)?),
         DataType::ListView(value) => DataType::ListView(mapped_child(value, map)?),
         DataType::LargeListView(value) => DataType::LargeListView(mapped_child(value, map)?),
+        other => mapped_sized_list(other, map)?,
+    })
+}
+
+fn mapped_sized_list(value: &DataType, map: &mut impl FnMut(Field) -> Result<Field>) -> Result<DataType> {
+    Ok(match value {
         DataType::FixedSizeList(value, size) => DataType::FixedSizeList(mapped_child(value, map)?, *size),
         DataType::Map(value, sorted) => DataType::Map(mapped_child(value, map)?, *sorted),
         value => value.clone(),

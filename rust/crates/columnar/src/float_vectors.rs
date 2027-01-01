@@ -36,12 +36,18 @@ pub fn float_vector_kind(value: &Value) -> Option<ListKind> {
 fn float_elements(list: &ListValue) -> bool {
     match list.view() {
         ListView::Scalars(_) | ListView::TimeBins(_) => false,
-        view @ ListView::Values(values) => (0..values.len()).all(|index| view.typed_float(index).is_some()),
-        ListView::Numeric(_) => list.element_type().legs().iter().all(|leg| {
-            matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::F32 | ScalarType::F64))
-        }),
+        view @ ListView::Values(values) => typed_values(view, values.len()),
+        ListView::Numeric(_) => list.element_type().legs().iter().all(numeric_float),
         ListView::F32(_) | ListView::F64(_) | ListView::Union(_) => true,
     }
+}
+
+fn typed_values(view: ListView<'_>, length: usize) -> bool {
+    (0..length).all(|index| view.typed_float(index).is_some())
+}
+
+fn numeric_float(leg: &LogicalType) -> bool {
+    float_vectors_step::numeric_leg(*leg == LogicalType::Null, matches!(leg, LogicalType::Scalar(ScalarType::F32 | ScalarType::F64)))
 }
 
 fn float_extent(values: &[impl Borrow<Value>], fixed: Option<usize>) -> Result<Option<(LogicalType, usize)>> {
@@ -72,33 +78,44 @@ impl<'a> FloatLayout<'a> {
             DataType::List(item) | DataType::FixedSizeList(item, _) => item,
             _ => return None,
         };
-        let layout = match item.data_type() {
+        Some((item, Self::child_layout(item)?))
+    }
+
+    fn child_layout(item: &'a Field) -> Option<Self> {
+        Some(match item.data_type() {
             DataType::Float32 => Self::Single,
             DataType::Float64 => Self::Double,
             DataType::Null => Self::Null,
             DataType::Union(fields, _) => Self::Dense(fields),
             _ => return None,
-        };
-        Some((item, layout))
+        })
     }
 
     fn build(self, components: impl Iterator<Item = Result<FloatComponent>>, count: usize) -> Result<ArrayRef> {
         match self {
-            Self::Single => primitive_child::<Float32Type>(components, count, |component| match component {
-                FloatComponent::F32(value) => Ok(Some(value)),
-                FloatComponent::Null => Ok(None),
-                FloatComponent::F64(_) => Err(layout_error()),
-            }),
-            Self::Double => primitive_child::<Float64Type>(components, count, |component| match component {
-                FloatComponent::F64(value) => Ok(Some(value)),
-                FloatComponent::Null => Ok(None),
-                FloatComponent::F32(_) => Err(layout_error()),
-            }),
+            Self::Single => primitive_child::<Float32Type>(components, count, single_component),
+            Self::Double => primitive_child::<Float64Type>(components, count, double_component),
             Self::Dense(fields) => dense_child(fields, components, count),
             Self::Null => Ok(Arc::new(NullArray::new(count))),
         }
     }
 }
+fn single_component(component: FloatComponent) -> Result<Option<f32>> {
+    match component {
+        FloatComponent::F32(value) => Ok(Some(value)),
+        FloatComponent::Null => Ok(None),
+        FloatComponent::F64(_) => Err(layout_error()),
+    }
+}
+
+fn double_component(component: FloatComponent) -> Result<Option<f64>> {
+    match component {
+        FloatComponent::F64(value) => Ok(Some(value)),
+        FloatComponent::Null => Ok(None),
+        FloatComponent::F32(_) => Err(layout_error()),
+    }
+}
+
 
 fn primitive_child<T: ArrowPrimitiveType>(
     components: impl Iterator<Item = Result<FloatComponent>>, count: usize,
@@ -137,9 +154,7 @@ fn float_rows(
     item: &Arc<Field>, dense: bool, width: Option<i32>,
     values: &[impl Borrow<Value>], offset_count: usize, child: ArrayRef,
 ) -> Result<ArrayRef> {
-    let cells = values.iter().map(Borrow::borrow);
-    let nulls = cells.clone().any(Value::is_null)
-        .then(|| NullBuffer::from(cells.map(|value| float_vectors_step::valid_row(value.is_null())).collect::<Vec<_>>()));
+    let nulls = row_nulls(values);
     // XTDB's union field is non-nullable even when one of its selected legs is null.
     let construction_item = if dense {
         Arc::new(item.as_ref().clone().with_nullable(true))
@@ -154,12 +169,23 @@ fn float_rows(
     }
 }
 
+fn row_nulls(values: &[impl Borrow<Value>]) -> Option<NullBuffer> {
+    let cells = values.iter().map(Borrow::borrow);
+    cells.clone().any(Value::is_null)
+        .then(|| NullBuffer::from(cells.map(|value| float_vectors_step::valid_row(value.is_null())).collect::<Vec<_>>()))
+}
+
 pub fn pack_float_vectors(
     values: &[impl Borrow<Value>], kind: ListKind, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PackedFloatColumn>> {
     let width = match kind { ListKind::FixedSizeList(width) => Some(width), _ => None };
     let fixed = width.map(|width| width as usize);
     let Some((logical, count)) = float_extent(values, fixed)? else { return Ok(None); };
+    pack_extent(values, logical, count, width, memory)
+}
+
+fn pack_extent(values: &[impl Borrow<Value>], logical: LogicalType, count: usize, width: Option<i32>, memory: &Arc<MemoryBudget>) -> Result<Option<PackedFloatColumn>> {
+    let fixed = width.map(|width| width as usize);
     let field = Arc::new(crate::to_field("value", &logical)?);
     let Some((item, layout)) = FloatLayout::from_list(&field) else { return Ok(None); };
     let dense = matches!(&layout, FloatLayout::Dense(_));
@@ -169,18 +195,22 @@ pub fn pack_float_vectors(
     let components = values.iter().map(Borrow::borrow).flat_map(|value| float_components(value, fixed));
     let child = layout.build(components, count)?;
     let array = float_rows(item, dense, width, values, offset_count, child)?;
+    let array = restore_metadata(array, &field)?;
+    let retained = charge_step::retained_column(array.get_array_memory_size(), field.size()).ok_or_else(size_error)?;
+    let custody = crate::memory::sole_charge(&mut reservation)?;
+    custody.settle_to(retained)?;
+    Ok(Some(PackedFloatColumn { array, field, logical, reservation }))
+}
+
+fn restore_metadata(array: ArrayRef, field: &Field) -> Result<ArrayRef> {
     let same_type = array.data_type() == field.data_type();
-    let array = match float_vectors_step::metadata(array, same_type) {
+    Ok(match float_vectors_step::metadata(array, same_type) {
         Ok(array) => array,
         Err(array) => {
             let data = array.to_data().into_builder().data_type(field.data_type().clone()).build().map_err(arrow_error)?;
             arrow_array::make_array(data)
         }
-    };
-    let retained = charge_step::retained_column(array.get_array_memory_size(), field.size()).ok_or_else(size_error)?;
-    let custody = crate::memory::sole_charge(&mut reservation)?;
-    custody.settle_to(retained)?;
-    Ok(Some(PackedFloatColumn { array, field, logical, reservation }))
+    })
 }
 
 struct FloatChildren {
@@ -202,18 +232,24 @@ impl FloatChildren {
                 f64s.append_value(value);
                 float_vectors_step::component_tag(false, *f32_id, *f64_id)
             }
-            FloatComponent::Null => match self.null {
-                FloatNull::Leg(null_id) => null_id,
-                // A null fixed-size row still occupies child slots in the first union leg.
-                FloatNull::Pad32 => {
-                    f32s.append_null();
-                    *f32_id
-                }
+            FloatComponent::Null => self.append_null(),
+        }
+    }
+
+fn append_null(&mut self) -> i8 {
+    let (f32_id, f32s) = &mut self.singles;
+    let (f64_id, f64s) = &mut self.doubles;
+    match self.null {
+            FloatNull::Leg(null_id) => null_id,
+            // A null fixed-size row still occupies child slots in the first union leg.
+            FloatNull::Pad32 => {
+                f32s.append_null();
+                *f32_id
+            }
                 FloatNull::Pad64 => {
                     f64s.append_null();
                     *f64_id
                 }
-            },
         }
     }
 
