@@ -57062,6 +57062,11 @@
     },
     "rust/crates/dr-recovery": {
       "required": {
+        "rtdb_dr_recovery::family_head::recovery::witness_step::signature_candidate": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::shipment_signer": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::settled_publication": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::committed_link": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::closure_base": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::erase_seal::erase_seal_step::erase_reached": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
         "rtdb_dr_recovery::family_head::erase_seal::erase_seal_step::erase_tag": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
         "rtdb_dr_recovery::family_head::erase_seal::erase_seal_step::judge_applied": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
@@ -57161,6 +57166,36 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "dr_recovery_signature_candidate": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::signature_candidate",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "Ok(body) => Some(body),",
+          "replace": "Ok(body) => None,"
+        },
+        "dr_recovery_shipment_signer": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::shipment_signer",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    covered && listed\n}",
+          "replace": "    covered || listed\n}"
+        },
+        "dr_recovery_settled_publication": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::settled_publication",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "else if same_revision { None }",
+          "replace": "else if same_revision { Some(false) }"
+        },
+        "dr_recovery_committed_link": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::committed_link",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    recorded && consecutive\n}",
+          "replace": "    recorded || consecutive\n}"
+        },
+        "dr_recovery_closure_base": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::closure_base",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "Some(mark) => mark,\n        None => genesis,",
+          "replace": "Some(mark) => genesis,\n        None => genesis,"
+        },
         "regional_key_ignores_the_region": {
           "function": "rtdb_dr_recovery::family_head::recovery::witness::authority_step::regional_key",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",

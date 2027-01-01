@@ -11006,15 +11006,22 @@ rust/crates/dr-recovery/src/family_head/recovery.rs	apply_closures	shell	Async r
 rust/crates/dr-recovery/src/family_head/recovery.rs	apply_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	binding	shell	adds the encoded bucket and locator to one binding
 rust/crates/dr-recovery/src/family_head/recovery.rs	bucket_has_region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	check_manifest_registration	shell	authenticates the certificate digest, manifest_cut_matches fields and surviving registration
+rust/crates/dr-recovery/src/family_head/recovery.rs	check_publication_scope	shell	supplies database and writer equality to publication_record_matches
 rust/crates/dr-recovery/src/family_head/recovery.rs	check_recovery_image	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	check_recovery_image_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	check_registrations	shell	reads the exact shipment registration from both family regions before copying
+rust/crates/dr-recovery/src/family_head/recovery.rs	committed_predecessor	shell	opens the journal predecessor and projects identity and adjacency into committed_link
 rust/crates/dr-recovery/src/family_head/recovery.rs	confirm_checked_head	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	covers	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	earliest_outages	shell	gathers the earliest unavailable timestamp per region for the settlement verdict
 rust/crates/dr-recovery/src/family_head/recovery.rs	facts	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	fault	shell	constructs a KEY_HOME_FAULT anomaly from the supplied message
 rust/crates/dr-recovery/src/family_head/recovery.rs	from_frozen_shipments	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	issuer_base	shell	checks issuer identity and returns the closure_base only for an outstanding interval
 rust/crates/dr-recovery/src/family_head/recovery.rs	merge_region	shell	tracks locators within one region and applies the registration verdict to the full certificate map under recovery-certificate
+rust/crates/dr-recovery/src/family_head/recovery.rs	merge_registration	shell	applies the registration verdict for a single locator to the regional map
 rust/crates/dr-recovery/src/family_head/recovery.rs	newest	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	open_bucket_record	shell	one Record::open call under the binding of the bucket
 rust/crates/dr-recovery/src/family_head/recovery.rs	open_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
@@ -11022,16 +11029,20 @@ rust/crates/dr-recovery/src/family_head/recovery.rs	open_object	shell	opens the 
 rust/crates/dr-recovery/src/family_head/recovery.rs	open_regional_image	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	open_regional_object	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	prepare_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	publication_stable	shell	translates settled_publication into a retry, stable reply or integrity fault
 rust/crates/dr-recovery/src/family_head/recovery.rs	read_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	read_fenced_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	recovery_chain	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	recovery_tip	shell	opens the witnessed head and applies certified_revision_valid
 rust/crates/dr-recovery/src/family_head/recovery.rs	region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	register_and_ship_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	registrations	shell	passes each complete regional listing and the prior map to merge_region before projecting the family with bucket_family_matches
 rust/crates/dr-recovery/src/family_head/recovery.rs	require	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	require_bucket_family	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	restore_target	shell	opens the fenced cut and region and checks restore_member_valid
 rust/crates/dr-recovery/src/family_head/recovery.rs	seal_object	shell	one Record::seal call under the binding of the bucket
 rust/crates/dr-recovery/src/family_head/recovery.rs	ship_regional	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	ship_registered	shell	ships the inventory to each regional key after check_registrations
 rust/crates/dr-recovery/src/family_head/recovery.rs	verify_certificate_read	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	verify_shipment_inventory	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	at_epoch	shell	Wraps epoch_term and epoch_generations in the scheduled domain, class and region names.

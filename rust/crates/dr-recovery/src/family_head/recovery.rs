@@ -116,7 +116,7 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await?;
     let chain = RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
         .recovery_chain(body.certified).await?;
-    if !tenure.covers(&body) || !tenure.signers.iter().any(|key| key.digest() == writer.key_digest()) {
+    if !witness_step::shipment_signer(tenure.covers(&body), tenure.signers.iter().any(|key| key.digest() == writer.key_digest())) {
         return Err(fault("The recovery signing key is not one of the writer's stated tenure"));
     }
     let inventory = verify_shipment_inventory(&body, locator, objects)?;
@@ -152,18 +152,7 @@ async fn register_and_ship_shipment<'a, B: RecoveryImageBuilder>(
     drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);
     authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, Version(body.through_version))?;
     custody.register_shipment(&body, locator).await?;
-    let expected = custody::registration(&body, locator)?;
-    for medium in [&family.serving, &family.recovery] {
-        if !bucket_has_region(&body.bucket, medium.region()) || medium.read_registration(locator).await? != expected {
-            return Err(fault("Both family regions must hold the exact shipment before the first copy"));
-        }
-    }
-    for region in &body.bucket.regional_keys {
-        for (object, plain) in &inventory {
-            let destination = RegisteredDestination { bucket: &body.bucket, regional: region, locator: &object.locator };
-            ship_regional(active, entropy, custody, authority, destination, Version(body.through_version), plain).await?;
-        }
-    }
+    ship_registered(active, family, &body, entropy, custody, authority, locator, &inventory).await?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, Version(body.through_version))?;
     body.check(live.window(), locator)?;
@@ -180,9 +169,9 @@ fn open_certificate(
     locator: &str, sealed: &[u8],
 ) -> Result<(CertificateBody, Vec<u8>)> {
     let opened = open_bucket_record(expected, locator, live.key(), sealed)?;
-    let body = Signed::<CertificateBody>::from_bytes(&opened)
-        .ok()
-        .and_then(|signed| tenure.signers.iter().find_map(|key| signed.verify(key).ok()))
+    let signed = Signed::<CertificateBody>::from_bytes(&opened)
+        .map_err(|_| fault("Recovery certificate signature does not check"))?;
+    let body = tenure.signers.iter().find_map(|key| witness_step::signature_candidate(signed.verify(key)))
         .ok_or_else(|| fault("Recovery certificate signature does not check"))?;
     if !witness_step::certificate_scope_step(body.bucket == *expected, tenure.covers(&body)) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
@@ -371,35 +360,39 @@ impl ReplicaSettlement {
     async fn registrations(family: &FamilyHead, head: &FamilyHeader) -> Result<BTreeMap<String, CertificateBody>> {
         // The physical registration key is derived from the locator alone.
         // Compare both media before trusting either body's family fields.
-        let mut attempts = BTreeMap::new();
-        for region in [&family.serving, &family.recovery] {
-            attempts = Self::merge_region(attempts, region.registered_shipments().await?)?;
-        }
-        attempts.retain(|_, body| {
+        let serving = Self::merge_region(BTreeMap::new(), family.serving.registered_shipments().await?)?;
+        let mut registrations = Self::merge_region(serving, family.recovery.registered_shipments().await?)?;
+        registrations.retain(|_, body| {
             recovery_step::bucket_family_matches(
                 body.bucket.domain == head.family().domain.as_str(), body.bucket.founder == head.family().founder,
             )
         });
-        Ok(attempts)
+        Ok(registrations)
     }
 
     fn merge_region(
         mut attempts: BTreeMap<String, CertificateBody>, shipments: Vec<(String, CertificateBody)>,
     ) -> Result<BTreeMap<String, CertificateBody>> {
-        use recovery_step::Registration;
-
         let mut seen = BTreeSet::new();
         for (locator, body) in shipments {
             let fresh = seen.insert(locator.clone());
-            let prior = attempts.get(&locator).map(|held| held == &body);
-            match recovery_step::registration(fresh, prior) {
-                Registration::Repeated => return Err(fault("A regional listing repeats a shipment registration")),
-                Registration::Conflict => return Err(fault("Regional shipment registrations disagree on the certificate")),
-                Registration::Keep => {}
-                Registration::Insert => { attempts.insert(locator, body); }
-            }
+            Self::merge_registration(&mut attempts, locator, body, fresh)?;
         }
         Ok(attempts)
+    }
+
+    fn merge_registration(
+        registrations: &mut BTreeMap<String, CertificateBody>, locator: String, body: CertificateBody, fresh: bool,
+    ) -> Result<()> {
+        use recovery_step::Registration;
+        let prior = registrations.get(&locator).map(|held| held == &body);
+        match recovery_step::registration(fresh, prior) {
+            Registration::Repeated => return Err(fault("A regional listing repeats a shipment registration")),
+            Registration::Conflict => return Err(fault("Regional shipment registrations disagree on the certificate")),
+            Registration::Keep => {}
+            Registration::Insert => { registrations.insert(locator, body); }
+        }
+        Ok(())
     }
 
     /// The decision is the verified [`settlement::answer`] (Lean `RTDB.Erase.ReplicaSettlement.answer`); for an unavailable answer this
@@ -409,19 +402,21 @@ impl ReplicaSettlement {
         match settlement::answer(&facts) {
             settlement::Answer::Pending => Self::Pending,
             settlement::Answer::Settled => Self::Settled,
-            settlement::Answer::Unavailable => {
-                let mut unavailable = BTreeMap::<String, Timestamp>::new();
-                for bucket in buckets {
-                    for (region, outcome) in bucket.bucket.regional_keys.iter().zip(bucket.regional) {
-                        if let RegionalSettlement::UnavailableSince(since) = outcome {
-                            unavailable.entry(region.region.clone())
-                                .and_modify(|earliest| *earliest = (*earliest).min(since)).or_insert(since);
-                        }
-                    }
+            settlement::Answer::Unavailable => Self::UnavailableRegions(Self::earliest_outages(buckets)),
+        }
+    }
+
+    fn earliest_outages(buckets: &[BucketSettlement]) -> BTreeMap<String, Timestamp> {
+        let mut unavailable = BTreeMap::<String, Timestamp>::new();
+        for bucket in buckets {
+            for (region, outcome) in bucket.bucket.regional_keys.iter().zip(bucket.regional) {
+                if let RegionalSettlement::UnavailableSince(since) = outcome {
+                    unavailable.entry(region.region.clone())
+                        .and_modify(|earliest| *earliest = (*earliest).min(since)).or_insert(since);
                 }
-                Self::UnavailableRegions(unavailable)
             }
         }
+        unavailable
     }
 }
 
@@ -449,20 +444,10 @@ impl RegionalFamilyRead {
 
     /// Open the exact certified revision and the subsequent quorum-selected chain.
     pub async fn recovery_chain(&self, certified: HeadIdentity) -> Result<Vec<FamilyHeader>> {
-        let head = self.witness.read_index(&self.family).await?
-            .ok_or_else(|| fault("Recovery needs a fresh committed family head"))?;
-        let tip = open_checked(self.material.as_ref(), &self.family, head).await?;
-        if !recovery_step::certified_revision_valid(certified.revision, tip.identity().revision) {
-            return Err(fault("Recovery certificate names an uncommitted family revision"));
-        }
-        let mut current = tip;
+        let mut current = self.recovery_tip(certified).await?;
         let mut chain = Vec::new();
         while current.identity().revision > certified.revision {
-            let previous = current.predecessor().ok_or_else(|| fault("Recovery family chain ends before the certified revision"))?;
-            let committed = self.witness.committed_at(&self.family, previous.revision).await?;
-            if committed != previous || !follows(current.identity().revision, committed.revision) {
-                return Err(fault("Recovery family chain disagrees with the committed journal"));
-            }
+            let committed = self.committed_predecessor(&current).await?;
             chain.push(current);
             current = open_checked(self.material.as_ref(), &self.family, committed).await?;
         }
@@ -661,16 +646,10 @@ impl RegionalFamilyRead {
     ) -> std::result::Result<Option<VerifiedCertificateRead>, CertificateReadRefusal> {
         let Some(mut selected) = ports.newest(&self.family, database, expected_writer).await? else { return Ok(None); };
         for _ in 0..16 {
-            let cut = &selected.cut;
-            if cut.bucket.database != database || cut.writer_epoch != expected_writer {
-                return Err(CertificateReadRefusal::Integrity(fault("Recovery publication names a different database or writer")));
-            }
-            let checked = verify_certificate_read(active, self, cut, ports.reader, ports.authority, ports.builder).await;
+            check_publication_scope(&selected.cut, database, expected_writer)?;
+            let checked = verify_certificate_read(active, self, &selected.cut, ports.reader, ports.authority, ports.builder).await;
             let Some(current) = ports.newest(&self.family, database, expected_writer).await? else { return Ok(None); };
-            if current == selected { return checked.map(|(read, _)| Some(read)).map_err(CertificateReadRefusal::from); }
-            if current.revision == selected.revision {
-                return Err(CertificateReadRefusal::Integrity(fault("Recovery publication changed at its committed revision")));
-            }
+            if publication_stable(&selected, &current)? { return checked.map(|(read, _)| Some(read)).map_err(CertificateReadRefusal::from); }
             selected = current;
         }
         Err(CertificateReadRefusal::Unavailable(Anomaly::from_code(KEY_HOME, "Recovery publication selection is unsettled")))
@@ -706,18 +685,8 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, request: RestoreRequest<'_>,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B, clock: &dyn rtdb_domain::time::TimeOracle,
 ) -> Result<B::Image> {
+    let (cut, regional) = restore_target(family, &request)?;
     let fence = &request.grant.fence;
-    fence.loss.check(request.verified)?;
-    let cut = request.verified.database(request.source)?;
-    let bucket = &cut.bucket;
-    require_bucket_family(&family.family, bucket)?;
-    if family.material.region() != fence.loss.partner_region {
-        return Err(fault("Family material is outside the admitted recovery region"));
-    }
-    let regional = bucket.regional_keys.iter().find(|key| key.region == fence.loss.partner_region).ok_or_else(invalid_bucket)?;
-    if !recovery_step::restore_member_valid(request.member.is_nil(), request.verified.manifest().names(request.member)) {
-        return Err(invalid_bucket());
-    }
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         let now = clock.time_window().await?;
@@ -758,23 +727,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     current.check_cut(bucket, at)?;
     let (body, certificate) = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
     drop(current);
-    if <[u8; 32]>::from(Sha256::digest(&certificate)) != cut.certificate_digest {
-        return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
-    }
-    if !recovery_step::manifest_cut_matches(
-        body.writer_epoch == cut.writer_epoch,
-        through == body.through,
-        cut.covered_version == body.through_version,
-        cut.covered_time == body.through_time,
-        cut.bucket_time == body.bucket_time,
-    ) {
-        return Err(fault("Database cut disagrees with the Cell recovery manifest"));
-    }
-    if family.material.read_registration(&cut.certificate_locator).await?
-        != custody::registration(&body, &cut.certificate_locator)?
-    {
-        return Err(fault("The surviving shipment registration disagrees with the signed recovery inventory"));
-    }
+    check_manifest_registration(family, cut, &body, &certificate).await?;
     let chain = family.recovery_chain(body.certified).await?;
     let mut objects = Vec::new();
     for object in std::iter::once(&body.base).chain(&body.suffix) {
@@ -843,15 +796,11 @@ async fn apply_closures(
     authority: &dyn RecoveryAuthority, image: &mut dyn RecoveryImage,
     marks: &mut BTreeMap<Uuid, IssuerMark>, target: BTreeMap<Uuid, IssuerMark>,
 ) -> Result<()> {
-    if marks.keys().any(|issuer| !target.contains_key(issuer)) {
-        return Err(fault("The committed recovery state is missing a previously opened issuer"));
-    }
+    marks.keys().try_for_each(|issuer| {
+        target.get(issuer).map(|_| ()).ok_or_else(|| fault("The committed recovery state is missing a previously opened issuer"))
+    })?;
     for (&issuer, &target_mark) in &target {
-        if target_mark.issuer != issuer {
-            return Err(fault("The recovery issuer mark disagrees with its committed key"));
-        }
-        let base = marks.get(&issuer).copied().unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] });
-        if base != target_mark {
+        if let Some(base) = issuer_base(marks, issuer, target_mark)? {
             apply_issuer_interval(authority, image, issuer, base, target_mark).await?;
         }
     }
@@ -914,6 +863,115 @@ fn fault(message: &'static str) -> Anomaly { Anomaly::from_code(KEY_HOME_FAULT, 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;
+
+#[allow(clippy::too_many_arguments)]
+async fn ship_registered(
+    active: &RecoveryActivation, family: &FamilyHead, body: &CertificateBody, entropy: &dyn Entropy,
+    custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str, inventory: &[(Object, &[u8])],
+) -> Result<()> {
+    check_registrations(family, body, locator).await?;
+    for region in &body.bucket.regional_keys {
+        for (object, plain) in inventory {
+            let destination = RegisteredDestination { bucket: &body.bucket, regional: region, locator: &object.locator };
+            ship_regional(active, entropy, custody, authority, destination, Version(body.through_version), plain).await?;
+        }
+    }
+    Ok(())
+}
+
+impl RegionalFamilyRead {
+    async fn committed_predecessor(&self, current: &FamilyHeader) -> Result<HeadIdentity> {
+        let previous = current.predecessor().ok_or_else(|| fault("Recovery family chain ends before the certified revision"))?;
+        let committed = self.witness.committed_at(&self.family, previous.revision).await?;
+        if !witness_step::committed_link(committed == previous, follows(current.identity().revision, committed.revision)) {
+            return Err(fault("Recovery family chain disagrees with the committed journal"));
+        }
+        Ok(committed)
+    }
+
+    async fn recovery_tip(&self, certified: HeadIdentity) -> Result<FamilyHeader> {
+        let head = self.witness.read_index(&self.family).await?
+            .ok_or_else(|| fault("Recovery needs a fresh committed family head"))?;
+        let tip = open_checked(self.material.as_ref(), &self.family, head).await?;
+        if !recovery_step::certified_revision_valid(certified.revision, tip.identity().revision) {
+            return Err(fault("Recovery certificate names an uncommitted family revision"));
+        }
+        Ok(tip)
+    }
+}
+
+fn publication_stable(
+    selected: &CommittedCertificatePublication, current: &CommittedCertificatePublication,
+) -> std::result::Result<bool, CertificateReadRefusal> {
+    witness_step::settled_publication(current == selected, current.revision == selected.revision)
+        .ok_or_else(|| CertificateReadRefusal::Integrity(fault("Recovery publication changed at its committed revision")))
+}
+
+fn check_publication_scope(
+    cut: &DatabaseCut, database: Uuid, writer: NonZeroU64,
+) -> std::result::Result<(), CertificateReadRefusal> {
+    if !witness_step::publication_record_matches(cut.bucket.database == database, cut.writer_epoch == writer) {
+        return Err(CertificateReadRefusal::Integrity(fault("Recovery publication names a different database or writer")));
+    }
+    Ok(())
+}
+
+fn restore_target<'a>(family: &RegionalFamilyRead, request: &RestoreRequest<'a>) -> Result<(&'a DatabaseCut, &'a RegionalKey)> {
+    let fence = &request.grant.fence;
+    fence.loss.check(request.verified)?;
+    let cut = request.verified.database(request.source)?;
+    let bucket = &cut.bucket;
+    require_bucket_family(&family.family, bucket)?;
+    if family.material.region() != fence.loss.partner_region {
+        return Err(fault("Family material is outside the admitted recovery region"));
+    }
+    let regional = bucket.regional_keys.iter().find(|key| key.region == fence.loss.partner_region).ok_or_else(invalid_bucket)?;
+    if !recovery_step::restore_member_valid(request.member.is_nil(), request.verified.manifest().names(request.member)) {
+        return Err(invalid_bucket());
+    }
+    Ok((cut, regional))
+}
+
+async fn check_manifest_registration(
+    family: &RegionalFamilyRead, cut: &DatabaseCut, body: &CertificateBody, certificate: &[u8],
+) -> Result<()> {
+    if <[u8; 32]>::from(Sha256::digest(certificate)) != cut.certificate_digest {
+        return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
+    }
+    if !recovery_step::manifest_cut_matches(
+        body.writer_epoch == cut.writer_epoch,
+        cut.covered_position == body.through,
+        cut.covered_version == body.through_version,
+        cut.covered_time == body.through_time,
+        cut.bucket_time == body.bucket_time,
+    ) {
+        return Err(fault("Database cut disagrees with the Cell recovery manifest"));
+    }
+    if family.material.read_registration(&cut.certificate_locator).await?
+        != custody::registration(body, &cut.certificate_locator)?
+    {
+        return Err(fault("The surviving shipment registration disagrees with the signed recovery inventory"));
+    }
+    Ok(())
+}
+
+fn issuer_base(marks: &BTreeMap<Uuid, IssuerMark>, issuer: Uuid, target_mark: IssuerMark) -> Result<Option<IssuerMark>> {
+    if target_mark.issuer != issuer {
+        return Err(fault("The recovery issuer mark disagrees with its committed key"));
+    }
+    let base = witness_step::closure_base(marks.get(&issuer).copied(), IssuerMark { issuer, position: 0, chain: [0; 32] });
+    Ok((base != target_mark).then_some(base))
+}
+
+async fn check_registrations(family: &FamilyHead, body: &CertificateBody, locator: &str) -> Result<()> {
+    let expected = custody::registration(body, locator)?;
+    for medium in [&family.serving, &family.recovery] {
+        if !bucket_has_region(&body.bucket, medium.region()) || medium.read_registration(locator).await? != expected {
+            return Err(fault("Both family regions must hold the exact shipment before the first copy"));
+        }
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests;

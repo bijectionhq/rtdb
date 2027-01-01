@@ -305,3 +305,82 @@ pub fn family_state_verdict(order_valid: bool, chain_valid: bool, all_marks_pres
         FamilyStateVerdict::Valid
     }
 }
+
+/// Only a stable publication can release the result of opening its image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == Some(true)) <==> identical,
+        (out == Some(false)) <==> (!identical && !same_revision),
+        (out is None) <==> (!identical && same_revision),
+))]
+pub(super) fn settled_publication(identical: bool, same_revision: bool) -> Option<bool> {
+    if identical { Some(true) } else if same_revision { None } else { Some(false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> recorded && consecutive,
+))]
+pub(super) fn committed_link(recorded: bool, consecutive: bool) -> bool {
+    recorded && consecutive
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> covered && listed,
+))]
+pub(super) fn shipment_signer(covered: bool, listed: bool) -> bool {
+    covered && listed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        answer matches Ok(body) ==> out == Some(body),
+        answer is Err ==> out is None,
+))]
+pub(super) fn signature_candidate<T, E>(answer: Result<T, E>) -> Option<T> {
+    match answer {
+        Ok(body) => Some(body),
+        Err(_rejected) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        previous matches Some(mark) ==> out == mark,
+        previous is None ==> out == genesis,
+))]
+pub(super) fn closure_base<T>(previous: Option<T>, genesis: T) -> T {
+    match previous {
+        Some(mark) => mark,
+        None => genesis,
+    }
+}
+
+#[cfg(test)]
+mod recovery_decisions {
+    use super::*;
+
+    #[test]
+    fn only_a_new_revision_restarts_publication_selection() {
+        assert_eq!(settled_publication(true, true), Some(true));
+        assert_eq!(settled_publication(false, true), None);
+        assert_eq!(settled_publication(false, false), Some(false));
+    }
+
+    #[test]
+    fn a_listed_signer_cannot_extend_the_tenure() {
+        assert!(!shipment_signer(false, true));
+        assert!(!shipment_signer(true, false));
+        assert!(shipment_signer(true, true));
+        assert_eq!(signature_candidate(Err::<u8, _>(2)), None);
+        assert_eq!(signature_candidate(Ok::<_, u8>(3)), Some(3));
+    }
+
+    #[test]
+    fn replay_uses_an_existing_mark_and_rejects_journal_gaps() {
+        assert_eq!(closure_base(Some(7), 0), 7);
+        assert_eq!(closure_base(None, 0), 0);
+        assert!(!committed_link(true, false));
+        assert!(!committed_link(false, true));
+        assert!(committed_link(true, true));
+    }
+}
