@@ -31677,6 +31677,7 @@ rust/crates/tx/src/decide.rs	read_valid_from	shell	Asks the bounded write for it
 rust/crates/tx-derive/src/erased_units.rs	is_marker_table	shell	marker_step::is_marker decides over the bytes of both names
 rust/crates/tx-derive/src/erased_units.rs	marker_id	shell	names the digest of the unit
 rust/crates/tx-derive/src/erased_units.rs	marker_table	shell	names the marker table; erased-units holds this text and a test compares it with is_marker
+rust/crates/tx-derive/src/erased_units.rs	marker_table_ref	shell	Borrows the fixed marker_table value cached by OnceLock. marker_step::is_marker decides table identity.
 rust/crates/tx-derive/src/erased_units.rs	names_no_unit	shell	Passes the optional decoded count unchanged to no_units, preserving malformed evidence
 rust/crates/tx-derive/src/erased_units.rs	row_units	shell	listed_units decides what an unreadable cell names
 rust/crates/tx-derive/src/errors.rs	invalid_record	shell	Constructs the INVALID_RESOLVED_TRANSACTION anomaly with a fixed message.
