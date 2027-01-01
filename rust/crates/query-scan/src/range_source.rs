@@ -4,7 +4,7 @@ use futures::stream::BoxStream;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::{MetadataFile, OpenedPointDirectory};
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_fold_persisted::persisted::PageRoute;
+use rtdb_fold_persisted::persisted::{PageRoute, ScanProjection};
 use rtdb_unit_store::cache::CacheLease;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -57,7 +57,7 @@ pub struct OpenedRange {
 
 pub struct RangePageRead<'a> {
     pub page: usize,
-    pub columns: &'a [String],
+    pub projection: &'a ScanProjection,
     pub wire: Option<CacheLease>,
     pub memory: &'a Arc<MemoryBudget>,
 }
@@ -73,12 +73,12 @@ pub trait RangeFile: Send + Sync {
     fn damaged(&self, message: &str) -> Anomaly;
 
     async fn read_grouped(
-        &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,
+        &mut self, pages: &[usize], projection: &ScanProjection, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>>;
 
     fn read_ahead(
         &self, pages: &mut dyn Iterator<Item = usize>,
-        max_pages: usize, columns: &[String], memory: &Arc<MemoryBudget>,
+        max_pages: usize, projection: &ScanProjection, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>>;
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>>;

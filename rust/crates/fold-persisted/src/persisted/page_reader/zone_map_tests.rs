@@ -21,7 +21,9 @@ use super::*;
         let full = PreparedProjection::new(DataProjection::Full);
         assert_eq!(full.identity, projection_fingerprint(ProjectionKind::Full, None));
         assert_ne!(full.identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
-        assert_ne!(PreparedProjection::narrow_scan(&[]).identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
+        let scan = ScanProjection::new(Vec::new());
+        assert_ne!(PreparedProjection::narrow_scan(&scan).identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
+        assert_ne!(scan.identity, full.identity);
     }
 
     #[test]
@@ -564,17 +566,18 @@ use super::*;
             let storage = Arc::new(BufferPool::new(Arc::new(units.reader(|inner| inner)), 16 << 20, rtdb_effects::system::monotonic()));
             let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
             let refused = (hidden != 0).then(|| crate::errors::UNCLEARED_PAGE.code());
+            let all = ScanProjection::new(vec!["_id".into(), "sum".into()]);
             for _ in 0..2 {
                 let scanned = visit_full_trie_events(&storage, &memory, &cancel, &slug, &trie, |_| Ok(())).await;
                 assert_eq!(scanned.err().map(|error| error.code), refused);
-                let indexed = file.decode_scan_page(0, &memory, None, &["_id".into(), "sum".into()]).await;
+                let indexed = file.decode_scan_page(0, &memory, None, &all).await;
                 assert_eq!(indexed.err().map(|error| error.code), refused);
                 // The erase leaves the page in the cache, where the next query is refused as well.
                 let erase = memory.overdraft();
                 file.decode_opened_event_batch(0, &erase, DataProjection::Full, true).await.unwrap();
                 file.decode_event_page_uncached(0, &memory, DataProjection::Full, true).await.unwrap();
             }
-            file.decode_scan_page(0, &memory, None, &["_id".into()]).await.unwrap();
+            file.decode_scan_page(0, &memory, None, &ScanProjection::new(vec!["_id".into()])).await.unwrap();
         }
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -691,7 +694,7 @@ use super::*;
             let (_, base) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, false).await.unwrap();
             let (_, built) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
             assert!(built.bytes() > base.bytes() && base.bytes() > 0);
-            file.decode_scan_page(0, &memory, None, &["_id".into(), "payload".into()]).await.unwrap();
+            file.decode_scan_page(0, &memory, None, &ScanProjection::new(vec!["_id".into(), "payload".into()])).await.unwrap();
             assert_eq!(PageReader::page_decodes(&storage), 1);
 
             // A pool for another store cannot borrow a page through a shared budget,
@@ -748,7 +751,14 @@ use super::*;
         // The narrow scan's selected decode charge is separate from the page backing.
         {
             let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
+            let id_only = ScanProjection::new(Vec::from(id_only));
             let first = file.decode_scan_page(0, &memory, None, &id_only).await.unwrap();
+            assert!(file.scan_cache_hint(&id_only)(0));
+            let all = ScanProjection::new(vec!["_id".into(), "payload".into()]);
+            assert!(!file.opened().unwrap().narrows(&all));
+            let full = file.decode_scan_page(0, &memory, None, &all).await.unwrap();
+            assert_ne!(first.arrow().schema(), full.arrow().schema());
+            assert!(file.opened().unwrap().narrows(&id_only));
             let reads = data_reads.load(Ordering::SeqCst);
             let other = MemoryBudget::new(1 << 20);
             let second = file.decode_scan_page(0, &other, None, &id_only).await.unwrap();

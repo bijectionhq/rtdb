@@ -1,5 +1,6 @@
 use super::*;
 use rtdb_fold_persisted::live::IndexBatch;
+use rtdb_fold_persisted::persisted::ScanProjection;
 use rtdb_query_scan::{OpenedRange, PointRowRead, PointVisitor, RangeFile, RangeMetadata, RangePageRead, RangeReadBatch, ScanSource};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::Notify;
@@ -50,9 +51,9 @@ impl ScanSource for Source {
 impl RangeFile for File {
     fn damaged(&self, message: &str) -> rtdb_value::error::Anomaly { unreachable!("The page {} has its published rows: {message}", self.key) }
 
-    async fn read_grouped(&mut self, _: &[usize], _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+    async fn read_grouped(&mut self, _: &[usize], _: &ScanProjection, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
 
-    fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+    fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &ScanProjection, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
         assert_eq!(read.page, 0);

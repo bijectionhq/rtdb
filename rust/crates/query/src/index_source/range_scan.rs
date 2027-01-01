@@ -5,7 +5,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_fold_persisted::persisted::PageReader;
+use rtdb_fold_persisted::persisted::{PageReader, ScanProjection};
 
 #[path = "range_scan_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -36,13 +36,13 @@ impl RangeFile for PrimaryRangeFile {
     fn damaged(&self, message: &str) -> Anomaly { self.0.damaged(message) }
 
     async fn read_grouped(
-        &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,
+        &mut self, pages: &[usize], projection: &ScanProjection, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
         if !range_scan_step::can_group(pages.len()) { return Ok(None); }
         if self.0.ensure_parquet(memory).await?.is_some() { return Ok(None); }
         self.0.open(memory).await?;
         let opened = self.0.opened().ok_or_else(super::unopened)?;
-        let cached = self.0.scan_cache_hint(columns);
+        let cached = self.0.scan_cache_hint(projection);
         let mut ranges = Vec::with_capacity(pages.len());
         let mut bytes = 0;
         for page in pages {
@@ -57,12 +57,12 @@ impl RangeFile for PrimaryRangeFile {
 
     fn read_ahead(
         &self, pages: &mut dyn Iterator<Item = usize>,
-        max_pages: usize, columns: &[String], memory: &Arc<MemoryBudget>,
+        max_pages: usize, projection: &ScanProjection, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
         let Some(opened) = self.0.opened() else { return Ok(None); };
         if opened.layout.directory.is_none() { return Ok(None); }
         if !self.0.storage().object_store().keeps_scan_ranges(self.0.key()) { return Ok(None); }
-        let cached = self.0.scan_cache_hint(columns);
+        let cached = self.0.scan_cache_hint(projection);
         let mut pages = pages.take_while(|page| !cached(*page));
         let Some(first_page) = pages.next() else { return Ok(None); };
         let headroom = range_scan_step::free_bytes(memory.limit_bytes(), memory.used_bytes());
@@ -74,8 +74,8 @@ impl RangeFile for PrimaryRangeFile {
     }
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
-        let RangePageRead { page, columns, wire, memory } = read;
-        self.0.decode_scan_page(page, memory, wire, columns).await
+        let RangePageRead { page, projection, wire, memory } = read;
+        self.0.decode_scan_page(page, memory, wire, projection).await
     }
 }
 

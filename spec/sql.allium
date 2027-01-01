@@ -107,6 +107,9 @@
 -- A materialized reference under this demand admits its input without polling it, retaining pages or opening spill replay.
 -- A later reference that needs rows materializes the binding once and shares that replay with other readers.
 -- A local partition scan resolves competing versions together and gathers output columns one surviving group per pull.
+-- Workers share a partition's ordered put fields and their scan cache identity.
+-- Read-ahead and decode may share the projection decision for that identity and file opening.
+-- A cache hint never replaces verification of the page, its lease or the reader's memory admission.
 -- At one valid and system instant, overlapping pages of admitted puts may merge by IID when every page passes the cut.
 -- When the puts have different valid intervals, every interval must contain that instant. Each winner keeps its own
 -- valid interval unless the request clamps it to the instant. A history range resolves the versions individually.

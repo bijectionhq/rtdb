@@ -37,7 +37,7 @@ mod read_demand;
 pub use read_demand::{basis_ahead, read_admission, read_with_limit, replay_admission};
 pub use page_reader::{
     AdmittedPage, CachedLayout, DataProjection, ErasedPages, HeldVersions, OpenedLayout, OpenedTrieMetadata, PageReader, PageRoute,
-    PrefetchConfig, RoutedPages, UnreadRow, ZoneMapPruningStats, DEFAULT_PREFETCH_LOOKAHEAD_PAGES,
+    PrefetchConfig, RoutedPages, ScanProjection, UnreadRow, ZoneMapPruningStats, DEFAULT_PREFETCH_LOOKAHEAD_PAGES,
     DEFAULT_PREFETCH_MAX_IN_FLIGHT_BYTES, data_told, emptied_versions_of, erased_pages_of, first_refused_row,
     held_versions_of, metadata_told, point_cancelled, read_metadata, read_point_directory, read_query_metadata, read_scan_directory,
     resident_trie_leases, route_pages, trie_events_in, unique_batch_memory_size,

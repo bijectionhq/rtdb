@@ -14,7 +14,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr:
 use rtdb_format::metadata::{LeafStatistics, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::SelectionWalk;
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, persisted::{PageRoute, page_reaches}, snapshot::Snapshot};
+use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, persisted::{PageRoute, ScanProjection, page_reaches}, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
@@ -211,8 +211,8 @@ struct ScanReadAhead {
     batch: RangeReadBatch,
 }
 
-struct ScanProjection {
-    columns: Vec<String>,
+struct FundedProjection {
+    scan: ScanProjection,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -220,7 +220,7 @@ struct ScanProjection {
 #[derive(Default)]
 struct FileDescriptors {
     entries: Vec<Mutex<Box<dyn RangeFile>>>,
-    projection: OnceLock<ScanProjection>,
+    projection: OnceLock<FundedProjection>,
     _reservation: Option<Arc<MemoryReservation>>,
 }
 
@@ -1040,7 +1040,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             count += 1;
         }
         let (candidates, _) = candidates.split_at(count);
-        data.read_grouped(candidates, self.decode_columns()?, self.read.evaluator.memory()).await
+        data.read_grouped(candidates, self.decode_projection()?, self.read.evaluator.memory()).await
     }
 
     fn lookahead_entry_page(
@@ -1093,7 +1093,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             Some(page)
         });
         let mut candidates = std::iter::once(page).chain(following);
-        data.read_ahead(&mut candidates, SCAN_LOOK_AHEAD_TASKS + 1, &projection.columns, memory)
+        data.read_ahead(&mut candidates, SCAN_LOOK_AHEAD_TASKS + 1, &projection.scan, memory)
     }
 
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
@@ -1122,8 +1122,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    fn decode_columns(&self) -> Result<&[String]> {
-        if let Some(projection) = self.files.projection.get() { return Ok(&projection.columns); }
+    fn decode_projection(&self) -> Result<&ScanProjection> {
+        if let Some(projection) = self.files.projection.get() { return Ok(&projection.scan); }
         let scan = &self.read.scan;
         let masks = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
         let names = || self.visibility.put_column_names(scan, masks);
@@ -1135,17 +1135,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut columns = Vec::new();
         columns.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_FILE_SIZE, error.to_string()))?;
         columns.extend(names().map(str::to_owned));
-        let projection = ScanProjection { columns, _reservation: reservation };
-        Ok(&self.files.projection.get_or_init(|| projection).columns)
+        let projection = self.files.projection.get_or_init(|| FundedProjection {
+            scan: ScanProjection::new(columns), _reservation: reservation,
+        });
+        Ok(&projection.scan)
     }
 
     async fn decode_file_page(
         &mut self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
     ) -> Result<ActiveRows> {
         let context = &self.read.evaluator;
-        let columns = self.decode_columns()?;
+        let projection = self.decode_projection()?;
         let batch = self.files.file(file).lock().await.decode(RangePageRead {
-            page: page_index, columns, wire, memory: context.memory(),
+            page: page_index, projection, wire, memory: context.memory(),
         }).await?;
         if partition_step::published_rows_mismatch(published, batch.arrow().num_rows()) {
             return Err(self.files.file(file).lock().await.damaged("Data page differs from its published row count"));
@@ -2405,11 +2407,11 @@ mod pruning_tests {
             rtdb_fold_persisted::errors::CORRUPT_DATA_FILE.because(message).with_context("key", self.key.to_string().into())
         }
         /// The key of each page that is read in a group is lost.
-        async fn read_grouped(&mut self, _: &[usize], _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> {
+        async fn read_grouped(&mut self, _: &[usize], _: &ScanProjection, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> {
             let lost = Err(rtdb_unit_contract::error::Error::KeyPunctured { key: self.key.to_string() });
             Ok(Some(RangeReadBatch { remaining: 1, pages: futures::StreamExt::boxed(futures::stream::iter([lost])) }))
         }
-        fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+        fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &ScanProjection, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
         async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
             self.decodes.fetch_add(1, Ordering::SeqCst);
             Ok(Arc::clone(&self.batches[read.page]))
@@ -2772,18 +2774,19 @@ mod pruning_tests {
         let worker = scan.task_worker();
         let before = memory.used_bytes();
         let pressure = memory.reserve(memory.limit_bytes() - before).unwrap();
-        assert!(worker.decode_columns().unwrap_err().is_memory_exhausted());
+        assert!(worker.decode_projection().unwrap_err().is_memory_exhausted());
         drop(pressure);
-        let columns = scan.decode_columns().unwrap();
+        let projection = scan.decode_projection().unwrap();
+        let columns = projection.columns();
         assert_eq!(columns, ["val", "_id"]);
         assert_eq!(scan.visibility.put_columns(&scan.read.scan), columns);
         assert_eq!(scan.visibility.put_column_names(&scan.read.scan, &["val", COL_UNITS]).collect::<Vec<_>>(), ["val", "_id", COL_UNITS]);
         let held = memory.used_bytes();
         assert!(held > before);
-        assert!(std::ptr::eq(columns, worker.decode_columns().unwrap()));
+        assert!(std::ptr::eq(projection, worker.decode_projection().unwrap()));
         assert_eq!(memory.used_bytes(), held);
         drop(scan);
-        assert_eq!(worker.decode_columns().unwrap(), ["val", "_id"]);
+        assert_eq!(worker.decode_projection().unwrap().columns(), ["val", "_id"]);
         drop(worker);
         assert_eq!(memory.used_bytes(), 0);
     }

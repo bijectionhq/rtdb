@@ -244,6 +244,32 @@ struct OpenedParquet {
 pub struct OpenedLayout {
     pub layout: Arc<CachedLayout>,
     _opening: Arc<MemoryReservation>,
+    scan: OnceLock<([u8; 32], bool)>,
+}
+
+impl OpenedLayout {
+    /// Read-ahead and decode see the same schema and normally the same scan for this opening.
+    fn narrows(&self, scan: &ScanProjection) -> bool {
+        let check = || matches!(self.layout.decoder.narrow_put_projection(scan.columns()), Some(PageProjection::PutColumns(_)));
+        let (identity, narrow) = self.scan.get_or_init(|| (scan.identity, check()));
+        if *identity == scan.identity { *narrow } else { check() }
+    }
+}
+
+/// Put fields and their exact scan-cache identity, shared by every file of a partition.
+#[derive(Debug)]
+pub struct ScanProjection {
+    columns: Vec<String>,
+    identity: [u8; 32],
+}
+
+impl ScanProjection {
+    pub fn new(columns: Vec<String>) -> Self {
+        let identity = projection_fingerprint(ProjectionKind::ScanColumns, Some(&columns));
+        Self { columns, identity }
+    }
+
+    pub fn columns(&self) -> &[String] { &self.columns }
 }
 
 #[derive(Clone, Copy)]
@@ -300,10 +326,9 @@ impl<'a> PreparedProjection<'a> {
 
     /// The selected decode bound excludes the separately funded wire bytes.
     /// Keep it distinct from the full decode bound used by point visitors.
-    fn narrow_scan(columns: &'a [String]) -> Self {
-        let identity = projection_fingerprint(ProjectionKind::ScanColumns, Some(columns));
-        let (fp, _) = digest_words(&identity);
-        Self { projection: DataProjection::PutColumns(columns), identity, fp }
+    fn narrow_scan(scan: &'a ScanProjection) -> Self {
+        let (fp, _) = digest_words(&scan.identity);
+        Self { projection: DataProjection::PutColumns(scan.columns()), identity: scan.identity, fp }
     }
 }
 
@@ -623,7 +648,7 @@ mod decoding {
                 decoder: Arc::clone(decoder), file_size, builder_bound: OnceLock::new(),
                 _reservation: Arc::clone(pages.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(pages)),
             });
-            self.opened = Some(OpenedLayout { layout, _opening: opening });
+            self.opened = Some(OpenedLayout { layout, _opening: opening, scan: OnceLock::new() });
             Ok(self)
         }
 
@@ -677,7 +702,7 @@ mod decoding {
                     return Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder"));
                 }
                 let (layout, opening) = self.open_layout(memory).await.map_err(|error| self.told(error))?;
-                self.opened = Some(OpenedLayout { layout, _opening: opening });
+                self.opened = Some(OpenedLayout { layout, _opening: opening, scan: OnceLock::new() });
             }
             self.open_layout_held()
         }
@@ -910,14 +935,15 @@ mod decoding {
 
         /// A resident candidate can stop prefetch. Actual reads must still check
         /// the projection, object and page digests, lease and reader's budget.
-        pub fn scan_cache_hint(&self, columns: &[String]) -> impl Fn(usize) -> bool {
+        pub fn scan_cache_hint(&self, scan: &ScanProjection) -> impl Fn(usize) -> bool {
             let fp = self.opened().and_then(|opened| {
                 if !reader_step::page_cache_reusable(opened.layout.directory.is_some(), self.published_digest().is_some()) {
                     return None;
                 }
-                let prepared = match opened.layout.decoder.narrow_put_projection(columns) {
-                    Some(PageProjection::PutColumns(names)) => PreparedProjection::narrow_scan(names),
-                    Some(PageProjection::Iid) | None => PreparedProjection::new(DataProjection::Full),
+                let prepared = if opened.narrows(scan) {
+                    PreparedProjection::narrow_scan(scan)
+                } else {
+                    PreparedProjection::new(DataProjection::Full)
                 };
                 Some(prepared.fp)
             });
@@ -925,37 +951,36 @@ mod decoding {
         }
 
         pub async fn decode_scan_page(
-            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: &[String],
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, scan: &ScanProjection,
         ) -> Result<Arc<IndexBatch>> {
-            self.load_scan_page(page, memory, wire, put_columns).await.map_err(|error| self.told(error))
+            self.load_scan_page(page, memory, wire, scan).await.map_err(|error| self.told(error))
         }
 
         async fn load_scan_page(
-            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: &[String],
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, scan: &ScanProjection,
         ) -> Result<Arc<IndexBatch>> {
             self.storage.record_batch_requested();
             #[cfg(feature = "parquet")]
             if let Some(parquet) = self.ensure_parquet(memory).await? {
-                let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(put_columns))?;
+                let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(scan.columns()))?;
                 return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
             }
             self.open(memory).await?;
-            let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(put_columns);
-            let Some(PageProjection::PutColumns(columns)) = narrow else {
+            if !self.open_layout_held()?.narrows(scan) {
                 let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
                 return IndexBatch::from_page(&entry, charged, memory, None);
-            };
-            self.decode_narrow_scan_page(page, memory, wire, columns).await
+            }
+            self.decode_narrow_scan_page(page, memory, wire, scan).await
         }
 
         async fn decode_narrow_scan_page(
-            &self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, columns: &[String],
+            &self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, scan: &ScanProjection,
         ) -> Result<Arc<IndexBatch>> {
             let layout = &self.open_layout_held()?.layout;
             let digest = layout.directory.as_ref().map(|directory| directory.digest(page)).transpose()?;
             if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
             let reusable = reader_step::page_cache_reusable(digest.is_some(), self.published_digest().is_some());
-            let prepared = PreparedProjection::narrow_scan(columns);
+            let prepared = PreparedProjection::narrow_scan(scan);
             if reusable && let Some((cached, backing)) = self.resident_page(page, prepared, digest) {
                 refuse_uncleared(cached.entry.rows_only, memory)?;
                 let charge = memory.reserve(cached.bound)?;
@@ -965,7 +990,7 @@ mod decoding {
             let wire = match wire { Some(bytes) => bytes, None => self.read_page(page, memory).await? };
             let reader = &layout.decoder;
             let bound = layout.page_decode_bound(page, &wire, true)?;
-            let selection = PageProjection::PutColumns(columns);
+            let selection = PageProjection::PutColumns(scan.columns());
             // A cache entry cannot retain the caller's wire lease or a column
             // rebound to its budget. Decode over an independently funded block
             // only when it fits. The query still pays the selected decode bound.
