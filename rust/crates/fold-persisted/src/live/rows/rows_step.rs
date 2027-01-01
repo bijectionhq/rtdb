@@ -140,12 +140,42 @@ pub(crate) fn written_as_declared(declared: usize, puts: usize) -> bool {
     declared > 0 && puts > 0
 }
 
-/// Whether a batch may take the put types of an earlier one: its schema is neither captured nor declared.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !captured && declared == 0,
+/// How the puts of a batch must agree with the put types of an earlier batch of the table before it is written under them.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TemplateMatch {
+    Refused,
+    /// No type is declared, so each value must have exactly the type of its column.
+    Exact,
+    /// The declared types are those of the template, so each value must fit its declared type.
+    Absorbed,
+}
+
+/// A captured schema is written as it was declared. Any other batch may take the `template` put types of an earlier one
+/// where those are read back from Arrow unchanged (`direct`) and no declaration differs from them.
+/// `same` says that the template has each of the `declared` types, so equal counts leave it no further one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Exact <==> !captured && direct && template > 0 && declared == 0,
+    out is Absorbed <==> !captured && direct && template > 0 && declared == template && same,
 ))]
-pub(crate) fn may_take_hint(captured: bool, declared: usize) -> bool {
-    !captured && declared == 0
+pub(crate) fn template_match(captured: bool, direct: bool, template: usize, declared: usize, same: bool) -> TemplateMatch {
+    if captured || !direct || template == 0 {
+        TemplateMatch::Refused
+    } else if declared == 0 {
+        TemplateMatch::Exact
+    } else if declared == template && same {
+        TemplateMatch::Absorbed
+    } else {
+        TemplateMatch::Refused
+    }
+}
+
+/// Whether a batch is written with put columns. A put without a field still needs the column that says it is one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> include && (fields > 0 || any_put),
+))]
+pub(crate) fn writes_put_columns(include: bool, fields: usize, any_put: bool) -> bool {
+    include && (fields > 0 || any_put)
 }
 
 /// Whether the item type of a list column is the one inferred from a list of `items` binary items. No item gives the type of nothing.

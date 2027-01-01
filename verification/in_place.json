@@ -66191,7 +66191,8 @@
         "rtdb_fold_persisted::live::state::table_step::single_iid": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::has_width": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::written_as_declared": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
-        "rtdb_fold_persisted::live::rows::rows_step::may_take_hint": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::template_match": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::writes_put_columns": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::exact_items": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::history::pins::register_step::settles_nothing": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
         "rtdb_fold_persisted::census::census_step::weighs_as_value": "rust/crates/fold-persisted/src/census/census_step.rs",
@@ -68378,19 +68379,54 @@
           "replace": "\n    first\n",
           "defect": "Locate only the first of several IIDs of a leaf."
         },
-        "rows_hint_over_captured": {
-          "function": "rtdb_fold_persisted::live::rows::rows_step::may_take_hint",
+        "rows_template_over_captured": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",
           "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
-          "find": "    !captured && declared == 0\n",
-          "replace": "    declared == 0\n",
-          "defect": "Give a captured schema the put types of an earlier batch."
+          "find": "    if captured || !direct || template == 0 {\n",
+          "replace": "    if !direct || template == 0 {\n",
+          "defect": "Write a captured schema under the put types of an earlier batch."
         },
-        "rows_hint_over_declared": {
-          "function": "rtdb_fold_persisted::live::rows::rows_step::may_take_hint",
+        "rows_template_indirect_type": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",
           "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
-          "find": "    !captured && declared == 0\n",
-          "replace": "    !captured\n",
-          "defect": "Give declared columns the put types of an earlier batch."
+          "find": "    if captured || !direct || template == 0 {\n",
+          "replace": "    if captured || template == 0 {\n",
+          "defect": "Reuse put types that do not come back from Arrow unchanged."
+        },
+        "rows_template_without_types": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    if captured || !direct || template == 0 {\n",
+          "replace": "    if captured || !direct {\n",
+          "defect": "Take a batch without a put type for a template."
+        },
+        "rows_template_undeclared_column": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    } else if declared == template && same {\n",
+          "replace": "    } else if same {\n",
+          "defect": "Keep a column of the template that the table write does not declare."
+        },
+        "rows_template_other_declaration": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    } else if declared == template && same {\n",
+          "replace": "    } else if declared == template {\n",
+          "defect": "Write puts under the template where a declared type differs from it."
+        },
+        "rows_put_without_fields": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::writes_put_columns",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    include && (fields > 0 || any_put)\n",
+          "replace": "    include && fields > 0\n",
+          "defect": "Write a put without a field as an event that is no put."
+        },
+        "rows_put_columns_excluded": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::writes_put_columns",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    include && (fields > 0 || any_put)\n",
+          "replace": "    fields > 0 || any_put\n",
+          "defect": "Write put columns for a batch that leaves them out."
         },
         "rows_exact_items_empty": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::exact_items",

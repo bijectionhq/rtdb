@@ -573,22 +573,21 @@ impl IndexBatch {
     ) -> Result<Arc<Self>> {
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let copy = !matches!(mode, EventBuild::Write);
-        let template_compatible = |prev: &IndexBatch| {
-            !prev.put_types.is_empty()
-                && prev.put_types.values().all(Self::is_direct_roundtrip_type)
-                && if declared.is_empty() {
-                    Self::puts_match_exact_types(events, &prev.put_types)
-                } else {
-                    declared.len() == prev.put_types.len()
-                        && declared.iter().all(|(k, dt)| prev.put_types.get(k) == Some(dt))
-                        && Self::puts_match_declared(events, &prev.put_types)
-                }
-        };
-        if !captured
-            && let Some(prev) = template
-            && template_compatible(prev)
-        {
-            return Self::write_events(events, &prev.put_types, copy, retry_horizons, Some(prev), budget);
+        if let Some(prev) = template {
+            let matched = match rows_step::template_match(
+                captured,
+                prev.put_types.values().all(Self::is_direct_roundtrip_type),
+                prev.put_types.len(),
+                declared.len(),
+                declared.iter().all(|(name, ty)| prev.put_types.get(name) == Some(ty)),
+            ) {
+                rows_step::TemplateMatch::Refused => false,
+                rows_step::TemplateMatch::Exact => Self::puts_match_exact_types(events, &prev.put_types),
+                rows_step::TemplateMatch::Absorbed => Self::puts_match_declared(events, &prev.put_types),
+            };
+            if matched {
+                return Self::write_events(events, &prev.put_types, copy, retry_horizons, Some(prev), budget);
+            }
         }
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         if !captured && Self::puts_match_declared(events, declared) {
@@ -601,7 +600,8 @@ impl IndexBatch {
             Some(rows) => declare_column_types_into(rows, declared),
             None => declared.clone(),
         };
-        if has_put && (!fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put)) {
+        let any_put = events.iter().any(|event| event.header().op == EventOp::Put);
+        if rows_step::writes_put_columns(has_put, fields.len(), any_put) {
             return Self::write_events(events, &Arc::new(fields), copy, retry_horizons, template, budget);
         }
         let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
