@@ -7846,6 +7846,7 @@ rust/crates/cell/src/zone_peers.rs	admits	shell	passes live membership evidence 
 rust/crates/cell/src/zone_peers.rs	peers	shell	reads the current zone snapshot and returns the roster selected by zone_peers_step
 rust/crates/cell/src/zone_peers.rs	route	shell	cache_route decides at the time of the wall clock; open callees: cache_route (cell-membership/src/membership.rs), wall_millis (cell-registers/src/timing.rs)
 rust/crates/cli/src/arguments.rs	command_spec	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	io	shell	Formats the operating system error under the CLI IO anomaly code.
 rust/crates/cli/src/arguments.rs	config	shell	passes the flag name to document
 rust/crates/cli/src/arguments.rs	document	shell	reads the named file; Config::decode_with_environment decides; open callees: required (this file), decode_with_environment (deploy/src/config.rs)
 rust/crates/cli/src/arguments.rs	help	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
@@ -21490,6 +21491,8 @@ rust/crates/identity/src/issuance.rs	issue	shell	Parses the signed CSR, checks i
 rust/crates/identity/src/issuance.rs	task	shell	Wraps a process only after pool_role::held_in and names_step::placement accept its role and domain.
 rust/crates/identity/src/issuance.rs	uris	shell	the URIs of the process or of the operator
 rust/crates/identity-records/src/issuer_records/accounts.rs	current	shell	one read of the account
+rust/crates/identity-records/src/issuer_records/accounts.rs	new	shell	Binds the account register family to the supplied cell and store.
+rust/crates/identity-records/src/issuer_records/accounts.rs	account_key	shell	Forwards the account identifier to the cell register key constructor.
 rust/crates/identity-records/src/issuer_records/accounts.rs	decode_account	shell	decodes the envelope at the account family format
 rust/crates/identity-records/src/issuer_records/accounts.rs	list	shell	lists one bounded page and reads the current register for each member
 rust/crates/identity-records/src/issuer_records/accounts.rs	listed_account	shell	parses the verified key suffix and filters the home account
@@ -21619,6 +21622,7 @@ rust/crates/identity/src/renewal.rs	report	shell	renders success, overdue and fa
 rust/crates/identity/src/renewal.rs	retry_after	shell	converts the verified pause and jitter calculations to durations
 rust/crates/identity/src/renewal.rs	standing	shell	returns the watch receiver or maps the renewal stage to a public standing
 rust/crates/identity-records/src/subject.rs	analytical_reader	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity-records/src/subject.rs	invalid	shell	Builds an invalid certificate anomaly from the supplied message.
 rust/crates/identity-records/src/subject.rs	as_str	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity-records/src/subject.rs	control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity-records/src/subject.rs	deref	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
@@ -40722,6 +40726,7 @@ rust/crates/writer-retention/src/parked_floor.rs	readable_window	shell	opens the
 rust/crates/writer-retention/src/parked_floor.rs	refused	shell	renders the typed refusal from admit_root, cold_image or live_floor as a storage anomaly
 rust/crates/writer-retention/src/parked_floor.rs	retention_floor	shell	reads the standing and checked head, then applies live_floor and in_force or projects the fenced lane
 rust/crates/writer-retention/src/reclaim.rs	check_cold_object_reachability	shell	reach_with_cold decides
+rust/crates/writer-retention/src/reclaim.rs	missing_cold_evidence_anomaly	shell	Formats missing cold evidence as a root missing anomaly.
 rust/crates/writer-retention/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
 rust/crates/writer-retention/src/reclaim.rs	evaluate_cold_gc_candidates	shell	decide_cold_gc_removal decides each candidate and reclaim_step keeps the decision
 rust/crates/writer-retention/src/reclaim.rs	load_cold_manifest_inventory	shell	reads the manifests of the roots and then of the births
