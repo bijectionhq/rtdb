@@ -52,17 +52,27 @@ impl<'a> Compared<'a> {
 /// A passive value built once per scan, with its constant operands already evaluated.
 pub type PageTest = SkipTest<ColumnTest>;
 
+/// Sort by the page's prefix, retaining distinct whole-value probes even where prefixes coincide.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct ByteProbe {
+    prefix: Box<[u8]>,
+    positions: [u32; BLOOM_K as usize],
+}
+
 /// The test of one column.
 pub enum ColumnTest {
     /// The closed range that holds every accepted number, date-time, time or duration on the summary's rounded scale.
     /// An `ordering` accepts values of other kinds too, because the engine orders kinds among themselves.
     Numeric { column: String, flavour: &'static str, least: f64, greatest: f64, ordering: bool, may_have_legacy_date64: bool },
+    /// Ordered, non-NaN choices on the summary's numeric scale.
+    NumericChoices { column: String, values: Vec<f64> },
     /// Ordered comparison `column op value` over a root byte-backed column's truncated prefix bounds.
     ByteRange { column: String, relation: Relation, value: Vec<u8> },
     /// Half-open range of the initial literal bytes of a positive, case-sensitive text pattern.
     BytePrefix { column: String, start: Vec<u8>, end: Vec<u8> },
     /// Equality probe over a root byte-backed column's prefix bounds and Bloom filter.
     ByteEq { column: String, bytes: Vec<u8>, positions: [u32; BLOOM_K as usize] },
+    ByteChoices { column: String, probes: Vec<ByteProbe> },
     /// Element equality probe over a root list/set column's byte-backed child summary (such as `_units`).
     ListElementByteEq {
         column: String,
@@ -176,13 +186,45 @@ impl PageTest {
     where F: Future<Output = Result<Cow<'scan, Value>>> {
         let Some(column) = column else { return Ok(Self::Always) };
         if !values.iter().all(is_constant) { return Ok(Self::Always); }
-        let mut tests = Vec::with_capacity(values.len());
+        let mut tests = Vec::new();
         for item in values {
             let value = evaluate(item).await?;
             if matches!(value.as_ref(), Value::Null | Value::Undefined) { continue; }
-            tests.push(Self::equality(Compared::of(column, zone), &value, seed)?);
+            Self::add_choice(&mut tests, Compared::of(column, zone), &value, seed)?;
+        }
+        for test in &mut tests {
+            match test {
+                Self::Column(ColumnTest::NumericChoices { values, .. }) => {
+                    values.sort_unstable_by(f64::total_cmp);
+                    values.dedup();
+                }
+                Self::Column(ColumnTest::ByteChoices { probes, .. }) => {
+                    probes.sort_unstable();
+                    probes.dedup();
+                }
+                _ => {}
+            }
         }
         Ok(any(tests))
+    }
+
+    /// Combine adjacent probes of the same summary so other arms still short-circuit in the same order.
+    fn add_choice(tests: &mut Vec<Self>, compared: Compared<'_>, value: &Value, seed: StatsSeed) -> Result<()> {
+        if let Some(number) = number_double(value).filter(|n| !n.is_nan()) {
+            match tests.last_mut() {
+                Some(Self::Column(ColumnTest::NumericChoices { values, .. })) => values.push(number),
+                _ => tests.push(Self::Column(ColumnTest::NumericChoices { column: compared.name.to_owned(), values: vec![number] })),
+            }
+        } else if let Some(bytes) = byte_slice(value).filter(|_| !matches!(value, Value::Uri(_))) {
+            let probe = ByteProbe { prefix: byte_bound_prefix(bytes).into(), positions: BloomFilter::byte_value_positions(value, seed)? };
+            match tests.last_mut() {
+                Some(Self::Column(ColumnTest::ByteChoices { probes, .. })) => probes.push(probe),
+                _ => tests.push(Self::Column(ColumnTest::ByteChoices { column: compared.name.to_owned(), probes: vec![probe] })),
+            }
+        } else {
+            tests.push(Self::equality(compared, value, seed)?);
+        }
+        Ok(())
     }
 
     /// The test of `left op right`, where one of them is a column and the other a constant.
@@ -353,7 +395,8 @@ impl ColumnTest {
                 let (element, beside) = element_summary(columns, root, column);
                 return value_summary(columns, root, element, beside);
             }
-            Self::ByteEq { column, .. } | Self::Presence { column, .. } => (columns.root_column(column), false),
+            Self::NumericChoices { column, .. } | Self::ByteChoices { column, .. }
+                | Self::ByteEq { column, .. } | Self::Presence { column, .. } => (columns.root_column(column), false),
         };
         value_summary(columns, root, root, beside)
     }
@@ -364,6 +407,7 @@ impl ColumnTest {
             // Even distinct i64s can round to the same f64. The residual owns strictness.
             Self::Numeric { flavour, least, greatest, may_have_legacy_date64, .. } =>
                 numeric_held(column, flavour, *may_have_legacy_date64).may_meet(Bound::Included(*least), Bound::Included(*greatest)),
+            Self::NumericChoices { values, .. } => may_hold_numbers(column.numeric("numbers"), values),
             Self::ByteRange { relation, value, .. } => may_hold_ordered(column, *relation, value),
             Self::BytePrefix { start, end, .. } => match column.bytes() {
                 Held::Absent => false,
@@ -372,6 +416,7 @@ impl ColumnTest {
             },
             Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
                 may_hold_bytes(column, bytes, positions)?,
+            Self::ByteChoices { probes, .. } => may_hold_probes(column, probes)?,
             Self::Presence { leg, .. } => column.may_hold(leg),
             Self::Missing { .. } | Self::Present { .. } => true,
         })
@@ -383,6 +428,7 @@ impl ColumnTest {
                 page_metadata_step::unit_probe(column == COL_UNITS, unit_digest.as_ref())
                     .is_none_or(|digest| zm.may_contain_any_erasure_unit(salt, std::slice::from_ref(digest))),
             Self::Numeric { .. } | Self::ByteRange { .. } | Self::BytePrefix { .. } | Self::ByteEq { .. }
+                | Self::NumericChoices { .. } | Self::ByteChoices { .. }
                 | Self::Presence { .. } | Self::Missing { .. } | Self::Present { .. } => true,
         }
     }
@@ -448,6 +494,34 @@ fn may_hold_ordered(column: ColumnStatistics<'_>, relation: Relation, value: &[u
         Held::Unbounded => true,
         Held::Within(least, greatest) => byte_bounds_admit((least, greatest), relation, value),
     }
+}
+
+/// The first choice not below the minimum decides whether any point meets the closed interval.
+/// A NaN minimum separates no point, so the search starts at the least choice.
+fn may_hold_numbers(bounds: Held<f64>, values: &[f64]) -> bool {
+    match bounds {
+        Held::Absent => false,
+        Held::Unbounded => true,
+        Held::Within(min, _) => {
+            let first = values.partition_point(|value| *value < min);
+            values.get(first).is_some_and(|&n| bounds.may_meet(Bound::Included(n), Bound::Included(n)))
+        }
+    }
+}
+
+fn may_hold_probes(column: ColumnStatistics<'_>, probes: &[ByteProbe]) -> Result<bool> {
+    let bounds = column.bytes();
+    let first = match bounds {
+        Held::Absent => return Ok(false),
+        Held::Unbounded => 0,
+        Held::Within(min, _) => probes.partition_point(|probe| probe.prefix.as_ref() < min),
+    };
+    let bloom = column.bloom();
+    for probe in probes.iter().skip(first) {
+        if let Held::Within(min, max) = bounds && !byte_bounds_contain((min, max), &probe.prefix) { break; }
+        if bloom.map_or(Ok(true), |bytes| BloomFilter::contains_serialized_positions(bytes, &probe.positions))? { return Ok(true); }
+    }
+    Ok(false)
 }
 
 /// How far a stored value that meets the constant can lie from it on the summary's scale.
@@ -781,6 +855,83 @@ mod tests {
             ])));
         }
         Value::Struct(fields)
+    }
+
+    #[tokio::test]
+    async fn ordered_membership_probes_agree_with_individual_equalities() {
+        async fn evaluate(expr: &Expr) -> Result<Cow<'_, Value>> {
+            Ok(match expr {
+                Expr::Literal(value) => Cow::Borrowed(value),
+                Expr::Parameter { index: 0, .. } => Cow::Owned(Value::I64(7)),
+                _ => unreachable!(),
+            })
+        }
+        let seed = rtdb_keys::memory::stats_seed();
+        let zone = ZoneId::utc();
+        let integer = LogicalType::Scalar(ScalarType::I64);
+        let field = rtdb_plan::Binder::default().field("x", None, integer.clone()).unwrap();
+        let large = 1_i64 << 53;
+        let prefix = "a".repeat(BYTE_BOUND_PREFIX);
+        let a = Value::Utf8(format!("{prefix}a"));
+        let b = Value::Utf8(format!("{prefix}b"));
+        let mut pages = vec![
+            LeafColumns::new(vec![]),
+            LeafColumns::new(vec![byte_statistics("other", None)]),
+            LeafColumns::new(vec![byte_statistics("x", None)]),
+            LeafColumns::new(vec![byte_statistics("x", Some(vec![0]))]),
+        ];
+        for cell in [
+            Value::I64(-7), Value::I64(7), Value::I64(large + 1), Value::F64(-0.0), Value::F64(0.0), Value::F64(f64::NAN),
+            Value::F64(f64::INFINITY), Value::F64(f64::NEG_INFINITY), a.clone(), b.clone(), Value::Utf8(format!("{prefix}c")),
+            Value::Utf8("z".into()), Value::Bool(true), Value::DateDay(-1),
+        ] {
+            let ty = cell.logical_type();
+            let array = rtdb_columnar::build_array(&ty, &[cell]).unwrap();
+            let mut columns = Vec::new();
+            rtdb_format::metadata::column_metadata(&rtdb_columnar::to_field("x", &ty).unwrap(), array.as_ref(), true, true, seed, &mut columns).unwrap();
+            pages.push(LeafColumns::new(columns));
+        }
+        let lists = [
+            vec![Value::I64(large), Value::F64(0.0), Value::Null, Value::I64(large + 1), Value::F64(-0.0)],
+            vec![b.clone(), a.clone(), b.clone(), Value::Null],
+            vec![Value::Null, Value::Undefined],
+            vec![Value::F64(f64::INFINITY), Value::F64(f64::NEG_INFINITY)],
+            vec![Value::I64(3), Value::F64(f64::NAN), Value::I64(-7)],
+            vec![Value::Bool(true), a.clone(), Value::I64(7), Value::DateDay(-1), b.clone()],
+            vec![a, Value::Uri("https://example.test/".into()), b],
+        ];
+        for (index, list) in lists.into_iter().enumerate() {
+            let mut choices: Vec<_> = list.into_iter().map(Expr::Literal).collect();
+            if index == 0 { choices.push(Expr::Parameter { index: 0, data_type: integer.clone() }); }
+            let test = PageTest::member(Some(&field), &choices, seed, zone, &evaluate).await.unwrap();
+            if index == 0 {
+                let PageTest::Column(ColumnTest::NumericChoices { values, .. }) = &test else { panic!() };
+                assert_eq!(values.as_slice(), &[0.0, 7.0, large as f64]);
+            }
+            if index == 1 {
+                let PageTest::Column(ColumnTest::ByteChoices { probes, .. }) = &test else { panic!() };
+                assert_eq!(probes.len(), 2);
+                assert_eq!(probes[0].prefix, probes[1].prefix);
+                assert_ne!(probes[0].positions, probes[1].positions);
+            }
+            let mut singles = Vec::new();
+            for choice in &choices {
+                let value = evaluate(choice).await.unwrap();
+                if matches!(value.as_ref(), Value::Null | Value::Undefined) { continue; }
+                singles.push(PageTest::equality(Compared::of(&field, zone), &value, seed).unwrap());
+            }
+            let oracle = any(singles);
+            for (page, columns) in pages.iter().enumerate() {
+                let stats = columns.statistics().unwrap();
+                let verdict = |test: &PageTest| test.matches(&stats).map_err(|error| error.code.name);
+                assert_eq!(verdict(&test), verdict(&oracle), "list {index} on page {page}");
+            }
+        }
+        for (lo, hi) in [(0.0, 7.0), (f64::NAN, -7.0), (-1.0, f64::NAN), (f64::NAN, f64::NAN)] {
+            let bounds = Held::Within(lo, hi);
+            let choices = [-7.0, -0.0, 7.0];
+            assert_eq!(may_hold_numbers(bounds, &choices), choices.iter().any(|&v| bounds.may_meet(Bound::Included(v), Bound::Included(v))));
+        }
     }
 
     #[tokio::test]
