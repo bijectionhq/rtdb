@@ -98,3 +98,31 @@ pub(crate) fn control_reply<T>(frame: Frame<T>) -> Option<T> {
         Frame::Released => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Restored <==> restored, out is FloorsAdvanced <==> !restored && floors, out is RetainedFloorAdvanced <==> !restored && !floors && retained, out is WitnessInvalidated <==> !restored && !floors && !retained,
+))]
+pub(super) fn change_notice(restored: bool, floors: bool, retained: bool) -> Event {
+    if restored { Event::Restored } else if floors { Event::FloorsAdvanced } else if retained { Event::RetainedFloorAdvanced } else { Event::WitnessInvalidated }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match event {
+        Some(Event::Page | Event::Restored | Event::FloorsAdvanced | Event::RetainedFloorAdvanced | Event::WitnessInvalidated) => true,
+        Some(Event::Refusal | Event::Control | Event::Missing) | None => false,
+    },
+))]
+pub(super) fn frame_release(event: Option<Event>) -> bool {
+    requires_release(match event { Some(event) => event, None => Event::Missing })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn restoration_and_floor_notifications_need_release() {
+    assert!(!frame_release(None));
+    assert!(!frame_release(Some(Event::Control)));
+    assert!(frame_release(Some(change_notice(true, false, false))));
+    assert!(frame_release(Some(change_notice(false, true, false))));
+    assert!(frame_release(Some(change_notice(false, false, true))));
+    assert!(frame_release(Some(change_notice(false, false, false))));
+}

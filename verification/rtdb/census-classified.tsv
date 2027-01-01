@@ -1704,7 +1704,7 @@ rust/crates/adapter-services/src/admin/mod.rs	refusal	shell	picks the wire form 
 rust/crates/adapter-services/src/admin/mod.rs	restore_database	shell	decodes and admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-services/src/admin/mod.rs	resume_database	shell	decodes and admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-services/src/admin/mod.rs	route	shell	call_named decides; both calls take the ordinary route
-rust/crates/adapter-services/src/admin/mod.rs	serve	shell	runs the handler of the call that call_named names
+rust/crates/adapter-services/src/admin/mod.rs	serve	shell	Dispatch the classified administration call to its unary codec.
 rust/crates/adapter-services/src/admin/mod.rs	statement_time	shell	states that no SQL statement runs here
 rust/crates/adapter-services/src/admin/mod.rs	stopped	shell	maps the stop of a call to its status
 rust/crates/adapter-services/src/admin/mod.rs	suspend_database	shell	decodes and admits the call, runs the lifecycle route until cancelled and maps its answer
@@ -1712,13 +1712,16 @@ rust/crates/adapter-services/src/admin/mod.rs	unimplemented	shell	builds the ref
 rust/crates/adapter-services/src/admin/mod.rs	unserved	shell	one text for each absent part
 rust/crates/adapter-services/src/admin/mod.rs	write_state	shell	write_of decides
 rust/crates/adapter-services/src/admin/mod.rs	written	shell	ending decides; gives each ending its status
+rust/crates/adapter-services/src/admin/mod.rs	serve_lifecycle	shell	Select the database lifecycle handler and message limits.
+rust/crates/adapter-services/src/admin/mod.rs	serve_operation	shell	Select the status, floor, suspension or resume codec.
 rust/crates/adapter-services/src/admin/operator.rs	database_id	shell	maps named_database rejection to the operator RPC status
 rust/crates/adapter-services/src/admin/operator.rs	digest	shell	hashes the message name and encoded request in the operator domain
 rust/crates/adapter-services/src/admin/operator.rs	dispatch	shell	Invokes the operator handler at method_index with the original HTTP request or returns the unsupported RPC status.
 rust/crates/adapter-services/src/admin/operator.rs	node	shell	parses a UUID and checks its canonical representation before binding the node
 rust/crates/adapter-services/src/admin/operator.rs	operator	shell	reads the authenticated operator extension or reports missing identity
-rust/crates/adapter-services/src/admin/operator.rs	retire	shell	Passes the permit, pool, validated mode and retry key to the desk and encodes its outcome or typed refusal.
+rust/crates/adapter-services/src/admin/operator.rs	retire	shell	Map retirement, draining and typed order refusals into operator replies.
 rust/crates/adapter-services/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
+rust/crates/adapter-services/src/admin/operator.rs	retirement_reply	shell	Translate a retirement order outcome into its matching receipt.
 rust/crates/adapter-services/src/admin/region_admin.rs	carry_out	shell	passes each order to the recovery port
 rust/crates/adapter-services/src/admin/region_admin.rs	certified_cut	shell	reads the latest certificate; verify_latest_cell_cut judges it
 rust/crates/adapter-services/src/admin/region_admin.rs	destroyed	shell	parses the ids of a record
@@ -2121,7 +2124,7 @@ rust/crates/adapter-services/src/cell/service.rs	response	shell	wraps the releas
 rust/crates/adapter-services/src/cell/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
 rust/crates/adapter-services/src/cell/service.rs	stopped	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-services/src/cell/service/peer.rs	database_route	shell	charges an admitted peer request and delegates the directory read to verbs
-rust/crates/adapter-services/src/cell/service/peer.rs	dispatch	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-services/src/cell/service/peer.rs	dispatch	shell	Validate features before dispatching pool or directory calls.
 rust/crates/adapter-services/src/cell/service/peer.rs	feed_position	shell	charges an admitted peer request and delegates the directory read to verbs
 rust/crates/adapter-services/src/cell/service/peer.rs	pool_envelope	shell	charges an admitted peer request and delegates the directory read to verbs
 rust/crates/adapter-services/src/cell/service/peer.rs	pool_watch	shell	charges an admitted peer request and delegates the directory read to verbs
@@ -2133,6 +2136,8 @@ rust/crates/adapter-services/src/cell/service/peer.rs	route_snapshot	shell	charg
 rust/crates/adapter-services/src/cell/service/peer.rs	statement_time	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
 rust/crates/adapter-services/src/cell/service/peer.rs	stopped	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
 rust/crates/adapter-services/src/cell/service/peer.rs	write_state	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-services/src/cell/service/peer.rs	dispatch_pool	shell	Select pool metadata methods or forward to the route directory.
+rust/crates/adapter-services/src/cell/service/peer.rs	dispatch_routes	shell	Select the query, change stream or snapshot codec for peer routes.
 rust/crates/adapter-services/src/data/adapter.rs	admit_change	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	admit_describe	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	admit_every_place	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2265,22 +2270,22 @@ rust/crates/adapter-services/src/data/service.rs	admit_controls	shell	thin data-
 rust/crates/adapter-services/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	admit_program	shell	Admits features and identity before acquiring request controls with the verb’s scan permit requirement.
 rust/crates/adapter-services/src/data/service.rs	admit_unary_relay_witness	shell	Spends the live peer release on egress, strips the inbound metadata and forwards exactly the witness selected by unary_delivery
-rust/crates/adapter-services/src/data/service.rs	advance_retention_floor	shell	Checks the caller's grant or control authority and routes the floor request to the bound writer.
+rust/crates/adapter-services/src/data/service.rs	advance_retention_floor	shell	Admit custody and submit the decoded floor through the writer route.
 rust/crates/adapter-services/src/data/service.rs	advertised_capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	at_writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	at_writer_for	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	attachment	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	authorize	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	authorize	shell	Supply capability and pool facts to entry admission.
 rust/crates/adapter-services/src/data/service.rs	authorize_configured_principal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	authorize_entry_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	batch	shell	charges and decodes the batch, admits each right and routes the held local call or relays the original request
+rust/crates/adapter-services/src/data/service.rs	batch	shell	Decode the charged transaction and route the admitted writer call.
 rust/crates/adapter-services/src/data/service.rs	bind_read_role	shell	Bind a table role only for explicit typed queries.
 rust/crates/adapter-services/src/data/service.rs	capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	carried_index	shell	Decode only an admitted certificate and requested cover.
 rust/crates/adapter-services/src/data/service.rs	certified_reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	certify_here	shell	Check the certified database before signing and counting the read.
 rust/crates/adapter-services/src/data/service.rs	certify_index	shell	Require a peer with routing before charging the certificate request.
-rust/crates/adapter-services/src/data/service.rs	changes	shell	Checks change_delivery and owner scope, receives the first command under the deadline and dispatches a single scan or an interest stream.
+rust/crates/adapter-services/src/data/service.rs	changes	shell	Validate a single scan or open the admitted interest stream.
 rust/crates/adapter-services/src/data/service.rs	check	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	check_account	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	check_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2296,11 +2301,11 @@ rust/crates/adapter-services/src/data/service.rs	deadline_exceeded_status	shell	
 rust/crates/adapter-services/src/data/service.rs	decode_binary_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	decode_carried_index_values	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	decode_signed_cut_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	dispatch	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	dispatch	shell	Dispatch streaming RPCs and delegate unary routes.
 rust/crates/adapter-services/src/data/service.rs	erase_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	feed_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	finish_owner_scoped_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	forwarded_commands	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	finish_owner_scoped_changes	shell	Charge the witnessed owner stream.
+rust/crates/adapter-services/src/data/service.rs	forwarded_commands	shell	Forward successful commands and report the terminal error through the paired channel.
 rust/crates/adapter-services/src/data/service.rs	frame_witness	shell	only the serving origin samples the keeper at this window before passing FrameSource to frame_delivery
 rust/crates/adapter-services/src/data/service.rs	heads	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	history_pin	shell	Uses the unary write route for the named database, forwarding local or relayed pin receipts and typed refusals.
@@ -2342,7 +2347,7 @@ rust/crates/adapter-services/src/data/service.rs	read_right	shell	thin data-serv
 rust/crates/adapter-services/src/data/service.rs	read_time_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	reader	shell	Use the writer when replica_bound excludes replica service.
 rust/crates/adapter-services/src/data/service.rs	refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	relay_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	relay_changes	shell	Open the witnessed peer stream and attach command failure reporting.
 rust/crates/adapter-services/src/data/service.rs	relay_channel	shell	Opens the gRPC channel over the peer stream and maps a connection failure to an unavailable status.
 rust/crates/adapter-services/src/data/service.rs	relay_read	shell	Send the certified read and validate the returned witness.
 rust/crates/adapter-services/src/data/service.rs	relay_read_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2350,24 +2355,24 @@ rust/crates/adapter-services/src/data/service.rs	relay_read_response	shell	Check
 rust/crates/adapter-services/src/data/service.rs	relay_to_peer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	relay_witness	shell	Parses the first header and supplies the presence of a second header to single_witness
 rust/crates/adapter-services/src/data/service.rs	relayed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	relayed_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	relayed_feed	shell	Retain the judged witness across peer frames.
 rust/crates/adapter-services/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status
 rust/crates/adapter-services/src/data/service.rs	relayed_with_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	release_first	shell	Count demand only after granting the initial view.
-rust/crates/adapter-services/src/data/service.rs	released_feed	shell	Passes controls to control_delivery and samples frame_witness once per cleared batch before applying frame_delivery to each frame.
+rust/crates/adapter-services/src/data/service.rs	released_feed	shell	Apply the batch witness separately to every released reply.
 rust/crates/adapter-services/src/data/service.rs	remaining_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	replies	shell	Yields the first and later replies only after their corresponding release completes.
 rust/crates/adapter-services/src/data/service.rs	require_features	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	require_owner_scope	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	retained_floor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	route	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	route_live_changes	shell	Binds OwnerFeedPort to the authorized pool or follows at_writer to serve or relay the admitted open.
+rust/crates/adapter-services/src/data/service.rs	route_live_changes	shell	Bind the selected owner pool or route to the writer.
 rust/crates/adapter-services/src/data/service.rs	route_read	shell	Passes bounded requests to read_seat and place_read and dispatches archive, local or peer reads.
 rust/crates/adapter-services/src/data/service.rs	routed_request	shell	Binds the deadline and work report and checks is_opening_head_read with the query count, requested cut and description flag.
 rust/crates/adapter-services/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
-rust/crates/adapter-services/src/data/service.rs	run_until	shell	Checks the opening and races cancellation, the monotonic cutoff and work in that order.
+rust/crates/adapter-services/src/data/service.rs	run_until	shell	Race admitted work with cancellation and deadline expiry.
 rust/crates/adapter-services/src/data/service.rs	scan_changes	shell	Runs the single scan and transfers the peer delegation from response metadata to its frames.
-rust/crates/adapter-services/src/data/service.rs	serve_writer_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	serve_writer_changes	shell	Hold the writer attachment and check scope on every charged frame.
 rust/crates/adapter-services/src/data/service.rs	set_relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	stamp_opening	shell	Stamp opening bounds from announcement or keeper evidence.
 rust/crates/adapter-services/src/data/service.rs	statement_time	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2400,9 +2405,9 @@ rust/crates/adapter-services/src/data/service/page_release.rs	attach	shell	write
 rust/crates/adapter-services/src/data/service/page_release.rs	check_page	shell	Awaits the page grant, replica delivery and read access checks in order, then checks the database and forwards refusals.
 rust/crates/adapter-services/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-services/src/data/service.rs), check_read (adapter-services/src/data/service.rs)
 rust/crates/adapter-services/src/data/service/sealed.rs	archived_read	shell	Check archive eligibility before issuing and witnessing a sealed read.
-rust/crates/adapter-services/src/data/service/sealed.rs	sealed_feed	shell	charges the open, decodes its first page and gives the pages to released_feed under the witness of the archive
+rust/crates/adapter-services/src/data/service/sealed.rs	sealed_feed	shell	Charge the request until the witnessed archive stream is dropped.
 rust/crates/adapter-services/src/data/service/sealed.rs	sealed_page	shell	chooses the owner feed port for a routed origin and the bound heads otherwise
-rust/crates/adapter-services/src/data/service/sealed.rs	sealed_pages	shell	reads page after page until sealed_feed_step names no next one
+rust/crates/adapter-services/src/data/service/sealed.rs	sealed_pages	shell	Fetch the next sealed page under the original time limit and apply its cursor.
 rust/crates/adapter-services/src/data/service/sealed.rs	witness	shell	caps the delivery window by a fresh keeper round of the archive
 rust/crates/adapter-services/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
 rust/crates/adapter-services/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff
@@ -2449,7 +2454,7 @@ rust/crates/adapter-services/src/ingress.rs	serving_pool	shell	Searches granted 
 rust/crates/adapter-services/src/ingress.rs	relay_answer	shell	Project delegation header multiplicity and terminal status for answer.
 rust/crates/adapter-services/src/ingress.rs	route_target	shell	Validate client headers and consume the binary database selector.
 rust/crates/adapter-services/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
-rust/crates/adapter-services/src/protocol/change_feed.rs	answers	shell	Groups scan and page outcomes as Page and interest and authority notices as Control before requires_release judges the frame.
+rust/crates/adapter-services/src/protocol/change_feed.rs	answers	shell	Apply the release policy to the frame category.
 rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_bytes_refusal	shell	encodes the change feed budget dimension as an overloaded refusal
 rust/crates/adapter-services/src/protocol/change_feed.rs	changes_read_refusal	shell	passes cover presence and the registry count to has_read_evidence and maps encoding failures through reason_for_anomaly
 rust/crates/adapter-services/src/protocol/change_feed.rs	control	shell	projects the wire frame into control_reply without exposing released data
@@ -2982,11 +2987,23 @@ rust/crates/adapter-services/src/data/service.rs	replica_read	shell	Derive a bou
 rust/crates/adapter-services/src/data/service.rs	sample_opening	shell	Sample the keeper clock within the read deadline.
 rust/crates/adapter-services/src/data/service.rs	served_position	shell	Translate the certified position verdict to a status or a position.
 rust/crates/adapter-services/src/data/service.rs	trace_route	shell	Project the replica cut kind for tracing.
+rust/crates/adapter-services/src/data/service.rs	admit_floor	shell	Check the assigned capability or the proved control account.
+rust/crates/adapter-services/src/data/service.rs	batch_delivery	shell	Attach the admitted frame witness or propagate its refusal.
+rust/crates/adapter-services/src/data/service.rs	batch_rights	shell	Authorize each required right before writer placement.
+rust/crates/adapter-services/src/data/service.rs	charged_feed	shell	Keep the stream guard and each delivery reservation through the yield.
+rust/crates/adapter-services/src/data/service.rs	check_owner_command	shell	Project the owner scope of an opening command.
+rust/crates/adapter-services/src/data/service.rs	dispatch_unary	shell	Select the unary handler and its codec.
+rust/crates/adapter-services/src/data/service.rs	expiry_status	shell	Await the deadline before selecting the terminal status.
+rust/crates/adapter-services/src/data/service.rs	forwarding_result	shell	Surface a queued command failure after upstream completion.
+rust/crates/adapter-services/src/data/service.rs	owner_routes	shell	Obtain the pool required to serve owner-scoped changes.
+rust/crates/adapter-services/src/data/service.rs	peer_frames	shell	Finish forwarding commands only after the final peer reply.
+rust/crates/adapter-services/src/data/service.rs	relay_delivery	shell	Check the running witness meet and forward only this frame's evidence.
 rust/crates/adapter-services/src/data/service/feed_codec.rs	charging	shell	Hands the decode memory to the checked request codec and keeps the wrapper.
 rust/crates/adapter-services/src/data/service/sealed.rs	new	shell	Shares the node heads of the pool routes and copies the pool name of their ingress.
 rust/crates/adapter-services/src/data/service/sealed.rs	archive_source	shell	Bind the archive source only for an admitted pool reader.
 rust/crates/adapter-services/src/idle_owner.rs	new	shell	Wraps unadmitted request memory over the caller's budget with the MAX_MESSAGE_BYTES limit.
 rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_memory	shell	Opens a scope of the call's budget with the CHANGE_FEED_BYTES limit.
+rust/crates/adapter-services/src/protocol/change_feed.rs	change_notification	shell	Project the four release-bearing change notifications.
 rust/crates/adapter-services/src/protocol/database.rs	to_wire	shell	Copies the bytes that identifier_bytes gives for the database id.
 rust/crates/adapter-services/src/protocol/interests.rs	default	shell	Starts an index, or the retained interests of a table, with empty collections and a default feed watch.
 rust/crates/adapter-services/src/protocol/interests.rs	place_keys	shell	Hands the place to row_prefix_range, which decides the key range or that no key holds it.

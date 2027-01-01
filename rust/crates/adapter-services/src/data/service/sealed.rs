@@ -61,21 +61,13 @@ impl RtdbService {
         };
         let charged = charge(admitted.memory(), open.encoded_len(), 32)?;
         DecodedSealedChanges::page(&open, &range)?;
-        let witness = if admitted.routed_delivery() {
-            FeedWitness::Archive(ArchiveSource::new(routes))
-        } else {
-            FeedWitness::Unrouted
+        let source = service_step::routed_archive(admitted.routed_delivery(), routes);
+        let witness = match source {
+            Some(routes) => FeedWitness::Archive(ArchiveSource::new(routes)),
+            None => FeedWitness::Unrouted,
         };
-        let mut replies = released_feed(self.sealed_pages(admitted.clone(), open, range, deadline),
-            witness);
-        let monotonic = Arc::clone(&self.0.monotonic);
-        Ok(Box::pin(async_stream::try_stream! {
-            let _charged = charged;
-            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
-                let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
-                yield reply;
-            }
-        }))
+        let replies = released_feed(self.sealed_pages(admitted.clone(), open, range, deadline), witness);
+        Ok(self.charged_feed(admitted, deadline, replies, charged, |_| Ok(())))
     }
 
     fn sealed_pages(
@@ -83,10 +75,11 @@ impl RtdbService {
     ) -> Replies<FeedFrame> {
         let service = self.clone();
         Box::pin(async_stream::try_stream! {
+            let fetch = |page| run_until(&admitted, service.0.monotonic.as_ref(), deadline,
+                service.sealed_page(&admitted, page), RefusalEffect::NotApplied);
             loop {
                 let page = DecodedSealedChanges::page(&open, &range)?;
-                let step = run_until(&admitted, service.0.monotonic.as_ref(), deadline,
-                    service.sealed_page(&admitted, page), RefusalEffect::NotApplied).await??;
+                let step = fetch(page).await??;
                 yield step.frame;
                 let Some(next) = step.next else { break };
                 open.after = next.after;

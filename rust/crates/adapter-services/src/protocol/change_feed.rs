@@ -121,19 +121,24 @@ impl FeedFrame {
 pub fn answers(reply: &rtdb_adapter_api::v1::ChangesFrame) -> bool {
     use change_feed_step::Event;
     use rtdb_adapter_api::v1::changes_frame::Outcome;
-    change_feed_step::requires_release(match &reply.outcome {
-        None => Event::Missing,
-        Some(Outcome::Page(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
-            | Outcome::ArrowIpc(_) | Outcome::Trailer(_)) => Event::Page,
-        Some(Outcome::Refusal(_)) => Event::Refusal,
-        Some(Outcome::Restored(_)) => Event::Restored,
-        Some(Outcome::FloorsAdvanced(_)) => Event::FloorsAdvanced,
-        Some(Outcome::RetainedFloorAdvanced(_)) => Event::RetainedFloorAdvanced,
-        Some(Outcome::WitnessInvalidated(_)) => Event::WitnessInvalidated,
-        Some(Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
+    let event = reply.outcome.as_ref().map(|outcome| match outcome {
+        Outcome::Page(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
+            | Outcome::ArrowIpc(_) | Outcome::Trailer(_) => Event::Page,
+        Outcome::Refusal(_) => Event::Refusal,
+        Outcome::Restored(_) | Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_) =>
+            change_notification(outcome),
+        Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
             | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) | Outcome::AuthorityRefused(_)
-            | Outcome::AuthorityUnregistered(_) | Outcome::AuthorityEnded(_)) => Event::Control,
-    })
+            | Outcome::AuthorityUnregistered(_) | Outcome::AuthorityEnded(_) => Event::Control,
+    });
+    change_feed_step::frame_release(event)
+}
+
+fn change_notification(event: &rtdb_adapter_api::v1::changes_frame::Outcome) -> change_feed_step::Event {
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
+    change_feed_step::change_notice(
+        matches!(event, Outcome::Restored(_)), matches!(event, Outcome::FloorsAdvanced(_)), matches!(event, Outcome::RetainedFloorAdvanced(_)),
+    )
 }
 
 #[derive(Default)]

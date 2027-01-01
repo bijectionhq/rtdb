@@ -306,3 +306,49 @@ fn read_placement_and_delivery_require_matching_evidence() {
     assert_eq!(published_view(false, 7), None);
     assert_eq!(archive_reader(Some(7), false), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Forward <==> routed, out is Unrouted <==> !routed,
+))]
+pub(crate) fn relay_source<T>(routed: bool) -> FrameSource<T> {
+    if routed { FrameSource::Forward } else { FrameSource::Unrouted }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match authorized { Some(pool) => pool, None => serving },
+))]
+pub(crate) fn owner_pool<T>(authorized: Option<T>, serving: T) -> T {
+    match authorized { Some(pool) => pool, None => serving }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match grant { Some(allowed) => allowed, None => proved },
+))]
+pub(crate) fn floor_authority(grant: Option<bool>, proved: bool) -> bool {
+    match grant { Some(allowed) => allowed, None => proved }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if extra { Err::<T, ()>(()) } else { Ok::<T, ()>(scan) },
+))]
+pub(crate) fn single_scan<T>(scan: T, extra: bool) -> Result<T, ()> {
+    if extra { Err(()) } else { Ok(scan) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if routed { Some(source) } else { None },
+))]
+pub(crate) fn routed_archive<T>(routed: bool, source: T) -> Option<T> {
+    if routed { Some(source) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn feed_and_floor_authority_do_not_expand_at_a_relay() {
+    assert!(matches!(relay_source::<u8>(true), FrameSource::Forward));
+    assert_eq!(owner_pool(Some("remote"), "local"), "remote");
+    assert!(!floor_authority(Some(false), true));
+    assert!(floor_authority(None, true));
+    assert_eq!(single_scan(7, true), Err(()));
+    assert_eq!(routed_archive(false, 7), None);
+}

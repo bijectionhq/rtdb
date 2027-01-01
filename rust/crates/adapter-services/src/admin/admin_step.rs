@@ -83,3 +83,44 @@ pub(crate) fn call_named(path: Paths) -> Option<Call> {
 pub(crate) const fn message_limit() -> usize {
     1_048_576
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Lifecycle { Create, Delete, Fork, Restore }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Operation { Floor, Status, Suspend, Resume }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Handler { Operation(Operation), Lifecycle(Lifecycle) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match call {
+        Call::Create => Handler::Lifecycle(Lifecycle::Create),
+        Call::Delete => Handler::Lifecycle(Lifecycle::Delete),
+        Call::Fork => Handler::Lifecycle(Lifecycle::Fork),
+        Call::Restore => Handler::Lifecycle(Lifecycle::Restore),
+        Call::Status => Handler::Operation(Operation::Status),
+        Call::AdvanceRetentionFloor => Handler::Operation(Operation::Floor),
+        Call::Suspend => Handler::Operation(Operation::Suspend),
+        Call::Resume => Handler::Operation(Operation::Resume),
+    },
+))]
+pub(super) fn handler(call: Call) -> Handler {
+    match call {
+        Call::AdvanceRetentionFloor => Handler::Operation(Operation::Floor),
+        Call::Status => Handler::Operation(Operation::Status),
+        Call::Create => Handler::Lifecycle(Lifecycle::Create),
+        Call::Delete => Handler::Lifecycle(Lifecycle::Delete),
+        Call::Fork => Handler::Lifecycle(Lifecycle::Fork),
+        Call::Restore => Handler::Lifecycle(Lifecycle::Restore),
+        Call::Suspend => Handler::Operation(Operation::Suspend),
+        Call::Resume => Handler::Operation(Operation::Resume),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn status_cannot_dispatch_a_mutation() {
+    assert!(matches!(handler(Call::Status), Handler::Operation(Operation::Status)));
+    assert!(matches!(handler(Call::Restore), Handler::Lifecycle(Lifecycle::Restore)));
+}

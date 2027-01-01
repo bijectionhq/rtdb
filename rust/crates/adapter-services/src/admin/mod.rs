@@ -232,24 +232,40 @@ impl AdminService {
 
     /// Runs the handler of the call that the path names.
     fn serve(&self, call: admin_step::Call, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        use admin_step::Handler;
+        match admin_step::handler(call) {
+            Handler::Operation(action) => self.serve_operation(action, request),
+            Handler::Lifecycle(action) => self.serve_lifecycle(action, request),
+        }
+    }
+
+    fn serve_operation(&self, action: admin_step::Operation, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        use admin_step::Operation;
         let service = self.clone();
-        match call {
-            admin_step::Call::AdvanceRetentionFloor =>
+        match action {
+            Operation::Floor =>
                 unary_route!(service, request, advance_retention_floor, crate::protocol::proto::AdvanceRetentionFloorRequest, crate::protocol::proto::AdvanceRetentionFloorReply, checked_codec()),
-            admin_step::Call::Status =>
+            Operation::Status =>
                 unary_route!(service, request, database_status, proto::DatabaseStatusRequest, proto::DatabaseStatus, checked_codec()),
-            admin_step::Call::Create =>
-                unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            admin_step::Call::Delete =>
-                unary_route!(service, request, delete_database, proto::DeleteDatabaseRequest, proto::ErasureProof, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            admin_step::Call::Fork =>
-                unary_route!(service, request, fork_database, proto::ForkDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            admin_step::Call::Restore =>
-                unary_route!(service, request, restore_database, proto::RestoreDatabaseRequest, proto::RestoredDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            admin_step::Call::Suspend =>
+            Operation::Suspend =>
                 unary_route!(service, request, suspend_database, proto::SuspendDatabaseRequest, proto::Suspension, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            admin_step::Call::Resume =>
+            Operation::Resume =>
                 unary_route!(service, request, resume_database, proto::ResumeDatabaseRequest, proto::ResumedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+        }
+    }
+
+    fn serve_lifecycle(&self, action: admin_step::Lifecycle, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        use admin_step::Lifecycle;
+        let service = self.clone();
+        match action {
+            Lifecycle::Create =>
+                unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Lifecycle::Delete =>
+                unary_route!(service, request, delete_database, proto::DeleteDatabaseRequest, proto::ErasureProof, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Lifecycle::Fork =>
+                unary_route!(service, request, fork_database, proto::ForkDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Lifecycle::Restore =>
+                unary_route!(service, request, restore_database, proto::RestoreDatabaseRequest, proto::RestoredDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
         }
     }
 }

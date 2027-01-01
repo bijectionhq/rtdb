@@ -8806,7 +8806,15 @@
         "rtdb_adapter_services::data::service::call_step::first_view": "rust/crates/adapter-services/src/data/service/call_step.rs",
         "rtdb_adapter_services::data::service::call_step::relay_release": "rust/crates/adapter-services/src/data/service/call_step.rs",
         "rtdb_adapter_services::data::service::service_step::published_view": "rust/crates/adapter-services/src/data/service/service_step.rs",
-        "rtdb_adapter_services::data::service::service_step::archive_reader": "rust/crates/adapter-services/src/data/service/service_step.rs"
+        "rtdb_adapter_services::data::service::service_step::archive_reader": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::relay_source": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::owner_pool": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::floor_authority": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::single_scan": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::routed_archive": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::admin::admin_step::handler": "rust/crates/adapter-services/src/admin/admin_step.rs",
+        "rtdb_adapter_services::protocol::change_feed_step::change_notice": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+        "rtdb_adapter_services::protocol::change_feed_step::frame_release": "rust/crates/adapter-services/src/protocol/change_feed_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -14356,6 +14364,62 @@
           "find": "    if allowed { routes } else { None }\n}",
           "replace": "    if allowed { None } else { routes }\n}",
           "defect": "Open the archive for an unauthorized caller."
+        },
+        "adapter_relay_source": {
+          "function": "rtdb_adapter_services::data::service::service_step::relay_source",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if routed { FrameSource::Forward } else { FrameSource::Unrouted }\n}",
+          "replace": "    if routed { FrameSource::Unrouted } else { FrameSource::Forward }\n}",
+          "defect": "Omit the witness on routed frames."
+        },
+        "adapter_owner_pool": {
+          "function": "rtdb_adapter_services::data::service::service_step::owner_pool",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    match authorized { Some(pool) => pool, None => serving }\n}",
+          "replace": "    match authorized { Some(_) => serving, None => serving }\n}",
+          "defect": "Substitute the local pool for an authorized remote pool."
+        },
+        "adapter_floor_authority": {
+          "function": "rtdb_adapter_services::data::service::service_step::floor_authority",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    match grant { Some(allowed) => allowed, None => proved }\n}",
+          "replace": "    match grant { Some(allowed) => allowed || proved, None => proved }\n}",
+          "defect": "Override a failed capability check with an account proof."
+        },
+        "adapter_single_scan": {
+          "function": "rtdb_adapter_services::data::service::service_step::single_scan",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if extra { Err(()) } else { Ok(scan) }\n}",
+          "replace": "    if extra { Ok(scan) } else { Err(()) }\n}",
+          "defect": "Accept a scan followed by another command."
+        },
+        "adapter_routed_archive": {
+          "function": "rtdb_adapter_services::data::service::service_step::routed_archive",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if routed { Some(source) } else { None }\n}",
+          "replace": "    if routed { None } else { Some(source) }\n}",
+          "defect": "Omit the archive witness on a routed feed."
+        },
+        "adapter_handler": {
+          "function": "rtdb_adapter_services::admin::admin_step::handler",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
+          "find": "Call::Status => Handler::Operation(Operation::Status),\n        Call::Create",
+          "replace": "Call::Status => Handler::Operation(Operation::Floor),\n        Call::Create",
+          "defect": "Route a status query to a floor mutation."
+        },
+        "adapter_change_notice": {
+          "function": "rtdb_adapter_services::protocol::change_feed_step::change_notice",
+          "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+          "find": "    if restored { Event::Restored } else if floors { Event::FloorsAdvanced } else if retained { Event::RetainedFloorAdvanced } else { Event::WitnessInvalidated }\n}",
+          "replace": "    if restored { Event::Control } else if floors { Event::FloorsAdvanced } else if retained { Event::RetainedFloorAdvanced } else { Event::WitnessInvalidated }\n}",
+          "defect": "Bypass release for a restore notice."
+        },
+        "adapter_frame_release": {
+          "function": "rtdb_adapter_services::protocol::change_feed_step::frame_release",
+          "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+          "find": "requires_release(match event { Some(event) => event, None => Event::Missing })",
+          "replace": "requires_release(match event { Some(event) => event, None => Event::Page })",
+          "defect": "Treat a missing outcome as a database answer."
         }
       },
       "left_out": {

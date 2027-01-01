@@ -65,14 +65,25 @@ impl PeerDirectory {
         if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
+        self.dispatch_pool(request)
+    }
+
+    fn dispatch_pool(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
             peer_paths::FEED_POSITION => unary_route!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply, crate::protocol::decode::data::checked_codec()),
             peer_paths::POOL_WATCH => unary_route!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply, crate::protocol::decode::data::checked_codec()),
+            peer_paths::POOL_ENVELOPE => unary_route!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply, crate::protocol::decode::data::checked_codec()),
+            _ => self.dispatch_routes(request),
+        }
+    }
+
+    fn dispatch_routes(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
             peer_paths::ROUTE => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply, crate::protocol::decode::data::checked_codec()),
             peer_paths::ROUTE_CHANGES => unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply, crate::protocol::decode::data::checked_codec()),
             peer_paths::ROUTE_SNAPSHOT => unary_route!(service, request, route_snapshot, proto::RouteSnapshotRequest, proto::RouteSnapshotReply, crate::protocol::decode::data::checked_codec()),
-            peer_paths::POOL_ENVELOPE => unary_route!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply, crate::protocol::decode::data::checked_codec()),
             _ => Box::pin(async { Ok(unsupported_status("peer.directory", "Unknown peer directory method").into_http()) }),
         }
     }

@@ -425,9 +425,14 @@ async fn run_until<T>(
     tokio::select! {
         biased;
         _ = admitted.cancellation().cancelled() => Err(cancelled_status(effect)),
-        _ = monotonic.sleep_until(cutoff) => Err(over_status(admitted, effect)),
+        status = expiry_status(admitted, monotonic, cutoff, effect) => Err(status),
         output = work => Ok(output),
     }
+}
+
+async fn expiry_status(admitted: &Admitted, monotonic: &dyn Monotonic, cutoff: Tick, effect: RefusalEffect) -> Status {
+    monotonic.sleep_until(cutoff).await;
+    over_status(admitted, effect)
 }
 
 async fn next<T>(
@@ -497,14 +502,17 @@ fn released_feed(
                 FeedFrame::Released(replies) => {
                     let source = frame_witness(&witness).await?;
                     for reply in replies.into_value() {
-                        let witness = service_step::frame_delivery(source.clone(), None)
-                            .map_err(|_| relay_read_deadline())?;
-                        yield Delivery::changes(reply, witness);
+                        yield batch_delivery(reply, source.clone())?;
                     }
                 }
             }
         }
     })
+}
+
+fn batch_delivery(reply: v1::ChangesFrame, source: service_step::FrameSource<RelayWitness>) -> Result<Delivery, Status> {
+    let witness = service_step::frame_delivery(source, None).map_err(|_| relay_read_deadline())?;
+    Ok(Delivery::changes(reply, witness))
 }
 
 async fn control_delivery(reply: v1::ChangesFrame, witness: &FeedWitness) -> Result<Delivery, Status> {
@@ -539,7 +547,8 @@ pub(crate) fn forwarded_commands<T: Send + 'static>(
             match command {
                 Ok(command) => yield command,
                 Err(error) => {
-                    let _ = failure.send(error);
+                    // The receiver lives only as long as the relayed reply stream.
+                    drop(failure.send(error));
                     break;
                 }
             }
@@ -560,16 +569,24 @@ pub(crate) fn relayed_feed(
     Box::pin(async_stream::try_stream! {
         let mut held: Option<RelayWitness> = None;
         while let Some(reply) = replies.next().await {
-            let Delivery { reply, witness } = reply?;
-            let arrived = witness.ok_or_else(relay_read_deadline)?;
-            let judged = held.map_or(arrived, |held| held.meet(&arrived));
+            let (delivery, judged) = relay_delivery(reply?, held, &session, &anchor, &monotonic, routed)?;
             held = Some(judged);
-            check_relay(&session, judged, &anchor, &monotonic).ok_or_else(relay_read_deadline)?;
-            let source = if routed { service_step::FrameSource::Forward } else { service_step::FrameSource::Unrouted };
-            let witness = service_step::frame_delivery(source, Some(arrived)).map_err(|_| relay_read_deadline())?;
-            yield Delivery { reply, witness };
+            yield delivery;
         }
     })
+}
+
+fn relay_delivery(
+    delivery: Delivery, held: Option<RelayWitness>, session: &RelaySession, anchor: &RelayAnchor,
+    monotonic: &Arc<dyn Monotonic>, routed: bool,
+) -> Result<(Delivery, RelayWitness), Status> {
+    let Delivery { reply, witness } = delivery;
+    let arrived = witness.ok_or_else(relay_read_deadline)?;
+    let judged = held.map_or(arrived, |held| held.meet(&arrived));
+    check_relay(session, judged, anchor, monotonic).ok_or_else(relay_read_deadline)?;
+    let source = service_step::relay_source(routed);
+    let witness = service_step::frame_delivery(source, Some(arrived)).map_err(|_| relay_read_deadline())?;
+    Ok((Delivery { reply, witness }, judged))
 }
 
 fn needed(feature: &str) -> Needed {
@@ -612,7 +629,7 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: 
     let of_pool = service_step::capability_matches_pool(
         pool.is_some(),
         capability.is_some(),
-        pool.is_some_and(|p| capability.is_some_and(|c| c.pool().as_str() == p)),
+        pool.zip(capability).map(|(p, c)| c.pool().as_str() == p) == Some(true),
     );
     let every_row = principal.reader_scope(name) == ScopeFilter::Database;
     match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
@@ -1611,15 +1628,20 @@ impl RtdbService {
         let first = match first.command.ok_or_else(invalid)? {
             Command::Scan(scan) => {
                 require_owner_scope(origin.authorized_pool.is_some(), false)?;
-                if run_until(&admitted, self.0.monotonic.as_ref(), deadline, commands.message(), RefusalEffect::NotApplied).await??.is_some() { return Err(invalid()); }
+                let extra = run_until(&admitted, self.0.monotonic.as_ref(), deadline, commands.message(), RefusalEffect::NotApplied).await??;
+                let scan = service_step::single_scan(scan, extra.is_some()).map_err(|()| invalid())?;
                 return self.scan_changes(Request::from_parts(metadata, extensions, scan), peer).await;
             }
             command => v1::ChangesRequest { command: Some(command) },
         };
         let commands = Self::interest_commands(commands);
-        require_owner_scope(origin.authorized_pool.is_some(),
-            matches!(first.command.as_ref(), Some(Command::Open(open)) if open.owner_scope.is_some()))?;
+        Self::check_owner_command(origin.authorized_pool.is_some(), &first)?;
         self.open_changes(admitted, metadata, first, commands, deadline).await
+    }
+
+    fn check_owner_command(cross_pool: bool, first: &v1::ChangesRequest) -> Result<(), Status> {
+        use v1::changes_request::Command;
+        require_owner_scope(cross_pool, matches!(first.command.as_ref(), Some(Command::Open(open)) if open.owner_scope.is_some()))
     }
 
     fn interest_commands(commands: Streaming<v1::ChangesRequest>) -> Replies<v1::ChangesRequest> {
@@ -1664,10 +1686,8 @@ impl RtdbService {
     ) -> Result<Response<Replies<Delivery>>, Status> {
         let origin = admitted.origin();
         if let Some(scope) = &open.owner_scope {
-            let DataRoutes::Pool(routes) = &self.0.routes else {
-                return Err(forbidden_status("An owner-scoped feed requires a data pool"));
-            };
-            let authorized_pool = origin.authorized_pool.as_ref().map_or_else(|| routes.ingress.pool(), |pool| pool.as_str());
+            let routes = self.owner_routes()?;
+            let authorized_pool = service_step::owner_pool(origin.authorized_pool.as_ref().map(|pool| pool.as_str()), routes.ingress.pool());
             let owner = OwnerFeedOpen {
                 database: open.database, name: Some(&open.name), after: open.starting.position,
                 scope: scope.clone(),
@@ -1685,6 +1705,13 @@ impl RtdbService {
         self.serve_writer_changes(admitted, call, held, open, commands, deadline).await
     }
 
+    fn owner_routes(&self) -> Result<&PoolData, Status> {
+        match &self.0.routes {
+            DataRoutes::Pool(routes) => Ok(routes),
+            DataRoutes::Catalog => Err(forbidden_status("An owner-scoped feed requires a data pool")),
+        }
+    }
+
     fn finish_owner_scoped_changes(
         &self, admitted: Admitted, open: DecodedChangesOpen, port: OwnerFeedPort,
         commands: Replies<rtdb_adapter_api::v1::ChangesRequest>, deadline: Option<Tick>,
@@ -1693,15 +1720,9 @@ impl RtdbService {
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
         let witness = self.feed_witness(&admitted, || self.0.catalog.serving_database(open.database.0)
             .map(|attachment| Arc::new(attachment) as Arc<dyn Serves>))?;
-        let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
+        let replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
             witness);
-        let monotonic = Arc::clone(&self.0.monotonic);
-        let replies: Replies<Delivery> = Box::pin(async_stream::try_stream! {
-            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
-                let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
-                yield reply;
-            }
-        });
+        let replies = self.charged_feed(admitted, deadline, replies, (), |_| Ok(()));
         Ok(replies)
     }
 
@@ -1720,18 +1741,26 @@ impl RtdbService {
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
         let witness = self.feed_witness(&admitted, || Some(Arc::new(reading.clone()) as Arc<dyn Serves>))?;
-        let mut replies = released_feed(verbs::change_feed(bound, open, Arc::new(port), commands, memory),
+        let replies = released_feed(verbs::change_feed(bound, open, Arc::new(port), commands, memory),
             witness);
         let service = self.clone();
-        let replies: Replies<Delivery> = Box::pin(async_stream::try_stream! {
-            let _held = held;
-            while let Some(reply) = next_until(&admitted, service.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
+        let replies = self.charged_feed(admitted, deadline, replies, held, move |admitted| service.check_feed(admitted, &reading));
+        Ok(Response::new(replies))
+    }
+
+    fn charged_feed<G: Send + 'static>(
+        &self, admitted: Admitted, deadline: Option<Tick>, mut replies: Replies<Delivery>, guard: G,
+        check: impl Fn(&Admitted) -> Result<(), Status> + Send + 'static,
+    ) -> Replies<Delivery> {
+        let monotonic = Arc::clone(&self.0.monotonic);
+        Box::pin(async_stream::try_stream! {
+            let _guard = guard;
+            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
-                service.check_feed(&admitted, &reading)?;
+                check(&admitted)?;
                 yield reply;
             }
-        });
-        Ok(Response::new(replies))
+        })
     }
 
     /// The witness a feed served here carries: none unless the caller routes its answers, else a fresh keeper round of
@@ -1756,25 +1785,37 @@ impl RtdbService {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let channel = relay_channel(peer).await?;
         let effect = RefusalEffect::NotApplied;
-        let (rest, mut failed) = forwarded_commands(commands);
+        let (rest, failed) = forwarded_commands(commands);
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
         let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(&self.0.monotonic);
-        let mut replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, peer_changes(channel, request), effect).await, effect)?.into_inner();
+        let replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, peer_changes(channel, request), effect).await, effect)?.into_inner();
         let routed = admitted.routed_delivery();
         let monotonic = Arc::clone(&self.0.monotonic);
-        let replies = async_stream::try_stream! {
-            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, effect).await? {
-                yield reply;
-            }
-            if let Ok(error) = failed.try_recv() {
-                Err(status_from_external(error, effect))?;
-            }
-        };
-        let released = relayed_feed(Box::pin(replies), session, anchor,
+        let replies = Self::peer_frames(admitted, monotonic, deadline, replies, failed);
+        let released = relayed_feed(replies, session, anchor,
             Arc::clone(&self.0.monotonic), routed);
         Ok(Response::new(released))
+    }
+
+    fn peer_frames(
+        admitted: Admitted, monotonic: Arc<dyn Monotonic>, deadline: Option<Tick>, mut replies: Streaming<Delivery>,
+        mut failed: tokio::sync::oneshot::Receiver<Status>,
+    ) -> Replies<Delivery> {
+        Box::pin(async_stream::try_stream! {
+            while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
+                yield reply;
+            }
+            Self::forwarding_result(&mut failed)?;
+        })
+    }
+
+    fn forwarding_result(failed: &mut tokio::sync::oneshot::Receiver<Status>) -> Result<(), Status> {
+        if let Ok(error) = failed.try_recv() {
+            return Err(status_from_external(error, RefusalEffect::NotApplied));
+        }
+        Ok(())
     }
 
     /// Relays a read and checks its serving peer's witness before forwarding pages.
@@ -1884,18 +1925,7 @@ impl RtdbService {
         let before = |status| WriteStatus::before(Verb::AdvanceRetentionFloor, status);
         let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
-        let principal = request.admitted.principal();
-        if let Some(capability) = principal.role_session() {
-            let decoded = DecodedRaiseFloor::try_from(body).map_err(before)?;
-            if !capability.admits_floor_request(decoded.database.0, self.0.wall.now()).map_err(|error| before(pre(error)))? {
-                return Err(before(forbidden_status("History floor authority requires a grant for this database")));
-            }
-        } else {
-            if principal.proved_account().is_none() {
-                return Err(before(forbidden_status("History floor authority requires a proved account")));
-            }
-            principal.authorize_control(&body.database).map_err(|error| before(pre(error)))?;
-        }
+        self.admit_floor(&request.admitted, body).map_err(before)?;
         let route = WriterRoute { verb: WriterVerb::AdvanceRetentionFloor, name: body.database.clone(), epoch: None };
         self.unary_write(
             request, route,
@@ -1907,6 +1937,23 @@ impl RtdbService {
             },
             |client, request| async move { client.into_admin().advance_retention_floor(request).await },
         ).await
+    }
+
+    fn admit_floor(&self, admitted: &Admitted, body: &proto::AdvanceRetentionFloorRequest) -> Result<(), Status> {
+        let principal = admitted.principal();
+        let grant = principal.role_session().map(|capability| {
+            let decoded = DecodedRaiseFloor::try_from(body)?;
+            capability.admits_floor_request(decoded.database.0, self.0.wall.now()).map_err(pre)
+        }).transpose()?;
+        if !service_step::floor_authority(grant, principal.proved_account().is_some()) {
+            let message = match grant {
+                Some(_) => "History floor authority requires a grant for this database",
+                None => "History floor authority requires a proved account",
+            };
+            return Err(forbidden_status(message));
+        }
+        if grant.is_none() { principal.authorize_control(&body.database).map_err(pre)?; }
+        Ok(())
     }
 
     async fn batch(
@@ -1921,14 +1968,7 @@ impl RtdbService {
         let first_wire_bytes = first.encoded_len();
         let _first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
         let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;
-        let rights = first_decoded.required_rights();
-        if rights.contains(Right::Erase) {
-            admitted.principal().require_erasure(&name).map_err(pre)?;
-        }
-        let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) };
-        for right in rights.iter() {
-            self.admit(&admitted, &name, right)?;
-        }
+        let opens = self.batch_rights(&admitted, &name, &first_decoded)?;
         let (call, held) = match self.writer(&admitted, &name, writer_epoch, opens).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
@@ -1941,6 +1981,18 @@ impl RtdbService {
         };
         let _held = held;
         self.local_batch(&admitted, call, first_decoded, deadline).await
+    }
+
+    fn batch_rights(&self, admitted: &Admitted, name: &str, first_decoded: &DecodedSubmit) -> Result<WriterVerb, Status> {
+        let rights = first_decoded.required_rights();
+        if rights.contains(Right::Erase) {
+            admitted.principal().require_erasure(name).map_err(pre)?;
+        }
+        let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) };
+        for right in rights.iter() {
+            self.admit(admitted, name, right)?;
+        }
+        Ok(opens)
     }
 
     async fn local_batch(
@@ -2051,12 +2103,19 @@ impl RtdbService {
                 server_streaming, request, move |request: Request<v1::QueryRequest>| async move { service.query(request).await },
                 read_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            rtdb_paths::TRANSACT => unary_route!(service, request, transact, v1::TransactRequest, v1::Receipt, keyed_codec()),
-            rtdb_paths::TX_STATUS => unary_route!(service, request, tx_status, v1::TxStatusRequest, v1::Receipt, keyed_codec()),
             rtdb_paths::CHANGES => streaming_route!(
                 streaming, request, move |request: Request<Streaming<v1::ChangesRequest>>| async move { service.changes(request).await },
                 feed_codec::Server::new(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
+            _ => self.dispatch_unary(request),
+        }
+    }
+
+    fn dispatch_unary(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        let service = self.clone();
+        match request.uri().path() {
+            rtdb_paths::TRANSACT => unary_route!(service, request, transact, v1::TransactRequest, v1::Receipt, keyed_codec()),
+            rtdb_paths::TX_STATUS => unary_route!(service, request, tx_status, v1::TxStatusRequest, v1::Receipt, keyed_codec()),
             rtdb_paths::CAPABILITIES => unary_route!(service, request, capabilities, v1::CapabilitiesRequest, v1::Capabilities, checked_codec()),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }

@@ -212,7 +212,6 @@ impl OperatorService {
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {
         use proto::retire_pool_reply::Outcome;
         use rtdb_adapter_api::v1::tables::{Empty, Refusal, Reason};
-        use rtdb_cell_registers::records::LifecycleOutcome;
         use crate::protocol::{anomaly_refusal, status::{RefusalVerbExt, Refused}};
         let body = request.into_inner();
         let before = Refused::before_order;
@@ -221,14 +220,27 @@ impl OperatorService {
             let pool = rtdb_cell_registers::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
             let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key).await
                 .map_err(|error| Refused::of(step::refusal(anomaly_refusal(&error), Reason::Unavailable(Empty {})), &error))?;
-            match state {
-                LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
-                LifecycleOutcome::PoolDraining { pool, position } => Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 })),
-                _ => Err(Refused::open(Reason::Unavailable(Empty {}))),
-            }
+            Self::retirement_reply(state)
         }.await;
-        let outcome = result.unwrap_or_else(|refused| Outcome::Refusal(Refusal::for_order(Verb::RetirePool, refused)));
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(refused) => Outcome::Refusal(Refusal::for_order(Verb::RetirePool, refused)),
+        };
         Ok(proto::RetirePoolReply { outcome: Some(outcome) })
+    }
+
+    fn retirement_reply(
+        state: rtdb_cell_registers::records::LifecycleOutcome,
+    ) -> Result<proto::retire_pool_reply::Outcome, crate::protocol::status::Refused> {
+        use proto::retire_pool_reply::Outcome;
+        use rtdb_adapter_api::v1::tables::{Empty, Reason};
+        use rtdb_cell_registers::records::LifecycleOutcome;
+        use crate::protocol::status::Refused;
+        match state {
+            LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
+            LifecycleOutcome::PoolDraining { pool, position } => Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 })),
+            _ => Err(Refused::open(Reason::Unavailable(Empty {}))),
+        }
     }
 }
 
