@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::codec::{PrimitiveColumn, PrimitivePayload};
-use bytes::{Bytes, BytesMut};
+use bytes::{BufMut, Bytes, BytesMut};
 
 pub(super) fn decode_transit_argument(
     name: &str,
@@ -137,7 +137,17 @@ impl DataRow {
     fn primitive(&mut self, value: PrimitivePayload<'_>) -> Result<()> {
         match value {
             PrimitivePayload::Bytes(bytes) => self.cell(bytes),
-            PrimitivePayload::Digits(_) | PrimitivePayload::Hex(_) => {
+            PrimitivePayload::Hex(bytes) => {
+                let length = PrimitivePayload::hex_len(bytes)?;
+                self.cell_prefix(length)?;
+                let mut output = (&mut self.bytes).limit(length).writer();
+                value.write_to(&mut output)?;
+                if output.get_ref().has_remaining_mut() {
+                    return Err(protocol("Incomplete hexadecimal result"));
+                }
+                Ok(())
+            }
+            PrimitivePayload::Digits(_) => {
                 let mut payload = DataRowPayload::new(self, true);
                 value.write_to(&mut payload)?;
                 payload.finish()
@@ -145,10 +155,15 @@ impl DataRow {
         }
     }
 
-    pub(super) fn cell(&mut self, bytes: &[u8]) -> Result<()> {
-        let length = i32::try_from(bytes.len()).map_err(|_| protocol("Value too large"))?;
-        self.reserve(bytes.len().checked_add(4).ok_or_else(|| protocol("Value too large"))?)?;
+    fn cell_prefix(&mut self, bytes: usize) -> Result<()> {
+        let length = i32::try_from(bytes).map_err(|_| protocol("Value too large"))?;
+        self.reserve(bytes.checked_add(4).ok_or_else(|| protocol("Value too large"))?)?;
         self.bytes.extend_from_slice(&length.to_be_bytes());
+        Ok(())
+    }
+
+    pub(super) fn cell(&mut self, bytes: &[u8]) -> Result<()> {
+        self.cell_prefix(bytes.len())?;
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }
@@ -301,6 +316,30 @@ mod tests {
         let encoder = CellEncoder::new(PgType::Keyword, Format::Text, &logical, &environment);
         let bound = ResultColumn::bind(encoder, &field, array.as_ref());
         assert!(matches!(bound, ResultColumn::Cell { .. }));
+    }
+
+    #[test]
+    fn bytea_text_fits_one_growth_and_refuses_a_larger_field_before_its_prefix() {
+        let bytes: Vec<_> = (0..=u8::MAX).cycle().take(512).collect();
+        let expected = format!("\\x{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        let memory = MemoryBudget::new(1400);
+        let mut row = DataRow::new(&memory).unwrap();
+        row.begin(1).unwrap();
+        row.primitive(PrimitivePayload::Hex(&bytes)).unwrap();
+        let frame = row.frame().unwrap();
+        assert_eq!(&frame[7..11], &(expected.len() as i32).to_be_bytes());
+        assert_eq!(&frame[11..], expected.as_bytes());
+        let address = row.bytes.as_ptr();
+        row.begin(1).unwrap();
+        let before = row.bytes.len();
+        assert!(row.primitive(PrimitivePayload::Hex(&[0; 1024])).unwrap_err().is_memory_exhausted());
+        assert_eq!(row.bytes.len(), before);
+        row.primitive(PrimitivePayload::Hex(b"")).unwrap();
+        assert_eq!(&row.frame().unwrap()[7..], b"\0\0\0\x02\\x");
+        assert_eq!(row.bytes.as_ptr(), address);
+        let value = Value::Binary(bytes);
+        let owned = crate::codec::encode_value(PgType::Bytes, Format::Text, &value, &SessionEnvironment::default()).unwrap();
+        assert_eq!(owned, expected.as_bytes());
     }
 
     #[test]

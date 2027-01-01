@@ -100,6 +100,13 @@ pub(super) fn hex_digit(byte: u8, high: bool) -> u8 {
     if nibble < 10 { 48 + nibble } else { 87 + nibble }
 }
 
+/// Two prefix bytes and a pair of hex digits for each input byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures held(out, 2 + 2 * bytes)))]
+pub(super) fn hex_bytes(bytes: usize) -> Option<usize> {
+    let Some(digits) = bytes.checked_mul(2) else { return None; };
+    digits.checked_add(2)
+}
+
 /// Where a coefficient of `bits` bits begins in its buffer, at whose end it lies. `None` where the buffer is too short.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {

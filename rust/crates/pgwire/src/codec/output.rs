@@ -192,9 +192,10 @@ fn text_payload(ty: PgType, value: &Value) -> Result<Vec<u8>> {
 fn bytes_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
     let (Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) = value else { return Err(incompatible(PgType::Bytes, value)); };
     if format == Format::Binary { return Ok(bytes.clone()); }
-    let mut output = String::from("\\x");
-    for byte in bytes { use std::fmt::Write; write!(&mut output, "{byte:02x}").map_err(invalid)?; }
-    Ok(output.into_bytes())
+    let mut output = Vec::new();
+    output.try_reserve_exact(PrimitivePayload::hex_len(bytes)?).map_err(|_| size_error())?;
+    PrimitivePayload::Hex(bytes).write_to(&mut output)?;
+    Ok(output)
 }
 
 fn uuid_payload(format: Format, value: &Value) -> Result<Vec<u8>> {

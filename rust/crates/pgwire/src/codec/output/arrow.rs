@@ -332,6 +332,10 @@ impl<'a> PrimitivePayload<'a> {
         if binary { Self::Bytes(bytes) } else { Self::Hex(bytes) }
     }
 
+    pub(crate) fn hex_len(bytes: &[u8]) -> Result<usize> {
+        arrow_step::hex_bytes(bytes.len()).ok_or_else(size_error)
+    }
+
     pub(crate) fn write_to(self, output: &mut impl Write) -> Result<()> {
         match self {
             Self::Bytes(bytes) => write_bytes(output, bytes),
@@ -1009,6 +1013,15 @@ mod tests {
     };
     use crate::codec::encode_value;
     use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
+
+    #[test]
+    fn bytea_text_includes_the_prefix_up_to_the_last_pair_that_fits() {
+        use super::arrow_step::hex_bytes;
+        assert_eq!(hex_bytes(0), Some(2));
+        assert_eq!(hex_bytes(usize::MAX / 2 - 1), Some(usize::MAX - 1));
+        assert_eq!(hex_bytes(usize::MAX / 2), None);
+        assert_eq!(hex_bytes(usize::MAX), None);
+    }
 
     #[test]
     fn json_scalar_dispatch_preserves_signedness_and_refuses_stray_decimal_metadata() {
