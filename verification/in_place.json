@@ -161568,7 +161568,9 @@
         "rtdb_reclaim_ledger::collection::basis::installed_step": "rust/crates/reclaim-ledger/src/collection/basis.rs",
         "rtdb_reclaim_ledger::collection::key_step::unique_family": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::walks_whole_directory": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-        "rtdb_reclaim_ledger::collection::key_step::whole_walk_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs"
+        "rtdb_reclaim_ledger::collection::key_step::whole_walk_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::object_names::record_claim": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+        "rtdb_reclaim_ledger::collection::object_names::exclude_claim": "rust/crates/reclaim-ledger/src/collection/object_names.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -165891,6 +165893,20 @@
           "find": "(Ok(_), Err(malformed)) => Err(malformed),\n        (Ok(value), Ok(())) => Ok(value),",
           "replace": "(Ok(value), _) => Ok(value),",
           "defect": "Release a listing of claims although one of its names is malformed."
+        },
+        "listed_claim_removed": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::record_claim",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "objects.enter(claimed);",
+          "replace": "objects.leave(&claimed);",
+          "defect": "Removes a listed name from the claimed set."
+        },
+        "claimed_candidate_added": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::exclude_claim",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "candidates.leave(&claimed);",
+          "replace": "candidates.enter(claimed);",
+          "defect": "Adds a claimed name to the deletion candidates."
         }
       },
       "areas_only": [

@@ -79,6 +79,22 @@ proof fn one_more<T>(items: Seq<T>, at: int)
 
 }
 
+/// A repeated claim leaves the name present.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|x: K| #[trigger] final(objects).has(x) == (x == claimed || old(objects).has(x)),
+))]
+pub(super) fn record_claim<K, S: Members<K>>(objects: &mut S, claimed: K) {
+    objects.enter(claimed);
+}
+
+/// A claim excludes only its own name from the audit.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|x: K| #[trigger] final(candidates).has(x) == (x != claimed && old(candidates).has(x)),
+))]
+pub(super) fn exclude_claim<K, S: Members<K>>(candidates: &mut S, claimed: K) {
+    candidates.leave(&claimed);
+}
+
 /// Puts every one of `items` into `into`.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures forall|x: T| #[trigger] final(into).has(x) == (old(into).has(x) || items@.contains(x)),

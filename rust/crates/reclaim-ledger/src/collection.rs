@@ -1571,15 +1571,15 @@ impl<'a> CollectionRecords<'a> {
 
     /// The distinct names of a whole claim listing, for readers that need only membership and its observation.
     pub async fn claimed_objects(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeSet<ObjectKey>>> {
-        self.fold_claims(database, BTreeSet::new(), |objects, claim| {
-            objects.insert(claim.object);
+        self.fold_claims(database, BTreeSet::<ObjectKey>::new(), |objects, claim| {
+            object_names::record_claim(objects, claim.object);
         }).await
     }
 
     /// Remove every claimed name from an audit, returning no partial result if the listing fails.
     pub async fn unclaimed_candidates(&self, database: Uuid, candidates: BTreeSet<ObjectKey>) -> Result<BTreeSet<ObjectKey>> {
         Ok(self.fold_claims(database, candidates, |keys, claim| {
-            keys.remove(&claim.object);
+            object_names::exclude_claim(keys, claim.object);
         }).await?.into_value())
     }
 
