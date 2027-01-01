@@ -119,7 +119,6 @@ impl From<NotApplied> for Anomaly {
 pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
     meta: Cow<'a, DbHead>,
-    meta_advanced: bool,
     cut: Cut,
     /// The metadata this arm takes, which its record carries beside its effects.
     metadata: Metadata,
@@ -253,12 +252,11 @@ mod candidate_reads {
 impl<'a> Candidate<'a> {
     /// `cut` is the decision's: the arm's definitions take effect there.
     pub(super) fn new(view: &'a View<'a>, cut: Cut) -> Result<Self> {
-        let meta_advanced = cut == view.meta().head();
-        if !meta_advanced {
+        if candidate_step::needs_meta_advance(cut == view.meta().head()) {
             view.meta().check_advance(cut)?;
         }
         Ok(Self {
-            view, meta: Cow::Borrowed(view.meta()), meta_advanced,
+            view, meta: Cow::Borrowed(view.meta()),
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(),
             scope: WriteScope::default(), before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
@@ -266,14 +264,6 @@ impl<'a> Candidate<'a> {
             closing: BTreeSet::new(),
             track_own: true,
         })
-    }
-
-    fn ensure_meta_advanced(&mut self) -> Result<()> {
-        if candidate_step::needs_meta_advance(self.meta_advanced) {
-            self.meta = Cow::Owned(self.meta.advance(self.cut)?);
-            self.meta_advanced = true;
-        }
-        Ok(())
     }
 
     /// Whether the marker row of `unit` stands, in this decision's own writes or else in what the head holds.
@@ -398,12 +388,23 @@ impl<'a> Candidate<'a> {
     }
 
     /// Sets `definition` of `table` at the arm's cut, above the head's history floor, as staging the record folds it.
-    fn define(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
-        self.ensure_meta_advanced()?;
+    /// The caller can still consult the predecessor while counting newly declared groups.
+    fn fold_definition(&mut self, table: &TableRef, definition: &BranchTable) -> Result<Cow<'a, DbHead>> {
+        let advanced;
+        let base = if candidate_step::needs_meta_advance(self.meta.head() == self.cut) {
+            advanced = self.meta.advance(self.cut)?;
+            &advanced
+        } else {
+            self.meta.as_ref()
+        };
         let floor = self.view.head.catalog().fold().read_floor();
-        self.meta = Cow::Owned(self.meta.define(table.clone(), definition.clone(), floor)?);
-        self.metadata.define(table.clone(), definition.clone());
-        Ok(())
+        let next = base.define(table.clone(), definition.clone(), floor)?;
+        Ok(std::mem::replace(&mut self.meta, Cow::Owned(next)))
+    }
+
+    fn record_definition(&mut self, table: &TableRef, definition: BranchTable) {
+        self.metadata.define(table.clone(), definition);
+        if !self.declared.contains(table) { self.declared.insert(table.clone()); }
     }
 
     fn with_own(&mut self, table: &TableRef, id: &EntityId, f: impl FnOnce(&mut Own)) {
@@ -1044,7 +1045,7 @@ impl<'a> Candidate<'a> {
     fn require_history_conforms(&self, table: &TableRef, declared: &BranchTable) -> Result<()> {
         for (id, history) in self.entities(table)? {
             for version in history {
-                let Some(cells) = version.clear_cells() else { continue; };
+                let Some(cells) = version.into_application_cells() else { continue; };
                 validate_primary_key(declared, &cells, &id)?;
                 declared.schema.admit_key(&id)
                     .and_then(|()| validate_cells(declared, &cells))
@@ -1092,8 +1093,8 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()?;
         let prior = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         let definition = typed_storage(prior, columns)?;
-        self.define(table, &definition)?;
-        self.declared.insert(table.clone());
+        self.fold_definition(table, &definition)?;
+        self.record_definition(table, definition);
         Ok(())
     }
 
@@ -1101,14 +1102,15 @@ impl<'a> Candidate<'a> {
         validate_stored_names(columns.keys().map(|name| name.as_str()))?;
         let schema = definition.schema.declare(columns)?;
         if let Some(visibility) = &definition.visibility { validate_label_column(&schema, visibility)?; }
+        let first = !definition.schema.is_declared();
+        definition.schema = schema;
         if std::mem::take(&mut definition.dropped) {
             // The dropped table's erasability and history access were its history's; the table declared anew declares its own.
             definition.erasable = false;
             definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
-        } else if !definition.schema.is_declared() {
-            self.require_history_conforms(table, &BranchTable { schema: schema.clone(), ..definition.clone() })?;
+        } else if first {
+            self.require_history_conforms(table, definition)?;
         }
-        definition.schema = schema;
         Ok(())
     }
 
@@ -1337,7 +1339,6 @@ impl<'a> Candidate<'a> {
     fn declare(&mut self, table: &TableRef, change: &Declaration) -> Result<()> {
         validate_table(table)?;
         let cut = self.terms();
-        let previous = self.meta.table(table).cloned();
         let mut definition = match self.meta.definition(table, self.cut.basis) {
             Some(definition) => definition.clone(),
             None => BranchTable::default(),
@@ -1346,10 +1347,10 @@ impl<'a> Candidate<'a> {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
         if self.apply_declaration(table, &mut definition, change, cut)? { return Ok(()); }
-        self.define(table, &definition)?;
-        self.count_declared_groups(table, previous.as_ref(), &definition)?;
+        let previous = self.fold_definition(table, &definition)?;
+        self.count_declared_groups(table, previous.table(table), &definition)?;
         self.recount_declared_indexes(table, &definition)?;
-        self.declared.insert(table.clone());
+        self.record_definition(table, definition);
         Ok(())
     }
 

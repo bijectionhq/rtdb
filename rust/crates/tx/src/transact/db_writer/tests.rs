@@ -188,6 +188,25 @@ fn claimed_versions_agree_with_the_masked_history_through_the_first_erase() {
 }
 
 #[test]
+fn schema_validation_takes_the_existing_cells_and_removes_only_the_basis() {
+    let payload = vec![3; 128];
+    let bytes = payload.as_ptr();
+    let basis = Basis::new([2; 16], 4);
+    let cells = StructFields::from([
+        ("_id".into(), Value::I64(42)),
+        (SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
+        ("body".into(), Value::Binary(payload)),
+    ]);
+    let version = Version { system_from: Timestamp(5), position: Some(4), valid: Interval::ALL, cells: Some(cells) };
+    assert_eq!(version.written(), Some(basis));
+    let cells = version.into_application_cells().unwrap();
+    assert_eq!(cells.len(), 2);
+    assert_eq!(cells.get("_id"), Some(&Value::I64(42)));
+    let Some(Value::Binary(body)) = cells.get("body") else { panic!() };
+    assert_eq!(body.as_ptr(), bytes);
+}
+
+#[test]
 fn point_probe_matches_generation_filtered_history_at_delete_and_erase_edges() {
     let event = |from, to, operation| StoredEvent {
         position: None, origin: None, entity_key: None, iid: Iid([1; 16]),

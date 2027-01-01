@@ -217,8 +217,8 @@ impl Version {
     }
 
     /// The application cells, without the columns the resolver writes for itself.
-    pub(crate) fn clear_cells(&self) -> Option<StructFields<Value>> {
-        let mut cells = self.cells.clone()?;
+    pub(crate) fn into_application_cells(self) -> Option<StructFields<Value>> {
+        let mut cells = self.cells?;
         cells.remove(SystemColumn::WrittenBasis.name());
         Some(cells)
     }

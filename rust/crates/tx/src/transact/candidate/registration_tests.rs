@@ -96,6 +96,32 @@ fn unobserved_puts_borrow_the_catalog_and_keep_only_the_final_effects() {
 }
 
 #[test]
+fn consecutive_declarations_keep_their_own_predecessor_and_move_the_recorded_schema() {
+    let head = head();
+    let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+    let reads = Reads::new(&set, &head);
+    let view = View { head: &head, cut: head.cut(), reads: &reads };
+    let table = TableRef::new("public", "docs");
+    let cut = Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(10) };
+    let mut candidate = Candidate::new(&view, cut).unwrap();
+    let first = BranchTable { primary_key: vec!["name".into()], ..BranchTable::default() };
+    let key = first.primary_key.as_ptr();
+    let previous = candidate.fold_definition(&table, &first).unwrap();
+    assert!(matches!(previous, Cow::Borrowed(prior) if std::ptr::eq(prior, view.meta())));
+    candidate.record_definition(&table, first);
+    let second = BranchTable { erasable: true, ..candidate.metadata.defines()[0].1.clone() };
+    let previous = candidate.fold_definition(&table, &second).unwrap();
+    assert_eq!(previous.head(), cut);
+    assert_eq!(previous.table(&table), Some(&candidate.metadata.defines()[0].1));
+    candidate.record_definition(&table, second);
+    assert_eq!(candidate.declared.len(), 1);
+    let [(_, first), (_, second)] = candidate.metadata.defines() else { panic!() };
+    assert_eq!(first.primary_key.as_ptr(), key);
+    assert!(second.erasable);
+    assert_eq!(candidate.meta.table(&table), Some(second));
+}
+
+#[test]
 fn repeated_labels_share_storage_and_a_replaced_label_still_counts() {
     let definition = BranchTable {
         visibility: Some(ScopeTagColumn { column: "label".into() }), single_scope_per_tx: true,
