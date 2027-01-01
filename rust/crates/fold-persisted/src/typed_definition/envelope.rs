@@ -143,7 +143,10 @@ pub(super) fn same_definition(raw: &[u8], body: &[u8]) -> bool {
     if raw.len() != body.len() { return false; }
     let same = raw.starts_with(body);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(raw@.take(body@.len() as int) =~= raw@); }
+    proof! {
+        assert(raw@.take(body@.len() as int) =~= raw@);
+        if same { assert(raw@ =~= body@); }
+    }
     same
 }
 
