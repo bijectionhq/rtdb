@@ -31,11 +31,19 @@ pub(super) struct Tail {
     pub plus: bool,
 }
 
-/// One entry as its bytes spell it.
+/// A checked key and the fields the reader keeps with it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) struct Read {
+pub(super) struct Read<B> {
     pub key: Vec<u8>,
-    pub body: EntryBody,
+    pub body: B,
+}
+
+/// Both readers check the entire event, payload block and summary framing.
+/// The restart outline needs no owned copy of the values.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) trait ReadBody: Sized {
+    fn copies_payload() -> bool;
+    fn project_body(tail: Tail, time: i64, payload: Vec<u8>, rows: i64, length: i64, sums: &[u8]) -> Self;
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -46,6 +54,27 @@ pub(super) struct EntryBody {
     pub rows: i64,
     pub length: i64,
     pub sums: Vec<i128>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReadBody for EntryBody {
+    fn copies_payload() -> bool { true }
+
+    fn project_body(tail: Tail, time: i64, payload: Vec<u8>, rows: i64, length: i64, sums: &[u8]) -> Self {
+        Self { tail, time, payload, rows, length, sums: numbers(sums) }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) struct KeyOnly;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReadBody for KeyOnly {
+    fn copies_payload() -> bool { false }
+
+    fn project_body(_tail: Tail, _time: i64, _payload: Vec<u8>, _rows: i64, _length: i64, _sums: &[u8]) -> Self {
+        KeyOnly
+    }
 }
 
 /// What the reader of a run asks of the section. Nothing is promised of the answers: with other ones a run is refused, or
@@ -138,7 +167,7 @@ pub(super) open spec fn chosen(read: Seq<Spelled>, lo: Seq<u8>, hi: Seq<u8>) -> 
     }
 }
 
-pub(super) open spec fn keys(kept: Seq<Read>) -> Seq<Seq<u8>> { Seq::new(kept.len(), |i: int| kept[i].key@) }
+pub(super) open spec fn keys<B>(kept: Seq<Read<B>>) -> Seq<Seq<u8>> { Seq::new(kept.len(), |i: int| kept[i].key@) }
 
 /// The run was read to its end, or to an entry past the range. Later entries lie past it too, because keys rise.
 pub(super) open spec fn finished(read: Seq<Spelled>, left: Seq<u8>, first: int, count: int, hi: Seq<u8>) -> bool {
@@ -366,11 +395,11 @@ fn numbers(bytes: &[u8]) -> Vec<i128> {
         &&& finished(read, left, first_of(first, run.count), run.count as int, hi@)
     },
 ))]
-pub(super) fn read_run<'a, S: Stored<'a>>(
+pub(super) fn read_run<'a, S: Stored<'a>, B: ReadBody>(
     stored: &mut S, run: Run<'a>, first: Option<(u64, usize)>, lo: &[u8], hi: &[u8], shared_most: usize,
-) -> Result<Vec<Read>, S::Refusal> {
+) -> Result<Vec<Read<B>>, S::Refusal> {
     let mut rest = Reader::new(run.bytes);
-    let mut kept: Vec<Read> = Vec::new();
+    let mut kept: Vec<Read<B>> = Vec::new();
     let nothing: Vec<u8> = Vec::new();
     // The key of the last entry that was read, where it was not kept.
     let mut passed: Option<Vec<u8>> = None;
@@ -471,7 +500,7 @@ pub(super) fn read_run<'a, S: Stored<'a>>(
         let ordered = match &last { Some(last) => in_order(previous, last, key.as_slice(), &tail), None => true };
         if !ordered { return Err(stored.damage("An index section's entries are out of order")); }
         let selected = KeySpan::new(lo, hi).holds(key.as_slice());
-        let (taken, payload) = stored.payload(continuing, rest.left(), selected)?;
+        let (taken, payload) = stored.payload(continuing, rest.left(), selected && B::copies_payload())?;
         let Ok(_) = rest.take(taken) else { return Err(stored.damage("An index section ends inside an entry")) };
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost behind_payload = rest.rest(); }
@@ -496,7 +525,7 @@ pub(super) fn read_run<'a, S: Stored<'a>>(
         last = Some(tail);
         if selected {
             passed = None;
-            let body = EntryBody { tail, time, payload, rows, length, sums: numbers(sums) };
+            let body = B::project_body(tail, time, payload, rows, length, sums);
             kept.push(Read { key, body });
         } else {
             passed = Some(key);

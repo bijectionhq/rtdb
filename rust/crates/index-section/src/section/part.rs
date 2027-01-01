@@ -11,7 +11,7 @@ use rtdb_value::error::Result;
 
 use super::{
     ENTRIES_START, Restarts, ScanDirection, SECTION_FORMAT, Section, SignedEntry, corrupt,
-    key_run::{self, Fence, Place}, take_entry,
+    key_run::{self, Fence, Place}, run_read::KeyOnly, take_entry,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -74,12 +74,12 @@ impl<'a> SectionEnds<'a> {
 
     /// The outline of a section whose first key is `first`, and whose bytes at [`Self::last`] are `last`.
     pub fn outline(&self, first: Vec<u8>, last: &[u8]) -> Result<SectionOutline> {
-        let mut entries = Vec::new();
         let restarts = Restarts { table: self.record, end: position(self.end)? };
-        Section::decode_run(last, &restarts, self.entries, Some(&(Vec::new(), Vec::new())), &mut entries, &mut |_| Ok(()))?;
-        let missing = || corrupt("An index restart is missing");
-        let greatest = entries.last().ok_or_else(missing)?.key.clone();
-        let opening = entries.into_iter().next().ok_or_else(missing)?.key;
+        let mut keys = Section::read_stored_run::<KeyOnly>(
+            last, &restarts, self.entries, Some(&(Vec::new(), Vec::new())), &mut |_| Ok(()),
+        )?.into_iter();
+        let opening = keys.next().ok_or_else(|| corrupt("An index restart is missing"))?.key;
+        let greatest = keys.next_back().map_or_else(|| opening.clone(), |entry| entry.key);
         let mut outline = SectionOutline {
             entries: self.entries, restarts: self.restarts, end: self.end, last: greatest,
             fences: vec![Fence { slot: 0, offset: ENTRIES_START as u64, key: first }],
@@ -340,6 +340,54 @@ mod tests {
         assert_eq!(restart_key(entry).unwrap(), RestartKey::Whole(&key(0)));
         let RestartKey::EndsAt(end) = restart_key(&entry[..8]).unwrap() else { panic!("the key is cut") };
         assert_eq!(restart_key(&entry[..end as usize]).unwrap(), RestartKey::Whole(&key(0)));
+    }
+
+    #[test]
+    fn outline_checks_delta_slots_and_sums_without_expanding_their_values() {
+        use rtdb_storage_encoding::index_key::ordered_component;
+
+        for count in [1, 2, 32, 33, 35, 64] {
+            let mut entries = section(count).into_entries();
+            for entry in &mut entries {
+                entry.key = [ordered_component(b"home\0"), entry.key.clone()].concat();
+                entry.payload = vec![3; 64];
+                entry.summary.sums = vec![i128::MIN, i128::MAX];
+            }
+            let section = Section::new(entries);
+            let bytes = section.encode();
+            let found = outline(&bytes).unwrap();
+            assert_eq!(found.last, section.entries().last().unwrap().key);
+            assert_eq!(found.fences.last().unwrap().key, section.entries()[((count - 1) / 32 * 32) as usize].key);
+            assert_eq!(Section::decode(&bytes).unwrap(), section);
+
+            let ends = SectionEnds::read(bytes.len() as u64, &bytes, &bytes).unwrap();
+            let first = section.entries()[0].key.clone();
+            let last = cut(&bytes, ends.last());
+            let refuses = |data: &[u8]| assert_eq!(
+                ends.outline(first.clone(), data).unwrap_err().code, crate::errors::CORRUPT_SECTION,
+            );
+            refuses(&last[..last.len() - 1]);
+            refuses(&[last, &[0]].concat());
+            if count == 2 {
+                let mut damaged = last.to_vec();
+                let summary = 2 * size_of::<i64>() + size_of::<u32>() + 2 * size_of::<i128>();
+                let tag = last.len() - summary - 9;
+                assert_eq!(damaged[tag], 8);
+                damaged[tag] = 7;
+                refuses(&damaged);
+
+                let (total, restarts) = Section::directory(&bytes).unwrap();
+                let mut charged = 0;
+                let keys = Section::read_stored_run::<KeyOnly>(last, &restarts, total, None, &mut |extra| {
+                    charged += extra;
+                    Ok(())
+                }).unwrap();
+                assert_eq!(charged, first.len() as u64);
+                assert_eq!(keys.len(), 2);
+                assert!(keys.iter().all(|entry| entry.key == first));
+                assert_eq!(size_of_val(&keys[0]), size_of::<Vec<u8>>());
+            }
+        }
     }
 
     #[test]

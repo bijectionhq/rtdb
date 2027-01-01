@@ -805,15 +805,16 @@ impl Section {
         rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
         charge: &mut impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
-        let read = Self::read_stored_run(rest, restarts, count, range, charge)?.into_iter().map(SignedEntry::from);
+        let read = Self::read_stored_run::<run_read::EntryBody>(rest, restarts, count, range, charge)?
+            .into_iter().map(SignedEntry::from);
         // The first run keeps its allocation.
         if entries.is_empty() { *entries = read.collect(); } else { entries.extend(read); }
         Ok(())
     }
 
-    fn read_stored_run(
+    fn read_stored_run<B: run_read::ReadBody>(
         rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, charge: &mut impl FnMut(u64) -> Result<()>,
-    ) -> Result<Vec<run_read::Read>> {
+    ) -> Result<Vec<run_read::Read<B>>> {
         let none = (Vec::new(), Vec::new());
         let (lo, hi) = range.unwrap_or(&none);
         let run = run_read::Run { bytes: rest, end: restarts.end, count, whole: range.is_none() };
@@ -1184,8 +1185,8 @@ impl<'a, C: FnMut(u64) -> Result<()>> run_read::Stored<'a> for StoredRun<'_, 'a,
     fn damage(&self, what: &'static str) -> Anomaly { corrupt(what) }
 }
 
-impl From<run_read::Read> for SignedEntry {
-    fn from(read: run_read::Read) -> Self {
+impl From<run_read::Read<run_read::EntryBody>> for SignedEntry {
+    fn from(read: run_read::Read<run_read::EntryBody>) -> Self {
         let run_read::Read { key, body } = read;
         let run_read::EntryBody { tail, time, payload, rows, length, sums } = body;
         let run_read::Tail { iid, system_from, version, ordinal, at, plus } = tail;
