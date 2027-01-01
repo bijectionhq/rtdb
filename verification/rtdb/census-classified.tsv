@@ -12935,6 +12935,20 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unposted_in_catalog	shell	Load tr
 rust/crates/erasure/src/passes/erasure/plan.rs	unseen_roots	shell	Open heads for retained catalogs in traversal order.
 rust/crates/erasure/src/passes/erasure/plan.rs	version_sources	shell	Walk version marks and feed their earliest sources to the digest index.
 rust/crates/erasure/src/passes/erasure/plan.rs	visible_names	shell	Borrow the followed artefact names used for hidden_artefact_included.
+rust/crates/erasure/src/passes/erasure/plan.rs	catalog_reads_condemned	shell	Read the fork birth and probe tables of the eligible catalog.
+rust/crates/erasure/src/passes/erasure/plan.rs	disposal_expired	shell	Observe the lease deadline of a settled disposal.
+rust/crates/erasure/src/passes/erasure/plan.rs	file_reads_condemned	shell	Resolve data successors and search their keys for the condemnation.
+rust/crates/erasure/src/passes/erasure/plan.rs	inside_lines	shell	Add disposed ancestors to the subtree from collection records.
+rust/crates/erasure/src/passes/erasure/plan.rs	issuer_has_readers	shell	Consult loss ancestry only after known_readers rules out direct links.
+rust/crates/erasure/src/passes/erasure/plan.rs	latest_pin	shell	Read the latest edge and birth pins for publication_wins.
+rust/crates/erasure/src/passes/erasure/plan.rs	member_descent	shell	Assemble recorded ancestors and loss provenance from the matching head.
+rust/crates/erasure/src/passes/erasure/plan.rs	missing_member	shell	Read lineage and distinguish ended or descendant members from unborn ones.
+rust/crates/erasure/src/passes/erasure/plan.rs	prefer_protected	shell	Read a protected image only for absent or empty roots.
+rust/crates/erasure/src/passes/erasure/plan.rs	published_image	shell	Recheck and open a registered root if one exists.
+rust/crates/erasure/src/passes/erasure/plan.rs	reach_file	shell	Decode physical and overlay keys into the reach set.
+rust/crates/erasure/src/passes/erasure/plan.rs	reached_by	shell	Collect keys read by an outside member across its retained catalogs.
+rust/crates/erasure/src/passes/erasure/plan.rs	scope_member	shell	Apply check_disposal before probing a missing issuer.
+rust/crates/erasure/src/passes/erasure/plan.rs	subtree_candidates	shell	Collect keys from retained catalogs with and without successors.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	fork_edges	shell	Projects declared loss predecessors and non-loss fork attempts from each lineage reading.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	fork_parent	shell	Joins an edge without a rooted child to the parent selected by in_subtree.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	members	shell	Reads edges before the fresh member scope and hands rooted and unborn observations to waiters.

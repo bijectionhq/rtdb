@@ -60797,7 +60797,10 @@
         "rtdb_erasure::passes::erasure::plan::plan_step::reflection_in_path": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::search_hidden_versions": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::unnamed_limit": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
-        "rtdb_erasure::passes::erasure::plan::plan_step::widest_search": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs"
+        "rtdb_erasure::passes::erasure::plan::plan_step::widest_search": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::check_disposal": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::known_readers": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::publication_wins": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64087,6 +64090,27 @@
           "find": "    if known > below",
           "replace": "    if known < below",
           "defect": "Narrow a retained search boundary."
+        },
+        "erasure_check_disposal_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::check_disposal",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    issuer && missing",
+          "replace": "    issuer || missing",
+          "defect": "Allow a missing nonissuer to pass the disposal guard."
+        },
+        "erasure_known_readers_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::known_readers",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    children || !edges_empty",
+          "replace": "    children && !edges_empty",
+          "defect": "Miss an outstanding edge without live children."
+        },
+        "erasure_publication_wins_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::publication_wins",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    pin <= publication",
+          "replace": "    pin < publication",
+          "defect": "Prefer a pin on a tie."
         }
       },
       "left_out": {

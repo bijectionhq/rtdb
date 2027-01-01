@@ -1081,14 +1081,18 @@ impl<'a> ErasePlan<'a> {
             if CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(database).await?.is_some() {
                 continue;
             }
-            let member = match self.member(database).await {
-                Err(error) if database == issuer && error.code == rtdb_unit_contract::error::MISSING_OBJECT
-                    && self.storage.disposed(database).await? => None,
-                opened => opened?,
-            };
+            let member = self.scope_member(database, issuer).await?;
             members.extend(member);
         }
         Ok(members)
+    }
+
+    async fn scope_member(&self, database: Uuid, issuer: Uuid) -> Result<Option<Member>> {
+        match self.member(database).await {
+            Err(error) if plan_step::check_disposal(database == issuer, error.code == rtdb_unit_contract::error::MISSING_OBJECT)
+                && self.storage.disposed(database).await? => Ok(None),
+            opened => opened,
+        }
     }
 
     /// Whether a file that an erase condemned may still be read by `reader`, so that its rewrite stays owed. A member without
@@ -1122,13 +1126,29 @@ impl<'a> ErasePlan<'a> {
             let image = collection::covered_image(store, database, &cut).await?;
             // The first publication lets the birth object go, so the two readings can miss both.
             if image.is_some() || collection::read_cut(store, database).await?.published.is_empty() {
-                if matches!(image, None | Some(ColdRoot::Empty { .. }))
-                    && let Some(protected) = self.newest_protected_image(database).await?
-                {
-                    return Ok(Some(protected));
-                }
-                return Ok(image);
+                return self.prefer_protected(database, image).await;
             }
+        }
+    }
+
+    async fn prefer_protected(&self, database: Uuid, image: Option<ColdRoot>) -> Result<Option<ColdRoot>> {
+        if matches!(image, None | Some(ColdRoot::Empty { .. }))
+            && let Some(protected) = self.newest_protected_image(database).await?
+        {
+            return Ok(Some(protected));
+        }
+        Ok(image)
+    }
+
+    fn member_descent(database: Uuid, born_of: Option<Uuid>, lost: Option<Uuid>, meta: Option<&DbHead>) -> lineage::Descent {
+        let recorded = meta.iter().flat_map(|meta| meta.ancestors()).map(|ancestor| Uuid::from_bytes(ancestor.database_id));
+        let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
+        // A birth root can name the catalog of another database, whose fold tells of that one's birth.
+        let own = meta.filter(|meta| meta.head().basis.database_id() == database.into_bytes());
+        match (lost, own) {
+            (Some(lost), _) => lineage::Descent::folded(ancestors, Some(lost)),
+            (None, Some(own)) => lineage::Descent::folded(ancestors, own.succeeds_loss().map(Uuid::from_bytes)),
+            (None, None) => lineage::Descent::unfolded(ancestors),
         }
     }
 
@@ -1142,15 +1162,7 @@ impl<'a> ErasePlan<'a> {
         let Some((root, through, born_of)) = image.and_then(|image| opened_by(database, image, &pending)) else { return Ok(None) };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache, self.storage.head_codec()).await?;
         let meta = self.storage.open_head(&catalog)?;
-        let recorded = meta.iter().flat_map(|meta| meta.ancestors()).map(|ancestor| Uuid::from_bytes(ancestor.database_id));
-        let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
-        // A birth root can name the catalog of another database, whose fold tells of that one's birth.
-        let own = meta.as_ref().filter(|meta| meta.head().basis.database_id() == database.into_bytes());
-        let descent = match (lost, own) {
-            (Some(lost), _) => lineage::Descent::folded(ancestors, Some(lost)),
-            (None, Some(own)) => lineage::Descent::folded(ancestors, own.succeeds_loss().map(Uuid::from_bytes)),
-            (None, None) => lineage::Descent::unfolded(ancestors),
-        };
+        let descent = Self::member_descent(database, born_of, lost, meta.as_ref());
         let chain = lineage::chain_of(store.as_ref(), database, descent.clone()).await?.split_off(1);
         let successors = PrimarySuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
@@ -1162,20 +1174,27 @@ impl<'a> ErasePlan<'a> {
     async fn newest_protected_image(&self, database: Uuid) -> Result<Option<ColdRoot>> {
         let store = self.storage.store().as_ref();
         let published = RegisteredRetainedRoot::newest_published(store, database).await?;
+        let pinned = Self::latest_pin(store, database).await?;
+        // As for the durable point, at the same position the current
+        // publication wins over a catalog kept only by a fork edge or birth reference.
+        let Some(pin) = pinned else { return Self::published_image(store, published).await };
+        if published.as_ref().is_some_and(|root| plan_step::publication_wins(pin.0, root.identity().0.0)) {
+            return Self::published_image(store, published).await;
+        }
+        Self::pinned_image(store, database, pin, published).await
+    }
+
+    async fn latest_pin(store: &UnitStore, database: Uuid) -> Result<Option<(u64, [u8; 32])>> {
         let manifest = lineage(store, database).await?;
         let edge_pin = manifest.edges.values().flat_map(|edge| edge.pinned().copied()).max();
         let birth_pin = lineage::birth_root_references(store, database).await?.values().copied().max();
-        let pinned = edge_pin.max(birth_pin);
-        // As for the durable point, at the same position the current
-        // publication wins over a catalog kept only by a fork edge or birth reference.
-        match (published, pinned) {
-            (Some(root), pin) if pin.is_none_or(|(at, _)| Lsn(at) <= root.identity().0) => {
-                let (_, root) = root.recheck_published(store).await?.image(store).await?;
-                Ok(Some(ColdRoot::Root(root)))
-            }
-            (published, Some(pin)) => Self::pinned_image(store, database, pin, published).await,
-            (_, None) => Ok(None),
-        }
+        Ok(edge_pin.max(birth_pin))
+    }
+
+    async fn published_image(store: &UnitStore, published: Option<RegisteredRetainedRoot>) -> Result<Option<ColdRoot>> {
+        let Some(root) = published else { return Ok(None) };
+        let (_, root) = root.recheck_published(store).await?.image(store).await?;
+        Ok(Some(ColdRoot::Root(root)))
     }
 
     async fn pinned_image(
@@ -1187,15 +1206,16 @@ impl<'a> ErasePlan<'a> {
         ).await {
             Ok(image) => Ok(Some(image.decode()?)),
             Err(error) if error.code == rtdb_unit_contract::error::MISSING_OBJECT => {
-                if let Some(root) = published {
-                    let (_, root) = root.recheck_published(store).await?.image(store).await?;
-                    Ok(Some(ColdRoot::Root(root)))
-                } else {
-                    Ok(None)
-                }
+                Self::published_image(store, published).await
             }
             Err(error) => Err(error),
         }
+    }
+
+    async fn file_reads_condemned(&self, file: &publication::File, issuer: Uuid, position: u64) -> Result<bool> {
+        if super::data_object(file, self.storage.incidents())?.is_none() { return Ok(false); }
+        let successors = super::successor_objects(self.storage.store().as_ref(), self.storage.units(), file).await?.whole()?;
+        Ok(successors.iter().any(|object| super::condemned_by(object.key.as_str()) == Some((issuer, position))))
     }
 
     async fn table_reads_condemned(
@@ -1210,13 +1230,7 @@ impl<'a> ErasePlan<'a> {
             if !plan_step::condemned_file_eligible(inherited_root, file.admitted.0) {
                 continue;
             }
-            if super::data_object(&file.descriptor, self.storage.incidents())?.is_none() { continue; }
-            let successors = super::successor_objects(
-                self.storage.store().as_ref(), self.storage.units(), &file.descriptor,
-            ).await?.whole()?;
-            if successors.iter().any(|object| super::condemned_by(object.key.as_str()) == Some((issuer, position))) {
-                return Ok(true);
-            }
+            if self.file_reads_condemned(&file.descriptor, issuer, position).await? { return Ok(true); }
         }
         Ok(false)
     }
@@ -1226,6 +1240,10 @@ impl<'a> ErasePlan<'a> {
         if !plan_step::condemned_member_eligible(member.database == issuer, member.chain.contains(&issuer), disposed) {
             return Ok(false);
         }
+        self.catalog_reads_condemned(member, issuer, position).await
+    }
+
+    async fn catalog_reads_condemned(&self, member: &Member, issuer: Uuid, position: u64) -> Result<bool> {
         let inherited_root = RegisteredForkBirth::current(self.storage.store().as_ref(), member.database).await?
             .is_some_and(|birth| birth.fork().catalog_owner() != member.database);
         let catalog = member.catalog.with_successors(Arc::new(NoSuccessors));
@@ -1273,9 +1291,7 @@ impl<'a> ErasePlan<'a> {
     /// The head that the newest root of `member` holds.
     pub(super) fn newest_head(&self, member: &Member) -> Result<Option<DbHead>> { self.storage.open_head(&member.catalog) }
 
-    /// What the erase may puncture: which of the objects it might change are read outside its scope. Refuses the pass while a
-    /// database that would read one of them is being born.
-    pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<PunctureScope> {
+    async fn inside_lines(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>> {
         let store = self.storage.store().as_ref();
         let mut inside = subtree.clone();
         // The issuer itself is not among the members once it ended.
@@ -1284,7 +1300,10 @@ impl<'a> ErasePlan<'a> {
                 inside.insert(ended);
             }
         }
+        Ok(inside)
+    }
 
+    async fn subtree_candidates(&self, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<BTreeSet<ObjectKey>> {
         let mut candidates = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
             for catalog in self.retained_catalogs(member).await? {
@@ -1292,7 +1311,15 @@ impl<'a> ErasePlan<'a> {
                 reach_tables(&catalog.with_successors(Arc::new(NoSuccessors)), tables, &mut candidates).await?;
             }
         }
+        Ok(candidates)
+    }
 
+    /// What the erase may puncture: which of the objects it might change are read outside its scope. Refuses the pass while a
+    /// database that would read one of them is being born.
+    pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<PunctureScope> {
+        let store = self.storage.store().as_ref();
+        let inside = self.inside_lines(issuer, members, subtree).await?;
+        let candidates = self.subtree_candidates(members, subtree, tables).await?;
         let candidates_with_patches = super::follow_successors(store, self.storage.units(), candidates.into_iter().collect(), super::SuccessorWalk::Reach).await?.whole()?.objects;
         let candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
 
@@ -1300,19 +1327,27 @@ impl<'a> ErasePlan<'a> {
         outside_scope(&mut Outside { plan: self, probes, subtree, tables }, inside, candidates).await
     }
 
+    async fn disposal_expired(&self, issuer: Uuid, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await? else { return Ok(false) };
+        Ok(disposed.lease_deadline.judge(time.observe().await?) == rtdb_reclaim_ledger::deadline::Verdict::Past)
+    }
+
+    async fn issuer_has_readers(&self, issuer: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let lineage = lineage(store, issuer).await?;
+        if plan_step::known_readers(lineage.has_live_children(), lineage.edges.is_empty()) { return Ok(true); }
+        rtdb_unit_store::lineage::read_beside_loss(store, issuer).await
+    }
+
     /// Disappearance is not a disposal receipt. Keep the timer while a root is missing,
     /// including the gap between removal of the final tombstone and settlement. A pass over the living relatives of an ended
     /// issuer ends nothing of what the issuer itself still owes, so it is asked after that pass too.
     pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Result<()> {
         let store = self.storage.store().as_ref();
-        if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await?
-            && disposed.lease_deadline.judge(time.observe().await?) == rtdb_reclaim_ledger::deadline::Verdict::Past
-        {
-            return Ok(());
-        }
+        if self.disposal_expired(issuer, time).await? { return Ok(()); }
         if collection::disposal(store, issuer).await? == Disposal::Disposing {
-            let lineage = rtdb_unit_store::lineage::lineage(store, issuer).await?;
-            if lineage.has_live_children() || !lineage.edges.is_empty() || rtdb_unit_store::lineage::read_beside_loss(store, issuer).await? {
+            if self.issuer_has_readers(issuer).await? {
                 let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
                 incident.raise(self.storage.incidents());
                 return Err(ErasureIncident::failure(&[incident]));
@@ -1364,6 +1399,22 @@ impl BirthEdges for Outside<'_> {
     async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { self.probes.shares(root, wanted).await }
 }
 
+impl Outside<'_> {
+    async fn missing_member(&self, database: Uuid) -> Result<OutsideMember> {
+        let recorded = lineage(self.plan.storage.store().as_ref(), database).await?;
+        if self.plan.end_recorded(database, &recorded).await? { return Ok(OutsideMember::Ended); }
+        Ok(if self.descends(database, &recorded).await? { OutsideMember::ReadsNothing } else { OutsideMember::Unborn })
+    }
+
+    async fn reached_by(&self, member: &Member) -> Result<OutsideMember> {
+        let mut reached = BTreeSet::new();
+        for catalog in self.plan.retained_catalogs(member).await? {
+            reach_tables(&catalog, self.tables, &mut reached).await?;
+        }
+        Ok(OutsideMember::Reads(reached))
+    }
+}
+
 impl OutsideReads for Outside<'_> {
     /// Only an ancestor that is disposed is skipped without its roots, and its open edges still pin some for a child.
     async fn under_way(&self, database: Uuid) -> Result<BTreeSet<Uuid>> {
@@ -1380,19 +1431,13 @@ impl OutsideReads for Outside<'_> {
     async fn member(&self, database: Uuid) -> Result<OutsideMember> {
         let image = self.plan.newest_image(database).await?;
         if image.is_none() {
-            let recorded = lineage(self.plan.storage.store().as_ref(), database).await?;
-            if self.plan.end_recorded(database, &recorded).await? { return Ok(OutsideMember::Ended); }
-            return Ok(if self.descends(database, &recorded).await? { OutsideMember::ReadsNothing } else { OutsideMember::Unborn });
+            return self.missing_member(database).await;
         }
         let Some(member) = self.plan.open_member(database, image).await? else { return Ok(OutsideMember::ReadsNothing) };
         if member.chain.iter().any(|ancestor| self.subtree.contains(ancestor)) {
             return Ok(OutsideMember::ReadsNothing);
         }
-        let mut reached = BTreeSet::new();
-        for catalog in self.plan.retained_catalogs(&member).await? {
-            reach_tables(&catalog, self.tables, &mut reached).await?;
-        }
-        Ok(OutsideMember::Reads(reached))
+        self.reached_by(&member).await
     }
 }
 
@@ -1401,14 +1446,19 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
         let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
         reached.extend(oid.map(|oid| catalog.sketch_page_key(oid)).transpose()?.flatten());
         for descriptor in catalog.erasure_tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
-            for key in descriptor.physical_keys() {
-                reached.insert(key?);
-            }
-            let overlay = descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref());
-            for page in overlay.iter().flat_map(|overlay| &overlay.pages) {
-                reached.extend(page.patch.clone().map(ObjectKey::new).transpose()?);
-            }
+            reach_file(descriptor, reached)?;
         }
+    }
+    Ok(())
+}
+
+fn reach_file(descriptor: &publication::File, reached: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    for key in descriptor.physical_keys() {
+        reached.insert(key?);
+    }
+    let overlay = descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref());
+    for page in overlay.iter().flat_map(|overlay| &overlay.pages) {
+        reached.extend(page.patch.clone().map(ObjectKey::new).transpose()?);
     }
     Ok(())
 }

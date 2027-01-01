@@ -180,3 +180,35 @@ fn restore_and_reflection_boundaries() {
     assert_eq!(unnamed_limit(Some(5), true), None);
     assert_eq!(unnamed_limit(Some(5), false), Some(5));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (issuer && missing),
+))]
+pub fn check_disposal(issuer: bool, missing: bool) -> bool {
+    issuer && missing
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (publication >= pin),
+))]
+pub fn publication_wins(pin: u64, publication: u64) -> bool {
+    pin <= publication
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (children || !edges_empty),
+))]
+pub fn known_readers(children: bool, edges_empty: bool) -> bool {
+    children || !edges_empty
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn protected_publication_and_disposal() {
+    assert!(publication_wins(9, 9));
+    assert!(!publication_wins(10, 9));
+    assert!(!check_disposal(false, true));
+    assert!(check_disposal(true, true));
+    assert!(known_readers(false, false));
+    assert!(!known_readers(false, true));
+}
