@@ -824,16 +824,18 @@ async fn stage_ready(
 ) -> usize {
     let mut budget = GroupBudget::open(database, staged);
     budget.admit(&first);
-    let mut queued = vec![first];
-    fill(input, barrier, &mut queued, first_window(decision_window(database, limit)), side, &mut budget);
+    let window = first_window(decision_window(database, limit));
+    let mut queued = Vec::with_capacity(window.min(input.len().saturating_add(1)));
+    queued.push(first);
+    fill(input, barrier, &mut queued, window, side, &mut budget);
     let mut admitted = queued.len();
     let seal = loop {
         stage_batch_boxed(database, staged, joined, queued, side).await;
         let ended = spent(admitted, limit, budget.full(), barrier.is_some()).map(seal_name);
         if let Some(seal) = ended.or_else(|| held_back(database, input, controls, side)) { break seal; }
-        let mut arrivals = Vec::new();
         let window = decision_window(database, limit - admitted);
         if window == 0 { break "unpublished_pressure"; }
+        let mut arrivals = Vec::with_capacity(window.min(input.len()));
         fill(input, barrier, &mut arrivals, window, side, &mut budget);
         if arrivals.is_empty() { break "barrier"; }
         admitted += arrivals.len();
@@ -942,7 +944,7 @@ async fn stage_up_to_last(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
     side: &mut SideRefresh, deferred: &mut Deferred, deciding: Tick,
 ) -> Vec<Work> {
-    let (mut distinct, mut keys) = (Vec::new(), BTreeSet::new());
+    let (mut distinct, mut keys) = (Vec::with_capacity(queued.len()), BTreeSet::new());
     for mut work in queued {
         work.observe_queue(deciding);
         let key = work.key();
@@ -1062,7 +1064,11 @@ impl SideRefresh {
 
     /// Holds the writes behind a pinned member, which closes intake and precedes any trailing chunks of this round.
     fn hold(&mut self, held: Vec<Work>) {
-        self.held.splice(..0, held);
+        if self.held.is_empty() {
+            self.held = held;
+        } else {
+            self.held.splice(..0, held);
+        }
         if let Some(job) = &mut self.active { job.hold_tail = true; }
     }
 
@@ -1113,7 +1119,7 @@ impl SideRefresh {
 
     /// Holds the writes that no snapshot can refresh, ahead of those held before. They are decided where they stand.
     fn pin(&mut self, deferred: Vec<(Work, Option<decisions::Repair>)>) {
-        let mut pinned = Vec::new();
+        let mut pinned = Vec::with_capacity(deferred.len() + self.held.len());
         for (mut work, _) in deferred {
             work.preparation = Preparation::Pinned;
             self.release(work, &mut pinned);
@@ -1151,10 +1157,11 @@ impl SideRefresh {
 
     /// Returns a refreshed batch to ordering with the retries of its keys. Nothing goes back while the tail is held.
     fn release_batch(&mut self, batch: Vec<Work>, hold_tail: bool) -> Vec<Work> {
-        let mut queued = Vec::new();
+        let mut queued = if hold_tail { std::mem::take(&mut self.held) } else { Vec::new() };
+        queued.reserve(batch.len());
         for work in batch { self.release(work, &mut queued); }
         if hold_tail {
-            self.held.extend(queued);
+            self.held = queued;
             return Vec::new();
         }
         queued
@@ -1744,6 +1751,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_ready_queue_larger_than_the_window_leaves_the_tail_in_fifo_order() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let generation = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let queued = |id| work(put(id, i64::from(id), "ready"), epoch, generation).0;
+        let (send, mut input) = mpsc::channel(10);
+        for id in 2..=11 { send.try_send(Submission::Write(queued(id))).unwrap(); }
+        let (_control, controls) = mpsc::channel(1);
+        let mut staged = VecDeque::new();
+        let admitted = stage_ready(
+            &mut writer, &mut staged, &mut JoinedRetries::default(), &mut input, &mut None, &controls,
+            queued(1), 7, &mut SideRefresh::default(),
+        ).await;
+        assert_eq!(admitted, 7);
+        assert!(staged.iter().map(|item| item.work.key()).eq((1..=7).map(|id| queued(id).key())));
+        for id in 8..=11 {
+            let Submission::Write(next) = input.try_recv().unwrap() else { unreachable!() };
+            assert_eq!(next.key(), queued(id).key());
+        }
+        assert!(input.is_empty());
+    }
+
+    #[tokio::test]
     async fn staged_group_uses_canonical_size_after_consuming_read_evidence() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -1796,6 +1828,28 @@ mod tests {
         joined.fail(leased, withdrawn());
         assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown());
         assert!(joined_reply.await.unwrap().unwrap_err().prior_use_unknown(), "the retry that joined had no lookup of its own");
+    }
+
+    #[test]
+    fn held_refreshes_reuse_the_tail_and_keep_each_retry_next_to_its_leader() {
+        let generation = SpeculativeGeneration { incarnation: [1; 16], generation: 1 };
+        let queued = |id| work(put(id, i64::from(id), "held"), 1, generation).0;
+        let mut side = SideRefresh::default();
+        let mut tail = Vec::with_capacity(8);
+        tail.extend([queued(3), queued(4)]);
+        let allocation = tail.as_ptr();
+        side.hold(tail);
+        for id in [1, 5, 6] {
+            side.blocked_keys.insert(queued(id).key(), vec![queued(id)]);
+        }
+        assert!(side.release_batch(vec![queued(5), queued(6)], true).is_empty());
+        assert_eq!(side.held.as_ptr(), allocation);
+        assert_eq!(side.blocked_keys.len(), 1);
+        side.hold(vec![queued(2)]);
+        side.pin(vec![(queued(1), None)]);
+        assert!(side.blocked_keys.is_empty());
+        let expected = [1, 1, 2, 3, 4, 5, 5, 6, 6].map(|id| queued(id).key());
+        assert_eq!(side.held.iter().map(|item| item.key()).collect::<Vec<_>>(), expected);
     }
 
     #[tokio::test]
