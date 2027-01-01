@@ -126,6 +126,15 @@ pub(crate) fn append_position(present: usize, limit: usize) -> Option<usize> {
     if present < limit { Some(present + 1) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> owners@.len() == 1,
+        out matches Some(owner) ==> *owner == owners@[0],
+))]
+#[allow(clippy::indexing_slicing, reason = "The length check guarantees a single owner.")]
+pub(super) fn sole_owner<T>(owners: &[T]) -> Option<&T> {
+    if owners.len() == 1 { Some(&owners[0]) } else { None }
+}
+
 pub(super) enum Funding<T> { Attach(T), Begin(T), Extend, Reserve }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

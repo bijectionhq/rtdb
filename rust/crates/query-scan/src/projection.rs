@@ -35,9 +35,9 @@ impl Source<'_> {
         let operation = funded.schema().index_of("op")
             .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
         let owners = funded.column(operation)?.owners();
-        let owner = match owners {
-            [only] => Arc::clone(only.reservation()),
-            _ => memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?,
+        let owner = match projection_step::sole_owner(owners) {
+            Some(only) => Arc::clone(only.reservation()),
+            None => memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?,
         };
         self.custody = Some(Arc::clone(&owner));
         Ok(owner)
@@ -349,6 +349,14 @@ mod tests {
     use arrow_array::{ListArray, NullArray};
     use rtdb_columnar::{conform_column, relayout_output};
     use rtdb_storage_encoding::value::Value;
+
+    #[test]
+    fn only_a_single_owner_can_back_a_projection_directly() {
+        let owners = [1, 2];
+        assert_eq!(projection_step::sole_owner::<u8>(&[]), None);
+        assert_eq!(projection_step::sole_owner(&[1]), Some(&1));
+        assert_eq!(projection_step::sole_owner(&owners), None);
+    }
 
     #[test]
     fn a_funded_gather_keeps_the_original_charge_through_replay() {

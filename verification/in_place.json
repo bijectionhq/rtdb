@@ -151190,6 +151190,7 @@
         "rtdb_query_scan::projection::projection_step::show_positions": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::page_metadata::page_metadata_step::numeric_beside": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
         "rtdb_query_scan::page_metadata::page_metadata_step::known_truth": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+        "rtdb_query_scan::projection::projection_step::sole_owner": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::projection::projection_step::funding": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::page_metadata::page_metadata_step::constant_order": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
         "rtdb_query_scan::source::source_step::visit_result": "rust/crates/query-scan/src/source_step.rs",
@@ -151468,6 +151469,13 @@
           "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
           "find": "Err(_deferred) => None,",
           "replace": "Err(_deferred) => Some(false),"
+        },
+        "query_scan_sole_owner": {
+          "function": "rtdb_query_scan::projection::projection_step::sole_owner",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "if owners.len() == 1 { Some(&owners[0]) }",
+          "replace": "if owners.len() >= 1 { Some(&owners[0]) }",
+          "defect": "Retain only the first allocation when multiple owners back the operation column."
         },
         "query_scan_funding": {
           "function": "rtdb_query_scan::projection::projection_step::funding",

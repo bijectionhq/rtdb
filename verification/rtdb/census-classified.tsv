@@ -27995,6 +27995,7 @@ rust/crates/query-scan/src/projection.rs	position_array	shell	appends nullable p
 rust/crates/query-scan/src/projection.rs	project	shell	dispatches system columns to Arrow constructors and user columns to stored
 rust/crates/query-scan/src/projection.rs	resolve_cell	shell	projects the union leg, caches its Arrow owner and checks row and offset through projection_step
 rust/crates/query-scan/src/projection.rs	resolve_sources	shell	opens each operation union once and maps rows through resolve_cell
+rust/crates/query-scan/src/projection.rs	retain	shell	Caches the operation column reservation, cloning the sole_owner result or reserving with all backing allocations
 rust/crates/query-scan/src/projection.rs	size_error	shell	constructs the column size anomaly
 rust/crates/query-scan/src/projection.rs	slice_bytes	shell	adds optional logical type storage using retained
 rust/crates/query-scan/src/projection.rs	slice_rows	shell	checks a contiguous run against can_slice
