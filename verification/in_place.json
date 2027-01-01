@@ -221253,6 +221253,7 @@
         "rtdb_tx::transact::candidate_step::ordered_column": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::retain_identity": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::source_coords": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::track_arm": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::track_versions": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::visible_slice": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::outcome::wire_step::binary_item_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
@@ -222671,6 +222672,13 @@
           "find": "    time && span && position\n",
           "replace": "    time && span\n",
           "defect": "Match a predecessor at another log position."
+        },
+        "tx_track_arm_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::track_arm",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    after_guard || !catalog_empty || rows()",
+          "replace": "    after_guard || rows()",
+          "defect": "Skip tracking for catalog changes when no row observes the arm."
         },
         "tx_track_versions_mutant": {
           "function": "rtdb_tx::transact::candidate_step::track_versions",

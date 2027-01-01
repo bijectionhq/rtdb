@@ -361,6 +361,33 @@ pub(super) fn adapter_target(dropped: bool, changes: bool) -> bool {
     changes || !dropped
 }
 
+/// Only an unguarded arm with no catalog changes needs to inspect its rows for observers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (!after_guard && catalog_empty) ==> call_requires(rows, ()),
+    ensures
+        (after_guard || !catalog_empty) ==> out,
+        !after_guard && catalog_empty ==> call_ensures(rows, (), out),
+))]
+pub(super) fn track_arm<F: FnOnce() -> bool>(after_guard: bool, catalog_empty: bool, rows: F) -> bool {
+    after_guard || !catalog_empty || rows()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn arm_tracking_consults_rows_only_without_after_guard_or_catalog_changes() {
+    for (guard, empty) in [(true, true), (true, false), (false, false), (false, true)] {
+        for observed in [false, true] {
+            let mut scanned = false;
+            let tracked = track_arm(guard, empty, || {
+                scanned = true;
+                observed
+            });
+            assert_eq!(scanned, !guard && empty);
+            assert_eq!(tracked, !scanned || observed);
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (visibility || prior || observed),
 ))]

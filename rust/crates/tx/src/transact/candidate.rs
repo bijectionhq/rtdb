@@ -436,10 +436,12 @@ impl<'a> Candidate<'a> {
     ) -> Result<Self> {
         let mut candidate = Self::new(view, cut)?;
         let effects = arm.effects();
-        candidate.track_own = after_guard || !effects.catalog.is_empty() || effects.rows.iter().any(|effect| match effect {
-            RowEffect::Put { table, if_absent: false, .. } => candidate.observes_put(table),
-            RowEffect::Put { if_absent: true, .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. }
-            | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
+        candidate.track_own = candidate_step::track_arm(after_guard, effects.catalog.is_empty(), || {
+            effects.rows.iter().any(|effect| match effect {
+                RowEffect::Put { table, if_absent: false, .. } => candidate.observes_put(table),
+                RowEffect::Put { if_absent: true, .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. }
+                | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
+            })
         });
         candidate.execute(arm, visibility)?;
         Ok(candidate)

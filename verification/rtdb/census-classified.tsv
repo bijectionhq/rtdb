@@ -35641,7 +35641,9 @@ rust/crates/tx/src/transact/answer_replay/ranked.rs	charged	shell	Forwards to th
 rust/crates/tx/src/transact/answer_replay/ranked.rs	standing_rows	shell	Charges and projects the admitted live versions of a row.
 rust/crates/tx/src/transact/candidate.rs	addressed	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	admit_put_cells	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	affect	shell	Collects distinct label bytes in the arm’s BTreeSet, latches the table flag and maps candidate_step::single_scope_exceeded to MIXED_WRITE_SCOPES.
 rust/crates/tx/src/transact/candidate.rs	affect_labels	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	apply_arm	shell	Constructs and executes the candidate, supplying the row effect scan to candidate_step::track_arm.
 rust/crates/tx/src/transact/candidate.rs	apply_declaration	shell	Dispatches each declaration to its handler and checks the primary key before installing a schema.
 rust/crates/tx/src/transact/candidate.rs	apply_policy_declaration	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	authorize_write	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -35673,6 +35675,7 @@ rust/crates/tx/src/transact/candidate.rs	definition	shell	thin candidate declara
 rust/crates/tx/src/transact/candidate.rs	delete_at	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	dropped_storage	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	effective_valid	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	empty_table	shell	Initializes the shared default BranchTable through OnceLock and borrows it for absent tables.
 rust/crates/tx/src/transact/candidate.rs	ensure_meta_advanced	shell	Runs the fallible metadata advance when needs_meta_advance requests it and marks success only after the cut is installed.
 rust/crates/tx/src/transact/candidate.rs	entities	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	erase	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -35708,6 +35711,8 @@ rust/crates/tx/src/transact/candidate.rs	load_kept_target	shell	thin candidate d
 rust/crates/tx/src/transact/candidate.rs	load_kept_visible_row	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	materialize	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	new	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	observes_put	shell	Reads the cut’s table metadata, prior writes and grouped tally for candidate_step::track_versions.
+rust/crates/tx/src/transact/candidate.rs	order_cells	shell	Uses the key iterator’s sortedness check to skip redundant StructFields sorting.
 rust/crates/tx/src/transact/candidate.rs	over	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	own	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	place	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
