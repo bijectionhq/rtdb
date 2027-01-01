@@ -236573,7 +236573,9 @@
         "rtdb_writer::home_log::home_log_step::admits_send": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::home_log::home_log_step::owes_settlement": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::pipeline::kept_packets::kept_packets_step::waits_to_fill": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::suspension::suspension_step::scanned_record": "rust/crates/writer/src/pipeline/suspension_step.rs"
+        "rtdb_writer::pipeline::suspension::suspension_step::scanned_record": "rust/crates/writer/src/pipeline/suspension_step.rs",
+        "rtdb_writer::pipeline::flush::root_run::root_work": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+        "rtdb_writer::pipeline::flush::drain_run::drain_work": "rust/crates/writer/src/pipeline/flush/drain_run.rs"
       },
       "controls": {
         "show_unregistered_head": {
@@ -244876,6 +244878,41 @@
           "find": "        None => Some(Scanned::Lacks),",
           "replace": "        None => None,",
           "defect": "Go on past a record whose key is gone."
+        },
+        "a_root_is_judged_by_staging_it_again": {
+          "function": "rtdb_writer::pipeline::flush::root_run::root_work",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Ask::Judge { .. } => RootWork::File(Filing::Judge),",
+          "replace": "Ask::Judge { .. } => RootWork::File(Filing::Stage),",
+          "defect": "Writes the object of a root again where the erase ledgers were to be read."
+        },
+        "a_root_is_registered_uncovered": {
+          "function": "rtdb_writer::pipeline::flush::root_run::root_work",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Ask::Cover { at, root } => RootWork::Settle(Settling::Cover { at, root }),",
+          "replace": "Ask::Cover { .. } => RootWork::Settle(Settling::Register),",
+          "defect": "Tells the register of a root before the log says that it is covered."
+        },
+        "a_drain_drops_before_it_collects": {
+          "function": "rtdb_writer::pipeline::flush::drain_run::drain_work",
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Ask::Arm { .. } => Work::Release(DrainRelease::Arm),",
+          "replace": "Ask::Arm { .. } => Work::Release(DrainRelease::Drop),",
+          "defect": "Lets log segments go where a collection was to be made due."
+        },
+        "a_drain_confirms_without_reading": {
+          "function": "rtdb_writer::pipeline::flush::drain_run::drain_work",
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Ask::Judge => Work::Read(DrainRead::Judge),",
+          "replace": "Ask::Judge => Work::Read(DrainRead::Look),",
+          "defect": "Only looks for a root where the head was to be judged."
+        },
+        "a_drain_catches_up_in_place_of_a_root": {
+          "function": "rtdb_writer::pipeline::flush::drain_run::drain_work",
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Ask::Publish => Work::Write(DrainWrite::Publish),",
+          "replace": "Ask::Publish => Work::Write(DrainWrite::Catch),",
+          "defect": "Publishes a catalog root where a root through the head was asked for."
         }
       },
       "left_out": {

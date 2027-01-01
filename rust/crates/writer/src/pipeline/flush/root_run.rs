@@ -227,3 +227,49 @@ impl<S, E> Plan<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>> for RootRun
         }
     }
 }
+
+/// The steps until the record of a root is in the log.
+pub(super) enum RootFiling<S> {
+    Prepare,
+    Stage,
+    Judge,
+    Append(S),
+}
+
+/// The steps that a root in the log still needs.
+pub(super) enum RootSettling {
+    Follow { root: Named },
+    Cover { at: u64, root: Named },
+    Register,
+}
+
+pub(super) enum RootWork<S> {
+    File(RootFiling<S>),
+    Settle(RootSettling),
+}
+
+/// Who carries a step of the run out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match ask {
+        Ask::Prepare => out == RootWork::<S>::File(RootFiling::Prepare),
+        Ask::Stage => out == RootWork::<S>::File(RootFiling::Stage),
+        Ask::Judge { root: _ } => out == RootWork::<S>::File(RootFiling::Judge),
+        Ask::Append(stored) => out == RootWork::File(RootFiling::Append(stored)),
+        Ask::Follow { root } => out == RootWork::<S>::Settle(RootSettling::Follow { root }),
+        Ask::Cover { at, root } => out == RootWork::<S>::Settle(RootSettling::Cover { at, root }),
+        Ask::Register { at: _ } => out == RootWork::<S>::Settle(RootSettling::Register),
+    },
+))]
+pub(super) fn root_work<S>(ask: Ask<S>) -> RootWork<S> {
+    use {RootFiling as Filing, RootSettling as Settling};
+
+    match ask {
+        Ask::Prepare => RootWork::File(Filing::Prepare),
+        Ask::Stage => RootWork::File(Filing::Stage),
+        Ask::Judge { .. } => RootWork::File(Filing::Judge),
+        Ask::Append(stored) => RootWork::File(Filing::Append(stored)),
+        Ask::Follow { root } => RootWork::Settle(Settling::Follow { root }),
+        Ask::Cover { at, root } => RootWork::Settle(Settling::Cover { at, root }),
+        Ask::Register { .. } => RootWork::Settle(Settling::Register),
+    }
+}

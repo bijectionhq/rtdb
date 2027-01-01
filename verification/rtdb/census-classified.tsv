@@ -39729,9 +39729,13 @@ rust/crates/writer/src/pipeline/flow.rs	observe_group	shell	Widens byte growth a
 rust/crates/writer/src/pipeline/flow.rs	observe_turn	shell	Converts elapsed time to nanoseconds and stores the incoming rate from rated.
 rust/crates/writer/src/pipeline/flow.rs	threshold	shell	Passes the publication forecast from arriving to cut_threshold.
 rust/crates/writer/src/pipeline/flow.rs	window	shell	Converts the slot count and returns the bounded count from group_window on the free room of this estimate.
+rust/crates/writer/src/pipeline/flush.rs	absorb_erases	shell	States the absorbed erase in each record.
+rust/crates/writer/src/pipeline/flush.rs	absorbed_tables	shell	The catalog decides which files an erase overtook.
 rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	accounted	shell	Refuses an unaccounted file.
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	after_overtaken	shell	Counts an attempt, and refuses past the last.
 rust/crates/writer/src/pipeline/flush.rs	anchored_chain	shell	chain_start decides; builds the chain or the refusal
 rust/crates/writer/src/pipeline/flush.rs	answer	shell	Dispatches derived_work and sweep_work to the corresponding publication, walk, journal or tail I/O port.
 rust/crates/writer/src/pipeline/flush.rs	answer_drain	shell	dispatches the requested drain_run action and returns its observation to the plan
@@ -39740,6 +39744,7 @@ rust/crates/writer/src/pipeline/flush.rs	answer_publication	shell	Issues the req
 rust/crates/writer/src/pipeline/flush.rs	answer_root	shell	root_run decides each step; calls the one that is asked for
 rust/crates/writer/src/pipeline/flush.rs	append	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	append_cut	shell	Records lapses, resolves erasures and obtains a proof before appending the available cut.
+rust/crates/writer/src/pipeline/flush.rs	append_cut_files	shell	Previews and appends the files of a cut.
 rust/crates/writer/src/pipeline/flush.rs	append_root	shell	thin shell; delegates decision to verified root_run
 rust/crates/writer/src/pipeline/flush.rs	append_tables	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	archived_end	shell	Archives through the requested position, reports the first gap and verifies the packet only when ends_packet accepts the cut.
@@ -39755,8 +39760,10 @@ rust/crates/writer/src/pipeline/flush.rs	chain_scan	shell	plan_step::chain_targe
 rust/crates/writer/src/pipeline/flush.rs	changed_cut	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	check	shell	the checks of the archive, the summary and the files decide in turn; claims what is stored
 rust/crates/writer/src/pipeline/flush.rs	check_offload	shell	holds_none_below decides; checks the archive against the head
+rust/crates/writer/src/pipeline/flush.rs	check_successor	shell	Checks a cold successor against the head.
 rust/crates/writer/src/pipeline/flush.rs	checkpoint	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	claim	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	claim_tail	shell	Claims the objects for the tail.
 rust/crates/writer/src/pipeline/flush.rs	claimed_to	shell	reads the claims and looks each object up; flush_step::asks_claims and holds_object decide
 rust/crates/writer/src/pipeline/flush.rs	collect	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	collect_or_warn	shell	thin async I/O orchestration shell
@@ -39768,16 +39775,21 @@ rust/crates/writer/src/pipeline/flush.rs	compaction_horizon	shell	thin delegatio
 rust/crates/writer/src/pipeline/flush.rs	confirm_root	shell	thin shell; delegates decision to verified drain_run
 rust/crates/writer/src/pipeline/flush.rs	cover_before_park	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	covering	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	covering_root	shell	Names the newest covered root.
 rust/crates/writer/src/pipeline/flush.rs	cut_in_progress	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	cut_standing	shell	plan_step::commit_cut_unmoved, turn_step::reads_ledgers and standing decide; reads the prefix and the ledgers
 rust/crates/writer/src/pipeline/flush.rs	cut_upload	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	derived_refusal	shell	Translates each derived_run refusal to its typed anomaly.
-rust/crates/writer/src/pipeline/flush.rs	drain_publication	shell	publishes the catalog for Catch or the current root for Found and Publish, returning the position only for Publish
+rust/crates/writer/src/pipeline/flush.rs	drain_read	shell	Runs one read of drain_run.
 rust/crates/writer/src/pipeline/flush.rs	drain_refusal	shell	maps each drain_run refusal to its writer anomaly
+rust/crates/writer/src/pipeline/flush.rs	drain_release	shell	Runs one release of drain_run.
+rust/crates/writer/src/pipeline/flush.rs	drain_write	shell	Runs one write of drain_run.
 rust/crates/writer/src/pipeline/flush.rs	drop_inherited_sketches	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	due	shell	thin shell; verified plan_step::flush_due_now, has_live_work decides
+rust/crates/writer/src/pipeline/flush.rs	ended_refusal	shell	Maps a refusal of derived_run.
 rust/crates/writer/src/pipeline/flush.rs	epoch	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	erase_basis	shell	reads the newest erase of the table of a derived record
+rust/crates/writer/src/pipeline/flush.rs	file_root	shell	Runs one filing step of root_run.
 rust/crates/writer/src/pipeline/flush.rs	finish_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	finish_raised_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	flush	shell	thin async I/O orchestration shell
@@ -39787,26 +39799,35 @@ rust/crates/writer/src/pipeline/flush.rs	flush_start	shell	thin delegation and s
 rust/crates/writer/src/pipeline/flush.rs	follow_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	forget_taken_files	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	fork_scan	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	frontier_of	shell	The version and head of a cut.
 rust/crates/writer/src/pipeline/flush.rs	give_up_parked	shell	Uses parked_end and within_limit before reading the retirement row, then retires the root when owes_retirement holds and applies defer_parked to failures.
 rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
 rust/crates/writer/src/pipeline/flush.rs	hold_publication_page	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	holds_for	shell	holds_object decides whether the claim lasts.
 rust/crates/writer/src/pipeline/flush.rs	idle_delay	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	install_job_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	is_unusable	shell	Compares the newest root with the unnamed and the damaged one.
+rust/crates/writer/src/pipeline/flush.rs	job_basis_stands	shell	publication_step::job_head_matches and the ledgers decide.
 rust/crates/writer/src/pipeline/flush.rs	job_checkpoint	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	job_root	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	job_root_leased	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	judge	shell	keeps_judgement and plan_step::lacks_absorbed_sketches decide; keeps the judged job
+rust/crates/writer/src/pipeline/flush.rs	judge_request	shell	Asks the publication view.
 rust/crates/writer/src/pipeline/flush.rs	judged	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	last_erase_of	shell	Looks the newest erase of a table up.
 rust/crates/writer/src/pipeline/flush.rs	lease	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	log_punctures	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	matches	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	materialize_fork	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	misplaced_derived_step	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	misplaced_drain_step	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	names_of_waits	shell	Names what waits.
 rust/crates/writer/src/pipeline/flush.rs	new	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	of	shell	plan_step::needs_ordered_sections decides; reads the record
 rust/crates/writer/src/pipeline/flush.rs	open_for_checkpoint	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	opened_roots	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	outlasts	shell	Asks whether the lease has margin.
+rust/crates/writer/src/pipeline/flush.rs	overtaken	shell	Reads the ledgers again.
 rust/crates/writer/src/pipeline/flush.rs	own_cut	shell	Projects the latest completed transaction into a flush section and rejects a transaction without a version.
 rust/crates/writer/src/pipeline/flush.rs	page_cache	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	park	shell	thin async I/O orchestration shell
@@ -39814,6 +39835,7 @@ rust/crates/writer/src/pipeline/flush.rs	park_as	shell	thin shell; delegates dec
 rust/crates/writer/src/pipeline/flush.rs	parked_head	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	pending_tip	shell	thin shell; verified plan_step::pending_tip_matches decides
 rust/crates/writer/src/pipeline/flush.rs	place	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	place_cut	shell	Places the root and names the next work of the cut.
 rust/crates/writer/src/pipeline/flush.rs	place_step	shell	Carries out one step that root_place asked for and answers with what it found.
 rust/crates/writer/src/pipeline/flush.rs	plan_tables	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	planning_root	shell	compares the root of an offload with the one of a job now
@@ -39838,6 +39860,7 @@ rust/crates/writer/src/pipeline/flush.rs	publish_catalog	shell	thin async I/O or
 rust/crates/writer/src/pipeline/flush.rs	publish_covering_root	shell	Publishes the current root and releases its covered log.
 rust/crates/writer/src/pipeline/flush.rs	publish_current_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	publish_derived	shell	Drives derived_run with the prepared job and requests catalog publication after an applied decision.
+rust/crates/writer/src/pipeline/flush.rs	publish_over_lapse	shell	Publishes a catalog root over a lapsed turn.
 rust/crates/writer/src/pipeline/flush.rs	publish_owned_catalog	shell	Submits the eager catalog write selected by should_eager_catalog_publish and logs its recoverable error.
 rust/crates/writer/src/pipeline/flush.rs	publish_raised_floor	shell	thin shell; delegates decision to verified drain_run
 rust/crates/writer/src/pipeline/flush.rs	publish_root	shell	thin shell; delegates decision to verified root_run
@@ -39859,36 +39882,54 @@ rust/crates/writer/src/pipeline/flush.rs	require_same_erases	shell	compares the 
 rust/crates/writer/src/pipeline/flush.rs	require_settled_root	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	require_told_root	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	resident	shell	Checks publication_epoch, must_reprepare and erase evidence before installing the resident catalog view.
+rust/crates/writer/src/pipeline/flush.rs	resolve_erases	shell	Finishes the owed erases.
 rust/crates/writer/src/pipeline/flush.rs	resolve_flush_erasures	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	resolved_upload	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	retire_below	shell	Asks the view for its trim basis and forwards the evidence to trim_history.
+rust/crates/writer/src/pipeline/flush.rs	retire_parked	shell	drop_scope::defer_parked decides whether a failure waits.
 rust/crates/writer/src/pipeline/flush.rs	retirement	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners_leased	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	rewrite	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	root_basis	shell	Collects what a root is written from.
 rust/crates/writer/src/pipeline/flush.rs	root_chain	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	root_checkpoint	shell	passes the call on with its own arguments; open callees: opened_roots (this file), checkpoint (this file)
 rust/crates/writer/src/pipeline/flush.rs	root_erasure_current	shell	thin shell; verified plan_step::root_erasure_is_current decides
 rust/crates/writer/src/pipeline/flush.rs	root_falls_behind	shell	idle_root and leaves_tail decide; reads the state of the newest root
+rust/crates/writer/src/pipeline/flush.rs	root_inside_batch	shell	Builds the refusal.
 rust/crates/writer/src/pipeline/flush.rs	run_drain	shell	drives drain_run with the borrowed writer and forwards failures as Told::Failed
 rust/crates/writer/src/pipeline/flush.rs	run_root	shell	root_run decides each step; answer_root carries it out
+rust/crates/writer/src/pipeline/flush.rs	settle_caps_or_warn	shell	Settles the fork caps and tells of a failure.
+rust/crates/writer/src/pipeline/flush.rs	settle_root	shell	Runs one settling step of root_run.
+rust/crates/writer/src/pipeline/flush.rs	settle_trim	shell	Retires and registers after a trim.
 rust/crates/writer/src/pipeline/flush.rs	settled_authority	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
+rust/crates/writer/src/pipeline/flush.rs	since_or_empty	shell	The catalog of the previous image, or that of an empty database.
 rust/crates/writer/src/pipeline/flush.rs	sketch_drops	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	sketches_moved	shell	Builds the refusal.
 rust/crates/writer/src/pipeline/flush.rs	stage_cut	shell	stages the root of a cut and names it
 rust/crates/writer/src/pipeline/flush.rs	stage_prepared_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	stage_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	stand_on_a_proof	shell	Appends a beacon when the replayed prefix has no consumption proof.
+rust/crates/writer/src/pipeline/flush.rs	table_standing	shell	commit_step::table_step judges the prepared tables.
+rust/crates/writer/src/pipeline/flush.rs	take_order	shell	Takes the order of a derived publication.
 rust/crates/writer/src/pipeline/flush.rs	tell_time_ahead	shell	Records and logs a clock incident when commit_ahead rejects the observed time gap.
 rust/crates/writer/src/pipeline/flush.rs	tracked_tag	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	trim_covered	shell	Requires a settled root, prepares the trim and installs it through trim_prepared.
+rust/crates/writer/src/pipeline/flush.rs	trim_log	shell	Trims the log and maps its refusals.
 rust/crates/writer/src/pipeline/flush.rs	trim_plan	shell	Captures the log, archive handles and covering publication of the current prefix.
 rust/crates/writer/src/pipeline/flush.rs	trim_prepared	shell	Rechecks the publication, releases suspended reads and applies within_limit before trim, retirement and root registration.
+rust/crates/writer/src/pipeline/flush.rs	try_raise_floor	shell	Projects and writes the floor once.
 rust/crates/writer/src/pipeline/flush.rs	unflushed	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	unless_gone	shell	Tells a missing object from another failure.
+rust/crates/writer/src/pipeline/flush.rs	unrooted_refusal	shell	Maps a refusal of drain_run.
+rust/crates/writer/src/pipeline/flush.rs	unsettled_cut	shell	Refuses a park and lets a policy flush pass.
 rust/crates/writer/src/pipeline/flush.rs	upload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	upload_frozen	shell	Uploads the frozen rows and states their ledgers.
 rust/crates/writer/src/pipeline/flush.rs	upload_lease	shell	Reads keeper time and passes the lease deadline to upload_expiry, mapping rejection to the flush anomaly.
 rust/crates/writer/src/pipeline/flush.rs	upload_lease_expires	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	withheld_from_park	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	witnessing	shell	Reads the ledger listing where an erase is owed.
 rust/crates/writer/src/pipeline/flush.rs	write	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	written	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush/cut_root.rs	covered_through	shell	Takes the cover that live::coverage proves complete.

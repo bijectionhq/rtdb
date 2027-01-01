@@ -270,6 +270,66 @@ impl<R, E> Plan<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {
     }
 }
 
+/// The steps that write the head down.
+pub(super) enum DrainWrite {
+    Flush,
+    Found,
+    Catch,
+    Publish,
+}
+
+/// The steps that only read.
+pub(super) enum DrainRead {
+    Look,
+    Judge,
+    Confirm { at: u64 },
+}
+
+/// The steps that let go of what the root covers.
+pub(super) enum DrainRelease {
+    Arm,
+    Drop,
+    Collect,
+}
+
+pub(super) enum DrainWork {
+    Write(DrainWrite),
+    Read(DrainRead),
+    Release(DrainRelease),
+}
+
+/// Who carries a step of the run out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match ask {
+        Ask::Flush => DrainWork::Write(DrainWrite::Flush),
+        Ask::Found => DrainWork::Write(DrainWrite::Found),
+        Ask::Catch => DrainWork::Write(DrainWrite::Catch),
+        Ask::Publish => DrainWork::Write(DrainWrite::Publish),
+        Ask::Look => DrainWork::Read(DrainRead::Look),
+        Ask::Judge => DrainWork::Read(DrainRead::Judge),
+        Ask::Confirm { at } => DrainWork::Read(DrainRead::Confirm { at }),
+        Ask::Arm { .. } => DrainWork::Release(DrainRelease::Arm),
+        Ask::Drop { .. } => DrainWork::Release(DrainRelease::Drop),
+        Ask::Collect { .. } => DrainWork::Release(DrainRelease::Collect),
+    },
+))]
+pub(super) fn drain_work(ask: Ask) -> DrainWork {
+    use DrainWork as Work;
+
+    match ask {
+        Ask::Flush => Work::Write(DrainWrite::Flush),
+        Ask::Found => Work::Write(DrainWrite::Found),
+        Ask::Catch => Work::Write(DrainWrite::Catch),
+        Ask::Publish => Work::Write(DrainWrite::Publish),
+        Ask::Look => Work::Read(DrainRead::Look),
+        Ask::Judge => Work::Read(DrainRead::Judge),
+        Ask::Confirm { at } => Work::Read(DrainRead::Confirm { at }),
+        Ask::Arm { .. } => Work::Release(DrainRelease::Arm),
+        Ask::Drop { .. } => Work::Release(DrainRelease::Drop),
+        Ask::Collect { .. } => Work::Release(DrainRelease::Collect),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{*, super::root_basis::NewestImage};

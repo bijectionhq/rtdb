@@ -33,7 +33,7 @@ use rtdb_writer_retention::standing::CommittedRestore;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{AppendAuthority, cut_evidence::{BIRTH, forked}, flush::ROOT_ATTEMPTS, fork::{ForkHistory, Forks}};
+use super::{AppendAuthority, cut_evidence::{BIRTH, forked}, flush::{ROOT_ATTEMPTS, after_overtaken}, fork::{ForkHistory, Forks}};
 use crate::errors::birth_evidence_missing;
 
 #[path = "restore_evidence_step.rs"]
@@ -134,16 +134,14 @@ impl super::WriterCore {
     /// Puts the restore at `at` on the cell's record, which ends the suspension that it rests on.
     async fn record_restore(&self, at: Lsn, restore: &Restore, scope: &RestoreScopeChange) -> Result<()> {
         let committed = CommittedRestore {
-            retry: scope.retry_digest,
+            retry: scope.retry_digest, frame: at, source_through: Lsn(step::source_end(at.0).ok_or_else(invalid_restore)?),
             target: TerminalCut { position: restore.position, time_micros: scope.cut_time_micros },
-            source_through: Lsn(step::source_end(at.0).ok_or_else(invalid_restore)?),
-            frame: at,
         };
-        let rounds = 0..ROOT_ATTEMPTS;
-        for _ in rounds {
+        let mut attempts = ROOT_ATTEMPTS;
+        loop {
             if self.record_committed(committed).await? { return Ok(()); }
+            attempts = after_overtaken(attempts)?;
         }
-        Err(StorageRefusal::Changed.anomaly())
     }
 
     /// Puts `committed` on the cell's record, unless it stands there. Answers `false` where another step changed the record first.
