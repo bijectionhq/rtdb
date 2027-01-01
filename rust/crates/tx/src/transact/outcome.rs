@@ -43,6 +43,12 @@ impl TransactionRecord {
             .ok_or_else(|| family::invalid("Malformed transaction fingerprint or receipt field"))?;
         let message: proto::TransactionRecord = family::decode(tail)?;
         check_record_tail(&message)?;
+        Self::from_record_parts(fingerprint, payload, message)
+    }
+
+    fn from_record_parts(
+        fingerprint: Option<&[u8]>, payload: Option<&[u8]>, message: proto::TransactionRecord,
+    ) -> Result<Self> {
         let metadata = record_metadata(message.metadata)?;
         let mut receipt = receipt_of(required(payload, "a receipt")?)?;
         adopt_frame(&mut receipt, message.adapter_frame.as_deref())?;
