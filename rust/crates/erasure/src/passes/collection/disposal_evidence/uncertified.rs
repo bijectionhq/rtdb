@@ -52,33 +52,47 @@ pub(in crate::passes) enum Accounting {
 pub(in crate::passes) async fn account(
     log: &dyn RtdbLog, ended: EndedDatabase, end: u64, ranges: &[(u64, u64)], asked: Asked, erased_through: Option<u64>,
 ) -> Result<Accounting> {
-    let last_masking = ended.last_masking().0;
     let mut history = UnreadHistory::default();
     for &(from, through) in ranges.iter().filter(|(from, through)| from <= through) {
-        if !uncertified_step::is_asked(asked == Asked::Every, through, end) {
-            history.not_asked.push((from, through));
-            continue;
-        }
-        let read = read_range(log, ended, from, through, |at, version| {
-            history.owes_erase |= step::may_owe_erase(at, last_masking, version, erased_through);
-        }).await?;
-        match read {
-            Read::Whole { gone } => {
-                history.tail_opens = uncertified_step::tail_opens(history.tail_opens, through, end, gone.is_some());
-                history.unreadable.extend(gone);
-            }
-            Read::Stopped(undecided) => return Ok(Accounting::Undecided(undecided)),
+        if let Some(undecided) = account_range(log, ended, (from, through), end, asked, erased_through, &mut history).await? {
+            return Ok(Accounting::Undecided(undecided));
         }
     }
     Ok(Accounting::Whole(history))
+}
+
+async fn account_range(
+    log: &dyn RtdbLog, ended: EndedDatabase, (from, through): (u64, u64), end: u64,
+    asked: Asked, erased_through: Option<u64>, history: &mut UnreadHistory,
+) -> Result<Option<Undecided>> {
+    let last_masking = ended.last_masking().0;
+    if !uncertified_step::is_asked(asked == Asked::Every, through, end) {
+        history.not_asked.push((from, through));
+        return Ok(None);
+    }
+    let read = read_range(log, ended, from, through, |at, version| {
+        history.owes_erase |= step::may_owe_erase(at, last_masking, version, erased_through);
+    }).await?;
+    Ok(include_range(history, through, end, read))
+}
+
+fn include_range(history: &mut UnreadHistory, through: u64, end: u64, read: Read) -> Option<Undecided> {
+    match read {
+        Read::Whole { gone } => {
+            history.tail_opens = uncertified_step::tail_opens(history.tail_opens, through, end, gone.is_some());
+            history.unreadable.extend(gone);
+            None
+        }
+        Read::Stopped(undecided) => Some(undecided),
+    }
 }
 
 /// The first of the records that `generations` does not certify, if the log still holds each one from there through `end`.
 pub(super) async fn held_from(
     log: &dyn RtdbLog, ended: EndedDatabase, end: u64, generations: &StoredGenerations,
 ) -> Result<Option<u64>> {
-    let gaps = generations.uncovered(end, end, None).unwrap_or_default();
-    let Some(&(first, _)) = gaps.last().filter(|&&(_, through)| through == end) else { return Ok(None) };
+    let last = generations.uncovered(end, end, None).and_then(|mut gaps| gaps.pop());
+    let Some(first) = uncertified_step::tail_start(last, end) else { return Ok(None) };
     Ok(match read_range(log, ended, first, end, |_, _| {}).await? {
         Read::Whole { gone: None } => Some(first),
         Read::Whole { gone: Some(_) } => None,
@@ -119,7 +133,7 @@ async fn retired_part(
 
 /// Tells `opened` of each record from `next` through `through`, up to the first position that does not open.
 async fn first_refused(
-    log: &dyn RtdbLog, database: DatabaseId, mut next: u64, through: u64, mut opened: impl FnMut(u64, u64),
+    log: &dyn RtdbLog, database: DatabaseId, next: u64, through: u64, mut opened: impl FnMut(u64, u64),
 ) -> Option<Undecided> {
     let stopped = |from, refusal: StorageRefusal| {
         Some(Undecided { from, through, code: refusal.anomaly().code.name.to_string() })
@@ -128,17 +142,18 @@ async fn first_refused(
         Ok(frames) => frames,
         Err(refusal) => return stopped(next, refusal),
     };
-    while next <= through {
-        match frames.next().await {
-            Some(Ok((at, frame))) if at.0 == next => opened(at.0, frame.cut.version().0),
-            Some(Err(refusal)) => return stopped(next, refusal),
-            // The log promises the range in order and without a gap.
-            Some(Ok(_)) | None => return stopped(next, StorageRefusal::IntegrityFault),
+    for next in next..=through {
+        match next_version(&mut frames, next).await {
+            Ok(version) => opened(next, version),
+            Err(refusal) => return stopped(next, refusal),
         }
-        let Some(after) = next.checked_add(1) else { break };
-        next = after;
     }
     None
+}
+
+async fn next_version(frames: &mut rtdb_log::Frames, next: u64) -> std::result::Result<u64, StorageRefusal> {
+    let frame = frames.next().await.transpose()?.map(|(at, frame)| (at.0, frame.cut.version().0));
+    uncertified_step::expected_version(frame, next).ok_or(StorageRefusal::IntegrityFault)
 }
 
 /// The end of the prefix that the log retired, if `at` lies in it. The log retires only what its durable root covers, and says at

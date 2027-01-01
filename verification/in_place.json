@@ -60631,7 +60631,11 @@
         "rtdb_erasure::passes::erasure::frames::frames_step::project_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::refresh_original": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::history_pending": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-        "rtdb_erasure::passes::collection::collection_w50_step::inspect_predecessor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
+        "rtdb_erasure::passes::collection::collection_w50_step::inspect_predecessor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::expected_version": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::hold_current": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::log_finding": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_start": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63823,6 +63827,34 @@
           "find": "    predecessor && !settled",
           "replace": "    predecessor && settled",
           "defect": "Skip an unsettled predecessor."
+        },
+        "erasure_expected_version_mutant": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::expected_version",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "if at == next => Some(version)",
+          "replace": "if at != next => Some(version)",
+          "defect": "Accept a frame at the wrong position."
+        },
+        "erasure_hold_current_mutant": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::hold_current",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+          "find": "    incident || ordered",
+          "replace": "    incident && ordered",
+          "defect": "Require both independent sources of a hold decision."
+        },
+        "erasure_log_finding_mutant": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::log_finding",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+          "find": "if opens { LogFinding::Tail }",
+          "replace": "if !opens { LogFinding::Tail }",
+          "defect": "Accept an open tail as an incident."
+        },
+        "erasure_tail_start_mutant": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_start",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "if through == end => Some(first)",
+          "replace": "if through != end => Some(first)",
+          "defect": "Accept a gap below the end as tail evidence."
         }
       },
       "left_out": {

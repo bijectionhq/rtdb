@@ -12152,12 +12152,31 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	unread	shell	one 
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	verdict	shell	disposal_verdict decides over the evidence that is read; open callees: disposal_verdict (reclaim/src/disposal.rs)
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	wait	shell	names the wait of each answer about the relatives
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	waits	shell	keeps the wait beside the verdict and answers unknown
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	accounted_history	shell	Emits the incident or wait selected by log_finding.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	closed_forks	shell	Closes admitted descendants before retrying their fork listing.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	evidence_directory	shell	Resolves receipt seal and held answer prefixes.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	family_phase	shell	Supplies patch and progress family membership to sweep_phase.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_recovery	shell	Appends recovery instructions for birth, tail and legal hold waits.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_storage	shell	Renders hold and upload details from the recorded wait.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fork_result	shell	Projects a closed fork listing into children or a wait.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	imported_relatives	shell	Reads each registered member standing and accumulates living relatives.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	imported_standing	shell	Looks up import evidence for import and forgets stopped attempts.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	loss_coverage	shell	Reports leftover roots from the through_loss coverage decision.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	object_directories	shell	Lists collection prefixes marked for sweeping or the single object directory.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	pending_coverage	shell	Dispatches pending loss and terminal evidence to the corresponding coverage reader.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	retention_witness	shell	Projects an available clock reading to a retention witness.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	terminal_coverage	shell	Reads the uncertified tail for through_held_end only when stored coverage is incomplete.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	tombstone_admission	shell	Checks all persisted admissions with same_admission and retirement_agrees.
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	unsealed_ending	shell	Checks fork birth evidence for CheckedEnding::unsealed_fork.
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	account	shell	is_asked and tail_opens decide over the ranges; may_owe_erase judges each opened record
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	first_refused	shell	reads the frames in order and stops at the first refusal or gap
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	held_from	shell	reads the last uncovered range and gives its start only where every record opened
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	read_range	shell	takes the retired part off a range and stops at the first position that does not open
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	retired_part	shell	dates the retired part by the clock of the log; past_retired cuts the range
 rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	retired_through	shell	asks the log for one record; retired_prefix decides how far the retired prefix reaches
+rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	account_range	shell	Reads an asked range and records may_owe_erase for each frame.
+rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	include_range	shell	Extends unreadable history and records tail_opens or returns the stopped range.
+rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified.rs	next_version	shell	Reads the next frame and maps an absent or out-of-order version to an integrity refusal.
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	accounted_images	shell	Checks disposal for each relative absent from all source images.
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	ancestors_retired	shell	Reads the retirement record for every resolved ancestor and enclosing erase, stopping at the first missing record.
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	fence_family	shell	Projects declared loss predecessors into shared cuts and asks each parent for a fence in scope order.

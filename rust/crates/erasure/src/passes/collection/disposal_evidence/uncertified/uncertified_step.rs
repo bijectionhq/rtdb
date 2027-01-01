@@ -78,3 +78,38 @@ mod tests {
         assert_eq!(past_retired(u64::MAX, u64::MAX), (u64::MAX, None));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match last {
+        Some((first, through)) => if through == end { Some(first) } else { None },
+        None => None,
+    }),
+))]
+pub(super) fn tail_start(last: Option<(u64, u64)>, end: u64) -> Option<u64> {
+    match last {
+        Some((first, through)) if through == end => Some(first),
+        Some(_) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match frame {
+        Some((at, version)) => if at == next { Some(version) } else { None },
+        None => None,
+    }),
+))]
+pub(super) fn expected_version(frame: Option<(u64, u64)>, next: u64) -> Option<u64> {
+    match frame {
+        Some((at, version)) if at == next => Some(version),
+        Some(_) | None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn gaps_cannot_certify_the_tail_or_supply_a_version() {
+    assert_eq!(tail_start(Some((3, 5)), 6), None);
+    assert_eq!(tail_start(Some((3, 6)), 6), Some(3));
+    assert_eq!(expected_version(Some((4, 9)), 3), None);
+    assert_eq!(expected_version(Some((3, 9)), 3), Some(9));
+}

@@ -104,38 +104,8 @@ impl UnreadWait {
         }
     }
 
-    fn fmt_remedy(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
+    fn fmt_storage(&self, f: &mut std::fmt::Formatter<'_>, reason: &str) -> std::fmt::Result {
         match self {
-            Self::MissingOrder | Self::StoredPastEnd | Self::Family => write!(f, " {CERTIFICATION}"),
-            Self::MaskingMark => write!(f, " {CERTIFICATION} {never}"),
-            Self::HoldInstance => write!(f, " {never}"),
-            Self::Birth => write!(f, " RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
-                        A person must look in the storage bucket for the object whose name ends in `family/` and the database id without hyphens, \
-                        and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
-                        exactly those bytes under the same name, and the next pass goes on. No other order ends this wait: do not write the \
-                        record by hand, and do not repeat the drop."),
-            Self::Tail => write!(f, " An outage explains one such pass. \
-                        If this message repeats, the cause lasts and more passes do not end the wait: the warning \"The last records of a \
-                        dropped database did not open\" carries its error code, and a person must act on it."),
-            Self::HoldRelease => write!(f, " The database and the units of its holds are kept. \
-                        A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
-            Self::PendingBirth | Self::StillForkable | Self::OwedErase { .. } | Self::Records(..)
-            | Self::UnconfirmedHolds { .. } | Self::UnconfirmedHoldsUnread { .. } | Self::LossStart { .. }
-            | Self::Uploads { .. } | Self::Unavailable { .. } => Ok(()),
-        }
-    }
-}
-
-impl std::fmt::Display for UnreadWait {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let reason = self.reason();
-        match self {
-            Self::OwedErase { code } | Self::Unavailable { code } => write!(f, "{reason} ({code}). The next pass tries again."),
-            Self::Records(Undecided { from, through, code }) => write!(f, "{reason} {from} through {through} can not be read ({code}), and the \
-                        log does not say that they are gone for good. The next pass reads them again. If this message repeats, the cause \
-                        lasts, and a person must act on it. {CERTIFICATION}"),
-            Self::LossStart { code } => fmt_loss_start(f, reason, code.as_deref()),
             Self::UnconfirmedHolds { holds, units } => write!(f, "{reason} {holds} retention holds on {units} units, and a caller may have been told \
                         that they were placed. Until somebody decides, every fork of it refuses each write to one of these \
                         units (`rtdb.error/busy-erasure-fenced` or `rtdb/hold-gated`) and each restore. Every other write goes on. Only the hold \
@@ -152,7 +122,57 @@ impl std::fmt::Display for UnreadWait {
                         a person must find out why the pass keeps this upload."),
             Self::MissingOrder | Self::MaskingMark | Self::StoredPastEnd | Self::Birth
             | Self::Family | Self::PendingBirth | Self::StillForkable | Self::HoldInstance | Self::Tail
-            | Self::HoldRelease => f.write_str(reason),
+            | Self::HoldRelease | Self::Records(..) | Self::LossStart { .. } | Self::OwedErase { .. }
+            | Self::Unavailable { .. } => f.write_str(reason),
+        }
+    }
+
+    fn fmt_recovery(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Birth => write!(f, " RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
+                        A person must look in the storage bucket for the object whose name ends in `family/` and the database id without hyphens, \
+                        and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
+                        exactly those bytes under the same name, and the next pass goes on. No other order ends this wait: do not write the \
+                        record by hand, and do not repeat the drop."),
+            Self::Tail => write!(f, " An outage explains one such pass. \
+                        If this message repeats, the cause lasts and more passes do not end the wait: the warning \"The last records of a \
+                        dropped database did not open\" carries its error code, and a person must act on it."),
+            Self::HoldRelease => write!(f, " The database and the units of its holds are kept. \
+                        A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
+            Self::PendingBirth | Self::StillForkable | Self::OwedErase { .. } | Self::Records(..)
+            | Self::UnconfirmedHolds { .. } | Self::UnconfirmedHoldsUnread { .. } | Self::LossStart { .. }
+            | Self::Uploads { .. } | Self::Unavailable { .. } | Self::MissingOrder | Self::StoredPastEnd
+            | Self::Family | Self::MaskingMark | Self::HoldInstance => Ok(()),
+        }
+    }
+
+    fn fmt_remedy(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
+        match self {
+            Self::MissingOrder | Self::StoredPastEnd | Self::Family => write!(f, " {CERTIFICATION}"),
+            Self::MaskingMark => write!(f, " {CERTIFICATION} {never}"),
+            Self::HoldInstance => write!(f, " {never}"),
+            Self::PendingBirth | Self::StillForkable | Self::OwedErase { .. } | Self::Records(..)
+            | Self::UnconfirmedHolds { .. } | Self::UnconfirmedHoldsUnread { .. } | Self::LossStart { .. }
+            | Self::Uploads { .. } | Self::Unavailable { .. } | Self::Birth | Self::Tail | Self::HoldRelease =>
+                self.fmt_recovery(f),
+        }
+    }
+}
+
+impl std::fmt::Display for UnreadWait {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = self.reason();
+        match self {
+            Self::OwedErase { code } | Self::Unavailable { code } => write!(f, "{reason} ({code}). The next pass tries again."),
+            Self::Records(Undecided { from, through, code }) => write!(f, "{reason} {from} through {through} can not be read ({code}), and the \
+                        log does not say that they are gone for good. The next pass reads them again. If this message repeats, the cause \
+                        lasts, and a person must act on it. {CERTIFICATION}"),
+            Self::LossStart { code } => fmt_loss_start(f, reason, code.as_deref()),
+            Self::UnconfirmedHolds { .. } | Self::UnconfirmedHoldsUnread { .. } | Self::Uploads { .. }
+            | Self::MissingOrder | Self::MaskingMark | Self::StoredPastEnd | Self::Birth
+            | Self::Family | Self::PendingBirth | Self::StillForkable | Self::HoldInstance | Self::Tail
+            | Self::HoldRelease => self.fmt_storage(f, reason),
         }?;
         self.fmt_remedy(f)
     }
@@ -246,20 +266,35 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
     let (mut ended, mut living) = (BTreeSet::from([database]), BTreeSet::new());
     let mut pending = vec![database];
     while let Some(member) = pending.pop() {
-        let forks = match lineage::forks_of_closed(store, member).await? {
-            lineage::Forks::Born(forks) => forks,
-            lineage::Forks::Open if member == database => return Ok(Relatives::Open),
-            // Its disposal is admitted for good, so closing it takes nothing from it.
-            lineage::Forks::Open => {
-                lineage::close_to_readers(store, member).await?;
-                pending.push(member);
-                continue;
-            }
-            lineage::Forks::UnderWay => return Ok(Relatives::UnderWay),
+        let forks = match closed_forks(store, member, database).await? {
+            Ok(forks) => forks,
+            Err(wait) => return Ok(wait),
         };
         place_forks(records, forks, &mut ended, &mut living, &mut pending).await?;
     }
     registered_relatives(store, records, database, &ended, living).await
+}
+
+async fn closed_forks(
+    store: &UnitStore, member: Uuid, database: Uuid,
+) -> Result<std::result::Result<BTreeSet<Uuid>, Relatives>> {
+    let mut forks = lineage::forks_of_closed(store, member).await?;
+    if member != database {
+        while matches!(forks, lineage::Forks::Open) {
+            // Its disposal is admitted for good, so closing it takes nothing from it.
+            lineage::close_to_readers(store, member).await?;
+            forks = lineage::forks_of_closed(store, member).await?;
+        }
+    }
+    Ok(fork_result(forks))
+}
+
+fn fork_result(forks: lineage::Forks) -> std::result::Result<BTreeSet<Uuid>, Relatives> {
+    match forks {
+        lineage::Forks::Born(forks) => Ok(forks),
+        lineage::Forks::UnderWay => Err(Relatives::UnderWay),
+        lineage::Forks::Open => Err(Relatives::Open),
+    }
 }
 
 /// Enters each fork of an ended relative with those that live or those that ended. The forks of the latter are asked for next.
@@ -290,7 +325,7 @@ async fn founder_is_known(store: &UnitStore, database: Uuid, founder: Uuid, impo
 
 /// Adds to `living` each member of the family's permanent register that no walk placed and that can still read.
 async fn registered_relatives(
-    store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid, ended: &BTreeSet<Uuid>, mut living: BTreeSet<Uuid>,
+    store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid, ended: &BTreeSet<Uuid>, living: BTreeSet<Uuid>,
 ) -> Result<Relatives> {
     let founder = birth_records::lineage_of(store, database).await?;
     let imported = !birth_records::has_birth(store, founder).await?;
@@ -299,6 +334,13 @@ async fn registered_relatives(
     if !imported { members.insert(founder); }
     if !members.contains(&database) { return Ok(Relatives::Unlisted); }
     if !living.is_subset(&members) { return Ok(Relatives::UnderWay); }
+    imported_relatives(store, records, ended, living, imported, members).await
+}
+
+async fn imported_relatives(
+    store: &UnitStore, records: &CollectionRecords<'_>, ended: &BTreeSet<Uuid>, mut living: BTreeSet<Uuid>,
+    imported: bool, members: BTreeSet<Uuid>,
+) -> Result<Relatives> {
     for member in members {
         match standing(store, records, member, imported, ended, &living).await? {
             Import::Relative => { living.insert(member); }
@@ -319,16 +361,22 @@ async fn standing(
     let recorded = lineage::lineage(store, member).await?;
     // A spent id was refused at its birth or has ended.
     if recorded.birth_refused() { return Ok(Import::Absent); }
+    imported_standing(store, member, imported, ended, recorded.parent()).await
+}
+
+async fn imported_standing(
+    store: &UnitStore, member: Uuid, imported: bool, ended: &BTreeSet<Uuid>, parent: Option<Uuid>,
+) -> Result<Import> {
     // An import that is not born yet, or never will be. It is born from the image of the lost region, not through a
     // database of this one. One that has a root lost its birth record, and is a relative like any other.
-    if step::may_be_unborn(imported, recorded.parent().is_some()) {
+    if step::may_be_unborn(imported, parent.is_some()) {
         let seen = lineage::member_seen(store, member).await?;
         let import = step::import(seen.recorded, seen.rooted, seen.begun, seen.spent);
         if import != Import::Relative { return Ok(import); }
     }
     // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
     // on it and no list names it as a reader.
-    if step::stopped(recorded.parent().map(|parent| ended.contains(&parent))) {
+    if step::stopped(parent.map(|parent| ended.contains(&parent))) {
         return Ok(if lineage::forget_unborn(store, member).await? { Import::Absent } else { Import::UnderWay });
     }
     Ok(Import::Relative)
@@ -393,14 +441,12 @@ impl Uncertified {
 pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry) -> Result<fork_fence::HoldRuling> {
     let database = inquiry.ended.database();
     let DisposalEnd::Dropped { end } = inquiry.ended.ending() else { return Ok(fork_fence::HoldRuling::NeverOpened) };
-    if CollectionRecords::new(store).disposal_admitted(database).await?
-        && step::of_end(unread::of(store, database).await?.map(|record| record.end), end)
-    {
-        return Ok(fork_fence::HoldRuling::Decided { current: true });
-    }
-    Ok(match inquiry.expected_version {
-        Some(_) => fork_fence::HoldRuling::Decided { current: true },
-        None => fork_fence::HoldRuling::Unknown,
+    let incident = CollectionRecords::new(store).disposal_admitted(database).await?
+        && step::of_end(unread::of(store, database).await?.map(|record| record.end), end);
+    Ok(if disposal_evidence_w50_step::hold_current(incident, inquiry.expected_version.is_some()) {
+        fork_fence::HoldRuling::Decided { current: true }
+    } else {
+        fork_fence::HoldRuling::Unknown
     })
 }
 
@@ -473,15 +519,26 @@ impl Reader<'_, '_> {
             self.reclamation.time.as_ref(), inquiry.ended, range.end, &range.ranges, asked, range.mark.erase(),
         ).await;
         let wait = match accounting {
-            Ok(Accounting::Whole(history)) if history.tail_opens => UnreadWait::Tail,
-            Ok(Accounting::Whole(history)) if step::owes_erase(owed, flagged, history.owes_erase) =>
-                UnreadWait::OwedErase { code: rtdb_erase_ledger::errors::MASKING_MARK_CLOSED.name.to_string() },
-            Ok(Accounting::Whole(history)) => {
+            Ok(Accounting::Whole(history)) => return self.accounted_history(inquiry, range, history, owed, flagged),
+            Ok(Accounting::Undecided(records)) => UnreadWait::Records(records),
+            Err(error) => UnreadWait::Unavailable { code: error.code.name.to_string() },
+        };
+        self.found(Finding::Waits(wait));
+        Ok(false)
+    }
+
+    fn accounted_history(
+        &self, inquiry: &UnreadInquiry, range: Uncertified, history: UnreadHistory, owed: bool, flagged: bool,
+    ) -> Result<bool> {
+        use disposal_evidence_w50_step::LogFinding;
+        let owes = step::owes_erase(owed, flagged, history.owes_erase);
+        let wait = match disposal_evidence_w50_step::log_finding(history.tail_opens, owes) {
+            LogFinding::Tail => UnreadWait::Tail,
+            LogFinding::Owed => UnreadWait::OwedErase { code: rtdb_erase_ledger::errors::MASKING_MARK_CLOSED.name.to_string() },
+            LogFinding::Incident => {
                 self.found(Finding::Incident(range.incident(history, inquiry.ended.last_masking().0)));
                 return Ok(true);
             }
-            Ok(Accounting::Undecided(records)) => UnreadWait::Records(records),
-            Err(error) => UnreadWait::Unavailable { code: error.code.name.to_string() },
         };
         self.found(Finding::Waits(wait));
         Ok(false)
@@ -518,11 +575,15 @@ fn terminal(ended: EndedDatabase, manifest: &lineage::Lineage) -> Result<Checked
         DisposalEnd::Dropped { end } => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),
         DisposalEnd::Unborn => Ok(CheckedEnding::unborn(db)),
         DisposalEnd::DeclaredLoss => Err(not_ended("A declared loss is no drop")),
-        DisposalEnd::UnsealedFork { end } => manifest.born_of
-            .filter(|parent| matches!(parent.birth, rtdb_lineage::Birth::Fork { .. } | rtdb_lineage::Birth::BitemporalFork { .. }))
-            .and_then(|_| CheckedEnding::unsealed_fork(db, end))
-            .ok_or_else(|| not_ended("An unsealed fork ends at its birth, which its lineage records")),
+        DisposalEnd::UnsealedFork { end } => unsealed_ending(db, end, manifest),
     }
+}
+
+fn unsealed_ending(db: Uuid, end: u64, manifest: &lineage::Lineage) -> Result<CheckedEnding> {
+    manifest.born_of
+        .filter(|parent| matches!(parent.birth, rtdb_lineage::Birth::Fork { .. } | rtdb_lineage::Birth::BitemporalFork { .. }))
+        .and_then(|_| CheckedEnding::unsealed_fork(db, end))
+        .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "An unsealed fork ends at its birth, which its lineage records"))
 }
 
 impl DisposalRead for Reader<'_, '_> {
@@ -563,6 +624,12 @@ impl Reader<'_, '_> {
                 None => self.checked_ending(database, manifest).map(DisposalAdmission::Pending),
             };
         };
+        Self::tombstone_admission(tombstone, tombstones, retirement)
+    }
+
+    fn tombstone_admission(
+        tombstone: &Tombstone, tombstones: &[Tombstone], retirement: Option<&FinalRetirement>,
+    ) -> Result<DisposalAdmission> {
         if !tombstones.iter().all(|other| records_step::same_admission(other.ending() == tombstone.ending(), other.parent() == tombstone.parent()))
             || !records_step::retirement_agrees(retirement.map(|record| record.ending == tombstone.ending()))
         {
@@ -591,29 +658,38 @@ impl Reader<'_, '_> {
         let store = storage.store().as_ref();
         let rooted = super::newest_rooted(store, database).await?;
         let generations = StoredGenerations::read(store, storage.domain_name(), database, self.reclamation.time.as_ref(), rooted).await?;
-        let mut held_from = None;
-        let coverage = match (&admission, self.ending) {
-            (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) => {
-                let loss = generations.through_loss(Some(lost.end().0), lost.end().0);
-                if let Some(leftover) = loss.leftover {
-                    tracing::warn!(%database, leftover, end = lost.end().0, "A lost database left a root past its end, which goes with its other objects");
-                }
-                loss.coverage
-            }
-            (DisposalAdmission::Pending(ending), Ending::Terminal(ended)) => {
-                let end = ending.end_position();
-                let stored = generations.through_end(end);
-                if stored != Coverage::Known {
-                    held_from = uncertified::held_from(self.reclamation.time.as_ref(), ended, end, &generations).await?;
-                }
-                held_from.map_or(stored, |first| generations.through_held_end(first, end))
-            }
-            (DisposalAdmission::Pending(_), Ending::Recorded) => return Err(Anomaly::from_code(
-                crate::errors::NOT_DISPOSED, "The database has no recorded ending",
-            )),
-            (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_), _) => generations.stored(),
+        let (coverage, held_from) = match admission {
+            DisposalAdmission::Pending(ending) => self.pending_coverage(database, &generations, ending).await?,
+            DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_) => (generations.stored(), None),
         };
         Ok((generations, coverage, held_from))
+    }
+
+    async fn pending_coverage(
+        &self, database: Uuid, generations: &StoredGenerations, ending: &CheckedEnding,
+    ) -> Result<(Coverage, Option<u64>)> {
+        match self.ending {
+            Ending::Loss { lost, .. } => Ok((Self::loss_coverage(database, generations, lost), None)),
+            Ending::Terminal(ended) => self.terminal_coverage(generations, ended, ending.end_position()).await,
+            Ending::Recorded => Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database has no recorded ending")),
+        }
+    }
+
+    fn loss_coverage(database: Uuid, generations: &StoredGenerations, lost: ContinuedLoss) -> Coverage {
+        let loss = generations.through_loss(Some(lost.end().0), lost.end().0);
+        if let Some(leftover) = loss.leftover {
+            tracing::warn!(%database, leftover, end = lost.end().0, "A lost database left a root past its end, which goes with its other objects");
+        }
+        loss.coverage
+    }
+
+    async fn terminal_coverage(
+        &self, generations: &StoredGenerations, ended: EndedDatabase, end: u64,
+    ) -> Result<(Coverage, Option<u64>)> {
+        let stored = generations.through_end(end);
+        if stored == Coverage::Known { return Ok((stored, None)); }
+        let held = uncertified::held_from(self.reclamation.time.as_ref(), ended, end, generations).await?;
+        Ok((held.map_or(stored, |first| generations.through_held_end(first, end)), held))
     }
 
     /// Whether the successor of a declared loss has a root of its own or has ended. Any other ending has no successor.
@@ -637,8 +713,11 @@ impl Reader<'_, '_> {
         }
         let storage = &self.reclamation.storage;
         if birth_records::database_destroyed(storage.store(), storage.families(), database).await? { return Ok((true, None)); }
-        Ok((false, self.reclamation.time.observe().await.ok()
-            .map(|now| Witness { lower: now.lower(), upper: now.upper() })))
+        Ok((false, self.retention_witness().await))
+    }
+
+    async fn retention_witness(&self) -> Option<Witness> {
+        self.reclamation.time.observe().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
     }
 
     /// Reads everything else that the verdict asks about, after the admission was read.
@@ -707,20 +786,31 @@ every_family!(Object, CatalogPage, EraseLedger, EraseProgress, ErasurePatch, Ada
 /// The directories of `family` that the disposal sweep of `database` is responsible for. Each belongs to `database` alone, so
 /// the sweep is handed no other database's object.
 fn swept_directories(family: KeyFamily, domain: &str, database: Uuid) -> Result<(SweptWith, Vec<ScopedObjectPath>)> {
-    let with = disposal_evidence_w50_step::sweep_phase(
-        matches!(family, KeyFamily::ErasurePatch),
-        matches!(family, KeyFamily::EraseLedger | KeyFamily::EraseProgress),
-    );
+    let with = family_phase(family);
     let directories = match family {
         KeyFamily::EraseLedger => Vec::from(rtdb_erase_ledger::erase_ledger::prefixes(domain, database)?),
         KeyFamily::EraseProgress => vec![crate::progress::EraseProgressRecords::issuer_prefix(domain, database)?],
         KeyFamily::ErasurePatch => vec![crate::passes::erasure::patch_prefix(domain, database)?],
-        KeyFamily::CollectionOfNames => CollectionKind::ALL.iter()
-            .filter(|kind| kind.on_disposal() == OnDisposal::Swept)
-            .map(|kind| Ok(kind.of(database)?)).collect::<Result<_>>()?,
-        other => object_directory(other, domain, database)?.into_iter().collect(),
+        KeyFamily::CollectionOfNames | KeyFamily::Object | KeyFamily::ManifestOfIds | KeyFamily::CatalogPage
+        | KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::AdapterEvidence | KeyFamily::HeldAnswer =>
+            object_directories(family, domain, database)?,
     };
     Ok((with, directories))
+}
+
+fn object_directories(family: KeyFamily, domain: &str, database: Uuid) -> Result<Vec<ScopedObjectPath>> {
+    if family != KeyFamily::CollectionOfNames {
+        return Ok(object_directory(family, domain, database)?.into_iter().collect());
+    }
+    CollectionKind::ALL.iter().filter(|kind| kind.on_disposal() == OnDisposal::Swept)
+        .map(|kind| Ok(kind.of(database)?)).collect()
+}
+
+fn family_phase(family: KeyFamily) -> SweptWith {
+    disposal_evidence_w50_step::sweep_phase(
+        matches!(family, KeyFamily::ErasurePatch),
+        matches!(family, KeyFamily::EraseLedger | KeyFamily::EraseProgress),
+    )
 }
 
 fn object_directory(family: KeyFamily, domain: &str, database: Uuid) -> Result<Option<ScopedObjectPath>> {
@@ -728,12 +818,20 @@ fn object_directory(family: KeyFamily, domain: &str, database: Uuid) -> Result<O
         KeyFamily::CatalogPage => Some(ScopedObjectPath::catalog("catalog", database)?),
         KeyFamily::WrappedTokenKey => Some(ScopedObjectPath::new("~rtdb-v1", database)?),
         KeyFamily::RootOfPositions => Some(ScopedObjectPath::hyphenated("db", database)?),
-        KeyFamily::AdapterEvidence => Some(rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?),
-        KeyFamily::HeldAnswer => Some(rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?),
-        // Addresses and lineage records have no database directory. The other families have dedicated sweeps.
-        KeyFamily::Object | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames
-        | KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::ErasurePatch => None,
+        KeyFamily::AdapterEvidence | KeyFamily::HeldAnswer | KeyFamily::Object | KeyFamily::ManifestOfIds
+        | KeyFamily::CollectionOfNames | KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::ErasurePatch =>
+            evidence_directory(family, domain, database)?,
     })
+}
+
+fn evidence_directory(family: KeyFamily, domain: &str, database: Uuid) -> Result<Option<ScopedObjectPath>> {
+    if family == KeyFamily::AdapterEvidence {
+        return Ok(Some(rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?));
+    }
+    if family == KeyFamily::HeldAnswer {
+        return Ok(Some(rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?));
+    }
+    Ok(None)
 }
 
 /// What is stored under every directory that the disposal sweep of `database` is responsible for.
