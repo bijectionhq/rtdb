@@ -855,7 +855,7 @@ impl RootPages<'_, '_> {
         let content = FileContent::new(&segments.buffers, &segments.storage.options().memory, slug, &trie, table);
         let found = content.locate(erased).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
-        segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)
+        Ok(segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?)
     }
 }
 
