@@ -12,6 +12,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::answer_rules::{self, Operand, Posting};
 use super::field_hash::hash_field;
+use super::sum_coverage::decimal_shape;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use super::projection_step::{self, OrderedVariant};
 use super::section::{Sign, SignedEntry, Summary};
 use super::spatial::SpatialImage;
@@ -107,6 +110,8 @@ pub enum VectorEncoding {
     SqlCosine,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Clone)))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ordered {
     /// One entry per version, keyed by the indexed columns.
@@ -338,14 +343,7 @@ impl Projection {
         match &self.kind {
             Kind::Ordered(ordered) => hash_ordered_kind(digest, ordered),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
-                digest.update([2]);
-                hash_field(digest, column);
-                hash_field(digest, analyzer.name());
-                digest.update(analyzer_version.to_be_bytes());
-                if let Some(tables) = tables {
-                    hash_field(digest, "rtdb.index.v1/unicode-tables");
-                    digest.update(tables);
-                }
+                hash_text(digest, column, analyzer.name(), analyzer_version, tables);
             }
             Kind::Spatial { column, .. } => {
                 digest.update([3]);
@@ -373,13 +371,10 @@ impl Projection {
     }
 
     fn hash_decimal_sums(&self, digest: &mut Sha256) {
-        if self.sums.iter().any(|sum| matches!(sum, SumColumn::Decimal { .. })) {
+        if self.sums.iter().any(|sum| decimal_shape(sum).is_some()) {
             digest.update(b"rtdb.index.v1/decimal-sums\0");
             for sum in &self.sums {
-                digest.update(match sum {
-                    SumColumn::Int64(_) => [0, 0],
-                    SumColumn::Decimal { precision, scale, .. } => [*precision, *scale],
-                });
+                digest.update(projection_step::sum_bytes(decimal_shape(sum)));
             }
         }
     }
@@ -388,22 +383,13 @@ impl Projection {
         match &self.kind {
             Kind::SqlText { .. } => Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
                 .chain_update(declared).finalize().into(),
-            Kind::Vector { encoding: VectorEncoding::SqlCosine, .. } => {
-                Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
-                    .chain_update(declared).chain_update(SQL_VECTOR_RECIPE).finalize().into()
-            }
+            Kind::Vector { encoding, .. } => vector_identity(encoding, declared),
             Kind::Spatial { encoding: SpatialEncoding::SqlCover { spec }, .. } => {
                 Sha256::new_with_prefix(b"rtdb.index.v2/sql-spatial-iid\0")
                     .chain_update(declared).chain_update(rtdb_geometry::spatial_index::ENCODING)
                     .chain_update(spec).finalize().into()
             }
-            Kind::Vector { encoding: VectorEncoding::Typed { model: Some(model) }, .. } => {
-                let mut named = Sha256::new_with_prefix(b"rtdb.index.v1/embedding-model\0").chain_update(declared);
-                hash_field(&mut named, model);
-                named.finalize().into()
-            }
-            Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. }
-            | Kind::Vector { encoding: VectorEncoding::Typed { model: None }, .. } => declared,
+            Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. } => declared,
         }
     }
 
@@ -450,13 +436,8 @@ impl Projection {
 
     fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
         let form = ordered.key_form();
-        let mut key = Vec::with_capacity(
-            projection_step::entry_capacity_hint(row.place().len(), row.id().len(), 32),
-        );
-        ordered_bytes(row.place(), &mut key);
-        for partition in &self.partitions {
-            if !row.append_ordered_field(partition, &mut key) { return Derived::default(); }
-        }
+        let Some(mut key) = self.prefix(row) else { return Derived::default() };
+        key.reserve(projection_step::entry_capacity_hint(0, row.id().len(), 32));
         for column in ordered.columns() {
             if !form.append(row, column, &mut key) { return Derived::default(); }
         }
@@ -521,25 +502,28 @@ impl Projection {
         routing: &dyn VectorRouting,
     ) -> Derived {
         let Some(EntryFrame { prefix, filters: mut payload, id }) = self.frame(row) else { return Derived::default() };
-        let vector = match encoding {
-            VectorEncoding::Typed { .. } => {
-                let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
-                vector
-            }
-            VectorEncoding::SqlCosine => {
-                match self.resolve_sql_vector(column, dimensions, row, routing, &prefix, &mut payload, &id) {
-                    Ok(vector) => vector,
-                    Err(derived) => return derived,
-                }
-            }
+        let resolved = match encoding {
+            VectorEncoding::Typed { .. } => typed_vector(row.field(column)).ok_or_else(Derived::default),
+            VectorEncoding::SqlCosine => self.resolve_sql_vector(column, dimensions, row, routing, &prefix, &mut payload, &id),
         };
-        if !projection_step::vector_input_routable(vector.len(), dimensions, routable(&vector)) {
+        let vector = match resolved {
+            Ok(vector) => vector,
+            Err(derived) => return derived,
+        };
+        self.vector_entry(row, routing, dimensions, &vector, EntryFrame { prefix, filters: payload, id })
+    }
+
+    fn vector_entry(
+        &self, row: &dyn RowImage, routing: &dyn VectorRouting, dimensions: u16, vector: &[f32], frame: EntryFrame,
+    ) -> Derived {
+        let EntryFrame { prefix, filters: mut payload, id } = frame;
+        if !projection_step::vector_input_routable(vector.len(), dimensions, routable(vector)) {
             return Derived::default();
         }
         let mut body = routing.generation().to_be_bytes().to_vec();
-        let path = routing.route(&vector);
+        let path = routing.route(vector);
         append_cell_path(&mut body, &path);
-        payload.extend(binary_code(&vector));
+        payload.extend(binary_code(vector));
         Derived { entries: vec![(keyed(&prefix, &body, &id), payload, self.contribution(row, 0))] }
     }
 
@@ -555,11 +539,7 @@ impl Projection {
         id: &[u8],
     ) -> std::result::Result<std::borrow::Cow<'a, [f32]>, Derived> {
         let Some(value) = row.sql_vector(column) else { return Err(Derived::default()) };
-        let operand = match &value {
-            SqlVector::Null => Operand::Null,
-            SqlVector::Residual => Operand::Other,
-            SqlVector::Numeric { routing: point, .. } => Operand::Vector { components: point.len(), routable: routable(point) },
-        };
+        let operand = sql_operand(&value);
         match (answer_rules::posting(operand, usize::from(dimensions), routing.generation() == 0), value) {
             (Posting::Cell, SqlVector::Numeric { exact, routing: point }) => {
                 payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
@@ -610,15 +590,8 @@ impl Projection {
     fn validate_kind(&self) -> Result<()> {
         match &self.kind {
             Kind::Ordered(ordered) => validate_ordered_kind(ordered),
-            Kind::Spatial { encoding: SpatialEncoding::SqlCover { .. }, .. } if !self.partitions.is_empty() => {
-                Err(invalid_projection("SQL spatial postings require the cover key immediately after the place"))
-            }
-            Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => {
-                if column.is_empty() {
-                    return Err(invalid_projection("An index projection has an empty column or model declaration"));
-                }
-                Ok(())
-            }
+            Kind::Spatial { column, encoding } => validate_spatial(column, encoding, self.partitions.len()),
+            Kind::Text { column, .. } | Kind::SqlText { column, .. } => validate_name(column, false),
             Kind::Vector { column, dimensions, encoding, .. } => validate_vector_kind(column, *dimensions, encoding),
         }
     }
@@ -626,14 +599,7 @@ impl Projection {
     fn validate_sums(&self) -> Result<()> {
         let mut sums = BTreeSet::new();
         for sum in &self.sums {
-            if sum.name().is_empty() {
-                return Err(invalid_projection("An index projection has an empty sum column declaration"));
-            }
-            if let SumColumn::Decimal { precision, scale, .. } = sum
-                && !projection_step::decimal_sum_valid(*precision, *scale)
-            {
-                return Err(invalid_projection("An index projection has an invalid Decimal precision or scale"));
-            }
+            validate_sum(sum)?;
             if !sums.insert(sum.name()) {
                 return Err(invalid_projection("An index projection sums a column twice"));
             }
@@ -642,42 +608,109 @@ impl Projection {
     }
 
     fn validate_filters_and_partitions(&self) -> Result<()> {
-        for fields in [&self.filters, &self.partitions] {
-            if fields.iter().any(String::is_empty) {
-                return Err(invalid_projection("An index projection has an empty filter or partition column declaration"));
-            }
-            let unique = fields.iter().collect::<BTreeSet<_>>().len();
-            if !projection_step::fields_all_distinct(unique, fields.len()) {
-                return Err(invalid_projection("An index projection repeats a filter or partition column"));
-            }
-        }
-        Ok(())
+        validate_fields(&self.filters)?;
+        validate_fields(&self.partitions)
     }
 }
 
-fn hash_ordered_kind(digest: &mut Sha256, ordered: &Ordered) {
-    let variant = match ordered {
+fn typed_vector(value: FieldValue<'_>) -> Option<std::borrow::Cow<'_, [f32]>> {
+    if let FieldValue::Vector(vector) = value { Some(vector) } else { None }
+}
+
+fn sql_operand(value: &SqlVector) -> Operand {
+    match value {
+        SqlVector::Null => Operand::Null,
+        SqlVector::Residual => Operand::Other,
+        SqlVector::Numeric { routing: point, .. } => Operand::Vector { components: point.len(), routable: routable(point) },
+    }
+}
+
+fn vector_identity(encoding: &VectorEncoding, declared: [u8; 32]) -> [u8; 32] {
+    match encoding {
+        VectorEncoding::SqlCosine => {
+            Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
+                .chain_update(declared).chain_update(SQL_VECTOR_RECIPE).finalize().into()
+        }
+        VectorEncoding::Typed { model: Some(model) } => {
+            let mut named = Sha256::new_with_prefix(b"rtdb.index.v1/embedding-model\0").chain_update(declared);
+            hash_field(&mut named, model);
+            named.finalize().into()
+        }
+        VectorEncoding::Typed { model: None } => declared,
+    }
+}
+
+fn hash_text(digest: &mut Sha256, column: &str, analyzer: &str, version: i32, tables: Option<[u8; 3]>) {
+    digest.update([2]);
+    hash_field(digest, column);
+    hash_field(digest, analyzer);
+    digest.update(version.to_be_bytes());
+    if let Some(tables) = tables {
+        hash_field(digest, "rtdb.index.v1/unicode-tables");
+        digest.update(tables);
+    }
+}
+
+fn validate_spatial(column: &str, encoding: &SpatialEncoding, partitions: usize) -> Result<()> {
+    if !projection_step::spatial_layout(matches!(encoding, SpatialEncoding::SqlCover { .. }), partitions) {
+        return Err(invalid_projection("SQL spatial postings require the cover key immediately after the place"));
+    }
+    validate_name(column, false)
+}
+
+fn validate_sum(sum: &SumColumn) -> Result<()> {
+    if sum.name().is_empty() {
+        return Err(invalid_projection("An index projection has an empty sum column declaration"));
+    }
+    if !projection_step::sum_shape_valid(decimal_shape(sum)) {
+        return Err(invalid_projection("An index projection has an invalid Decimal precision or scale"));
+    }
+    Ok(())
+}
+
+fn validate_fields(fields: &[String]) -> Result<()> {
+    if fields.iter().any(String::is_empty) {
+        return Err(invalid_projection("An index projection has an empty filter or partition column declaration"));
+    }
+    let unique = fields.iter().collect::<BTreeSet<_>>().len();
+    if !projection_step::fields_all_distinct(unique, fields.len()) {
+        return Err(invalid_projection("An index projection repeats a filter or partition column"));
+    }
+    Ok(())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match *ordered {
+        Ordered::Rows { .. } => OrderedVariant::Rows,
+        Ordered::Total { .. } => OrderedVariant::Total,
+        Ordered::SlicedRows { .. } => OrderedVariant::SlicedRows,
+        Ordered::KeptTotal { .. } => OrderedVariant::KeptTotal,
+        Ordered::SqlRows { .. } => OrderedVariant::SqlRows,
+        Ordered::ExpiryFoldedTotal { keeps_erased, .. } => OrderedVariant::ExpiryFolded { keeps_erased },
+    },
+))]
+fn ordered_variant(ordered: &Ordered) -> OrderedVariant {
+    match ordered {
         Ordered::Rows { .. } => OrderedVariant::Rows,
         Ordered::Total { .. } => OrderedVariant::Total,
         Ordered::SlicedRows { .. } => OrderedVariant::SlicedRows,
         Ordered::KeptTotal { .. } => OrderedVariant::KeptTotal,
         Ordered::SqlRows { .. } => OrderedVariant::SqlRows,
         Ordered::ExpiryFoldedTotal { keeps_erased, .. } => OrderedVariant::ExpiryFolded { keeps_erased: *keeps_erased },
-    };
-    digest.update([projection_step::ordered_kind_tag(variant)]);
+    }
+}
+
+fn hash_ordered_kind(digest: &mut Sha256, ordered: &Ordered) {
+    digest.update([projection_step::ordered_kind_tag(ordered_variant(ordered))]);
     let columns = ordered.columns();
     digest.update((columns.len() as u64).to_be_bytes());
     for column in columns { hash_field(digest, column); }
 }
 
 fn validate_ordered_kind(ordered: &Ordered) -> Result<()> {
-    let empty = match ordered {
-        Ordered::Rows { columns } | Ordered::SlicedRows { columns } | Ordered::SqlRows { columns } =>
-            columns.is_empty() || columns.iter().any(String::is_empty),
-        Ordered::Total { group_by } | Ordered::KeptTotal { group_by }
-            | Ordered::ExpiryFoldedTotal { group_by, .. } => group_by.iter().any(String::is_empty),
-    };
-    if empty {
+    let fields = ordered.columns();
+    if !projection_step::ordered_fields_valid(ordered_variant(ordered), fields.len(), fields.iter().any(String::is_empty)) {
         return Err(invalid_projection("An index projection has an empty column or model declaration"));
     }
     Ok(())
@@ -688,7 +721,11 @@ fn validate_vector_kind(column: &str, dimensions: u16, encoding: &VectorEncoding
         return Err(invalid_projection("An index projection has an invalid vector dimension"));
     }
     let empty_model = matches!(encoding, VectorEncoding::Typed { model: Some(model) } if model.is_empty());
-    if column.is_empty() || empty_model {
+    validate_name(column, empty_model)
+}
+
+fn validate_name(column: &str, empty_model: bool) -> Result<()> {
+    if !projection_step::declaration_valid(column.is_empty(), empty_model) {
         return Err(invalid_projection("An index projection has an empty column or model declaration"));
     }
     Ok(())

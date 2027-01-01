@@ -146,3 +146,16 @@ impl ErasedColumns<'_> {
         false
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match *sum {
+        SumColumn::Int64(_) => None,
+        SumColumn::Decimal { precision, scale, .. } => Some((precision, scale)),
+    },
+))]
+pub(super) fn decimal_shape(sum: &SumColumn) -> Option<(u8, u8)> {
+    match sum {
+        SumColumn::Int64(_) => None,
+        SumColumn::Decimal { precision, scale, .. } => Some((*precision, *scale)),
+    }
+}

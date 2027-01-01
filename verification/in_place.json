@@ -112109,6 +112109,13 @@
         "rust/crates/index/src/spatial.rs"
       ],
       "required": {
+        "rtdb_index::projection_step::sum_shape_valid": "rust/crates/index/src/projection_step.rs",
+        "rtdb_index::projection_step::sum_bytes": "rust/crates/index/src/projection_step.rs",
+        "rtdb_index::projection_step::spatial_layout": "rust/crates/index/src/projection_step.rs",
+        "rtdb_index::projection::ordered_variant": "rust/crates/index/src/projection.rs",
+        "rtdb_index::projection_step::ordered_fields_valid": "rust/crates/index/src/projection_step.rs",
+        "rtdb_index::projection_step::declaration_valid": "rust/crates/index/src/projection_step.rs",
+        "rtdb_index::sum_coverage::decimal_shape": "rust/crates/index/src/sum_coverage.rs",
         "rtdb_index::derive::derive_w35_step::visible_put": "rust/crates/index/src/derive/derive_w35_step.rs",
         "rtdb_index::spatial::spatial_step::usable_cover": "rust/crates/index/src/spatial/spatial_step.rs",
         "rtdb_index::derive::derive_w35_step::slice_expiry": "rust/crates/index/src/derive/derive_w35_step.rs",
@@ -112295,6 +112302,48 @@
         "rtdb_index::router_step::split_admitted": "rust/crates/index/src/router_step.rs"
       },
       "controls": {
+        "index_l2_sum_shape_valid": {
+          "function": "rtdb_index::projection_step::sum_shape_valid",
+          "file": "rust/crates/index/src/projection_step.rs",
+          "find": "Some((precision, scale)) => decimal_sum_valid(precision, scale)",
+          "replace": "Some((precision, scale)) => decimal_sum_valid(scale, precision)"
+        },
+        "index_l2_sum_bytes": {
+          "function": "rtdb_index::projection_step::sum_bytes",
+          "file": "rust/crates/index/src/projection_step.rs",
+          "find": "Some((precision, scale)) => [precision, scale]",
+          "replace": "Some((precision, scale)) => [scale, precision]"
+        },
+        "index_l2_spatial_layout": {
+          "function": "rtdb_index::projection_step::spatial_layout",
+          "file": "rust/crates/index/src/projection_step.rs",
+          "find": "!sql_cover || partitions == 0",
+          "replace": "!sql_cover && partitions == 0"
+        },
+        "index_l2_ordered_variant": {
+          "function": "rtdb_index::projection::ordered_variant",
+          "file": "rust/crates/index/src/projection.rs",
+          "find": "keeps_erased: *keeps_erased },\n    }\n}",
+          "replace": "keeps_erased: !*keeps_erased },\n    }\n}"
+        },
+        "index_l2_ordered_fields_valid": {
+          "function": "rtdb_index::projection_step::ordered_fields_valid",
+          "file": "rust/crates/index/src/projection_step.rs",
+          "find": "!empty_name && (grouped || count > 0)",
+          "replace": "!empty_name && count > 0"
+        },
+        "index_l2_declaration_valid": {
+          "function": "rtdb_index::projection_step::declaration_valid",
+          "file": "rust/crates/index/src/projection_step.rs",
+          "find": "!(empty_column || empty_model)",
+          "replace": "!(empty_column && empty_model)"
+        },
+        "index_l2_decimal_shape": {
+          "function": "rtdb_index::sum_coverage::decimal_shape",
+          "file": "rust/crates/index/src/sum_coverage.rs",
+          "find": "Some((*precision, *scale))",
+          "replace": "Some((*scale, *precision))"
+        },
         "index_l2_visible_put": {
           "function": "rtdb_index::derive::derive_w35_step::visible_put",
           "file": "rust/crates/index/src/derive/derive_w35_step.rs",

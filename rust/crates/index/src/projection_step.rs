@@ -178,3 +178,45 @@ pub fn binary_code_bit(code: u8, bit_index: u8, positive: bool) -> u8 {
 pub fn projection_has_text_kind(is_text: bool, is_sql_text: bool) -> bool {
     is_text || is_sql_text
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!empty_name && (count > 0 || kind is Total || kind is KeptTotal || kind is ExpiryFolded)),
+))]
+pub(super) fn ordered_fields_valid(kind: OrderedVariant, count: usize, empty_name: bool) -> bool {
+    let grouped = matches!(kind, OrderedVariant::Total | OrderedVariant::KeptTotal | OrderedVariant::ExpiryFolded { .. });
+    !empty_name && (grouped || count > 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!empty_column && !empty_model),
+))]
+pub(super) fn declaration_valid(empty_column: bool, empty_model: bool) -> bool {
+    !(empty_column || empty_model)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match shape { None => true, Some((p, s)) => 1 <= p <= 38 && s <= p },
+))]
+pub(super) fn sum_shape_valid(shape: Option<(u8, u8)>) -> bool {
+    match shape {
+        None => true,
+        Some((precision, scale)) => decimal_sum_valid(precision, scale),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match shape { None => [0u8, 0u8], Some((p, s)) => [p, s] },
+))]
+pub(super) fn sum_bytes(shape: Option<(u8, u8)>) -> [u8; 2] {
+    match shape {
+        None => [0, 0],
+        Some((precision, scale)) => [precision, scale],
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sql_cover ==> partitions == 0),
+))]
+pub(super) fn spatial_layout(sql_cover: bool, partitions: usize) -> bool {
+    !sql_cover || partitions == 0
+}

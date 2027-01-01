@@ -21527,6 +21527,15 @@ rust/crates/index-witness/src/witness.rs	visit_watch_projection	shell	Dispatches
 rust/crates/index-witness/src/witness.rs	with_membership	shell	Appends a registry projection with the membership interval as its candidate range.
 rust/crates/index-witness/src/witness.rs	with_text_epochs	shell	Attaches epochs to the first projection and checks in debug builds that an empty footprint carries none.
 rust/crates/index-witness/src/witness.rs	witness_encoding	shell	Configures fixed-width integer encoding and rejects trailing bytes.
+rust/crates/index/src/projection.rs	vector_identity	shell	feeds the vector recipe or named model into the declared digest
+rust/crates/index/src/projection.rs	vector_entry	shell	encodes the cell and vector payload after vector_input_routable
+rust/crates/index/src/projection.rs	validate_sum	shell	renders empty sum and sum_shape_valid refusals
+rust/crates/index/src/projection.rs	validate_spatial	shell	renders the spatial_layout refusal before checking the column
+rust/crates/index/src/projection.rs	validate_name	shell	renders the declaration_valid refusal
+rust/crates/index/src/projection.rs	validate_fields	shell	checks empty names and gives distinct counts to fields_all_distinct
+rust/crates/index/src/projection.rs	typed_vector	shell	borrows or owns the vector held by the field
+rust/crates/index/src/projection.rs	sql_operand	shell	projects SQL fields into posting operands
+rust/crates/index/src/projection.rs	hash_text	shell	feeds text metadata followed by optional table bytes into the digest
 rust/crates/index/src/spatial.rs	piece	shell	charges the geometry work and applies touch_of to the query boxes
 rust/crates/index/src/router.rs	validate_trials	shell	consumes the optional training trials and checks for trailing bytes
 rust/crates/index/src/router.rs	trial	shell	measures a probe against the neighbours selected by neighbour
