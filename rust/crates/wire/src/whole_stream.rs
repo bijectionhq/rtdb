@@ -14,7 +14,7 @@ use std::{future::Future, pin::Pin, task::{Context, Poll, ready}};
 use http_body::{Body, Frame, SizeHint};
 use rtdb_value::error::{Anomaly, Code, Kind, UnavailableKind};
 use crate::grpc::anomaly;
-use tonic::{client::GrpcService, codegen::{Bytes, Service, StdError, http}, server::NamedService};
+use tonic::{Status, body::Body as GrpcBody, client::GrpcService, codegen::{Bytes, Service, StdError, http}, server::NamedService};
 
 use step::{AnswerPart, AnswerRead, Given, RequestPart, answer_end_hint, answer_opens, answer_step, request_step};
 
@@ -25,28 +25,29 @@ const STATUS: &str = "grpc-status";
 
 /// The body of an answer, which ends in order only after the answer's status.
 #[derive(Debug)]
-pub struct WholeAnswer<B> {
-    body: Option<Pin<Box<B>>>,
+pub struct WholeAnswer {
+    body: Option<GrpcBody>,
     read: AnswerRead,
 }
 
-pub fn whole_answer<B>(response: http::Response<B>) -> http::Response<WholeAnswer<B>> {
-    let read = answer_opens(response.headers().contains_key(STATUS));
-    response.map(|body| WholeAnswer { body: Some(Box::pin(body)), read })
-}
-
-impl<B> Body for WholeAnswer<B>
+/// Tonic keeps the original body when it is already a gRPC body and pins other transports once.
+pub fn whole_answer<B>(response: http::Response<B>) -> http::Response<WholeAnswer>
 where
-    B: Body,
+    B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<StdError>,
 {
-    type Data = B::Data;
-    type Error = StdError;
+    let read = answer_opens(response.headers().contains_key(STATUS));
+    response.map(|body| WholeAnswer { body: Some(GrpcBody::new(body)), read })
+}
 
-    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<B::Data>, StdError>>> {
+impl Body for WholeAnswer {
+    type Data = Bytes;
+    type Error = Status;
+
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
         let this = self.get_mut();
         let frame = match this.body.as_mut() {
-            Some(body) => ready!(body.as_mut().poll_frame(cx)),
+            Some(body) => ready!(Pin::new(body).poll_frame(cx)),
             None => None,
         };
         let part = match &frame {
@@ -61,11 +62,11 @@ where
             this.body = None;
         }
         Poll::Ready(match given {
-            Given::Part => frame.map(|frame| frame.map_err(Into::into)),
+            Given::Part => frame,
             Given::End => None,
             Given::Cut => Some(Err(anomaly(Anomaly::from_code(
                 ANSWER_CUT, "The answer ended without its status, so a part of it can be missing",
-            )).into())),
+            )))),
         })
     }
 
@@ -96,8 +97,10 @@ impl<T: NamedService> NamedService for WholeAnswers<T> {
 impl<T> Service<http::Request<tonic::body::Body>> for WholeAnswers<T>
 where
     T: GrpcService<tonic::body::Body>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError>,
 {
-    type Response = http::Response<WholeAnswer<T::ResponseBody>>;
+    type Response = http::Response<WholeAnswer>;
     type Error = T::Error;
     type Future = Answering<T::Future>;
 
@@ -116,8 +119,10 @@ pub struct Answering<F>(Pin<Box<F>>);
 impl<F, B, E> Future for Answering<F>
 where
     F: Future<Output = Result<http::Response<B>, E>>,
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<StdError>,
 {
-    type Output = Result<http::Response<WholeAnswer<B>>, E>;
+    type Output = Result<http::Response<WholeAnswer>, E>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         self.get_mut().0.as_mut().poll(cx).map_ok(whole_answer)
@@ -161,5 +166,66 @@ impl Body for WholeRequest {
 
     fn size_hint(&self) -> SizeHint {
         self.0.as_ref().map_or_else(SizeHint::default, Body::size_hint)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, marker::PhantomPinned, task::Waker};
+
+    use super::*;
+
+    struct PinnedFrames {
+        data: Bytes,
+        frame: Cell<u8>,
+        _pin: PhantomPinned,
+    }
+
+    impl Body for PinnedFrames {
+        type Data = Bytes;
+        type Error = Status;
+
+        fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+            let frame = self.frame.get();
+            self.frame.set(frame + 1);
+            match frame {
+                0 => Poll::Ready(Some(Ok(Frame::data(self.data.clone())))),
+                1 => {
+                    let mut trailers = http::HeaderMap::new();
+                    trailers.insert(STATUS, http::HeaderValue::from_static("0"));
+                    Poll::Ready(Some(Ok(Frame::trailers(trailers))))
+                }
+                _ => Poll::Ready(None),
+            }
+        }
+    }
+
+    #[test]
+    fn a_pinned_transport_forwards_the_original_bytes_and_trailers_through_the_call() {
+        let data = Bytes::from(vec![7; 256]);
+        let frames = PinnedFrames { data: data.clone(), frame: Cell::new(0), _pin: PhantomPinned };
+        let response = http::Response::new(frames);
+        let mut call = Answering(Box::pin(async move { Ok::<_, Status>(response) }));
+        let mut cx = Context::from_waker(Waker::noop());
+        let Poll::Ready(Ok(answer)) = Pin::new(&mut call).poll(&mut cx) else { panic!("missing response") };
+        let mut body = answer.into_body();
+        let Poll::Ready(Some(Ok(first))) = Pin::new(&mut body).poll_frame(&mut cx) else { panic!("missing data") };
+        assert_eq!(first.data_ref().unwrap().as_ptr(), data.as_ptr());
+        assert!(!body.is_end_stream());
+        let Poll::Ready(Some(Ok(last))) = Pin::new(&mut body).poll_frame(&mut cx) else { panic!("missing trailers") };
+        assert!(last.trailers_ref().unwrap().contains_key(STATUS));
+        assert!(matches!(Pin::new(&mut body).poll_frame(&mut cx), Poll::Ready(None)));
+        assert!(body.body.is_none());
+    }
+
+    #[test]
+    fn an_empty_tonic_body_without_status_still_reports_one_cut() {
+        let mut body = whole_answer(http::Response::new(GrpcBody::empty())).into_body();
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(!body.is_end_stream());
+        let Poll::Ready(Some(Err(cut))) = Pin::new(&mut body).poll_frame(&mut cx) else { panic!("missing cut") };
+        assert_eq!(cut.code(), tonic::Code::Unavailable);
+        assert!(body.is_end_stream());
+        assert!(matches!(Pin::new(&mut body).poll_frame(&mut cx), Poll::Ready(None)));
     }
 }

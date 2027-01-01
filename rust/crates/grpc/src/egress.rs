@@ -54,6 +54,8 @@ pub fn watch_response(
 ) -> http::Response<Body> {
     whole_answer(response).map(|body| {
         let body = Body::new(body);
+        // Only a status in the head can make the checked answer complete before its first poll.
+        if http_body::Body::is_end_stream(&body) { return body; }
         // A client that opens its stream without a window never pulls the first frame.
         let answer = Arc::new(Mutex::new(Answer { body: Some(body), unpulled: Some(HeldSince::now(&clock)) }));
         let _watch = AbortOnDropHandle::new(rtdb_effects::task::spawn(drop_unread(Arc::clone(&answer), connection, Arc::clone(&clock))));
@@ -185,6 +187,15 @@ mod tests {
 
     async fn first_frame(body: &mut Body) -> Option<Result<Frame<Bytes>, Status>> {
         poll_fn(|cx| http_body::Body::poll_frame(Pin::new(&mut *body), cx)).await
+    }
+
+    #[test]
+    fn a_status_only_response_needs_no_runtime_or_idle_watcher() {
+        let response = watch_response(
+            Status::not_found("missing").into_http(), AnswerConnection::default(), rtdb_effects::system::monotonic(),
+        );
+        assert!(http_body::Body::is_end_stream(response.body()));
+        assert_eq!(response.headers().get("grpc-status").unwrap(), "5");
     }
 
     #[test]
