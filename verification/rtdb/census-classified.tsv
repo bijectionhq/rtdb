@@ -11108,7 +11108,10 @@ rust/crates/erasure/src/domain_collection.rs	damaged_members	shell	passes the ca
 rust/crates/erasure/src/domain_collection.rs	dispose	shell	passes the call to dispose_ordered
 rust/crates/erasure/src/domain_collection.rs	dispose_ended	shell	passes the call to the reach and maps its step to the progress of the writer
 rust/crates/erasure/src/domain_collection.rs	erase_collector	shell	makes a collector over erasure_for and gives it the follow-ups of the reporter, if the floor has one
+rust/crates/erasure/src/domain_collection.rs	erase_retirement_windows	shell	reads the windows of the enabled retirement where one is held
 rust/crates/erasure/src/domain_collection.rs	erasure_behind	shell	asks the registry for the standing of the database
+rust/crates/erasure/src/domain_collection.rs	erasure_for	shell	builds the erasure storage from the held ports and passes on the masking marks that the floor holds
+rust/crates/erasure/src/domain_collection.rs	followed_successors	shell	passes the call to the reach
 rust/crates/erasure/src/domain_collection.rs	history_writer_needed	shell	passes the call to the reach
 rust/crates/erasure/src/domain_collection.rs	new	shell	takes the parts of a collection into the fields that name them
 rust/crates/erasure/src/domain_collection.rs	owe_root	shell	passes the call to the erasure reach
@@ -11153,6 +11156,7 @@ rust/crates/erasure/src/passes/collection.rs	advance_disposal	shell	sequence log
 rust/crates/erasure/src/passes/collection.rs	allocation_prefix	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	answered_by_owner	shell	thin collection shell; rtdb_reclaim::kept_answered_by_owner decides
 rust/crates/erasure/src/passes/collection.rs	append_indexed_packs	shell	reads the archive index only for outstanding pack claims and admits members alone
+rust/crates/erasure/src/passes/collection.rs	archive_floor_bound	shell	projects the frame of the floor that the standing holds
 rust/crates/erasure/src/passes/collection.rs	at	shell	thin collection shell; durable_roots::roots_prefix_key decides
 rust/crates/erasure/src/passes/collection.rs	audit	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	audit_for_test	shell	thin async I/O shell over verified collection steps
@@ -11204,12 +11208,14 @@ rust/crates/erasure/src/passes/collection.rs	complete_log	shell	coordinate linea
 rust/crates/erasure/src/passes/collection.rs	condemn_family	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	condemned_kept	shell	thin collection shell; disposal_plan::earliest_timestamp decides
 rust/crates/erasure/src/passes/collection.rs	confirm_release	shell	confirm the object and release only claims cleared by the ring decision
+rust/crates/erasure/src/passes/collection.rs	count	shell	stores the sums that ring_step::add_collected_counts decides
 rust/crates/erasure/src/passes/collection.rs	covered_image	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	covered_root	shell	thin collection shell; disposal_plan::register_matches_cut decides
 rust/crates/erasure/src/passes/collection.rs	current_roots	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	current_roots_unbounded	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	current_roots_with_limit	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	damage_told	shell	thin collection shell; disposal_plan::judge_damage_incident decides
+rust/crates/erasure/src/passes/collection.rs	db_root	shell	names the root of the database at the position and copies its digest
 rust/crates/erasure/src/passes/collection.rs	decide	shell	thin collection shell; rtdb_reclaim::decide_object_removal decides
 rust/crates/erasure/src/passes/collection.rs	decide_probe	shell	apply claim and reach decisions to probed objects before reservation
 rust/crates/erasure/src/passes/collection.rs	decide_probes	shell	apply claim and reach decisions to probed objects before reservation
@@ -11249,6 +11255,7 @@ rust/crates/erasure/src/passes/collection.rs	finish_orphans	shell	project a refr
 rust/crates/erasure/src/passes/collection.rs	finish_probes	shell	coordinate lease preparation, closure and revision settlement
 rust/crates/erasure/src/passes/collection.rs	floor	shell	copies the recorded floor; a database without one has the default floor
 rust/crates/erasure/src/passes/collection.rs	follow_past_gap	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	followed_successors	shell	constructs the lineage scope of the database, and the trait method passes the call to it
 rust/crates/erasure/src/passes/collection.rs	forget_ended	shell	coordinate lineage and log completion before releasing the tombstone
 rust/crates/erasure/src/passes/collection.rs	has_lineage_holds	shell	thin collection shell; disposal_plan::lineage_holds_present decides
 rust/crates/erasure/src/passes/collection.rs	held_by_last_point	shell	thin async I/O shell over verified collection steps
@@ -11256,6 +11263,7 @@ rust/crates/erasure/src/passes/collection.rs	hold	shell	thin async I/O shell ove
 rust/crates/erasure/src/passes/collection.rs	include	shell	Tests the target image against registered_image and rejects competing copies via collection_step::competes.
 rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	inventory_evidence	shell	gather ring evidence and apply the inventory judgement under leases
+rust/crates/erasure/src/passes/collection.rs	is_damaged	shell	asks Anomaly::has_detail for the corrupt object detail; error_w46_step::has_detail decides
 rust/crates/erasure/src/passes/collection.rs	judge_inventory	shell	gather ring evidence and apply the inventory judgement under leases
 rust/crates/erasure/src/passes/collection.rs	landed_chain	shell	Seeds the walk from published roots and final retirement, accumulating each record accepted by landed_root once until stable.
 rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shell over verified collection steps
@@ -11443,7 +11451,9 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_loss_start	sh
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_remedy	shell	Appends the recovery advice for the recorded wait without changing its evidence.
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	founder_is_known	shell	reads the lost regions of an import, or the birth of the founder
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	hold_ruling	shell	of_end decides whether the incident is of this end; later_holds decides the rest
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	incident	shell	moves the fields of the inquiry and its history into the incident record
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	inventory	shell	swept_directories says the class of each family; lists the directories of each class
+rust/crates/erasure/src/passes/collection/disposal_evidence.rs	is_empty	shell	passes the three inventory lengths to disposal_evidence_step::inventory_empty, which decides
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	is_recorded	shell	incident_stands decides
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	issued_instance	shell	declared_lost decides whether the slot is asked
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	judged_unread	shell	accounted_before decides whether the log is asked
@@ -11506,6 +11516,7 @@ rust/crates/erasure/src/passes/collection/family_points.rs	roots	shell	unions ar
 rust/crates/erasure/src/passes/collection/family_points.rs	whole_root_copy	shell	reads fresh bytes and checks stored identity and recovery history
 rust/crates/erasure/src/passes/collection/family_points.rs	withdraw_member_points	shell	withdraws the uncovered inventory and reports loss of the last complete point
 rust/crates/erasure/src/passes/collection/history_floor.rs	archives_below	shell	Applies the archive decision to each manifest at the supplied time
+rust/crates/erasure/src/passes/collection/history_floor.rs	certified_collection_version	shell	unwraps the versions for rtdb_reclaim::history::certified_history_version, which decides
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_history_collection	shell	Reads the register and inventory at the witnessed head before passing the complete evidence to certification
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_inventory	shell	Opens the selected catalog and obtains the archive bound for its raised floor
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_raised	shell	asks each condition in order and records the collection; history_floor_step::can_review_history decides on the pass
@@ -11626,6 +11637,7 @@ rust/crates/erasure/src/passes/erasure.rs	erase_position	shell	Loads one ledger 
 rust/crates/erasure/src/passes/erasure.rs	erase_positions	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to ErasePlan::scope; open callees: scope (erasure/src/passes/erasure/plan.rs)
 rust/crates/erasure/src/passes/erasure.rs	failed_audit	shell	Publishes the failed audit before withdrawing the proposal and raising any post-purge incident.
+rust/crates/erasure/src/passes/erasure.rs	failure	shell	constructs the erasure incident anomaly from its code and the incidents
 rust/crates/erasure/src/passes/erasure.rs	follow_patch	shell	Dispatches new page patches to the queue and metadata patches to the descriptor reader.
 rust/crates/erasure/src/passes/erasure.rs	follow_successors	shell	Drains the successor inventory through unit headers and primary keyrings and returns all links and the first gap.
 rust/crates/erasure/src/passes/erasure.rs	frame_review_due	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -11833,6 +11845,7 @@ rust/crates/erasure/src/passes/erasure/images.rs	holder	shell	Reads ledgers, roo
 rust/crates/erasure/src/passes/erasure/images.rs	holds_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	image_awaits_writer	shell	Reads the resolution before the turn at its exact version and sends missing evidence to retained::needs_writer
 rust/crates/erasure/src/passes/erasure/images.rs	image_inventory	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
+rust/crates/erasure/src/passes/erasure/images.rs	image_version	shell	passes the basis version and the decided position of the image to images_step::version_through, which decides
 rust/crates/erasure/src/passes/erasure/images.rs	images_through	shell	runs the readings in order and returns the first that holds the erase
 rust/crates/erasure/src/passes/erasure/images.rs	inherited_entries	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	issued_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
@@ -11997,6 +12010,7 @@ rust/crates/erasure/src/passes/erasure/swap.rs	advance	shell	thin orchestration/
 rust/crates/erasure/src/passes/erasure/swap.rs	after_attempt	shell	Settles one attempt: its outcome, a refusal, or the retry budget that swap_step, the swap floor and can_rebuild allow.
 rust/crates/erasure/src/passes/erasure/swap.rs	already_seen	shell	select the source and carried evidence for each retained view
 rust/crates/erasure/src/passes/erasure/swap.rs	announce	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	can_rebuild	shell	reads the anomaly for swap_step::retry_moved, which decides
 rust/crates/erasure/src/passes/erasure/swap.rs	carried	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	carried_descriptor	shell	select the source and carried evidence for each retained view
 rust/crates/erasure/src/passes/erasure/swap.rs	check_archive	shell	register and send ordered swaps while retaining uncertain dependencies
@@ -12208,6 +12222,7 @@ rust/crates/erasure/src/settlement.rs	last_word	shell	reads the receipt, then th
 rust/crates/erasure/src/settlement.rs	leaves_a_member	shell	looks each claimed or retired member up in the archived settlement
 rust/crates/erasure/src/settlement.rs	lines	shell	reads the positions that name the table and asks coverage_proof for each; a missing name is one open line
 rust/crates/erasure/src/settlement.rs	lost_databases	shell	reads the recorded links and keeps the lost databases
+rust/crates/erasure/src/settlement.rs	position	shell	reads the position of the publication boundary
 rust/crates/erasure/src/settlement.rs	publish_prepared	shell	Rereads audit_owed after arming and issues the action from prepared_action. The erase-retirement shell pins both archive calls.
 rust/crates/erasure/src/settlement.rs	published	shell	reads the published receipt of the archive and wraps it
 rust/crates/erasure/src/settlement.rs	puncture_left	shell	erase_ledger::puncture_left decides; a settled disposal leaves nothing to write
