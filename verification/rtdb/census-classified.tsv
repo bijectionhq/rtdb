@@ -19492,6 +19492,7 @@ rust/crates/format/src/batch_ipc/slice.rs	trim_null_padding	shell	wraps the trim
 rust/crates/format/src/batch_ipc/slice.rs	union_legs	shell	slices each child to the span that leg_spans gave its tag
 rust/crates/format/src/batch_ipc/slice.rs	union_offsets	shell	borrows the offsets where slice_w45_step::starts_at_zero says so, and else maps moved_offset over them
 rust/crates/format/src/batch_ipc/slice.rs	variable_bytes	shell	reads the terminal offsets for slice_step payload sizing
+rust/crates/format/src/bloom.rs	add	shell	Extends the vector or sets Arrow bits according to fits_sparse, carrying all pending marks across promotion.
 rust/crates/format/src/bloom.rs	all_marked	shell	supplies Roaring membership to the probe walker
 rust/crates/format/src/bloom.rs	byte_hashes	shell	borrows the byte representation of a supported scalar
 rust/crates/format/src/bloom.rs	byte_positions	shell	adapts the value or cell hash pair to the probe API
@@ -19502,8 +19503,10 @@ rust/crates/format/src/bloom.rs	contains_hashes	shell	connects the fixed probe a
 rust/crates/format/src/bloom.rs	contains_positions	shell	connects the fixed probe array to the bitmap walker
 rust/crates/format/src/bloom.rs	contains_serialized_positions	shell	rechecks unsupported portable layouts through the owned decoder
 rust/crates/format/src/bloom.rs	contains_value	shell	adapts the value or cell hash pair to the probe API
+rust/crates/format/src/bloom.rs	dense	shell	Allocates and zeroes the Arrow bit buffer for the fixed probe space.
 rust/crates/format/src/bloom.rs	from_bytes	shell	deserializes a bitmap and checks cursor exhaustion with bitmap_complete
 rust/crates/format/src/bloom.rs	from_column	shell	streams Arrow cells into a new filter
+rust/crates/format/src/bloom.rs	gather	shell	Visits checked byte cells and hashes marks selected by mark_cell into storage sized by initial_places and fits_sparse.
 rust/crates/format/src/bloom.rs	hash_bytes	shell	applies the two seeded hash implementations
 rust/crates/format/src/bloom.rs	insert_byte_cells	shell	visits byte cells and runs the bulk sort selected by use_radix
 rust/crates/format/src/bloom.rs	insert_cell	shell	adapts the value or cell hash pair to the probe API
@@ -19711,6 +19714,7 @@ rust/crates/format/src/hll.rs	from_column	shell	adds the hash of each present ce
 rust/crates/format/src/hll.rs	from_event_batch	shell	folds one batch without a charge
 rust/crates/format/src/hll.rs	into_columns	shell	takes the bytes of each sketch
 rust/crates/format/src/hll.rs	new	shell	sketch_length decides which sizes there are; reserves nothing for a fold that begins
+rust/crates/format/src/hll.rs	page_updates	shell	Feeds all Arrow rows to fold_event_batch with cloned prior registers and projects the touched sketches.
 rust/crates/format/src/hll.rs	put_leg	shell	finds the leg by its name
 rust/crates/format/src/iid_prefix.rs	matching_iid_rows	shell	Enumerates probes and pairs their indices with the rows returned by iid_block::rows_of, which also advances the cursor.
 rust/crates/format/src/ipc/event_projection.rs	decode	shell	passes the prepared file plan the source_positions of the retained schema and its reserved descriptors
@@ -19875,6 +19879,7 @@ rust/crates/format/src/metadata.rs	collect_leaf_column_types	shell	metadata_step
 rust/crates/format/src/metadata.rs	collect_native_node_legs	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	collect_typed_span_sources	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	column_at	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	column_entries	shell	Iterates column_at and reads valid Arrow names from direct_names or delegates to the cell accessor.
 rust/crates/format/src/metadata.rs	column_sketches	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	column_stat_field	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	columns	shell	metadata_step decides
@@ -19887,6 +19892,7 @@ rust/crates/format/src/metadata.rs	decode_recency_branch_value	shell	metadata_st
 rust/crates/format/src/metadata.rs	decode_recency_bucket_rows	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	decode_recency_bucket_value	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	decode_union_node	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	direct_names	shell	Downcasts Arrow names after direct_name_field and returns the offset accepted by name_span.
 rust/crates/format/src/metadata.rs	directory_in	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	eq	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	extract_struct_span	shell	metadata_step decides
@@ -19897,6 +19903,7 @@ rust/crates/format/src/metadata.rs	fmt	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	fold_sketches	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	from_nodes	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	from_run_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	greatest	shell	Propagates empty or missing child slots through iterator traversal and folds present indices with later_child.
 rust/crates/format/src/metadata.rs	has_blooms	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	has_point_prefix	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	has_redacted_assertions	shell	metadata_step decides
@@ -19910,6 +19917,7 @@ rust/crates/format/src/metadata.rs	is_sketching	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	kind	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	last_child	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	latest_end	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	leaf_base	shell	Converts the column offset and reports schema mismatch from leaf_recency_matches.
 rust/crates/format/src/metadata.rs	leaf_columns_field	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	leaf_columns_ref	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	leaf_count	shell	metadata_step decides
@@ -19962,6 +19970,9 @@ rust/crates/format/src/metadata.rs	rooted	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	rows	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	selected_source_picks	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	serialization_bound	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	serialize	shell	Streams sketch map entries to Serde and formats their byte slices through the standard base64 display adapter.
+rust/crates/format/src/metadata.rs	settle_leaf	shell	Looks up the appended node and settles the sole memory grant to retained_node_bytes.
+rust/crates/format/src/metadata.rs	sketch_metadata	shell	Copies the sketch entry from Arrow metadata and shares the allocation only when only_sketches permits.
 rust/crates/format/src/metadata.rs	sketch_scratch	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	sketching	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	statistics	shell	metadata_step decides
@@ -19988,8 +19999,10 @@ rust/crates/format/src/metadata.rs	values	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	verify_run_stat_leaf_counts	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	with_column_sketches	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	with_page_directory	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	with_sketch_bytes	shell	Encodes SketchMap with serde_json and installs the result in the Arrow schema.
 rust/crates/format/src/metadata.rs	write	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_charged_leaf	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	write_event_leaf	shell	Stages page_updates for an active sketch fold and extends its map only after append_leaf succeeds.
 rust/crates/format/src/metadata.rs	write_iid_branch	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_index	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_leaf	shell	metadata_step decides
@@ -20052,10 +20065,13 @@ rust/crates/format/src/page_directory.rs	evaluate_zone_map	shell	delegates filte
 rust/crates/format/src/page_directory.rs	evaluate_zone_map_query	shell	delegates filtering to available maps and keeps unindexed pages
 rust/crates/format/src/page_directory.rs	file_size	shell	reads the requested directory property
 rust/crates/format/src/page_directory.rs	from_footer	shell	collects frame digests in decoder page order
+rust/crates/format/src/page_directory.rs	from_parts	shell	Materializes parsed audit and zone map sections and rejects leftover bytes via directory_complete.
 rust/crates/format/src/page_directory.rs	hold_to	shell	Passes directory digests and the footer to hold_frames.
+rust/crates/format/src/page_directory.rs	independent_pages	shell	Walks decoder ranges through page_after after independent_frames checks the dictionary count.
 rust/crates/format/src/page_directory.rs	invalid	shell	translates the caller's failure into the corresponding typed anomaly or wording
 rust/crates/format/src/page_directory.rs	open	shell	reserves the directory charge and delegates to decode_bytes
 rust/crates/format/src/page_directory.rs	patched	shell	copies the directory and replaces the requested digests
+rust/crates/format/src/page_directory.rs	read	shell	Borrows the validated Arrow footer from read_head and reads its record batch vector length.
 rust/crates/format/src/page_directory.rs	read_frame	shell	feeds bounded frame chunks to the digest callback
 rust/crates/format/src/page_directory.rs	read_frames	shell	Seeks and hashes runs selected by starts_run and extends_run, bounding each read and digest slice with frame_chunk.
 rust/crates/format/src/page_directory.rs	serialization_bound	shell	maps a checked size failure to the directory anomaly

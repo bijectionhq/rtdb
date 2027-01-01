@@ -213,11 +213,13 @@ impl LeafStatistics<'_> {
     fn direct_names(&self) -> Option<(&arrow_array::StringArray, usize)> {
         let StatisticsSource::Records { records, rows, .. } = &self.0 else { return None };
         let (index, field) = records.fields().find("col-name")?;
-        if field.data_type() != &DataType::Utf8 || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
+        if !metadata_step::direct_name_field(
+            field.data_type() == &DataType::Utf8, field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY),
+        ) {
             return None;
         }
         let names = records.column(index).as_any().downcast_ref::<arrow_array::StringArray>()?;
-        (rows.end <= names.len()).then_some((names, rows.start))
+        Some((names, metadata_step::name_span(rows.start, rows.end, names.len())?))
     }
 
     fn column_entries(&self) -> impl Iterator<Item = (usize, Option<&str>, ColumnStatistics<'_>)> {
@@ -415,7 +417,7 @@ impl<'a> ColumnStatistics<'a> {
     fn last_child(self, element: Option<i32>) -> Option<i32> {
         fn greatest(mut places: impl Iterator<Item = Option<i32>>) -> Option<i32> {
             let first = places.next()??;
-            places.try_fold(first, |last, place| Some(last.max(place?)))
+            places.try_fold(first, |last, place| Some(metadata_step::later_child(last, place?)))
         }
         if !self.any_kind(|kind| kind == "struct") { return element; }
         let last = match self.0.field("struct")? {
@@ -428,7 +430,7 @@ impl<'a> ColumnStatistics<'a> {
             }))?,
             _ => return None,
         };
-        Some(element.map_or(last, |element| element.max(last)))
+        Some(element.map_or(last, |element| metadata_step::later_child(element, last)))
     }
 }
 
@@ -660,7 +662,7 @@ impl MetadataBuilder {
 
     fn leaf_base(&self, batch: &RecordBatch) -> Result<i32> {
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        if batch.schema_ref().index_of("_recency").is_ok() != self.recency_branches {
+        if !metadata_step::leaf_recency_matches(batch.schema_ref().index_of("_recency").is_ok(), self.recency_branches) {
             return Err(invalid("Data recency column does not match metadata schema"));
         }
         Ok(base)
@@ -824,7 +826,7 @@ impl LeafMetadata {
 fn sketch_metadata(source: &Schema) -> arrow_schema::Metadata {
     let metadata = source.metadata();
     let Some(sketches) = metadata.get(COLUMN_SKETCHES) else { return arrow_schema::Metadata::new() };
-    if metadata.len() == 1 { return metadata.clone(); }
+    if metadata_step::only_sketches(metadata.len()) { return metadata.clone(); }
     arrow_schema::Metadata::new().with(COLUMN_SKETCHES, sketches.clone())
 }
 

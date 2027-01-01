@@ -356,7 +356,7 @@ impl PageDirectory {
             }
             None => None,
         };
-        if !rest.is_empty() {
+        if !page_directory_step::directory_complete(rest.len()) {
             return Err(damaged("Trailing bytes in page directory"));
         }
         Ok((Self {

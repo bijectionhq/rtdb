@@ -87908,6 +87908,15 @@
         "rust/crates/format/src/trie/insert_step.rs": 2
       },
       "required": {
+        "rtdb_format::metadata::metadata_step::direct_name_field": "rust/crates/format/src/metadata/metadata_step.rs",
+        "rtdb_format::page_directory_step::directory_complete": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::bloom::bloom_step::fits_sparse": "rust/crates/format/src/bloom/bloom_step.rs",
+        "rtdb_format::bloom::bloom_step::initial_places": "rust/crates/format/src/bloom/bloom_step.rs",
+        "rtdb_format::metadata::metadata_step::later_child": "rust/crates/format/src/metadata/metadata_step.rs",
+        "rtdb_format::metadata::metadata_step::leaf_recency_matches": "rust/crates/format/src/metadata/metadata_step.rs",
+        "rtdb_format::bloom::bloom_step::mark_cell": "rust/crates/format/src/bloom/bloom_step.rs",
+        "rtdb_format::metadata::metadata_step::name_span": "rust/crates/format/src/metadata/metadata_step.rs",
+        "rtdb_format::metadata::metadata_step::only_sketches": "rust/crates/format/src/metadata/metadata_step.rs",
         "rtdb_format::batch::slab_step::capacity": "rust/crates/format/src/batch/slab_step.rs",
         "rtdb_format::batch::slab_step::plain_put_union": "rust/crates/format/src/batch/slab_step.rs",
         "rtdb_format::batch::slab_step::with_offsets": "rust/crates/format/src/batch/slab_step.rs",
@@ -89127,6 +89136,69 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_direct_name_field": {
+          "function": "rtdb_format::metadata::metadata_step::direct_name_field",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    utf8 && !extension\n}",
+          "replace": "    utf8 || !extension\n}",
+          "defect": "Allows extension fields as plain names."
+        },
+        "format_directory_complete": {
+          "function": "rtdb_format::page_directory_step::directory_complete",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    remaining == 0\n}",
+          "replace": "    remaining <= 1\n}",
+          "defect": "Accepts one trailing byte."
+        },
+        "format_fits_sparse": {
+          "function": "rtdb_format::bloom::bloom_step::fits_sparse",
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    match pending.checked_add(added) { Some(total) => total <= limit, None => false }\n}",
+          "replace": "    match pending.checked_add(added) { Some(total) => total < limit, None => false }\n}",
+          "defect": "Promotes a full sparse buffer too early."
+        },
+        "format_initial_places": {
+          "function": "rtdb_format::bloom::bloom_step::initial_places",
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    rows.saturating_mul(probes)\n}",
+          "replace": "    rows.saturating_add(probes)\n}",
+          "defect": "Adds the probe count instead of multiplying."
+        },
+        "format_later_child": {
+          "function": "rtdb_format::metadata::metadata_step::later_child",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    if place > last { place } else { last }\n}",
+          "replace": "    if place < last { place } else { last }\n}",
+          "defect": "Chooses the earliest child summary."
+        },
+        "format_leaf_recency_matches": {
+          "function": "rtdb_format::metadata::metadata_step::leaf_recency_matches",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    has_recency == branches\n}",
+          "replace": "    has_recency != branches\n}",
+          "defect": "Accepts a mismatched recency schema."
+        },
+        "format_mark_cell": {
+          "function": "rtdb_format::bloom::bloom_step::mark_cell",
+          "file": "rust/crates/format/src/bloom/bloom_step.rs",
+          "find": "    if present { !repeated } else { !saw_null }\n}",
+          "replace": "    if present { !repeated } else { saw_null }\n}",
+          "defect": "Skips the first null mark."
+        },
+        "format_name_span": {
+          "function": "rtdb_format::metadata::metadata_step::name_span",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    if end <= length { Some(start) } else { None }\n}",
+          "replace": "    if end < length { Some(start) } else { None }\n}",
+          "defect": "Rejects a name span ending at the array boundary."
+        },
+        "format_only_sketches": {
+          "function": "rtdb_format::metadata::metadata_step::only_sketches",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    entries == 1\n}",
+          "replace": "    entries >= 1\n}",
+          "defect": "Retains unrelated schema metadata alongside the sketches."
+        },
         "fmt_slab_capacity": {
           "function": "rtdb_format::batch::slab_step::capacity",
           "file": "rust/crates/format/src/batch/slab_step.rs",

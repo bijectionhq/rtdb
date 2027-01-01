@@ -153,3 +153,10 @@ pub(crate) fn same_frame(first: u64, last: u64, start: u64, end: u64) -> bool {
 pub(crate) fn covers_file(remaining: usize, size: u64, written: u64) -> bool {
     remaining == 0 && size == written
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (remaining == 0),
+))]
+pub(crate) fn directory_complete(remaining: usize) -> bool {
+    remaining == 0
+}

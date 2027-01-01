@@ -201,21 +201,24 @@ impl BytePlaces {
     }
 
     fn gather(cells: &Cells<'_>, rows: impl Iterator<Item = usize>, seed: StatsSeed) -> Result<Self> {
-        let capacity = rows.size_hint().0.saturating_mul(BLOOM_K as usize);
-        let mut places = if capacity > SORTED_PLACES { Self::Dense(Self::dense()) }
+        let capacity = bloom_step::initial_places(rows.size_hint().0, BLOOM_K as usize);
+        let mut places = if !bloom_step::fits_sparse(0, capacity, SORTED_PLACES) { Self::Dense(Self::dense()) }
             else { Self::Sparse(Vec::with_capacity(capacity)) };
         let mut previous = None;
         let mut saw_null = false;
         cells.visit(rows.map(Some), |raw| {
-            if let Some(raw) = raw? {
-                let bytes = raw.as_bytes().ok_or_else(not_bytes)?;
-                if previous != Some(bytes) {
-                    places.add(BloomFilter::byte_positions(bytes, seed));
-                    previous = Some(bytes);
+            let bytes = raw?.map(|cell| cell.as_bytes().ok_or_else(not_bytes)).transpose()?;
+            if bloom_step::mark_cell(bytes.is_some(), previous == bytes, saw_null) {
+                match bytes {
+                    Some(value) => {
+                        places.add(BloomFilter::byte_positions(value, seed));
+                        previous = bytes;
+                    }
+                    None => {
+                        places.add(hashes(0, 0));
+                        saw_null = true;
+                    }
                 }
-            } else if !saw_null {
-                places.add(hashes(0, 0));
-                saw_null = true;
             }
             Ok::<_, Anomaly>(())
         })?;
@@ -225,7 +228,9 @@ impl BytePlaces {
     fn add(&mut self, positions: [u32; BLOOM_K as usize]) {
         match self {
             // For an unknown selection size, switch when the sort scratch alone would cover the bits.
-            Self::Sparse(pending) if pending.len() + positions.len() <= 2 * SORTED_PLACES => pending.extend(positions),
+            Self::Sparse(pending) if bloom_step::fits_sparse(pending.len(), positions.len(), 2 * SORTED_PLACES) => {
+                pending.extend(positions);
+            }
             Self::Sparse(pending) => {
                 let mut bits = Self::dense();
                 for position in pending.iter().copied().chain(positions) { bits.set_bit(position as usize, true); }

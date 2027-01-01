@@ -88,3 +88,33 @@ pub(crate) fn advance_bucket(offset: usize) -> usize {
 pub(crate) fn can_hash_physical(same_type: bool, canonical: bool) -> bool {
     same_type || canonical
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == if rows as int * probes as int <= usize::MAX as int { rows as int * probes as int } else { usize::MAX as int },
+))]
+pub(crate) fn initial_places(rows: usize, probes: usize) -> usize {
+    rows.saturating_mul(probes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (pending as int + added as int <= limit as int),
+))]
+pub(crate) fn fits_sparse(pending: usize, added: usize, limit: usize) -> bool {
+    match pending.checked_add(added) { Some(total) => total <= limit, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((present && !repeated) || (!present && !saw_null)),
+))]
+pub(crate) fn mark_cell(present: bool, repeated: bool, saw_null: bool) -> bool {
+    if present { !repeated } else { !saw_null }
+}
+
+#[cfg(test)]
+#[test]
+fn sparse_budget_includes_the_last_slot_and_rejects_overflow() {
+    assert_eq!(initial_places(usize::MAX, 5), usize::MAX);
+    assert!(fits_sparse(5, 5, 10));
+    assert!(!fits_sparse(6, 5, 10));
+    assert!(!fits_sparse(usize::MAX, 1, usize::MAX));
+}

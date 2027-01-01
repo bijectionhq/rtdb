@@ -371,3 +371,48 @@ pub fn is_stat_metadata_field(
 ) -> bool {
     is_col_name || is_root_col || is_count || is_redacted
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (utf8 && !extension),
+))]
+pub(crate) fn direct_name_field(utf8: bool, extension: bool) -> bool {
+    utf8 && !extension
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if end <= length { Some(start) } else { None },
+))]
+pub(crate) fn name_span(start: usize, end: usize, length: usize) -> Option<usize> {
+    if end <= length { Some(start) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= last, out >= place, out == last || out == place,
+))]
+pub(crate) fn later_child(last: i32, place: i32) -> i32 {
+    if place > last { place } else { last }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_recency == branches),
+))]
+pub(crate) fn leaf_recency_matches(has_recency: bool, branches: bool) -> bool {
+    has_recency == branches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (entries == 1),
+))]
+pub(crate) fn only_sketches(entries: usize) -> bool {
+    entries == 1
+}
+
+#[cfg(test)]
+#[test]
+fn direct_names_require_plain_utf8_and_a_covered_end() {
+    assert!(direct_name_field(true, false));
+    assert!(!direct_name_field(true, true));
+    assert!(!direct_name_field(false, false));
+    assert_eq!(name_span(2, 5, 5), Some(2));
+    assert_eq!(name_span(2, 6, 5), None);
+}
