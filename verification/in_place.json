@@ -177207,7 +177207,23 @@
         "rtdb_sql::parse_step::timestamp_detail": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::retain_period_name": "rust/crates/sql/src/parse_step.rs",
         "rtdb_sql::parse_step::needs_slot": "rust/crates/sql/src/parse_step.rs",
-        "rtdb_sql::parse_step::xtql_slot_count": "rust/crates/sql/src/parse_step.rs"
+        "rtdb_sql::parse_step::xtql_slot_count": "rust/crates/sql/src/parse_step.rs",
+        "rtdb_sql::query_bind_step::tail_order": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::group_label": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::group_position": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::grouped_source": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::missing_qualifier": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::wildcard_label": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::matching_alias": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::nested_query_allowed": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::common_sides": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::captured_join": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::correlated_inputs": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::correlate_on": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::series_table": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::default_element_name": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::rank_filters": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::scan_qualifier": "rust/crates/sql/src/query_bind_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -179744,6 +179760,118 @@
           "find": "Some(i) => claim_param_count(current, i)",
           "replace": "Some(i) => current",
           "defect": "Ignore the largest XTQL parameter slot."
+        },
+        "sql_tail_order_mutant": {
+          "function": "rtdb_sql::query_bind_step::tail_order",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "let last = index + 1 == count;",
+          "replace": "let last = index == count;",
+          "defect": "Drop the final pipeline order."
+        },
+        "sql_group_label_mutant": {
+          "function": "rtdb_sql::query_bind_step::group_label",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "None => GroupLabel::Generated(index + 1)",
+          "replace": "None => GroupLabel::Generated(index)",
+          "defect": "Number groups from zero."
+        },
+        "sql_group_position_mutant": {
+          "function": "rtdb_sql::query_bind_step::group_position",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => 0,",
+          "defect": "Sort computed groups first."
+        },
+        "sql_grouped_source_mutant": {
+          "function": "rtdb_sql::query_bind_step::grouped_source",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if enabled { Some(schema) } else { None }\n}",
+          "replace": "if !enabled { Some(schema) } else { None }\n}",
+          "defect": "Reverse grouping scope retention."
+        },
+        "sql_missing_qualifier_mutant": {
+          "function": "rtdb_sql::query_bind_step::missing_qualifier",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if width == 0 { qualifier } else { None }\n}",
+          "replace": "if width != 0 { qualifier } else { None }\n}",
+          "defect": "Reject populated qualified wildcards."
+        },
+        "sql_wildcard_label_mutant": {
+          "function": "rtdb_sql::query_bind_step::wildcard_label",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "None if unnamed => None,",
+          "replace": "None if !unnamed => None,",
+          "defect": "Hide named wildcard labels."
+        },
+        "sql_matching_alias_mutant": {
+          "function": "rtdb_sql::query_bind_step::matching_alias",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if alias == target { Some(value) }",
+          "replace": "if alias != target { Some(value) }",
+          "defect": "Choose a different projection alias."
+        },
+        "sql_nested_query_allowed_mutant": {
+          "function": "rtdb_sql::query_bind_step::nested_query_allowed",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !has_with\n}",
+          "replace": "    has_with\n}",
+          "defect": "Admit a nested WITH."
+        },
+        "sql_common_sides_mutant": {
+          "function": "rtdb_sql::query_bind_step::common_sides",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if full { CommonSides::Both }",
+          "replace": "if full { CommonSides::Left }",
+          "defect": "Hide only the left copy of a full join key."
+        },
+        "sql_captured_join_mutant": {
+          "function": "rtdb_sql::query_bind_step::captured_join",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if count == 0 { None } else if preserve { Some(left) } else { Some(inner) }\n}",
+          "replace": "if count != 0 { None } else if preserve { Some(left) } else { Some(inner) }\n}",
+          "defect": "Discard captured arguments."
+        },
+        "sql_correlated_inputs_mutant": {
+          "function": "rtdb_sql::query_bind_step::correlated_inputs",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "        Some((right, left, outer, true))",
+          "replace": "        Some((left, right, outer, true))",
+          "defect": "Preserve the wrong side of a right join."
+        },
+        "sql_correlate_on_mutant": {
+          "function": "rtdb_sql::query_bind_step::correlate_on",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "count != 0 || subquery()",
+          "replace": "count != 0 && subquery()",
+          "defect": "Skip correlation for uncaptured subqueries."
+        },
+        "sql_series_table_mutant": {
+          "function": "rtdb_sql::query_bind_step::series_table",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "aliased && !quoted && (name ==",
+          "replace": "aliased && quoted && (name ==",
+          "defect": "Accept quoted series names."
+        },
+        "sql_default_element_name_mutant": {
+          "function": "rtdb_sql::query_bind_step::default_element_name",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if series { \"_genseries\" } else { \"_unnest\" }",
+          "replace": "if series { \"_unnest\" } else { \"_genseries\" }",
+          "defect": "Swap generated element names."
+        },
+        "sql_rank_filters_mutant": {
+          "function": "rtdb_sql::query_bind_step::rank_filters",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "(if search { Some(args) } else { None }, nearest)",
+          "replace": "(if search { Some(args) } else { None }, !nearest)",
+          "defect": "Reverse the nearest distance null filter."
+        },
+        "sql_scan_qualifier_mutant": {
+          "function": "rtdb_sql::query_bind_step::scan_qualifier",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if query { base() } else { alias() }",
+          "replace": "if query { alias() } else { base() }",
+          "defect": "Qualify mutation columns as query fields."
         }
       },
       "in_part": [

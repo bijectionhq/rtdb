@@ -474,3 +474,184 @@ fn query_shapes_preserve_order_counts_and_column_visibility() {
     assert!(hybrid_pair_valid(true, false));
     assert_eq!(supplied_or(Some(0), 1), 0);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < count,
+    ensures
+        out.0 <==> index + 1 == count,
+        out.1 == if index + 1 == count { order } else { None },
+))]
+pub(crate) fn tail_order<T>(index: usize, count: usize, order: Option<T>) -> (bool, Option<T>) {
+    let last = index + 1 == count;
+    (last, if last { order } else { None })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum GroupLabel<T> {
+    Named(T),
+    Generated(usize),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < usize::MAX,
+    ensures
+        label matches Some(name) ==> out == GroupLabel::Named(name),
+        label is None ==> (out matches GroupLabel::Generated(i) && i == index + 1),
+))]
+pub(crate) fn group_label<T>(label: Option<T>, index: usize) -> GroupLabel<T> {
+    match label {
+        Some(name) => GroupLabel::Named(name),
+        None => GroupLabel::Generated(index + 1),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    position is None ==> out == usize::MAX,
+    position matches Some(i) ==> out == i,
+))]
+pub(crate) fn group_position(position: Option<usize>) -> usize {
+    match position {
+        Some(i) => i,
+        None => usize::MAX,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if enabled { Some(schema) } else { None },
+))]
+pub(crate) fn grouped_source<T>(enabled: bool, schema: T) -> Option<T> {
+    if enabled { Some(schema) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if width == 0 { qualifier } else { None },
+))]
+pub(crate) fn missing_qualifier<T>(qualifier: Option<T>, width: usize) -> Option<T> {
+    if width == 0 { qualifier } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rename matches Some(name) ==> out == Some(name),
+    rename is None ==> out == if unnamed { None } else { Some(original) },
+))]
+pub(crate) fn wildcard_label<T>(rename: Option<T>, unnamed: bool, original: T) -> Option<T> {
+    match rename {
+        Some(name) => Some(name),
+        None if unnamed => None,
+        None => Some(original),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if alias@ == target@ { Some(value) } else { None },
+))]
+pub(crate) fn matching_alias<T>(alias: &str, target: &str, value: T) -> Option<T> {
+    if alias == target { Some(value) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !has_with,))]
+pub(crate) fn nested_query_allowed(has_with: bool) -> bool {
+    !has_with
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommonSides {
+    Left,
+    Right,
+    Both,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Both <==> full,
+    out is Left <==> !full && right,
+    out is Right <==> !full && !right,
+))]
+pub(crate) fn common_sides(right: bool, full: bool) -> CommonSides {
+    if full { CommonSides::Both } else if right { CommonSides::Left } else { CommonSides::Right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count == 0 { None } else if preserve { Some(left) } else { Some(inner) },
+))]
+pub(crate) fn captured_join<T>(count: usize, preserve: bool, left: T, inner: T) -> Option<T> {
+    if count == 0 { None } else if preserve { Some(left) } else { Some(inner) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(inner && keep_left) && !(inner && keep_right) && !(keep_left && keep_right),
+    ensures
+        inner ==> out == Some((left, right, plain, false)),
+        keep_left ==> out == Some((left, right, outer, false)),
+        keep_right ==> out == Some((right, left, outer, true)),
+        out is None <==> !inner && !keep_left && !keep_right,
+))]
+pub(crate) fn correlated_inputs<T, K>(
+    inner: bool, keep_left: bool, keep_right: bool, left: T, right: T, plain: K, outer: K,
+) -> Option<(T, T, K, bool)> {
+    if inner {
+        Some((left, right, plain, false))
+    } else if keep_left {
+        Some((left, right, outer, false))
+    } else if keep_right {
+        Some((right, left, outer, true))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count == 0 ==> call_requires(subquery, ()),
+    ensures
+        count > 0 ==> out,
+        count == 0 ==> call_ensures(subquery, (), out),
+))]
+pub(crate) fn correlate_on<F: FnOnce() -> bool>(count: usize, subquery: F) -> bool {
+    count != 0 || subquery()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> aliased && !quoted && (name@ == "generate_series"@ || name@ == "range"@),
+))]
+pub(crate) fn series_table(aliased: bool, quoted: bool, name: &str) -> bool {
+    aliased && !quoted && (name == "generate_series" || name == "range")
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if series { "_genseries"@ } else { "_unnest"@ },
+))]
+pub(crate) fn default_element_name(series: bool) -> &'static str {
+    if series { "_genseries" } else { "_unnest" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if search { Some(args) } else { None },
+    out.1 <==> nearest,
+))]
+pub(crate) fn rank_filters<T>(search: bool, nearest: bool, args: T) -> (Option<T>, bool) {
+    (if search { Some(args) } else { None }, nearest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(base, ()), call_requires(alias, ()),
+    ensures if query { call_ensures(base, (), out) } else { call_ensures(alias, (), out) },
+))]
+pub(crate) fn scan_qualifier<T, B: FnOnce() -> T, A: FnOnce() -> T>(query: bool, base: B, alias: A) -> T {
+    if query { base() } else { alias() }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn pipeline_order_aliases_and_correlated_joins_preserve_direction() {
+    assert_eq!(tail_order(0, 2, Some(7)), (false, None));
+    assert_eq!(tail_order(1, 2, Some(7)), (true, Some(7)));
+    assert_eq!(wildcard_label(Some("new"), true, "old"), Some("new"));
+    assert_eq!(wildcard_label(None, true, "old"), None);
+    assert_eq!(correlated_inputs(false, false, true, 1, 2, 3, 4), Some((2, 1, 4, true)));
+    assert_eq!(correlated_inputs(false, false, false, 1, 2, 3, 4), None);
+    assert_eq!(captured_join(0, true, 1, 2), None);
+    assert!(correlate_on(1, || false));
+    assert!(!series_table(true, true, "range"));
+    assert!(series_table(true, false, "generate_series"));
+    assert_eq!(rank_filters(false, true, 5), (None, true));
+}
