@@ -241,8 +241,10 @@ impl IndexBatch {
                 for at in 0..events.len() {
                     let header = events.header(at)?;
                     if at != 0 && consecutive_operations {
-                        consecutive_operations = operations.type_id(at) == operations.type_id(0)
-                            && operations.value_offset(0).checked_add(at) == Some(operations.value_offset(at));
+                        consecutive_operations = rows_step::operation_at_offset(
+                            operations.type_id(at) == operations.type_id(0),
+                            operations.value_offset(0), at, operations.value_offset(at),
+                        );
                     }
                     system_times = Some(extend_times(system_times, header.system_from, header.system_from));
                     let rank = header.rank((0, 0, 0));
@@ -268,14 +270,18 @@ impl IndexBatch {
     }
 
     pub fn page_puts(&self) -> Option<super::PagePuts<'_>> {
-        let Headers::Page(page) = &self.headers.0 else { return None; };
-        if !page.ordered { return None; }
-        super::PagePuts::of(&page.rows, &page.puts)
+        match &self.headers.0 {
+            Headers::Page(page) if self.known_ordered() => super::PagePuts::of(&page.rows, &page.puts),
+            Headers::Page(_) | Headers::One(_) | Headers::Many(_) => None,
+        }
     }
 
     /// True only when the events point at consecutive offsets of a single union leg.
     pub fn consecutive_operations(&self) -> bool {
-        matches!(&self.headers.0, Headers::Page(page) if page.consecutive_operations)
+        match &self.headers.0 {
+            Headers::Page(page) => page.consecutive_operations,
+            Headers::One(_) | Headers::Many(_) => false,
+        }
     }
 
     /// As `from_funded`, for `funded` written from events whose headers are `headers`, in row order: the writer stores each

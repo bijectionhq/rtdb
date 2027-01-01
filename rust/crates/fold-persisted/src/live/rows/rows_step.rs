@@ -328,6 +328,16 @@ pub(super) fn extend_page_order(prefix_ordered: bool, inversion: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_leg && offset as int == first as int + row as int),
+))]
+pub(super) fn operation_at_offset(same_leg: bool, first: usize, row: usize, offset: usize) -> bool {
+    match first.checked_add(row) {
+        Some(expected) => same_leg && offset == expected,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> page_order == Some(true),
 ))]
 pub(super) fn known_page_order(page_order: Option<bool>) -> bool {

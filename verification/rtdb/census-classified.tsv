@@ -1855,7 +1855,9 @@ rust/crates/embedded/src/site.rs	claim_error	shell	Maps standalone lock contenti
 rust/crates/embedded/src/site.rs	directory_layout	shell	Feeds directory sightings to observe and returns layout_of.
 rust/crates/fold-persisted/src/census.rs	measure_compact_batch_put	shell	Reads compact cells through the batch schema and applies census_step field and index predicates and the existing value size codecs.
 rust/crates/fold-persisted/src/census/fold.rs	check_advance_at	shell	Maps fold_step::check_clocks to the typed cut and commit time anomalies.
-rust/crates/fold-persisted/src/live/rows.rs	from_page	shell	Rebinds Arrow custody and reserves headers, then caches decoded rows using row_rank::precedes and rows_step::extend_page_order for adjacent ranks.
+rust/crates/fold-persisted/src/live/rows.rs	page_puts	shell	Borrows the page rows and put cache for PagePuts::of only when known_ordered confirms the cached order.
+rust/crates/fold-persisted/src/live/rows.rs	consecutive_operations	shell	Reads the cached result of rows_step::operation_at_offset for page headers and reports no evidence for inline or boxed headers.
+rust/crates/fold-persisted/src/live/rows.rs	from_page	shell	Rebinds Arrow custody and reserves headers, then caches decoded rows using row_rank::precedes, rows_step::extend_page_order and rows_step::operation_at_offset.
 rust/crates/fold-persisted/src/live/rows.rs	known_ordered	shell	Borrows the cached page order when present and delegates the evidence check to rows_step::known_page_order.
 rust/crates/fold-persisted/src/live/rows.rs	append_one	shell	Applies append_extent to the physical batch length and hands nonempty groups to relation::add_group.
 rust/crates/fold-persisted/src/live/rows.rs	approx_array_memory_size	shell	Dispatches to Arrow array accounting or compact size estimation.
@@ -1905,6 +1907,7 @@ rust/crates/fold-persisted/src/live/rows/compact.rs	try_new	shell	Uses rows_step
 rust/crates/fold-persisted/src/live/state/staged.rs	empty_declared_columns	shell	Shares the lazily allocated empty declaration map via Arc.
 rust/crates/fold-persisted/src/live/state/staged.rs	from_batch	shell	Shares the batch schema and lazy empty declarations and constructs a home placement write.
 rust/crates/fold-persisted/src/live/state/staged.rs	with_declarations_if_nonempty	shell	Keeps the existing write for an empty field map and passes supplied fields to the declaration merger.
+rust/crates/fold-persisted/src/live/state/table.rs	bounds	shell	Projects header times, transaction positions, put tags, interval equality and IID comparisons into table_step::initial_put_span and extend_put_span, then stores their bounds.
 rust/crates/fold-persisted/src/live/state/table.rs	collect_compact_keys	shell	Scans put headers and stages missing binary directory entries from compact ID slices, reporting unavailable IDs to the caller.
 rust/crates/fold-persisted/src/live/state/table.rs	filter_events	shell	Runs the fallible predicate over decoded events and realizes filter_action by sharing, copying time groups or omitting the batch.
 rust/crates/fold-persisted/src/live/state/table.rs	key	shell	Borrows the bytes following the fixed width IID prefix written by BinaryKey::new.
@@ -17431,7 +17434,7 @@ rust/crates/fold-persisted/src/live/state/table.rs	sorted_iid_rows	shell	Walks t
 rust/crates/fold-persisted/src/live/state/table.rs	validate_append	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	weighed	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	with_appended_schema	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
-rust/crates/fold-persisted/src/live/state/table.rs	of	shell	Iterates borrowed headers and projects IID order, interval equality and positions into initial_put_span and extend_put_span, then stores the resulting indices.
+rust/crates/fold-persisted/src/live/state/table.rs	of	shell	Initializes the shared bounds cache through PagePuts::bounds and borrows the two indexed headers with checked lookups.
 rust/crates/fold-persisted/src/live/state/table.rs	puts	shell	Initializes the immutable OnceLock via PutBounds::of and resolves its cached extrema with checked header lookups.
 rust/crates/fold-persisted/src/live/transaction.rs	active_index_changes	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
 rust/crates/fold-persisted/src/live/transaction.rs	append	shell	gives back what `append_to` answers for its own arguments and fields

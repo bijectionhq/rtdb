@@ -71069,6 +71069,7 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::live::rows::rows_step::operation_at_offset": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::extend_page_order": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::known_page_order": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::projection_tag": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
@@ -73161,6 +73162,20 @@
         "rtdb_fold_persisted::snapshot::snapshot_step::unmasked_puts": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs"
       },
       "controls": {
+        "fold_persisted_operation_leg_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::operation_at_offset",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "Some(expected) => same_leg && offset == expected,",
+          "replace": "Some(expected) => offset == expected,",
+          "defect": "Accept the expected offset on a different union leg."
+        },
+        "fold_persisted_operation_offset_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::operation_at_offset",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "Some(expected) => same_leg && offset == expected,",
+          "replace": "Some(expected) => same_leg && offset >= expected,",
+          "defect": "Accept a gap in the operation offsets."
+        },
         "fold_persisted_extend_page_order_mutant": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::extend_page_order",
           "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
