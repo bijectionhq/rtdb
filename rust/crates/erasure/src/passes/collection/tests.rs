@@ -491,7 +491,7 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
 
 #[test]
 fn renewed_claims_keep_each_projection_for_every_ring_and_release_each_exact_name() {
-    use super::{Claim, Claimant, LeaseScope, Release, RetirementBatch, claim_lease_scopes, distinct_claim_values};
+    use super::{Claim, Claimant, LeaseScope, Release, RetirementBatch, RingScopes, claim_lease_scopes, distinct_claim_values};
     use rtdb_keys::names::{KeyringId, LineageId};
     use rtdb_storage_encoding::coord::WriterEpoch;
     use std::collections::BTreeSet;
@@ -515,10 +515,46 @@ fn renewed_claims_keep_each_projection_for_every_ring_and_release_each_exact_nam
     let mut batch = RetirementBatch::new(CHILD);
     batch.orphan(Release::Missing(&claims), &scopes);
     let expected: BTreeSet<_> = scopes.into_iter().collect();
-    for work in batch.rings.values() { assert_eq!(work.scopes, expected); }
+    let RingScopes::Shared(a) = &batch.rings[&ring(1)].scopes else { panic!() };
+    let RingScopes::Shared(b) = &batch.rings[&ring(2)].scopes else { panic!() };
+    assert!(Arc::ptr_eq(a, b));
+    for work in batch.rings.into_values() { assert!(work.scopes.into_iter().eq(expected.iter().copied())); }
     let names = Reclamation::released_names(&batch.releases);
     assert_eq!(names, [(ring(1), BTreeSet::from([object.clone()])), (ring(2), BTreeSet::from([object]))].into());
     assert!(std::ptr::eq(batch.releases[0].claims(), claims.as_slice()));
+}
+
+#[test]
+fn each_ring_merges_shared_and_local_scopes_once_in_ledger_order() {
+    use super::{LeaseScope::*, RingScopes};
+    use std::collections::BTreeSet;
+
+    let mut scopes = RingScopes::default();
+    let a = OrphanProjected { projected: 0 };
+    let b = RetirementAt { at: u64::MAX };
+    let c = RetirementAt { at: 1 };
+    assert!(RingScopes::default().into_iter().next().is_none());
+    scopes.record(a);
+    scopes.record(a);
+    assert!(matches!(scopes, RingScopes::One(scope) if scope == a));
+    assert!(scopes.into_iter().eq([a]));
+    let earlier = Arc::new(BTreeSet::from([Unbounded, a, b]));
+    let later = Arc::new(BTreeSet::from([b, c]));
+    for direct in [vec![], vec![a], vec![a, b]] {
+        let mut scopes = RingScopes::default();
+        for scope in direct { scopes.record(scope); }
+        scopes.share(&earlier);
+        scopes.record(a);
+        scopes.share(&later);
+        scopes.share(&earlier);
+        scopes.record(b);
+        assert!(scopes.into_iter().eq([a, c, b, Unbounded]));
+    }
+    let mut separate = RingScopes::default();
+    separate.share(&later);
+    separate.record(Unbounded);
+    assert!(separate.into_iter().eq([c, b, Unbounded]));
+    assert!(later.iter().copied().eq([c, b]));
 }
 
 #[tokio::test]

@@ -213,9 +213,61 @@ impl SwapOwners {
     }
 }
 
+/// All rings claiming an object inherit all its scopes.
+/// Keep a lone scope inline and defer the union of shared groups until this ring is settled.
+#[derive(Default)]
+enum RingScopes {
+    #[default]
+    Empty,
+    One(LeaseScope),
+    Shared(Arc<BTreeSet<LeaseScope>>),
+    Many { local: BTreeSet<LeaseScope>, shared: Vec<Arc<BTreeSet<LeaseScope>>> },
+}
+
+impl RingScopes {
+    fn record(&mut self, scope: LeaseScope) {
+        match self {
+            Self::Empty => *self = Self::One(scope),
+            Self::One(first) => {
+                if *first != scope { *self = Self::Many { local: BTreeSet::from([*first, scope]), shared: Vec::new() }; }
+            }
+            Self::Shared(group) => {
+                if !group.contains(&scope) { *self = Self::Many { local: BTreeSet::from([scope]), shared: vec![Arc::clone(group)] }; }
+            }
+            Self::Many { local, .. } => { local.insert(scope); }
+        }
+    }
+
+    fn share(&mut self, group: &Arc<BTreeSet<LeaseScope>>) {
+        match self {
+            Self::Empty => *self = Self::Shared(Arc::clone(group)),
+            Self::One(first) => *self = Self::Many { local: BTreeSet::from([*first]), shared: vec![Arc::clone(group)] },
+            Self::Shared(first) => *self = Self::Many { local: BTreeSet::new(), shared: vec![Arc::clone(first), Arc::clone(group)] },
+            Self::Many { shared, .. } => shared.push(Arc::clone(group)),
+        }
+    }
+}
+
+impl IntoIterator for RingScopes {
+    type Item = LeaseScope;
+    type IntoIter = std::vec::IntoIter<LeaseScope>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        match self {
+            Self::Empty => Vec::new(),
+            Self::One(scope) => vec![scope],
+            Self::Shared(group) => group.iter().copied().collect(),
+            Self::Many { mut local, shared } => {
+                for group in shared { local.extend(group.iter().copied()); }
+                local.into_iter().collect()
+            }
+        }.into_iter()
+    }
+}
+
 #[derive(Default)]
 struct RingWork {
-    scopes: BTreeSet<LeaseScope>,
+    scopes: RingScopes,
     objects: BTreeMap<ObjectKey, Puncture>,
 }
 
@@ -297,14 +349,20 @@ impl<'a> RetirementBatch<'a> {
 
     fn ring(&mut self, ring: KeyringId, scopes: &[LeaseScope]) -> &mut RingWork {
         let work = self.rings.entry(ring).or_default();
-        work.scopes.extend(scopes.iter().copied());
+        for &scope in scopes { work.scopes.record(scope); }
         work
     }
 
     fn orphan(&mut self, release: Release<'a>, scopes: &[LeaseScope]) {
-        let rings = release.claims().iter().filter_map(|claim| claim.ring);
-        for ring in distinct_claim_values(rings) {
-            self.ring(ring, scopes);
+        let mut rings = distinct_claim_values(release.claims().iter().filter_map(|claim| claim.ring)).peekable();
+        let first = rings.next();
+        let shared = (scopes.len() > 1 && rings.peek().is_some())
+            .then(|| Arc::new(scopes.iter().copied().collect::<BTreeSet<_>>()));
+        for ring in first.into_iter().chain(rings) {
+            match &shared {
+                Some(group) => self.rings.entry(ring).or_default().scopes.share(group),
+                None => { self.ring(ring, scopes); }
+            }
         }
         self.releases.push(release);
     }
