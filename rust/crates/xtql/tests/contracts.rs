@@ -176,7 +176,33 @@ fn xtdb_xtql_plan_test_rel_preserves_rows_and_missing_column_types() {
     assert_eq!(fields[0].data_type, LogicalType::Scalar(ScalarType::I64));
     assert_eq!(fields[1].data_type, LogicalType::Scalar(ScalarType::Utf8).maybe());
     assert_eq!(fields[2].data_type, LogicalType::Scalar(ScalarType::Utf8).maybe());
-    assert!(find(&relation, &|node| matches!(node, RelationNode::Set { all: true, .. })).is_some());
+    let RelationNode::Project { input, .. } = relation.node() else { panic!("Expected output bindings") };
+    let RelationNode::Values { rows } = input.node() else { panic!("Expected one literal table") };
+    assert_eq!(rows, &[
+        vec![PlanExpr::Literal(Value::I64(12)), PlanExpr::Literal(Value::Utf8("foo".into())), PlanExpr::Literal(Value::Null)],
+        vec![PlanExpr::Literal(Value::I64(1)), PlanExpr::Literal(Value::Null), PlanExpr::Literal(Value::Utf8("bar".into()))],
+    ]);
+}
+
+#[test]
+fn literal_documents_have_constant_plan_depth_and_preserve_zero_width_rows() {
+    let source = format!("(rel [{}] [])", "{} ".repeat(2048));
+    let relation = plan(&source);
+    let RelationNode::Project { input, .. } = relation.node() else { panic!("Expected output bindings") };
+    let RelationNode::Values { rows } = input.node() else { panic!("Expected one literal table") };
+    assert_eq!(rows.len(), 2048);
+    assert!(rows.iter().all(Vec::is_empty));
+}
+
+#[test]
+fn computed_documents_separate_literal_runs_and_keep_their_own_input() {
+    let relation = plan("(rel [{:x 1} {:x 2} {:x (q (rel [{:a 3}] [a]))} {:x 4} {:x 5}] [x])");
+    let RelationNode::Project { input, .. } = relation.node() else { panic!("Expected output bindings") };
+    let RelationNode::Set { left, right, all: true, .. } = input.node() else { panic!("Expected final union") };
+    assert!(matches!(right.node(), RelationNode::Values { rows } if rows.len() == 2));
+    let RelationNode::Set { left, right, all: true, .. } = left.node() else { panic!("Expected initial union") };
+    assert!(matches!(left.node(), RelationNode::Values { rows } if rows.len() == 2));
+    assert!(find(right, &|node| matches!(node, RelationNode::Apply { kind: ApplyKind::Scalar, .. })).is_some());
 }
 
 #[test]

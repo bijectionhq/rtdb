@@ -117,6 +117,23 @@ enum ExpressionDemand { Value, Projection, NullOnly, Coalesce }
 
 struct Bound { relation: Arc<Relation>, variables: BTreeMap<String, Field> }
 
+/// Consecutive literal documents share a VALUES operator. A computed row has its own
+/// evaluation scope and may introduce a subquery or an effect.
+enum DocumentRows {
+    Literals(Vec<Vec<PExpr>>),
+    Computed { input: Arc<Relation>, cells: Vec<PExpr> },
+}
+
+impl DocumentRows {
+    fn relation(self, schema: &Schema) -> Result<Relation> {
+        match self {
+            Self::Literals(rows) => Relation::new(schema.clone(), RelationNode::Values { rows }),
+            Self::Computed { input, cells } => input.project(schema.fields().iter().cloned().zip(cells)
+                .map(|(field, expr)| NamedExpr { field, expr }).collect()),
+        }
+    }
+}
+
 impl Bound {
     fn unit() -> Self { Self { relation: Arc::new(Relation::unit()), variables: BTreeMap::new() } }
     fn from_relation(relation: Relation) -> Self {
@@ -356,46 +373,66 @@ impl Compiler<'_, '_> {
         Ok(Bound::from_relation(bound.relation.project(projections)?))
     }
 
-    fn union_document_rows(fields: Vec<Field>, rows: Vec<(Bound, Vec<PExpr>)>) -> Result<Bound> {
-        let schema = Schema::new(fields.clone())?;
-        let mut rows = rows.into_iter();
-        let Some((row, expressions)) = rows.next() else { return Ok(Bound::from_relation(Relation::empty(schema))); };
-        let first = row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?;
-        let mut relation = Arc::new(first);
-        for (row, expressions) in rows {
-            let right = Arc::new(row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?);
-            relation = Arc::new(Relation::new(schema.clone(), RelationNode::Set { left: relation, right, operator: SetOperator::Union, all: true })?);
+    fn union_document_rows(schema: Schema, rows: Vec<DocumentRows>) -> Result<Bound> {
+        let mut inputs = rows.into_iter();
+        let Some(first) = inputs.next() else { return Ok(Bound::from_relation(Relation::empty(schema))); };
+        let mut relation = first.relation(&schema)?;
+        for input in inputs {
+            let right = Arc::new(input.relation(&schema)?);
+            relation = Relation::new(schema.clone(), RelationNode::Set {
+                left: Arc::new(relation), right, operator: SetOperator::Union, all: true,
+            })?;
         }
-        Ok(Bound { variables: fields.into_iter().map(|field| (field.name.clone(), field)).collect(), relation })
+        Ok(Bound::from_relation(relation))
     }
 
     fn rel_documents(&mut self, documents: &[Vec<(String, Expr)>], requested: BTreeSet<String>, parameters: &Parameters) -> Result<Bound> {
-        let names: BTreeSet<_> = documents.iter().flat_map(|doc| doc.iter().map(|(name, _)| normal(name))).chain(requested).collect();
-        let mut types: StructFields<LogicalType> = names.iter().map(|name| (name.clone(), LogicalType::Nothing)).collect();
+        let mut names = BTreeMap::new();
+        let mut columns: BTreeMap<_, _> = requested.into_iter().map(|name| (name, (LogicalType::Nothing, None))).collect();
+        for (name, _) in documents.iter().flatten() {
+            names.entry(name.as_str()).or_insert_with(|| {
+                let key = normal(name);
+                columns.entry(key.clone()).or_insert((LogicalType::Nothing, None));
+                key
+            });
+        }
         let mut rows = Vec::new();
         for document in documents {
-            let document: BTreeMap<_, _> = document.iter().map(|(name, value)| (normal(name), value)).collect();
-            let mut row = Bound::unit();
-            let mut values = Vec::new();
-            for name in &names {
-                let expr = match document.get(name) {
-                    Some(expr) => self.expr(expr, &mut row, parameters)?,
+            // The last spelling of an equivalent column wins. Taking each slot resets
+            // absent cells to null without a new name map for each row.
+            for (name, value) in document {
+                let (_, cell) = names.get(name.as_str()).and_then(|key| columns.get_mut(key))
+                    .ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Missing document column"))?;
+                *cell = Some(value);
+            }
+            let mut input = None;
+            let mut cells = Vec::with_capacity(columns.len());
+            for (ty, cell) in columns.values_mut() {
+                let expr = match cell.take() {
+                    Some(Expr::Literal(value)) => PExpr::Literal(value.clone()),
+                    Some(expr) => self.expr(expr, input.get_or_insert_with(Bound::unit), parameters)?,
                     None => PExpr::Literal(Value::Null),
                 };
-                types.entry(name.clone()).and_modify(|data_type| *data_type = data_type.join(&expr.data_type()));
-                values.push(expr);
+                *ty = ty.join(&expr.data_type());
+                cells.push(expr);
             }
-            rows.push((row, values));
+            if let Some(bound) = input {
+                rows.push(DocumentRows::Computed { input: bound.relation, cells });
+            } else if let Some(DocumentRows::Literals(batch)) = rows.last_mut() {
+                batch.push(cells);
+            } else {
+                rows.push(DocumentRows::Literals(vec![cells]));
+            }
         }
-        self.document_relation(names, types, rows)
+        self.document_relation(columns.into_iter().map(|(name, (ty, _))| (name, ty)), rows)
     }
 
-    fn document_relation(&mut self, names: BTreeSet<String>, types: StructFields<LogicalType>, rows: Vec<(Bound, Vec<PExpr>)>) -> Result<Bound> {
-        let fields = names.iter().map(|name| {
-            let data_type = match types.get(name) { Some(LogicalType::Nothing) | None => LogicalType::Null, Some(data_type) => data_type.clone() };
+    fn document_relation(&mut self, columns: impl Iterator<Item = (String, LogicalType)>, rows: Vec<DocumentRows>) -> Result<Bound> {
+        let fields = columns.map(|(name, ty)| {
+            let data_type = if ty == LogicalType::Nothing { LogicalType::Null } else { ty };
             self.binder.field(name, None, data_type)
         }).collect::<Result<Vec<_>>>()?;
-        Self::union_document_rows(fields, rows)
+        Self::union_document_rows(Schema::new(fields)?, rows)
     }
 
     fn rel_parameter(&mut self, name: &str, requested: BTreeSet<String>, parameters: &Parameters) -> Result<Bound> {

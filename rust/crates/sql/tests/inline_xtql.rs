@@ -22,12 +22,25 @@ async fn query(sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
         let batch = page.as_record_batch();
-        rows.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field,array)| read_value(field,array.as_ref(),0)).collect::<Result<Vec<_>>>()?);
+        for row in 0..batch.num_rows() {
+            rows.push(batch.schema_ref().fields().iter().zip(batch.columns())
+                .map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<Vec<_>>>()?);
+        }
     }
     drop(cursor);
     assert_eq!(context.memory.used_bytes(),0);
     assert_eq!(context.spill_bytes(),0);
     Ok(rows)
+}
+
+#[tokio::test]
+async fn inline_literal_documents_clear_missing_cells_and_keep_computed_rows_in_place() {
+    let sql = "XTQL ($$(fn [x] (rel [{:a-b 1 :a_b 2} {:v 3} {:a-b x} {:v 5} {}] [a-b v]))$$, ?)";
+    assert_eq!(query(sql, vec![V::I64(4)]).await.unwrap(), [
+        vec![V::I64(2), V::Null], vec![V::Null, V::I64(3)], vec![V::I64(4), V::Null],
+        vec![V::Null, V::I64(5)], vec![V::Null, V::Null],
+    ]);
+    assert_eq!(query("XTQL $$(rel [{} {} {}] [])$$", vec![]).await.unwrap(), vec![Vec::<V>::new(); 3]);
 }
 
 #[tokio::test]
