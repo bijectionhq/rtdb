@@ -460,7 +460,7 @@ impl BatchSort {
             if positions.is_empty() { break; }
             #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "`positions` names runs that gave a row to this page, and a run keeps its batch until the page is gathered.")]
             let source = |lane: usize| runs[lane].batch().expect("a selected lane owns its batch");
-            let batch = gather(&positions, projection, context.memory(), source)?;
+            let batch = gather(positions, runs.len(), projection, context.memory(), source)?;
             for run in &mut runs { run.release_if_drained(); }
             remaining -= batch.len as u64;
             writer.write_columns(batch, Arc::clone(&plan.schema)).await?;
@@ -1019,7 +1019,7 @@ impl MemoryRun {
         let positions: Vec<_> = self.order.as_slice().iter().take(count).map(|&index| self.positions[index]).collect();
         #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "A page stays until the last of its rows in `order` is out.")]
         let page = |source: usize| &self.batches[source].as_ref().expect("selected page still exists").batch;
-        let batch = gather(&positions, columns, context.memory(), page)?;
+        let batch = gather(positions, self.batches.len(), columns, context.memory(), page)?;
         for index in self.order.by_ref().take(count) {
             let &(source, _) = self.positions.get(index).ok_or_else(absent_row)?;
             let slot = self.batches.get_mut(source).ok_or_else(absent_row)?;
@@ -1034,12 +1034,13 @@ impl MemoryRun {
 }
 
 fn gather<'a>(
-    positions: &[Pick],
+    mut positions: Vec<Pick>,
+    source_slots: usize,
     columns: &[usize],
     memory: &Arc<MemoryBudget>,
     batch: impl Fn(usize) -> &'a ColumnBatch,
 ) -> Result<ColumnBatch> {
-    if let Some((source, span)) = picks::run_of(positions)
+    if let Some((source, span)) = picks::run_of(&positions)
         && let Some(page) = rtdb_columnar::gather::retain_scalar_span(
             batch(source),
             span,
@@ -1049,7 +1050,23 @@ fn gather<'a>(
     {
         return Ok(page);
     }
-    let (pages, rows) = picks::by_first_use(positions);
+    // Rewrite the output picks in place when the slot table and the source
+    // references fit in the scratch space for one more Pick per output row.
+    // A drained slot must never be dereferenced just because it is in range.
+    if source_slots <= positions.len() {
+        let mut slots = vec![usize::MAX; source_slots];
+        let mut sources = Vec::with_capacity(source_slots);
+        for (page, _) in &mut positions {
+            let slot = slots.get_mut(*page).ok_or_else(absent_row)?;
+            if *slot == usize::MAX {
+                *slot = sources.len();
+                sources.push(batch(*page));
+            }
+            *page = *slot;
+        }
+        return gather_rows(&sources, &positions, columns, GatherCustody::Compact, memory);
+    }
+    let (pages, rows) = picks::by_first_use(&positions);
     let sources: Vec<_> = pages.into_iter().map(batch).collect();
     gather_rows(&sources, &rows, columns, GatherCustody::Compact, memory)
 }
@@ -1334,7 +1351,7 @@ fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
         .collect();
     let source = ColumnBatch::settled(columns, 1024, memory.reserve(1 << 16).unwrap()).unwrap();
     let original = memory.used_bytes();
-    let page = gather(&picks::laid_out(std::slice::from_ref(&(256..768)), 512), &[1, 0, 1], &memory, |_| &source).unwrap();
+    let page = gather(picks::laid_out(std::slice::from_ref(&(256..768)), 512), 1, &[1, 0, 1], &memory, |_| &source).unwrap();
     assert_eq!(page.len, 512);
     assert!(memory.used_bytes() < 2 * original);
     drop(source);
@@ -1372,7 +1389,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
         logical: Some(logical),
     };
     let source = ColumnBatch::settled(vec![column], 2, memory.reserve(1 << 19).unwrap()).unwrap();
-    let page = gather(&[(0, 1)], &[0], &memory, |_| &source).unwrap();
+    let page = gather(vec![(0, 1)], 1, &[0], &memory, |_| &source).unwrap();
     drop(source);
     assert!(memory.used_bytes() < 8192);
     assert_eq!(page.columns[0].value(0).unwrap(), Value::Utf8("kept".into()));
@@ -1561,6 +1578,34 @@ mod bound_tests {
     fn page(values: &[i64], memory: &Arc<MemoryBudget>) -> ColumnBatch {
         let rows: Vec<Vec<Value>> = values.iter().copied().map(|v| vec![Value::I64(v)]).collect();
         ColumnBatch::from_rows(&rows, memory).unwrap()
+    }
+
+    #[test]
+    fn dense_and_sparse_gathers_visit_only_named_pages_once_in_first_use_order() {
+        let memory = MemoryBudget::new(1 << 20);
+        let first = page(&[11, 12], &memory);
+        let last = page(&[41, 42], &memory);
+        for slots in [5, 1_000_000] {
+            let visits = std::cell::RefCell::new(Vec::new());
+            let rows = vec![(4, 1), (1, 0), (1, 1), (4, 0), (1, 0), (4, 1)];
+            let result = gather(rows, slots, &[0, 0], &memory, |slot| {
+                visits.borrow_mut().push(slot);
+                match slot {
+                    1 => &first,
+                    4 => &last,
+                    _ => panic!("read a drained source slot"),
+                }
+            }).unwrap();
+            assert_eq!(visits.into_inner(), [4, 1]);
+            assert_eq!(result.columns.len(), 2);
+            for column in &result.columns {
+                for (i, v) in [42, 11, 12, 41, 11, 42].into_iter().enumerate() {
+                    assert_eq!(column.value(i).unwrap(), Value::I64(v));
+                }
+            }
+        }
+        drop((first, last));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]
