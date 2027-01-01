@@ -283,3 +283,38 @@ pub(crate) fn segment_bytes(id: &[u8; 24]) -> [u8; 16] {
         id[16], id[17], id[18], id[19], id[20], id[21], id[22], id[23],
     ]
 }
+
+/// Only a member of this batch gets a position, and the index must fit the log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> same_database && same_epoch && first > 0 && first + index <= u64::MAX,
+    out matches Some(at) ==> at == first + index,
+))]
+pub(crate) fn member_position(first: u64, index: usize, same_database: bool, same_epoch: bool) -> Option<u64> {
+    if !joins_batch(same_database, same_epoch) || index as u128 > u64::MAX as u128 {
+        return None;
+    }
+    batch_position(first, index as u64)
+}
+
+/// Consume a payload only when both its log position and its entire byte range exist.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> first > 0 && first + index <= u64::MAX && size <= remaining,
+    out matches Some((at, length)) ==> at == first + index && length == size,
+))]
+pub(crate) fn payload_extent(first: u64, index: u64, size: u32, remaining: usize) -> Option<(u64, usize)> {
+    if size as u64 > usize::MAX as u64 || !payload_fits(size as usize, remaining) {
+        return None;
+    }
+    match batch_position(first, index) {
+        Some(at) => Some((at, size as usize)),
+        None => None,
+    }
+}
+
+/// A state from another owner is indistinguishable from an absent log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_owner { Some(phase) } else { None },
+))]
+pub(crate) fn owned_phase<T>(same_owner: bool, phase: T) -> Option<T> {
+    if same_owner { Some(phase) } else { None }
+}

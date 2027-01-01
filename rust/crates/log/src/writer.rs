@@ -73,6 +73,7 @@ impl From<logkeeper::Settled> for Settlement {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum RollReason {
     GenerationChanged,
     Lifetime,
@@ -112,13 +113,34 @@ impl From<logkeeper::AppendOutcome> for AppendOutcome {
             }),
             logkeeper::AppendOutcome::Refused(reason) => Self::Refused(reason.into()),
             logkeeper::AppendOutcome::Unknown(claim) => Self::Unknown(Claim(claim)),
-            logkeeper::AppendOutcome::NeedsRoll(reason) => Self::NeedsRoll(match reason {
-                logkeeper::Reason::GenerationChanged => RollReason::GenerationChanged,
-                logkeeper::Reason::Lifetime => RollReason::Lifetime,
-                logkeeper::Reason::Capacity => RollReason::Capacity,
-                logkeeper::Reason::Reseal => RollReason::Reseal,
-            }),
+            logkeeper::AppendOutcome::NeedsRoll(reason) => Self::NeedsRoll(roll_reason(reason)),
         }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    reason is GenerationChanged ==> out is GenerationChanged,
+    reason is Lifetime ==> out is Lifetime,
+    reason is Capacity ==> out is Capacity,
+    reason is Reseal ==> out is Reseal,
+))]
+fn roll_reason(reason: logkeeper::Reason) -> RollReason {
+    match reason {
+        logkeeper::Reason::GenerationChanged => RollReason::GenerationChanged,
+        logkeeper::Reason::Lifetime => RollReason::Lifetime,
+        logkeeper::Reason::Capacity => RollReason::Capacity,
+        logkeeper::Reason::Reseal => RollReason::Reseal,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> phase is Sealed,
+    phase matches logkeeper::Phase::Sealed { through, root } ==> out == Some((through.0, root)),
+))]
+fn installed_seal(phase: logkeeper::Phase) -> Option<(u64, [u8; 32])> {
+    match phase {
+        logkeeper::Phase::Sealed { through, root } => Some((through.0, root)),
+        logkeeper::Phase::Open { .. } | logkeeper::Phase::Ended { .. } => None,
     }
 }
 
@@ -139,10 +161,9 @@ impl Writer {
             return Err(MutationError::Refused(StorageRefusal::Invalid));
         }
         let parked = self.0.park(logkeeper::Lsn(through.0), digest, None).await?;
-        match parked.phase {
-            logkeeper::Phase::Sealed { through: position, root } if adapter_step::parked_as_asked(position.0, through.0, root == digest) => Ok(()),
-            _ => Err(MutationError::Unknown),
-        }
+        let (position, root) = installed_seal(parked.phase).ok_or(MutationError::Unknown)?;
+        adapter_step::parked_as_asked(position, through.0, root == digest)
+            .then_some(()).ok_or(MutationError::Unknown)
     }
 
     /// A generation-bound decision must be reconsidered by the caller after a roll.

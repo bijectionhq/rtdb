@@ -94,13 +94,16 @@ pub struct StateProbe {
 
 fn translate_state(observed: Option<logkeeper::LogState>, expected_owner: &logkeeper::GroupId) -> Option<State> {
     let state = observed?;
-    if state.owner != *expected_owner { return None; }
-    Some(match state.phase {
+    adapter_step::owned_phase(state.owner == *expected_owner, state.phase).map(public_phase)
+}
+
+fn public_phase(phase: logkeeper::Phase) -> State {
+    match phase {
         logkeeper::Phase::Open { generation } => State::Writing(Generation::observed(generation.seen_at().0, generation.bytes())),
         logkeeper::Phase::Sealed { through, root } => State::Parked { through: Lsn(through.0), digest: root },
         logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Close { .. }, .. } => State::Closed { through: Lsn(through.0) },
         logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Loss, .. } => State::Lost { through: Lsn(through.0) },
-    })
+    }
 }
 
 impl StateProbe {
@@ -231,6 +234,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_refused_identity_retries_as_reader() {
+        use refusal_step::writer_access;
+        assert_eq!(writer_access(Ok(7)), Ok(Some(7)));
+        assert_eq!(writer_access::<u8>(Err(StorageRefusal::Unauthorized)), Ok(None));
+        for cause in [StorageRefusal::Transient, StorageRefusal::Invalid] {
+            assert_eq!(writer_access::<u8>(Err(cause)), Err(cause));
+        }
+    }
+
+    #[test]
+    fn a_payload_needs_both_space_and_a_representable_position() {
+        use adapter_step::payload_extent;
+        assert_eq!(payload_extent(u64::MAX, 0, 3, 3), Some((u64::MAX, 3)));
+        assert_eq!(payload_extent(u64::MAX, 1, 3, 3), None);
+        assert_eq!(payload_extent(1, 0, 3, 2), None);
+    }
+
+    #[test]
     fn a_backend_bound_is_already_adjusted_for_clock_error() {
         let window = public_window(logkeeper::TrustedTime { bound_us: 100, skew_us: 9 }).unwrap();
         assert_eq!(window.lower().bound_us(), 100);
@@ -262,19 +283,21 @@ impl ClusterConnection {
     /// Logkeeper reads the certificate: it connects a [`logkeeper::LogWriter`] under no other role. It names the cause of a
     /// refused identity only in words. A certificate of another cluster or domain is refused again when the process connects to read.
     pub async fn connect(&self, scope: &Scope) -> Result<Adapter, StorageRefusal> {
-        match logkeeper::LogWriter::connect(&self.bootstrap, self.credentials.clone()).await {
-            Ok(_) => {
-                let client = self.client().await?;
-                let reader = client.reader();
-                Adapter::certified(client, reader, scope, true)
-            }
-            Err(logkeeper::ConnectError::Identity(_)) => {
-                let reader = logkeeper::LogReader::connect(&self.bootstrap, self.credentials.clone()).await
-                    .map_err(connection_error)?;
-                Adapter::certified(self.client().await?.without_maintenance(), reader, scope, false)
-            }
-            Err(why @ (logkeeper::ConnectError::Config(_) | logkeeper::ConnectError::NoExecutor)) => Err(connection_error(why)),
+        let probe = logkeeper::LogWriter::connect(&self.bootstrap, self.credentials.clone()).await
+            .map_err(connection_error);
+        if let Some(_writer) = refusal_step::writer_access(probe)? {
+            let client = self.client().await?;
+            let reader = client.reader();
+            Adapter::certified(client, reader, scope, true)
+        } else {
+            self.connect_reader(scope).await
         }
+    }
+
+    async fn connect_reader(&self, scope: &Scope) -> Result<Adapter, StorageRefusal> {
+        let reader = logkeeper::LogReader::connect(&self.bootstrap, self.credentials.clone()).await
+            .map_err(connection_error)?;
+        Adapter::certified(self.client().await?.without_maintenance(), reader, scope, false)
     }
 
     async fn client(&self) -> Result<logkeeper::Log, StorageRefusal> {

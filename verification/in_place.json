@@ -118930,7 +118930,14 @@
         "rtdb_log::proof::cursor::LogCursor::next": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::adapter_step::certified": "rust/crates/log/src/adapter_step.rs",
-        "rtdb_log::adapter_step::may_change": "rust/crates/log/src/adapter_step.rs"
+        "rtdb_log::adapter_step::may_change": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::writer::installed_seal": "rust/crates/log/src/writer.rs",
+        "rtdb_log::adapter_step::member_position": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::refusal_step::operator_refusal": "rust/crates/log/src/refusal_step.rs",
+        "rtdb_log::adapter_step::owned_phase": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::payload_extent": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::writer::roll_reason": "rust/crates/log/src/writer.rs",
+        "rtdb_log::refusal_step::writer_access": "rust/crates/log/src/refusal_step.rs"
       },
       "controls": {
         "a_changed_object_reads_as_fenced": {
@@ -119366,6 +119373,55 @@
           "find": "change_allowed(standing)",
           "replace": "change_allowed(Standing::Member)",
           "defect": "Judge every change as a member's."
+        },
+        "log_installed_seal_mutant": {
+          "function": "rtdb_log::writer::installed_seal",
+          "file": "rust/crates/log/src/writer.rs",
+          "find": "=> Some((through.0, root)),",
+          "replace": "=> Some((0, root)),",
+          "defect": "Forget the position installed by the seal."
+        },
+        "log_member_position_mutant": {
+          "function": "rtdb_log::adapter_step::member_position",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "batch_position(first, index as u64)",
+          "replace": "batch_position(first, 0)",
+          "defect": "Assign every admitted frame the first position."
+        },
+        "log_operator_refusal_mutant": {
+          "function": "rtdb_log::refusal_step::operator_refusal",
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "OperatorError::Unavailable => Refusal::Transient,",
+          "replace": "OperatorError::Unavailable => Refusal::Unauthorized,",
+          "defect": "Treat a temporary operator outage as denial of authority."
+        },
+        "log_owned_phase_mutant": {
+          "function": "rtdb_log::adapter_step::owned_phase",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "if same_owner { Some(phase) } else { None }\n}",
+          "replace": "if !same_owner { Some(phase) } else { None }\n}",
+          "defect": "Expose the phase only to a foreign owner."
+        },
+        "log_payload_extent_mutant": {
+          "function": "rtdb_log::adapter_step::payload_extent",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "Some(at) => Some((at, size as usize)),",
+          "replace": "Some(at) => Some((at, remaining)),",
+          "defect": "Consume the entire packet tail as one payload."
+        },
+        "log_roll_reason_mutant": {
+          "function": "rtdb_log::writer::roll_reason",
+          "file": "rust/crates/log/src/writer.rs",
+          "find": "logkeeper::Reason::Capacity => RollReason::Capacity,",
+          "replace": "logkeeper::Reason::Capacity => RollReason::Lifetime,",
+          "defect": "Report capacity exhaustion as expiry."
+        },
+        "log_writer_access_mutant": {
+          "function": "rtdb_log::refusal_step::writer_access",
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "Err(StorageRefusal::Unauthorized) => Ok(None),",
+          "replace": "Err(StorageRefusal::Unauthorized) => Err(StorageRefusal::Unauthorized),",
+          "defect": "Suppress the reader retry after a writer identity refusal."
         }
       }
     },

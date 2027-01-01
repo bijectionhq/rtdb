@@ -106,15 +106,23 @@ impl CommittedPacket {
         let (database, first, count) = (DatabaseId(database), bytes.get_u64(), bytes.get_u32());
         let mut frames = Vec::new();
         for index in 0..u64::from(count) {
-            let at = adapter_step::batch_position(first, index).ok_or(StorageRefusal::IntegrityFault)?;
-            let length = usize::try_from(bytes.try_get_u32().map_err(StorageRefusal::damaged)?).map_err(|_| StorageRefusal::IntegrityFault)?;
-            if !adapter_step::payload_fits(length, bytes.len()) { return Err(StorageRefusal::IntegrityFault); }
-            frames.push(Frame::decode(database, Lsn(at), bytes.split_to(length))?);
+            frames.push(read_frame(&mut bytes, database, first, index)?);
         }
-        let kind = bytes.try_get_u32().map_err(StorageRefusal::damaged)?;
-        let proof = CommitProof::from_wire(kind, bytes).ok_or(StorageRefusal::IntegrityFault)?;
+        let proof = read_proof(bytes)?;
         Self::new(Lsn(first), frames, proof).map_err(StorageRefusal::damaged)
     }
+}
+
+fn read_frame(bytes: &mut Bytes, database: DatabaseId, first: u64, index: u64) -> Result<Frame, StorageRefusal> {
+    let size = bytes.try_get_u32().map_err(StorageRefusal::damaged)?;
+    let (at, length) = adapter_step::payload_extent(first, index, size, bytes.len())
+        .ok_or(StorageRefusal::IntegrityFault)?;
+    Frame::decode(database, Lsn(at), bytes.split_to(length))
+}
+
+fn read_proof(mut bytes: Bytes) -> Result<CommitProof, StorageRefusal> {
+    let kind = bytes.try_get_u32().map_err(StorageRefusal::damaged)?;
+    CommitProof::from_wire(kind, bytes).ok_or(StorageRefusal::IntegrityFault)
 }
 
 #[cfg(test)]

@@ -35045,12 +35045,12 @@ rust/crates/log/src/admin.rs	declare_store_destroyed	shell	one declaration for t
 rust/crates/log/src/admin.rs	destruction_message	shell	puts the store fields behind the domain tag of the statement
 rust/crates/log/src/admin.rs	erase_scope	shell	one erase of the domain's scope
 rust/crates/log/src/admin.rs	retire_log	shell	one retirement of the database's log
-rust/crates/log/src/admin.rs	statement	shell	reads the names back through log_address, asks the operator for its signature and puts the store fields behind it
+rust/crates/log/src/admin.rs	statement	shell	Reads the names, maps signature errors through operator_refusal and appends the store fields.
 rust/crates/log/src/admin.rs	trim	shell	one trim at a cursor that only a verified proof makes
 rust/crates/log/src/admin.rs	with_operator	shell	installs the operator on the backend's handle
 rust/crates/log/src/frame.rs	decode	shell	frame_held and frame_stands of the verified adapter_step decide; reads the fixed fields in order
 rust/crates/log/src/frame.rs	encode	shell	writes the format, database, position, version, epoch and body in their fixed order
-rust/crates/log/src/frame.rs	new	shell	joins_batch and batch_position of the verified adapter_step decide; encodes each frame at its position
+rust/crates/log/src/frame.rs	new	shell	Encodes each frame at the position admitted by member_position for its database and epoch.
 rust/crates/log/src/lib.rs	address	shell	asks the backend for the reference of the database's log
 rust/crates/log/src/lib.rs	admin	shell	hands out the administrative handle of the same backend
 rust/crates/log/src/lib.rs	adopt	shell	one adopt call; wraps the writer
@@ -35059,10 +35059,12 @@ rust/crates/log/src/lib.rs	birth	shell	one birth call at the database's log
 rust/crates/log/src/lib.rs	certified	shell	serves_scope and certified of the verified adapter_step decide from both references and the access of the certificate
 rust/crates/log/src/lib.rs	client	shell	one connection; maps its error
 rust/crates/log/src/lib.rs	commits	shell	opens the feed of the source
-rust/crates/log/src/lib.rs	connect	shell	Logkeeper connects a writer only under a certificate with the writer's access; the outcome is the one input of Adapter::certified, which also checks the scope
+rust/crates/log/src/lib.rs	connect	shell	Dispatches the writer probe through writer_access before opening the certified client.
+rust/crates/log/src/lib.rs	connect_reader	shell	Opens the reader and supplies a client without maintenance to scope certification.
 rust/crates/log/src/lib.rs	connection_error	shell	maps each connection error to one refusal
 rust/crates/log/src/lib.rs	durable_root	shell	one read of the installed root
 rust/crates/log/src/lib.rs	open_writer	shell	one open call; wraps the writer
+rust/crates/log/src/lib.rs	public_phase	shell	Maps each backend phase to the corresponding public state with its generation or cut.
 rust/crates/log/src/lib.rs	public_window	shell	TimeWindow::from_bound decides; none is an invalid answer
 rust/crates/log/src/lib.rs	read	shell	readable of the verified adapter_step decides; then one range read whose records Frame::decode judges
 rust/crates/log/src/lib.rs	readiness	shell	one probe; maps each of its three errors
@@ -35072,17 +35074,19 @@ rust/crates/log/src/lib.rs	state	shell	one read of the state; translate_state ju
 rust/crates/log/src/lib.rs	state_probe	shell	Pairs a copy of the reader with the address of the database's log.
 rust/crates/log/src/lib.rs	time_window	shell	maps the refusal of sample to its anomaly
 rust/crates/log/src/lib.rs	tip	shell	one read of the tip
-rust/crates/log/src/lib.rs	translate_state	shell	Gives none where the answer names another owner and maps each phase to the state of the same meaning.
+rust/crates/log/src/lib.rs	translate_state	shell	Passes owner equality and the backend phase to owned_phase before projecting the public state.
 rust/crates/log/src/lib.rs	verify_commit_proof	shell	asks proof::verify for an append proof
 rust/crates/log/src/lib.rs	verify_loss	shell	asks proof::verify for a loss proof and pairs the cursor with it
 rust/crates/log/src/lib.rs	verify_payloads	shell	passes the batch to proof::verify_payloads
 rust/crates/log/src/packet.rs	acknowledged	shell	constructs the packet with the append proof and checks its cursor with packet_cursor
 rust/crates/log/src/packet.rs	certificate_frame	shell	reads the seal and passes the optional frame decode to certificate_result for refusal classification
-rust/crates/log/src/packet.rs	decode	shell	reads the tagged fields using frame_held, batch_position and payload_fits before decoding each frame and rebuilding the packet
+rust/crates/log/src/packet.rs	decode	shell	Checks the fixed header with frame_held and streams each frame and the proof into the packet constructor.
 rust/crates/log/src/packet.rs	encode	shell	writes the batch and proof in wire order with packet_size for the count and lengths
 rust/crates/log/src/packet.rs	frame	shell	looks up the index returned by packet_offset in the frame vector
 rust/crates/log/src/packet.rs	frame_opening	shell	packet_offset and opening_payload select the payload and slot, then the batch supplies the tags in order
 rust/crates/log/src/packet.rs	new	shell	reads the first database and passes frame agreement and count to packet_last
+rust/crates/log/src/packet.rs	read_frame	shell	Reads the wire length and splits exactly the extent accepted by payload_extent for Frame::decode.
+rust/crates/log/src/packet.rs	read_proof	shell	Reads the kind and passes the remaining bytes to CommitProof::from_wire.
 rust/crates/log/src/packet.rs	verify	shell	asks the log to verify the complete batch and checks its answer with packet_cursor
 rust/crates/log/src/port.rs	changing	shell	may_change of the verified adapter_step decides; a refusal sends nothing
 rust/crates/log/src/proof.rs	evidence	shell	usable_proof of the verified adapter_step decides; then copies the kind and bytes
@@ -35098,10 +35102,10 @@ rust/crates/log/src/writer.rs	append_on	shell	admission of the verified adapter_
 rust/crates/log/src/writer.rs	append_payloads	shell	refuses a batch of another database; then one append
 rust/crates/log/src/writer.rs	at	shell	projects the claim's first position
 rust/crates/log/src/writer.rs	database	shell	projects the database of the writer's log
-rust/crates/log/src/writer.rs	from	shell	exhaustively maps each backend verdict to the variant of the same meaning
+rust/crates/log/src/writer.rs	from	shell	Projects the backend verdict and delegates rotation causes to roll_reason.
 rust/crates/log/src/writer.rs	generation	shell	copies the held generation
 rust/crates/log/src/writer.rs	leads	shell	asks the backend's writer
-rust/crates/log/src/writer.rs	park	shell	parkable and parked_as_asked of the verified adapter_step decide around one park call
+rust/crates/log/src/writer.rs	park	shell	Sends a parkable cut and checks the installed_seal with parked_as_asked.
 rust/crates/log/src/writer.rs	settle	shell	one settle call; maps the verdict
 rust/crates/log/src/writer.rs	through	shell	projects the claim's last position
 rust/crates/query/src/scan_admission/identity.rs	array	shell	Reads the Arrow validity bit for array_source and lends the selected list iterator without decoding its cells.

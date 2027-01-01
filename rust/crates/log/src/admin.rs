@@ -22,10 +22,7 @@ pub trait Operator: Send + Sync {
     ) -> Result<[u8; 64], OperatorError>;
 }
 
-pub enum OperatorError {
-    Unauthorized,
-    Unavailable,
-}
+pub use crate::refusal_step::OperatorError;
 
 /// Canonical operator signing bytes for Logkeeper's StoreDestroyed statement.
 /// Logkeeper verifies the signature before it records the declaration.
@@ -52,10 +49,7 @@ impl logkeeper::StoreDestructionAuthority for Authority {
             let cell = log_address::cell(cluster).map_err(|_| logkeeper::Refusal::Unauthorized)?;
             let domain = log_address::domain(scope).map_err(|_| logkeeper::Refusal::Unauthorized)?;
             let signature = self.0.destruction_signature(&cell, &domain, SourceId(keeper.0), StoreId(store.0)).await
-                .map_err(|error| match error {
-                    OperatorError::Unauthorized => logkeeper::Refusal::Unauthorized,
-                    OperatorError::Unavailable => logkeeper::Refusal::Transient,
-                })?;
+                .map_err(crate::refusal_step::operator_refusal)?;
             let mut statement = signature.to_vec();
             append_store(&mut statement, &cell, SourceId(keeper.0), StoreId(store.0));
             Ok(statement)

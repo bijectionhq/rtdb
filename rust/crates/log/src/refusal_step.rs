@@ -197,3 +197,35 @@ impl MutationError {
         }
     }
 }
+
+/// Only an identity refusal permits a second connection as a reader.
+#[cfg_attr(not(feature = "stream"), allow(dead_code, reason = "Embedded logs do not probe writer credentials."))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    probe matches Ok(writer) ==> out == Ok(Some(writer)),
+    probe == Err(StorageRefusal::Unauthorized) ==> out == Ok(None),
+    probe matches Err(reason) ==> (reason != StorageRefusal::Unauthorized ==> out == Err(reason)),
+))]
+pub(crate) fn writer_access<T>(probe: Result<T, StorageRefusal>) -> Result<Option<T>, StorageRefusal> {
+    match probe {
+        Ok(writer) => Ok(Some(writer)),
+        Err(StorageRefusal::Unauthorized) => Ok(None),
+        Err(reason) => Err(reason),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub enum OperatorError {
+    Unauthorized,
+    Unavailable,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    error is Unauthorized ==> out == Refusal::Unauthorized,
+    error is Unavailable ==> out == Refusal::Transient,
+))]
+pub(crate) fn operator_refusal(error: OperatorError) -> Refusal {
+    match error {
+        OperatorError::Unauthorized => Refusal::Unauthorized,
+        OperatorError::Unavailable => Refusal::Transient,
+    }
+}

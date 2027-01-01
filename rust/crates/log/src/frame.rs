@@ -57,11 +57,9 @@ impl AppendBatch {
         let database = first.cut.database;
         let mut payloads = Vec::with_capacity(frames.len());
         for (index, frame) in frames.iter().enumerate() {
-            if !adapter_step::joins_batch(frame.cut.database == database, frame.epoch == first.epoch) {
-                return Err(StorageRefusal::Invalid);
-            }
-            let offset = u64::try_from(index).map_err(|_| StorageRefusal::Invalid)?;
-            let position = adapter_step::batch_position(at.0, offset).ok_or(StorageRefusal::Invalid)?;
+            let position = adapter_step::member_position(
+                at.0, index, frame.cut.database == database, frame.epoch == first.epoch,
+            ).ok_or(StorageRefusal::Invalid)?;
             payloads.push(frame.encode(Lsn(position)));
         }
         Ok(Self { database, at, epoch: first.epoch, payloads })
