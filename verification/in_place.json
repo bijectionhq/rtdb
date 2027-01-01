@@ -250362,7 +250362,10 @@
         "rtdb_xtql::edn::edn_step::hash_kind": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::literal::literal_step::fold_seed": "rust/crates/xtql/src/literal_step.rs",
         "rtdb_xtql::literal::literal_step::scan": "rust/crates/xtql/src/literal_step.rs",
-        "rtdb_xtql::literal::literal_step::component": "rust/crates/xtql/src/literal_step.rs"
+        "rtdb_xtql::literal::literal_step::component": "rust/crates/xtql/src/literal_step.rs",
+        "rtdb_xtql::cast::cast_step::container": "rust/crates/xtql/src/cast_step.rs",
+        "rtdb_xtql::cast::cast_step::run_width": "rust/crates/xtql/src/cast_step.rs",
+        "rtdb_xtql::cast::cast_step::named_char": "rust/crates/xtql/src/cast_step.rs"
       },
       "controls": {
         "a_closing_brace_is_a_token": {
@@ -250989,6 +250992,27 @@
           "find": "    if !time && ch == 'Y' { Some(Component::Months(12)) }\n    else",
           "replace": "    if !time && ch == 'Y' { None }\n    else",
           "defect": "Rejects years as an invalid interval unit."
+        },
+        "xtql_container_mutant": {
+          "function": "rtdb_xtql::cast::cast_step::container",
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    if list { Container::List }\n    else",
+          "replace": "    if list { Container::Other }\n    else",
+          "defect": "Reads a list as a leaf."
+        },
+        "xtql_run_width_mutant": {
+          "function": "rtdb_xtql::cast::cast_step::run_width",
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    if standard { Some(Width::Standard) }\n    else",
+          "replace": "    if standard { None }\n    else",
+          "defect": "Drops standard run-end encoding."
+        },
+        "xtql_named_char_mutant": {
+          "function": "rtdb_xtql::cast::cast_step::named_char",
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    if value == '\\n' { Some(NamedChar::Newline) }\n    else",
+          "replace": "    if value == '\\n' { None }\n    else",
+          "defect": "Omits the readable name of newline."
         }
       }
     }

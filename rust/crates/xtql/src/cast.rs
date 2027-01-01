@@ -37,10 +37,7 @@ pub(crate) fn target(form: &Edn, options: Option<&Edn>) -> Result<CastTarget> {
 }
 
 fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element: bool) -> Result<CastTarget> {
-    let (dispatch, encoding) = match data_type {
-        LogicalType::RunEndEncoded { value, width } => (*value, Some(width)),
-        value => (value, None),
-    };
+    let (dispatch, encoding) = target_layout(data_type);
     match dispatch {
         LogicalType::Scalar(scalar) => scalar_target(scalar, encoding, options),
         LogicalType::List { kind: ListKind::List, element } => Ok(CastTarget::List(Box::new(expression_target(*element, options, true)?))),
@@ -49,16 +46,29 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
     }
 }
 
+fn target_layout(data_type: LogicalType) -> (LogicalType, Option<RunEndWidth>) {
+    match data_type {
+        LogicalType::RunEndEncoded { value, width } => (*value, Some(width)),
+        value => (value, None),
+    }
+}
+
 fn scalar_target(scalar: S, encoding: Option<RunEndWidth>, options: Option<&Edn>) -> Result<CastTarget> {
     match scalar {
         S::Decimal { .. } => decimal_target(options),
+        S::Interval(_) | S::IntervalMonthDayMicro => interval_options(options),
+        scalar => temporal_or_fixed(scalar, encoding, options),
+    }
+}
+
+fn temporal_or_fixed(scalar: S, encoding: Option<RunEndWidth>, options: Option<&Edn>) -> Result<CastTarget> {
+    match scalar {
         S::Time { unit, .. } => temporal_precision(CastTarget::Time { unit, precision: None }, options),
         S::Timestamp { unit, timezone } => {
             let timezone = timezone.map_or(CastTimezone::Local, CastTimezone::Explicit);
             temporal_precision(CastTarget::Timestamp { unit, timezone, precision: None }, options)
         }
         S::Duration(unit) => temporal_precision(CastTarget::Duration { unit, precision: None }, options),
-        S::Interval(_) | S::IntervalMonthDayMicro => interval_options(options),
         scalar => layout_target(LogicalType::Scalar(scalar), encoding),
     }
 }
@@ -114,7 +124,11 @@ pub(crate) fn interval_constructor(args: &[Edn], multiple: bool) -> Result<Optio
     let start = interval_field(written.start)?;
     let end = written.end.map(interval_field).transpose()?;
     let leading = written_integer(written.leading).ok_or_else(nonliteral)?;
-    let fractional_precision = match written.fraction(start) {
+    constructor_target(start, end, leading, written.fraction(start))
+}
+
+fn constructor_target(start: IntervalField, end: Option<IntervalField>, leading: i64, fraction: Fraction) -> Result<Option<CastTarget>> {
+    let fractional_precision = match fraction {
         Fraction::Unused => None,
         Fraction::Null => return Ok(None),
         Fraction::Digits(digits) => Some(digits),
@@ -175,7 +189,7 @@ fn field_input(options: Option<&Edn>, name: &str) -> Option<rtdb_lang::IntervalF
 
 /// The alias reads its fractional precision at once, so planning and execution hold one number.
 fn alias_fraction(start: Option<&rtdb_lang::IntervalFieldInput>, fractional: Option<&Edn>) -> Result<Option<rtdb_lang::DeferredPrecision>> {
-    let year_month = start.and_then(|field| field.resolve().ok()).is_some_and(is_year_month);
+    let year_month = start.is_some_and(|field| field.resolve().is_ok_and(is_year_month));
     let read = |value: &&Edn| cast_step::alias_reads_fraction(year_month, matches!(value.kind, EdnKind::Bool(false)));
     let checked = fractional.filter(read).map(checked_precision).transpose()?;
     Ok(checked.map(|checked| rtdb_lang::DeferredPrecision::Number { planning: checked, execution: Some(checked) }))
@@ -201,15 +215,19 @@ fn temporal_precision(target: CastTarget, options: Option<&Edn>) -> Result<CastT
     target.with_deferred_temporal_precision(deferred_precision(option)?)
 }
 
+fn integer_precision(value: &str) -> rtdb_lang::DeferredPrecision {
+    rtdb_lang::DeferredPrecision::Number {
+        planning: wrapping_decimal_integer(value), execution: value.parse().ok(),
+    }
+}
+
 fn deferred_precision(option: &Edn) -> Result<rtdb_lang::DeferredPrecision> {
     use rtdb_lang::DeferredPrecision;
     Ok(match &option.kind {
         EdnKind::Integer(value) => DeferredPrecision::Number { planning: *value, execution: Some(*value) },
         EdnKind::Float(value) => DeferredPrecision::Number { planning: *value as i64, execution: Some(*value as i64) },
         EdnKind::Decimal(value) => decimal_precision(value)?,
-        EdnKind::BigInteger(value) => DeferredPrecision::Number {
-            planning: wrapping_decimal_integer(value), execution: value.parse().ok(),
-        },
+        EdnKind::BigInteger(value) => integer_precision(value),
         _ => DeferredPrecision::Malformed,
     })
 }
@@ -249,9 +267,9 @@ fn truncated_longs(digits: &str, last: usize) -> Result<(i64, Option<i64>)> {
 }
 
 fn raised_longs(digits: &str, power: u64) -> (i64, Option<i64>) {
-    let planning = cast_step::kept_power(power)
-        .map_or(0, |power| wrapping_decimal_integer(digits).wrapping_mul(10i64.wrapping_pow(power)));
-    let factor = u32::try_from(power).ok().and_then(|power| 10i64.checked_pow(power));
+    let power = cast_step::kept_power(power);
+    let planning = power.map_or(0, |power| wrapping_decimal_integer(digits).wrapping_mul(10i64.wrapping_pow(power)));
+    let factor = power.and_then(|power| 10i64.checked_pow(power));
     (planning, cast_step::exact_product(digits.parse().ok(), factor))
 }
 
@@ -271,10 +289,14 @@ fn unit(form: &Edn) -> Result<TimeUnit> {
     }
 }
 
+fn nested_type(tag: &str, value: &Edn) -> Result<LogicalType> {
+    if tag != "xt/type" { return Err(invalid_type("Nested type tags require #xt/type")); }
+    data_type(value)
+}
+
 pub(crate) fn data_type(form: &Edn) -> Result<LogicalType> {
     match &form.kind {
-        EdnKind::Tagged { tag, value } if tag == "xt/type" => data_type(value),
-        EdnKind::Tagged { .. } => Err(invalid_type("Nested type tags require #xt/type")),
+        EdnKind::Tagged { tag, value } => nested_type(tag, value),
         EdnKind::Set(legs) => Ok(LogicalType::from_legs(legs.iter().map(data_type).collect::<Result<Vec<_>>>()?)),
         EdnKind::Keyword(head) => TypeForm { span: form.span, head, args: &[] }.logical(),
         EdnKind::Vector(values) => TypeForm::of(form.span, values)?.logical(),
@@ -312,12 +334,19 @@ impl<'a> TypeForm<'a> {
     fn logical(&self) -> Result<LogicalType> {
         match self.head {
             "?" => Ok(data_type(&Edn { span: self.span, kind: EdnKind::Vector(self.args.to_vec()) })?.maybe()),
-            "list" => list_of(ListKind::List, self.arg(0)?),
-            "set" => list_of(ListKind::Set, self.arg(0)?),
-            "struct" => self.structure(),
-            "map" => self.map(),
             "tstz-range" => Ok(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(LogicalType::Scalar(utc_timestamp())) }),
-            _ => self.leaf(),
+            head => self.container(cast_step::container(head == "list", head == "set", head == "struct", head == "map")),
+        }
+    }
+
+    fn container(&self, kind: cast_step::Container) -> Result<LogicalType> {
+        use cast_step::Container;
+        match kind {
+            Container::List => list_of(ListKind::List, self.arg(0)?),
+            Container::Set => list_of(ListKind::Set, self.arg(0)?),
+            Container::Struct => self.structure(),
+            Container::Map => self.map(),
+            Container::Other => self.leaf(),
         }
     }
 
@@ -325,11 +354,18 @@ impl<'a> TypeForm<'a> {
         match self.head {
             "null" => Ok(LogicalType::Null),
             "nothing" => Ok(LogicalType::Nothing),
-            "ree" => data_type(self.arg(0)?)?.run_end_encoded(RunEndWidth::I32),
-            "ree-i16" => data_type(self.arg(0)?)?.run_end_encoded(RunEndWidth::I16),
-            "ree-i64" => data_type(self.arg(0)?)?.run_end_encoded(RunEndWidth::I64),
-            _ => self.scalar(),
+            head => self.encoded_leaf(head),
         }
+    }
+
+    fn encoded_leaf(&self, head: &str) -> Result<LogicalType> {
+        let width = match cast_step::run_width(head == "ree", head == "ree-i16", head == "ree-i64") {
+            Some(cast_step::Width::Narrow) => RunEndWidth::I16,
+            Some(cast_step::Width::Wide) => RunEndWidth::I64,
+            Some(cast_step::Width::Standard) => RunEndWidth::I32,
+            None => return self.scalar(),
+        };
+        data_type(self.arg(0)?)?.run_end_encoded(width)
     }
 
     fn structure(&self) -> Result<LogicalType> {
@@ -357,15 +393,19 @@ impl<'a> TypeForm<'a> {
     fn sized(&self) -> Result<S> {
         match self.head {
             "fixed-size-binary" => Ok(S::FixedSizeBinary(self.narrowed(0, "Fixed binary width exceeds signed 32 bits")?)),
-            "decimal" => Ok(S::Decimal {
-                precision: self.narrowed(0, "Decimal precision exceeds signed 32 bits")?,
-                scale: self.narrowed(1, "Decimal scale exceeds signed 32 bits")?,
-                bit_width: self.narrowed(2, "Invalid decimal bit width")?,
-            }),
+            "decimal" => self.decimal_type(),
             "date" => date(self.arg(0)?),
             "interval" => interval(self.arg(0)?),
             _ => self.timed(),
         }
+    }
+
+    fn decimal_type(&self) -> Result<S> {
+        Ok(S::Decimal {
+            precision: self.narrowed(0, "Decimal precision exceeds signed 32 bits")?,
+            scale: self.narrowed(1, "Decimal scale exceeds signed 32 bits")?,
+            bit_width: self.narrowed(2, "Invalid decimal bit width")?,
+        })
     }
 
     fn narrowed<T: TryFrom<i64>>(&self, index: usize, refusal: &'static str) -> Result<T> {
@@ -380,6 +420,12 @@ impl<'a> TypeForm<'a> {
                 let timezone = timezone(self.arg(1)?)?;
                 Ok(S::Timestamp { unit: unit(self.arg(0)?)?, timezone: Some(timezone) })
             }
+            _ => self.clock_type(),
+        }
+    }
+
+    fn clock_type(&self) -> Result<S> {
+        match self.head {
             "duration" => Ok(S::Duration(unit(self.arg(0)?)?)),
             "time-local" => time_local(self.arg(0)?),
             head => Err(invalid_type(format!("Unsupported cast type {head}"))),
@@ -446,6 +492,12 @@ fn atom_text(form: &Edn, readable: bool) -> Result<String> {
         EdnKind::String(value) if readable => Ok(quoted(value)),
         EdnKind::String(value) | EdnKind::Symbol(value) => Ok(value.clone()),
         EdnKind::Keyword(value) => Ok(format!(":{value}")),
+        _ => scalar_text(form, readable),
+    }
+}
+
+fn scalar_text(form: &Edn, readable: bool) -> Result<String> {
+    match &form.kind {
         EdnKind::Character(value) => Ok(character_text(*value, readable)),
         EdnKind::Bool(value) => Ok(value.to_string()),
         EdnKind::Nil => Ok(suffix(readable, "nil").into()),
@@ -474,9 +526,27 @@ fn quoted(value: &str) -> String {
 
 fn character_text(value: char, readable: bool) -> String {
     if !readable { return value.to_string(); }
-    match value {
-        '\n' => "\\newline".into(), ' ' => "\\space".into(), '\t' => "\\tab".into(), '\r' => "\\return".into(),
-        '\u{8}' => "\\backspace".into(), '\u{c}' => "\\formfeed".into(), ch => format!("\\{ch}"),
+    match cast_step::named_char(value) {
+        Some(name) => format!("\\{}", character_label(name)),
+        None => format!("\\{value}"),
+    }
+}
+
+fn character_label(name: cast_step::NamedChar) -> &'static str {
+    use cast_step::NamedChar;
+    match name {
+        NamedChar::Newline => "newline",
+        NamedChar::Space => "space",
+        NamedChar::Tab => "tab",
+        NamedChar::Return => "return",
+        NamedChar::Control(control) => control_label(control),
+    }
+}
+
+fn control_label(control: cast_step::ControlChar) -> &'static str {
+    match control {
+        cast_step::ControlChar::Backspace => "backspace",
+        cast_step::ControlChar::Formfeed => "formfeed",
     }
 }
 

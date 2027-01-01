@@ -43189,6 +43189,18 @@ rust/crates/xtql/src/literal.rs	scaled_component	shell	Parses an integer and che
 rust/crates/xtql/src/literal.rs	scan_interval	shell	Applies scan actions and accumulates the ranked units.
 rust/crates/xtql/src/literal.rs	text_value	shell	Copies text or passes tagged and extended payloads to their readers.
 rust/crates/xtql/src/literal.rs	timestamp_fields	shell	Projects ticks and unit from a temporal endpoint.
+rust/crates/xtql/src/cast.rs	character_label	shell	Spells the named character selected by named_char.
+rust/crates/xtql/src/cast.rs	clock_type	shell	Reads duration and time units or reports an unsupported scalar.
+rust/crates/xtql/src/cast.rs	constructor_target	shell	Builds and validates the qualifier from the fraction step.
+rust/crates/xtql/src/cast.rs	container	shell	Builds the collection type selected by container.
+rust/crates/xtql/src/cast.rs	control_label	shell	Spells control character names.
+rust/crates/xtql/src/cast.rs	decimal_type	shell	Narrows decimal precision, scale and bit width.
+rust/crates/xtql/src/cast.rs	encoded_leaf	shell	Applies the selected run-end width or reads a scalar.
+rust/crates/xtql/src/cast.rs	integer_precision	shell	Parses an exact execution integer alongside its wrapped planning value.
+rust/crates/xtql/src/cast.rs	nested_type	shell	Checks the XTQL type tag before reading its payload.
+rust/crates/xtql/src/cast.rs	scalar_text	shell	Prints boolean and null payloads or delegates to numeral_text.
+rust/crates/xtql/src/cast.rs	target_layout	shell	Projects the run-end width and the represented value type.
+rust/crates/xtql/src/cast.rs	temporal_or_fixed	shell	Passes timed types to temporal_precision and preserves other layouts.
 rust/crates/xtql/src/ast.rs	anonymous_function	shell	names the parameters that anonymous_parameters counted
 rust/crates/xtql/src/ast.rs	anonymous_index	shell	reads the number of a placeholder; slot decides
 rust/crates/xtql/src/ast.rs	anonymous_parameters	shell	walks the form; needed decides how many parameters it takes

@@ -169,3 +169,58 @@ pub(crate) fn escape_letter(character: char) -> Option<char> {
         _ => None,
     }
 }
+
+pub(crate) enum Container { List, Set, Struct, Map, Other }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if list { Container::List }
+        else if set { Container::Set }
+        else if structure { Container::Struct }
+        else if map { Container::Map }
+        else { Container::Other }),
+))]
+pub(crate) fn container(list: bool, set: bool, structure: bool, map: bool) -> Container {
+    if list { Container::List }
+    else if set { Container::Set }
+    else if structure { Container::Struct }
+    else if map { Container::Map }
+    else { Container::Other }
+}
+
+pub(crate) enum Width { Standard, Narrow, Wide }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if standard { Some(Width::Standard) }
+        else if narrow { Some(Width::Narrow) }
+        else if wide { Some(Width::Wide) }
+        else { None }),
+))]
+pub(crate) fn run_width(standard: bool, narrow: bool, wide: bool) -> Option<Width> {
+    if standard { Some(Width::Standard) }
+    else if narrow { Some(Width::Narrow) }
+    else if wide { Some(Width::Wide) }
+    else { None }
+}
+
+pub(crate) enum ControlChar { Backspace, Formfeed }
+
+pub(crate) enum NamedChar { Newline, Space, Tab, Return, Control(ControlChar) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if value == '\n' { Some(NamedChar::Newline) }
+        else if value == ' ' { Some(NamedChar::Space) }
+        else if value == '\t' { Some(NamedChar::Tab) }
+        else if value == '\r' { Some(NamedChar::Return) }
+        else if value == '\u{8}' { Some(NamedChar::Control(ControlChar::Backspace)) }
+        else if value == '\u{c}' { Some(NamedChar::Control(ControlChar::Formfeed)) }
+        else { None }),
+))]
+pub(crate) fn named_char(value: char) -> Option<NamedChar> {
+    if value == '\n' { Some(NamedChar::Newline) }
+    else if value == ' ' { Some(NamedChar::Space) }
+    else if value == '\t' { Some(NamedChar::Tab) }
+    else if value == '\r' { Some(NamedChar::Return) }
+    else if value == '\u{8}' { Some(NamedChar::Control(ControlChar::Backspace)) }
+    else if value == '\u{c}' { Some(NamedChar::Control(ControlChar::Formfeed)) }
+    else { None }
+}
