@@ -22,7 +22,7 @@ use std::{
 use bytes::Bytes;
 use rtdb_storage_encoding::{index_key::prefix_range, object::PhysicalObjectName};
 use crate::cow_page::{
-    BranchRows, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
+    BranchRows, ChildFences, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, RowRef, decode_referenced, encode,
 };
 use {
@@ -67,7 +67,7 @@ pub trait StagedPageStore: AllocatedPageStore {
 async fn load(
     store: &dyn PageReader,
     root: &RootRef,
-    edge: Option<&Edge>,
+    expected: Option<ChildFences<'_>>,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<(DecodedPage, Option<Arc<MemoryReservation>>)> {
     let charge = memory
@@ -77,9 +77,7 @@ async fn load(
         rtdb_effects::yield_now().await;
     }
     let page = decode_referenced(store.get_page(root).await?, root)?;
-    if let Some(edge) = edge
-        && page.fences() != (edge.first.as_slice(), edge.last.as_slice())
-    {
+    if let Some(expected) = expected && page.fences() != expected {
         return Err(invalid("Child contents differ from their branch fences"));
     }
     Ok((page, charge))
@@ -200,7 +198,7 @@ impl Writer<'_> {
 
     /// What the page `edge` names holds.
     async fn items_of(&self, edge: &Edge) -> Result<Run> {
-        let (page, charge) = load(self.store, &edge.root, Some(edge), Some(self.memory)).await?;
+        let (page, charge) = load(self.store, &edge.root, Some(edge.fences()), Some(self.memory)).await?;
         let items = match page {
             DecodedPage::Leaf(rows) => Items::Rows(rows.into_rows(None)),
             DecodedPage::Branch(children) => Items::Edges(children.into_edges(None)),
@@ -323,7 +321,7 @@ impl Writer<'_> {
         let run = if touching.is_empty() {
             self.items_of(child).await?
         } else {
-            self.rewrite(&child.root, Some(child), touching).await?
+            self.rewrite(&child.root, Some(child.fences()), touching).await?
         };
         match carry {
             Some(short) => self.join(short, run).await,
@@ -338,11 +336,11 @@ impl Writer<'_> {
     fn rewrite<'a>(
         &'a mut self,
         root: &'a RootRef,
-        edge: Option<&'a Edge>,
+        expected: Option<ChildFences<'a>>,
         edits: &'a mut [Edit],
     ) -> Pin<Box<dyn Future<Output = Result<Run>> + Send + 'a>> {
         Box::pin(async move {
-            let (page, charge) = load(self.store, root, edge, Some(self.memory)).await?;
+            let (page, charge) = load(self.store, root, expected, Some(self.memory)).await?;
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
@@ -568,13 +566,13 @@ pub async fn visit_all(
 fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     store: &'a dyn PageReader,
     root: &'a RootRef,
-    edge: Option<&'a Edge>,
+    expected: Option<ChildFences<'a>>,
     keys: Keys<'a>,
     memory: &'a Arc<MemoryBudget>,
     row: &'a mut F,
 ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
     Box::pin(async move {
-        let (page, _charge) = load(store, root, edge, Some(memory)).await?;
+        let (page, _charge) = load(store, root, expected, Some(memory)).await?;
         match page {
             DecodedPage::Leaf(rows) => visit_rows(&rows, keys, row),
             DecodedPage::Branch(children) => visit_children(store, children, keys, memory, row).await,
@@ -596,8 +594,8 @@ async fn visit_children(
     if rtdb_buggify::buggify!("cow_tree::pause_branch_descent") {
         rtdb_effects::yield_now().await;
     }
-    for child in children.edges(keys) {
-        if !visit_page(store, &child.root, Some(&child), keys, memory, row).await? { return Ok(false); }
+    for (root, fences) in children.links(keys) {
+        if !visit_page(store, &root, Some(fences), keys, memory, row).await? { return Ok(false); }
     }
     Ok(true)
 }
@@ -733,10 +731,10 @@ enum PendingPage {
 }
 
 impl PendingPage {
-    fn parts(&self) -> (&RootRef, Option<&Edge>) {
+    fn parts(&self) -> (&RootRef, Option<ChildFences<'_>>) {
         match self {
             Self::Root(root) => (root, None),
-            Self::Child(edge) => (&edge.root, Some(edge)),
+            Self::Child(edge) => (&edge.root, Some(edge.fences())),
         }
     }
 
@@ -828,8 +826,8 @@ impl DiffCursor {
 
     async fn expand(&mut self, store: &dyn PageReader, keys: Keys<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let pending = self.pending.pop().ok_or_else(|| invalid("The front of a diff is not a page"))?;
-        let (root, edge) = pending.parts();
-        let (page, charge) = load(store, root, edge, Some(memory)).await?;
+        let (root, fences) = pending.parts();
+        let (page, charge) = load(store, root, fences, Some(memory)).await?;
         match page {
             DecodedPage::Branch(children) => {
                 self.pending.extend(children.edges(keys).rev().map(PendingPage::Child));
@@ -850,8 +848,8 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
 }
 
 async fn queue_children(store: &dyn PageReader, page: &PendingPage, pending: &mut Vec<PendingPage>) -> Result<()> {
-    let (reference, edge) = page.parts();
-    if let (DecodedPage::Branch(children), _) = load(store, reference, edge, None).await? {
+    let (reference, fences) = page.parts();
+    if let (DecodedPage::Branch(children), _) = load(store, reference, fences, None).await? {
         pending.extend(children.edges(Keys::All).map(PendingPage::Child));
     }
     Ok(())
@@ -910,8 +908,8 @@ impl ReachablePages {
         let Some(pending) = self.pending.pop().map(PendingPage::Child).or_else(|| self.root.take().map(PendingPage::Root)) else {
             return Ok(None);
         };
-        let (root, edge) = pending.parts();
-        let (page, _) = load(store, root, edge, None).await?;
+        let (root, fences) = pending.parts();
+        let (page, _) = load(store, root, fences, None).await?;
         let rows = match page {
             DecodedPage::Branch(children) => {
                 self.pending.extend(children.edges(Keys::All).rev());
@@ -1119,6 +1117,24 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn a_visit_checks_borrowed_fences_before_exposing_a_child_row() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let left = apply(&store, None, vec![put(2)], &memory).await.unwrap().unwrap();
+        let right = apply(&store, None, vec![put(4)], &memory).await.unwrap().unwrap();
+        let branch = Page::Branch(vec![
+            Edge { first: key(1), last: key(2), root: left },
+            Edge { first: key(4), last: key(4), root: right },
+        ]);
+        let (descriptor, bytes) = encode(&branch, 1).unwrap();
+        let address = store.put_allocated(descriptor, bytes).await.unwrap();
+        let root = RootRef::at(address, descriptor).unwrap();
+        let error = visit_all(&store, &root, &memory, |_| panic!("unexpected row")).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::COW_TREE_ERROR);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]

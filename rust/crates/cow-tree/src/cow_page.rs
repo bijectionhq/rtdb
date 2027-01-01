@@ -202,6 +202,14 @@ pub struct Edge {
     pub root: RootRef,
 }
 
+pub(super) type ChildFences<'a> = (&'a [u8], &'a [u8]);
+
+impl Edge {
+    pub(super) fn fences(&self) -> ChildFences<'_> {
+        (&self.first, &self.last)
+    }
+}
+
 pub enum Page {
     Leaf(Vec<Row>),
     Branch(Vec<Edge>),
@@ -428,7 +436,9 @@ impl BranchRows {
         })
     }
 
-    pub(super) fn edges(&self, keys: Keys<'_>) -> impl DoubleEndedIterator<Item = Edge> + ExactSizeIterator {
+    pub(super) fn links<'a>(
+        &'a self, keys: Keys<'_>,
+    ) -> impl DoubleEndedIterator<Item = (RootRef, ChildFences<'a>)> + ExactSizeIterator {
         // Ordered, disjoint fences make each column ascending.
         // The last key is inclusive, the upper limit on the first key is exclusive.
         let count = self.addresses.len();
@@ -446,8 +456,14 @@ impl BranchRows {
                 if let Keys::In(range) = keys {
                     debug_assert!(page_range::reaches(first, last, &range.start, &range.end));
                 }
-                Edge { first: first.to_vec(), last: last.to_vec(), root: self.root(row, address, digest) }
+                (self.root(row, address, digest), (first, last))
             })
+    }
+
+    pub(super) fn edges(&self, keys: Keys<'_>) -> impl DoubleEndedIterator<Item = Edge> + ExactSizeIterator {
+        self.links(keys).map(|(root, (first, last))| Edge {
+            first: first.to_vec(), last: last.to_vec(), root,
+        })
     }
 
     pub fn into_edges(self, range: Option<&Range<Vec<u8>>>) -> Vec<Edge> {
@@ -738,6 +754,13 @@ mod tests {
         let spans = [(1usize, 1usize), (3, 5), (8, 9)];
         let edges = spans.map(|(first, last)| Edge { first: key(first), last: key(last), root: child.clone() }).to_vec();
         let (_, bytes) = encode(&Page::Branch(edges), 1).unwrap();
+        let DecodedPage::Branch(rows) = decode(bytes.clone(), 1).unwrap() else { panic!("expected a branch") };
+        assert_eq!(rows.links(Keys::All).len(), spans.len());
+        for (slot, (root, (first, last))) in rows.links(Keys::All).enumerate() {
+            assert_eq!(root, child);
+            assert_eq!(first.as_ptr(), rows.firsts.value(slot).as_ptr());
+            assert_eq!(last.as_ptr(), rows.lasts.value(slot).as_ptr());
+        }
         for start in 0..11 {
             let DecodedPage::Branch(rows) = decode(bytes.clone(), 1).unwrap() else { panic!("expected a branch") };
             let lower = key(start);
