@@ -22,13 +22,13 @@ fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column
 pub(crate) fn no_batch() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_GATHER, "A resolved row names no batch") }
 
 /// The put leg each event batch stores a resolved row's cells in.
-struct Source<'a> {
+struct PutLeg<'a> {
     batch: &'a IndexBatch,
     put: &'a StructArray,
     custody: Option<Arc<MemoryReservation>>,
 }
 
-impl<'a> Source<'a> {
+impl<'a> PutLeg<'a> {
     fn from_leg(batch: &'a IndexBatch, operations: &'a UnionArray, leg: i8) -> Result<Self> {
         let put = operations.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?;
@@ -51,8 +51,8 @@ impl<'a> Source<'a> {
 }
 
 enum PutCells<'a> {
-    Span(Source<'a>, Range<usize>),
-    Picks { sources: Vec<Source<'a>>, cells: Arc<Vec<(usize, usize)>> },
+    Span(PutLeg<'a>, Range<usize>),
+    Picks { sources: Vec<PutLeg<'a>>, cells: Arc<Vec<(usize, usize)>> },
 }
 
 /// Gathers the scan's columns for rows that name their batch by its place in `sources`, in the order given.
@@ -70,7 +70,7 @@ struct BatchLegs<'a> {
 type FundedColumn = (Column, Option<Arc<MemoryReservation>>);
 
 fn resolve_cell<'a>(
-    batch: &mut BatchLegs<'a>, sources: &mut Vec<Source<'a>>, position: usize,
+    batch: &mut BatchLegs<'a>, sources: &mut Vec<PutLeg<'a>>, position: usize,
 ) -> Result<(usize, usize)> {
     let op = batch.op;
     if !projection_step::within_batch(position, op.len()) {
@@ -82,7 +82,7 @@ fn resolve_cell<'a>(
         Some(source) => source,
         None => {
             let source = sources.len();
-            sources.push(Source::from_leg(batch.batch, op, leg)?);
+            sources.push(PutLeg::from_leg(batch.batch, op, leg)?);
             if batch.first.is_none() { batch.first = Some((leg, source)); }
             else { batch.others.push((leg, source)); }
             source
@@ -276,7 +276,7 @@ pub(crate) fn gather_file_puts(
 ) -> Result<Option<ColumnBatch>> {
     if !projection_step::file_projection(winners, batch.len(), batch.consecutive_operations()) || !stored_only(columns) { return Ok(None); }
     let op = batch.view().operations()?;
-    let source = Source::from_leg(batch, op, op.type_id(0))?;
+    let source = PutLeg::from_leg(batch, op, op.type_id(0))?;
     let start = op.value_offset(0);
     let end = projection_step::file_put_end(start, winners, source.put.len())
         .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"))?;
@@ -294,7 +294,7 @@ pub(crate) fn gather_live_puts(
     if !projection_step::live_projection(relation.len(), winners, stored_only(columns)) {
         return Ok(None);
     }
-    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<Source<'_>>();
+    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<PutLeg<'_>>();
     let base = projection_step::reserve_bytes(relation.len(), source_bytes, 0).ok_or_else(size_error)?;
     let bytes = projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
@@ -310,7 +310,7 @@ pub(crate) fn gather_live_puts(
     gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
 }
 
-fn stored_child(source: &Source<'_>, name: &str) -> Option<ArrowVector> {
+fn stored_child(source: &PutLeg<'_>, name: &str) -> Option<ArrowVector> {
     let fields = source.put.fields();
     let index = source.batch.put_types().get_index_of(name)
         .filter(|&i| fields.get(i).is_some_and(|field| field.name() == name))
@@ -324,22 +324,29 @@ fn slice_bytes(headers: usize, logical: Option<&LogicalType>) -> Result<usize> {
 }
 
 fn stored(cells: &mut PutCells<'_>, name: &str, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
-    let (source, rows) = match cells {
-        PutCells::Span(source, rows) => (source, rows),
-        PutCells::Picks { sources, cells } => {
-            let mut children: Vec<_> = sources.iter().map(|source| {
-                let (array, field, logical) = stored_child(source, name)?;
-                Some((array, field, logical, None))
-            }).collect();
-            if let Some(column) = materialize_cells(&children, cells, name)? {
-                return Ok((column, None));
-            }
-            for (child, source) in children.iter_mut().zip(sources) {
-                if let Some((_, _, _, owner)) = child { *owner = Some(source.retain(memory)?); }
-            }
-            return Ok((Column::Selected(SelectedColumn::new(children, Arc::clone(cells))), None));
-        }
-    };
+    match cells {
+        PutCells::Span(source, rows) => lend_rows(source, rows, name, memory),
+        PutCells::Picks { sources, cells } => gather_picks(sources, cells, name, memory),
+    }
+}
+
+fn gather_picks(
+    sources: &mut [PutLeg<'_>], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let mut children: Vec<_> = sources.iter().map(|source| {
+        let (array, field, logical) = stored_child(source, name)?;
+        Some((array, field, logical, None))
+    }).collect();
+    if let Some(column) = materialize_cells(&children, cells, name)? {
+        return Ok((column, None));
+    }
+    for (child, source) in children.iter_mut().zip(sources) {
+        if let Some((_, _, _, owner)) = child { *owner = Some(source.retain(memory)?); }
+    }
+    Ok((Column::Selected(SelectedColumn::new(children, Arc::clone(cells))), None))
+}
+
+fn lend_rows(source: &mut PutLeg<'_>, rows: &Range<usize>, name: &str, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     let Some((array, field, logical)) = stored_child(source, name) else {
         return Ok((Column::Arrow {
             array: Arc::new(arrow_array::NullArray::new(rows.len())), field: Arc::new(ArrowField::new(name, DataType::Null, true)),
