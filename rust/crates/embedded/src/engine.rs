@@ -81,6 +81,9 @@ impl ClaimVerifier for Storage {
     fn verify(&self, claim: &Claim) -> Result<ClaimEvidence> { inline(self.tokens.open_claim(claim)) }
 }
 
+/// Immutable records at one cut, in the order in which the journal first held them.
+pub(crate) type AnswerBodies = imbl::Vector<bytes::Bytes>;
+
 #[derive(Clone)]
 pub(crate) struct Engine {
     pub(crate) state: TransactState,
@@ -92,7 +95,7 @@ pub(crate) struct Engine {
     pub(crate) checkpoint_floor: Version,
     /// The cut of the image that this engine was opened from.
     pub(crate) imaged: Version,
-    pub(crate) held: imbl::OrdMap<u64, Vec<Vec<u8>>>,
+    pub(crate) held: imbl::OrdMap<u64, AnswerBodies>,
     pub(crate) key: Zeroizing<Digest>,
 }
 
@@ -372,11 +375,20 @@ impl Engine {
         self.record(bytes, &receipt.adapter.ok_or_else(invalid)?)
     }
 
-    pub(crate) async fn restore_answers(&self, at: u64, bodies: &[Vec<u8>]) -> Result<()> {
+    pub(crate) async fn restore_answers(&self, at: u64, bodies: &AnswerBodies) -> Result<()> {
         let answers = &self.storage.answers;
         let mut batch = answers.reserve(answers.admit().await?, bodies.iter().map(|body| AnswerHandle::from_body(at, body)).collect()).await?;
-        for body in bodies { answers.hold(&mut batch, AnswerHandle::from_body(at, body), body.clone()).await?; }
+        for body in bodies { answers.hold(&mut batch, AnswerHandle::from_body(at, body), body.to_vec()).await?; }
         answers.confirm(&batch).await
+    }
+
+    pub(crate) fn append_answers(&mut self, at: u64, bodies: &AnswerBodies) {
+        let held = self.held.entry(at).or_default();
+        if held.is_empty() {
+            *held = bodies.clone();
+        } else {
+            held.extend(bodies.iter().cloned());
+        }
     }
 
     pub(crate) async fn read(

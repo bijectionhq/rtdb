@@ -23,7 +23,7 @@ use rtdb_tx::{transact::TransactState, typed::{Index, places_key}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{engine::{Engine, invalid}, erased::Erased, fold_step, limits_step::{self, PutLayout}};
+use crate::{engine::{AnswerBodies, Engine, invalid}, erased::Erased, fold_step, limits_step::{self, PutLayout}};
 
 /// A bound on the same bincode image that capture would produce. Only the installed
 /// head owns it. A candidate shares the unchanged table layouts until the barrier.
@@ -403,7 +403,7 @@ pub(crate) struct Image {
     commits: imbl::OrdMap<u64, (Timestamp, Digest)>,
     erases: imbl::OrdMap<[u8; 16], TimedCut>,
     erased: imbl::OrdMap<u64, Erased>,
-    answers: BTreeMap<u64, Vec<Vec<u8>>>,
+    answers: BTreeMap<u64, AnswerBodies>,
 }
 
 impl Image {
@@ -541,7 +541,7 @@ async fn install_compacted(db: &mut Engine, head: HeadState, floor: u64, tip: Ti
     Ok(())
 }
 
-async fn restore_held_answers(db: &mut Engine, answers: BTreeMap<u64, Vec<Vec<u8>>>) -> Result<()> {
+async fn restore_held_answers(db: &mut Engine, answers: BTreeMap<u64, AnswerBodies>) -> Result<()> {
     for (at, bodies) in answers {
         db.restore_answers(at, &bodies).await?;
         db.held.insert(at, bodies);

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::checkpoint::{Image, ImageBound};
 use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
-use crate::engine::{Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, ReadQueries, basis_ahead, inline, invalid};
+use crate::engine::{AnswerBodies, Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, ReadQueries, basis_ahead, inline, invalid};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
 
@@ -152,7 +152,7 @@ enum Entry {
     Register(i64, RawBytes),
     Collection(RawBytes),
     Witness(i64),
-    Answers(u64, Vec<RawBytes>),
+    Answers(u64, AnswerBodies),
 }
 
 impl Entry {
@@ -182,10 +182,9 @@ impl Entry {
         db.state.fold_control(|head| head.fold_control(section, head.head().basis.position()))
     }
 
-    fn apply_answers(db: &mut Engine, at: u64, bodies: &[RawBytes]) -> Result<(), Anomaly> {
-        let owned: Vec<Vec<u8>> = bodies.iter().map(|body| body.0.clone()).collect();
-        inline(db.restore_answers(at, &owned))?;
-        db.held.entry(at).or_insert_with(Vec::new).extend(owned);
+    fn apply_answers(db: &mut Engine, at: u64, bodies: &AnswerBodies) -> Result<(), Anomaly> {
+        inline(db.restore_answers(at, bodies))?;
+        db.append_answers(at, bodies);
         Ok(())
     }
 }
@@ -565,22 +564,22 @@ impl Local {
         Ok(result)
     }
 
-    fn novel_answers(held: &mut Vec<Vec<u8>>, bodies: Vec<Vec<u8>>) -> Vec<RawBytes> {
-        let mut added = Vec::new();
+    fn novel_answers(held: Option<&AnswerBodies>, bodies: Vec<Vec<u8>>) -> AnswerBodies {
+        let mut added = AnswerBodies::new();
         for body in bodies {
-            if held.contains(&body) { continue; }
-            held.push(body.clone());
-            added.push(RawBytes(body));
+            let same = |old: &bytes::Bytes| old.as_ref() == body.as_slice();
+            if held.is_some_and(|prior| prior.iter().any(same)) || added.iter().any(same) { continue; }
+            added.push_back(body.into());
         }
         added
     }
 
     fn retain_answers(&mut self, page: &mut Page) -> io::Result<()> {
         let at = page.cut.basis.position();
-        let mut next = self.db.clone();
-        let held = next.held.entry(at).or_insert_with(Vec::new);
-        let added = Self::novel_answers(held, std::mem::take(&mut page.holds));
+        let added = Self::novel_answers(self.db.held.get(&at), std::mem::take(&mut page.holds));
         if !added.is_empty() {
+            let mut next = self.db.clone();
+            next.append_answers(at, &added);
             self.publish(Entry::Answers(at, added), next, false, None).map_err(io::Error::other)?;
         }
         Ok(())
@@ -917,18 +916,44 @@ mod tests {
     }
 
     #[test]
+    fn a_successor_shares_previously_held_bodies_and_adds_each_new_answer_once() {
+        use super::{Engine, Local};
+
+        let ports = rtdb_effects::system::effects();
+        let mut db = Engine::open([1; 16], [2; 32].into(), &ports, super::DEFAULT_IMAGE_LIMIT).unwrap();
+        let a = vec![1; 4096];
+        let b = vec![2; 4096];
+        let c = vec![3; 4096];
+        let (first, second, third) = (a.as_ptr(), b.as_ptr(), c.as_ptr());
+        let added = Local::novel_answers(None, vec![a, vec![1; 4096]]);
+        db.append_answers(1, &added);
+        let held = db.held.get(&1).unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].as_ptr(), first);
+        assert!(Local::novel_answers(Some(held), vec![vec![1; 4096]]).is_empty());
+        let more = Local::novel_answers(Some(held), vec![b, vec![1; 4096], c, vec![2; 4096]]);
+        let mut next = db.clone();
+        next.append_answers(1, &more);
+        assert_eq!(held.len(), 1);
+        let recorded = next.held.get(&1).unwrap();
+        assert_eq!(recorded.len(), 3);
+        assert_eq!((recorded[0].as_ptr(), recorded[1].as_ptr(), recorded[2].as_ptr()), (first, second, third));
+    }
+
+    #[test]
     fn answer_growth_covers_both_new_positions_and_widening_lengths() {
-        use super::{Engine, Entry, Image, ImageBound, RawBytes, Tip, encode};
+        use super::{AnswerBodies, Engine, Entry, Image, ImageBound, Tip, encode};
         use rtdb_storage_encoding::coord::Version;
 
         let ports = rtdb_effects::system::effects();
         let mut db = Engine::open([1; 16], [2; 32].into(), &ports, super::DEFAULT_IMAGE_LIMIT).unwrap();
         let mut tip = Tip::birth(Version(0));
         let mut bound = ImageBound::measure(&db, tip).unwrap().unwrap();
-        for bodies in [vec![vec![3; 250]; 250], vec![vec![4; 251]], vec![vec![5; 65_536]]] {
-            let entry = Entry::Answers(0, bodies.iter().cloned().map(RawBytes).collect());
+        for bodies in [vec![vec![3u8; 250]; 250], vec![vec![4; 251]], vec![vec![5; 65_536]]] {
+            let bodies: AnswerBodies = bodies.into_iter().map(bytes::Bytes::from).collect();
+            let entry = Entry::Answers(0, bodies.clone());
             bound = bound.answers(encode(&entry).unwrap().len() as u64).unwrap();
-            db.held.entry(0).or_default().extend(bodies);
+            db.append_answers(0, &bodies);
             tip = tip.after(entry.kind(), Version(0)).unwrap();
             assert!(encode(&Image::capture(&db, tip).unwrap()).unwrap().len() as u64 <= bound.bytes);
         }
@@ -956,9 +981,14 @@ mod tests {
             Entry::Transaction(RawBytes(decoded)) => assert_eq!(decoded, payload),
             _ => panic!("expected Transaction"),
         }
-        let new_answers = encode(&Entry::Answers(7, vec![RawBytes(payload.clone()), RawBytes(vec![])])).unwrap();
+        let bodies = [bytes::Bytes::from(payload.clone()), bytes::Bytes::new()].into_iter().collect();
+        let new_answers = encode(&Entry::Answers(7, bodies)).unwrap();
         let old_answers = encode(&LegacyEntry::Answers(7, vec![payload.clone(), vec![]])).unwrap();
         assert_eq!(new_answers, old_answers);
+        let Entry::Answers(7, held) = decode::<Entry>(&new_answers).unwrap() else { panic!() };
+        assert_eq!(held.len(), 2);
+        assert_eq!(&held[0][..], payload.as_slice());
+        assert!(held[1].is_empty());
     }
 
     #[test]
