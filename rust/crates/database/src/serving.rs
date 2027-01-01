@@ -689,23 +689,31 @@ impl HostedDatabase {
         strict_scan: bool, options: rtdb_adapter_feeds::feeds::TypedReadOptions, work: &rtdb_query::sections::read::ReadReport,
     ) -> Result<rtdb_adapter_feeds::feeds::AdapterRows> {
         let rows = if strict_scan {
-            let position = cut.basis.position();
-            if !serving_step::strict_scan_cut_valid(position, queries.len()) {
-                if position == 0 {
-                    return Err(Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
-                        .with_context("cut", position.into()));
-                }
-                return Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A strict scan is the only query of its Read"));
-            }
-            let [query] = queries else {
-                return Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A strict scan is the only query of its Read"));
-            };
+            let query = Self::strict_query(cut.basis.position(), queries)?;
             rtdb_adapter_feeds::feeds::read_strict_scan_at(head, storage, query, cut, scope, work).await
         } else {
             rtdb_adapter_feeds::feeds::read_typed_at(head, storage, queries, cut, scope, options, Some(&self.tokens), work).await
         };
         self.recheck_family_on_read_err(head, rows.is_err(), work).await?;
         rows
+    }
+
+    fn strict_query(position: u64, queries: &[rtdb_read::query::Query]) -> Result<&rtdb_read::query::Query> {
+        if serving_step::strict_scan_cut_valid(position, queries.len()) && let [query] = queries {
+            return Ok(query);
+        }
+        if position == 0 {
+            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
+                .with_context("cut", position.into()));
+        }
+        Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A strict scan is the only query of its Read"))
+    }
+
+    fn birth_commit(packet: CommittedPacket, position: u64, strict_scan: bool) -> Result<CutCommit> {
+        if matches!(serving_step::judge_cut_opening(false, false, true, strict_scan), serving_step::CutOpeningAction::AttachBirth) {
+            return Ok(CutCommit::Birth(packet));
+        }
+        Err(rtdb_writer::cut_evidence::inherited_cut(position, rtdb_storage_encoding::coord::Version(position)))
     }
 
     fn apply_cut_opening(
@@ -723,10 +731,7 @@ impl HostedDatabase {
                 rows.commit = Some(CutCommit::Frame { at, packet: *packet });
             }
             CutOpening::Birth(birth) => {
-                if !matches!(serving_step::judge_cut_opening(false, false, true, strict_scan), serving_step::CutOpeningAction::AttachBirth) {
-                    return Err(inherited_cut(position, rtdb_storage_encoding::coord::Version(position)));
-                }
-                rows.commit = Some(CutCommit::Birth(*birth));
+                rows.commit = Some(Self::birth_commit(*birth, position, strict_scan)?);
             }
             CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
         }
@@ -930,21 +935,27 @@ impl HostedDatabase {
     async fn record_router_activity(
         &self, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64, activity: &mut FeedActivity,
     ) {
-        match self.feed_router_places(head, after, through).await {
-            Ok(places) => {
-                let keys = head.snapshot().lineage_keys();
-                for (table, place) in places {
-                    let place = keys.change_place(&table, &place);
-                    activity.record(FeedTouch::Router(table, place));
-                }
-            }
-            Err(_) => activity.require_judgment(),
+        let Ok(places) = self.feed_router_places(head, after, through).await else {
+            activity.require_judgment();
+            return;
+        };
+        let keys = head.snapshot().lineage_keys();
+        for (table, place) in places {
+            let place = keys.change_place(&table, &place);
+            activity.record(FeedTouch::Router(table, place));
+        }
+    }
+
+    async fn add_router_activity(
+        &self, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64, activity: &mut FeedActivity,
+    ) {
+        if !activity.is_uncertain() && rtdb_adapter_feeds::read_progress::router_rows_changed(head, after) {
+            self.record_router_activity(head, after, through, activity).await;
         }
     }
 
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
     pub async fn adapter_witness_activity(&self, observed: &AdapterWitnessHead, after: u64) -> FeedActivity {
-        use rtdb_adapter_feeds::read_progress::router_rows_changed;
         use serving_step::WitnessActivityAction;
         let mut activity = FeedActivity::default();
         let through = observed.cut().basis.position();
@@ -958,9 +969,7 @@ impl HostedDatabase {
             WitnessActivityAction::ScanApplied => {}
         }
         activity.add_applied(head, after, through);
-        if !activity.is_uncertain() && router_rows_changed(head, after) {
-            self.record_router_activity(head, after, through, &mut activity).await;
-        }
+        self.add_router_activity(head, after, through, &mut activity).await;
         activity
     }
 
@@ -1038,20 +1047,36 @@ impl HostedDatabase {
             let mut wait = FeedWait::begin(observed, witnessed, through);
             let watch = watch.for_feed(&opening);
             loop {
-                applied.mark_seen();
-                if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
-                    return Ok(FeedAdvance::FamilyMaskAdvanced);
-                }
-                let head = self.handle.feed_head().await?;
-                let Some(Window { after, through }) = self.feed_window(&head, &mut wait, observed, next_premise).await? else {
-                    return Ok(FeedAdvance::Applied);
-                };
-                if watch.touched_feed(&head, after, through) || self.applied_router_touches(&watch, &head, after, through).await {
-                    return Ok(FeedAdvance::Applied);
+                if let Some(advance) = self.feed_turn(&mut applied, family, &watch, &mut wait, observed, next_premise).await? {
+                    return Ok(advance);
                 }
                 applied.changed(self.monotonic.now() + Duration::from_secs(30)).await?;
             }
         }).await.ok_or_else(operation_cancelled)?
+    }
+
+    async fn feed_turn(
+        &self, applied: &mut AppliedProgress, family: Option<&FeedFamilyBasis>,
+        watch: &rtdb_adapter_feeds::read_progress::AppliedFeedWatch<'_>, wait: &mut FeedWait,
+        observed: u64, next_premise: Option<Timestamp>,
+    ) -> Result<Option<FeedAdvance>> {
+        applied.mark_seen();
+        if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
+            return Ok(Some(FeedAdvance::FamilyMaskAdvanced));
+        }
+        let head = self.handle.feed_head().await?;
+        let Some(Window { after, through }) = self.feed_window(&head, wait, observed, next_premise).await? else {
+            return Ok(Some(FeedAdvance::Applied));
+        };
+        Ok(self.watched_advance(watch, &head, after, through).await)
+    }
+
+    async fn watched_advance(
+        &self, watch: &rtdb_adapter_feeds::read_progress::AppliedFeedWatch<'_>, head: &UnopenedHead,
+        after: u64, through: u64,
+    ) -> Option<FeedAdvance> {
+        let touched = watch.touched_feed(head, after, through) || self.applied_router_touches(watch, head, after, through).await;
+        touched.then_some(FeedAdvance::Applied)
     }
 
     async fn feed_window(
@@ -1066,13 +1091,15 @@ impl HostedDatabase {
         if wait.must_judge(found) {
             return Ok(None);
         }
-        if let Some(due) = next_premise && serving_step::premise_reached(due.0, head.feed_time(&self.storage, position).await?.0) {
+        if self.premise_due(head, position, next_premise).await? {
             return Ok(None);
         }
-        if wait.has_crossed(found) {
-            return Ok(None);
-        }
-        Ok(Some(wait.look(found.applied)))
+        Ok(wait.next_window(found))
+    }
+
+    async fn premise_due(&self, head: &UnopenedHead, position: u64, next_premise: Option<Timestamp>) -> Result<bool> {
+        let Some(due) = next_premise else { return Ok(false) };
+        Ok(serving_step::premise_reached(due.0, head.feed_time(&self.storage, position).await?.0))
     }
 
     async fn applied_router_touches(

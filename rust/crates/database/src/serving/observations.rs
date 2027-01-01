@@ -73,13 +73,9 @@ impl Capture for ObservationCapture<'_> {
         // coverage is known, even if the in-memory set is empty.
         let mut pending = false;
         for unit in dependencies {
-            match closes_one(masks, None, [*unit]) {
-                Ok(true) => { closed.insert(*unit); }
-                Ok(false) => {}
-                // Ask every page on this pass. An incomplete set can
-                // neither authorize delivery nor establish collection.
-                Err(_) => pending = true,
-            }
+            let (missing, include) = observations_step::closure_step(pending, closes_one(masks, None, [*unit]));
+            pending = missing;
+            if include { closed.insert(*unit); }
         }
         if pending { return Err(Refusal::ClosurePending); }
         Ok(closed)
@@ -144,11 +140,7 @@ fn budget_refusal_is_distinct_from_invalid_history() {
 }
 
 impl HostedDatabase {
-    /// Private custody only. The caller must additionally admit Export for
-    /// this exact birth and retain delivery authority through serialization.
-    pub async fn observe_transitions(
-        &self, request: &Request, scope: &ScopeFilter, cancellation: &CancellationToken,
-    ) -> Result<crate::delivery::cleared::Answer<HostedCapture>> {
+    fn observation_writer(&self, scope: &ScopeFilter) -> Result<Digest> {
         let denied = || Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Transition export requires an unrestricted database birth");
         let bound = self.capability_scope();
@@ -161,7 +153,15 @@ impl HostedDatabase {
         hash.update((pool.len() as u64).to_be_bytes());
         hash.update(pool.as_bytes());
         hash.update(birth);
-        let writer: Digest = hash.finalize().into();
+        Ok(hash.finalize().into())
+    }
+
+    /// Private custody only. The caller must additionally admit Export for
+    /// this exact birth and retain delivery authority through serialization.
+    pub async fn observe_transitions(
+        &self, request: &Request, scope: &ScopeFilter, cancellation: &CancellationToken,
+    ) -> Result<crate::delivery::cleared::Answer<HostedCapture>> {
+        let writer = self.observation_writer(scope)?;
         let incarnation = observations_step::incarnation_of(&writer);
         let report = &ReadReport::default();
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {

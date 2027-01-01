@@ -1169,9 +1169,9 @@ class TransactionShellTests(ShellCase):
              "FeedWait::begin(observed, witnessed, through);",
              ("FeedWait::begin(observed, None, through);",)),
             ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
-             "watch.touched_feed(&head, after, through) || self.applied_router_touches(&watch, &head, after, through).await",
-             ("watch.touched_feed(&head, observed, through) || self.applied_router_touches(&watch, &head, after, through).await",
-              "watch.touched_feed(&head, after, through)")),
+             "watch.touched_feed(head, after, through) || self.applied_router_touches(watch, head, after, through).await",
+             ("watch.touched_feed(head, through, through) || self.applied_router_touches(watch, head, after, through).await",
+              "watch.touched_feed(head, after, through)")),
             ("witness progress is the judged version and advances separately from the row cursor (R43)",
              "witness_position = answer_step::witness_progress(witness_position, advances.observed);", ("witness_position = position;",)),
         ):

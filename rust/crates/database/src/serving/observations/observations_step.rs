@@ -128,3 +128,24 @@ mod tests {
         assert!(!shows_places(None, false));
     }
 }
+
+/// A missing page keeps the whole scan pending, even after later successful probes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> (pending || probe is Err),
+    out.1 <==> (probe matches Ok(closed) && closed),
+))]
+pub(super) fn closure_step<E>(pending: bool, probe: Result<bool, E>) -> (bool, bool) {
+    match probe {
+        Ok(closed) => (pending, closed),
+        Err(_) => (true, false),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn later_pages_do_not_clear_an_unknown_closure() {
+    let (pending, include) = closure_step(false, Err(()));
+    assert!(pending && !include);
+    assert_eq!(closure_step::<()>(pending, Ok(true)), (true, true));
+    assert_eq!(closure_step::<()>(false, Ok(false)), (false, false));
+}

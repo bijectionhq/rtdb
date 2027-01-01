@@ -51278,7 +51278,9 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::handle_step::delivery_deadline": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::replica::replica_step::coalesced_batch": "rust/crates/database/src/replica/replica_step.rs",
-        "rtdb_database::replica::replica_step::published_age": "rust/crates/database/src/replica/replica_step.rs"
+        "rtdb_database::replica::replica_step::published_age": "rust/crates/database/src/replica/replica_step.rs",
+        "rtdb_database::serving::feed_wait::FeedWait::next_window": "rust/crates/database/src/serving/feed_wait.rs",
+        "rtdb_database::serving::observations::observations_step::closure_step": "rust/crates/database/src/serving/observations/observations_step.rs"
       },
       "controls": {
         "failed_read_renews_prefix": {
@@ -52225,6 +52227,20 @@
           "find": "if coalesce_replaces_latest(same_db, next_lsn, latest_lsn)",
           "replace": "if coalesce_replaces_latest(true, next_lsn, latest_lsn)",
           "defect": "Replaces a batch with a later batch from a different database."
+        },
+        "database_consume_boundary": {
+          "function": "rtdb_database::serving::feed_wait::FeedWait::next_window",
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "if self.has_crossed(found) { None }",
+          "replace": "if !self.has_crossed(found) { None }",
+          "defect": "Consumes a window at a boundary and skips normal windows."
+        },
+        "database_forget_pending": {
+          "function": "rtdb_database::serving::observations::observations_step::closure_step",
+          "file": "rust/crates/database/src/serving/observations/observations_step.rs",
+          "find": "Ok(closed) => (pending, closed)",
+          "replace": "Ok(closed) => (false, closed)",
+          "defect": "Loses a previous missing page on success."
         }
       }
     },

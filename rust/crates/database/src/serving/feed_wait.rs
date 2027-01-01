@@ -117,6 +117,20 @@ impl FeedWait {
         found.restored || ends || floored
     }
 
+    /// A boundary wakes the page without consuming its window.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None <==> old(self).crosses(found),
+        out is None ==> final(self) == old(self),
+        out matches Some(w) ==> (w.after == old(self).looked_through() && w.through == found.applied),
+        out is Some ==> final(self).looked_through() == if old(self).looked_through() < found.applied {
+            found.applied
+        } else { old(self).looked_through() },
+        final(self).asks() == old(self).asks(),
+    ))]
+    pub(super) fn next_window(&mut self, found: Found) -> Option<Window> {
+        if self.has_crossed(found) { None } else { Some(self.look(found.applied)) }
+    }
+
     /// Takes the versions that the feed has yet to look at.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.after == old(self).looked_through(),
@@ -136,6 +150,14 @@ mod tests {
     use super::*;
 
     const QUIET: Found = Found { applied: 9, placed: false, floor: None, restored: false };
+
+    #[test]
+    fn crossing_a_boundary_leaves_the_cursor_untouched() {
+        let mut wait = FeedWait::begin(5, Some(3), Some(7));
+        let found = Found { applied: 7, placed: false, restored: false, floor: None };
+        assert!(wait.next_window(found).is_none());
+        assert_eq!(wait.next_window(Found { applied: 6, ..found }).map(|w| (w.after, w.through)), Some((3, 6)));
+    }
 
     #[test]
     fn a_feed_window_reaches_both_positions_without_advancing_beyond_them() {

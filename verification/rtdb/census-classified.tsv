@@ -10781,6 +10781,7 @@ rust/crates/database/src/serving.rs	adapter_witness_activity	shell	Passes placem
 rust/crates/database/src/serving.rs	adapter_witness_cause	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_witness_head	shell	Captures the admitted feed head and passes its recorded time at the captured cut to AdapterWitnessHead::at_time.
 rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the handle
+rust/crates/database/src/serving.rs	add_router_activity	shell	Reads changed router places only for activity still known precisely.
 rust/crates/database/src/serving.rs	admit_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admit_statement_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
@@ -10791,6 +10792,7 @@ rust/crates/database/src/serving.rs	applied_router_touches	shell	thin serving wr
 rust/crates/database/src/serving.rs	apply_cut_opening	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	attach_cut_opening	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	authorize_provisioned	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	birth_commit	shell	Attaches a birth packet only on the AttachBirth verdict from judge_cut_opening.
 rust/crates/database/src/serving.rs	change_source	shell	Forwards the captured head and floor with the attached storage to change_source_with.
 rust/crates/database/src/serving.rs	change_source_with	shell	Preserves the captured head, storage and memory budget and passes both cursor bounds to change_floor.
 rust/crates/database/src/serving.rs	changes	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10806,6 +10808,7 @@ rust/crates/database/src/serving.rs	erase_status	shell	cut_step::can_be_recorded
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
+rust/crates/database/src/serving.rs	feed_turn	shell	Marks progress before probing family masks and the confirmed feed window.
 rust/crates/database/src/serving.rs	feed_window	shell	Combines the ordering position and captured cut with feed_frontier and checks FeedWait and premise_reached before advancing the watched window.
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10820,6 +10823,7 @@ rust/crates/database/src/serving.rs	local_writer_epoch	shell	thin serving wrappe
 rust/crates/database/src/serving.rs	new	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	operation_cancelled	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	pin_feed	shell	Passes the pin name, version, expiry and class to the writer with default options.
+rust/crates/database/src/serving.rs	premise_due	shell	Reads the applied time only for a timed premise and passes it to premise_reached.
 rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor to the handle
 rust/crates/database/src/serving.rs	recheck_family_on_read_err	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	record_router_activity	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -10839,6 +10843,7 @@ rust/crates/database/src/serving.rs	serve_keyed	shell	thin serving wrapper deleg
 rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
 rust/crates/database/src/serving.rs	serving_database	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	status	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	strict_query	shell	Binds the single query accepted by strict_scan_cut_valid or constructs the typed cut or shape refusal.
 rust/crates/database/src/serving.rs	strict_scan_request	shell	asks strict_scan_shape_admitted about the query list and reports a shape refusal
 rust/crates/database/src/serving.rs	transact	shell	Forwards the ordered request to DatabaseHandle::transact and returns the receipt or refusal.
 rust/crates/database/src/serving.rs	tx_status_anchored	shell	Forwards the key, namespace and client anchor to DatabaseHandle::tx_status_anchored.
@@ -10847,13 +10852,15 @@ rust/crates/database/src/serving.rs	typed_read	shell	thin serving wrapper delega
 rust/crates/database/src/serving.rs	typed_read_with_versions	shell	admits the scan shape and acquires custody under answer_custody before executing the protected read
 rust/crates/database/src/serving.rs	wait_for_statement_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	watch_applied	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	watched_advance	shell	Checks the local watch before reading routed touches on the same window.
 rust/crates/database/src/serving.rs	withheld	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	written_stream	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving/observations.rs	ancestry	shell	reads the opening of an admitted position and gives the digest of a complete frame alone
-rust/crates/database/src/serving/observations.rs	closed	shell	collects the units that closes_one finds closed, and refuses where coverage is unknown
+rust/crates/database/src/serving/observations.rs	closed	shell	Samples every dependency and uses closure_step to retain pending coverage across probes.
 rust/crates/database/src/serving/observations.rs	closure_coverage	shell	digests the writer and the coverage that the masks give for one scope
 rust/crates/database/src/serving/observations.rs	closure_revision	shell	digests the writer and the closure revision of the masks
 rust/crates/database/src/serving/observations.rs	describe	shell	asks one describe page and refuses another kind of answer
+rust/crates/database/src/serving/observations.rs	observation_writer	shell	Hashes the database and birth authorized by may_export.
 rust/crates/database/src/serving/observations.rs	observe_transitions	shell	binds the writer digest and the captured frontier; observations_step::may_export, incarnation_of and frontier_floor decide
 rust/crates/database/src/serving/observations.rs	page	shell	reads one page at the stamped cut; observations_step::page_is_free, answers_once and shows_places decide
 rust/crates/database/src/serving/observations.rs	refused	shell	renders the refusal of an observation as its typed anomaly
