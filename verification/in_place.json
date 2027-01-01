@@ -114485,7 +114485,8 @@
         "rtdb_index::router_step::node_header": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::leaf_admitted": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::split_admitted": "rust/crates/index/src/router_step.rs",
-        "rtdb_index::projection::cell_bytes": "rust/crates/index/src/projection.rs"
+        "rtdb_index::projection::cell_bytes": "rust/crates/index/src/projection.rs",
+        "rtdb_index::projection::field_room": "rust/crates/index/src/projection.rs"
       },
       "controls": {
         "row_layout_drops_id": {
@@ -115875,6 +115876,13 @@
           "find": "        9 + 4 * path.len()",
           "replace": "        8 + 4 * path.len()",
           "defect": "Omits the path length byte from the cell prefix capacity."
+        },
+        "index_field_room_without_tag": {
+          "function": "rtdb_index::projection::field_room",
+          "file": "rust/crates/index/src/projection.rs",
+          "find": "        9 * count\n",
+          "replace": "        8 * count\n",
+          "defect": "Omits the tag byte from each numeric field reservation."
         }
       }
     },

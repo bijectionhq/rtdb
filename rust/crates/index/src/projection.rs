@@ -285,7 +285,7 @@ impl PostingTail {
 }
 
 fn joined<const N: usize>(parts: [&[u8]; N], tail: usize) -> Vec<u8> {
-    let capacity = parts.iter().fold(tail, |room, part| room.saturating_add(part.len()));
+    let capacity = parts.iter().fold(tail, |room, part| projection_step::entry_capacity_hint(room, part.len(), 0));
     let mut buffer = Vec::with_capacity(capacity);
     for part in parts { buffer.extend_from_slice(part); }
     buffer
@@ -293,7 +293,19 @@ fn joined<const N: usize>(parts: [&[u8]; N], tail: usize) -> Vec<u8> {
 
 /// One tag and a fixed-width word per ordinary numeric field.
 /// Variable-width fields can still grow the buffer.
-fn field_room(count: usize) -> usize { count.saturating_mul(1 + size_of::<u64>()) }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        9 * (count as int) <= usize::MAX ==> out == 9 * count,
+        9 * (count as int) > usize::MAX ==> out == usize::MAX,
+))]
+fn field_room(count: usize) -> usize {
+    if count <= usize::MAX / 9 {
+        9 * count
+    } else {
+        usize::MAX
+    }
+}
 
 /// The entries one row version derives, before they are signed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

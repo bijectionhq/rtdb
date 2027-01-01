@@ -22424,6 +22424,10 @@ rust/crates/index/src/projection.rs	vector_generation_range	shell	thin index pro
 rust/crates/index/src/projection.rs	binary_code_bytes	shell	streams eight-component chunks and feeds bounded bit positions and float signs to binary_code_bit
 rust/crates/index/src/projection.rs	place_prefix	shell	allocates the entry_capacity_hint buffer and delegates place encoding to ordered_bytes
 rust/crates/index/src/projection.rs	vector_posting	shell	reads row fields and materializes vector_input_routable and answer_rules::posting decisions as borrowed or owned cells and SQL exception tags
+rust/crates/index/src/projection.rs	append_signed	shell	Forwards each present posting in storage order to the caller’s signer and appends its output to the destination Vec.
+rust/crates/index/src/projection.rs	as_mut_slice	shell	Borrows the underlying Option or Vec as a mutable slice without changing posting contents.
+rust/crates/index/src/projection.rs	joined	shell	Folds slice lengths into the signer tail with entry_capacity_hint, then copies the supplied slices in order without encoding the tail.
+rust/crates/index/src/projection.rs	postings	shell	Dispatches RowImage and routing to the projection-specific derivation, wrapping ordered and vector results as Single and text and spatial results as Many.
 rust/crates/storage-encoding/src/read_token.rs	from_body	shell	hashes the held answer under its domain and attaches the position
 rust/crates/storage-encoding/src/read_token.rs	from_bytes	shell	checks handle_width and decodes the stored handle
 rust/crates/storage-encoding/src/read_token.rs	invalid	shell	constructs or forwards the refusal for the token purpose
