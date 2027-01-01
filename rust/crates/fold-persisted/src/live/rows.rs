@@ -704,6 +704,60 @@ impl IndexBatch {
         Self::build_events_with_template_and_time(events, declared, template, retry_horizons, None, mode, budget)
     }
 
+    fn try_build_compact_fresh<E: PutEvent>(
+        events: &[E],
+        fields: &Arc<StructFields<LogicalType>>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<Self>>> {
+        if !rows_step::compact_shape(events.len(), retry_horizons.map(<[_]>::len))
+            || fields.is_empty()
+            || !fields.values().all(Self::is_direct_roundtrip_type)
+        {
+            return Ok(None);
+        }
+        for event in events {
+            let header = event.header();
+            if !rows_step::compact_event(
+                header.op == EventOp::Put,
+                header.position.is_some(),
+                header.commit_position != 0,
+                event.origin().is_some(),
+                event.entity_key().is_some(),
+                event.recency().is_some(),
+                event.put_document().is_some(),
+            ) {
+                return Ok(None);
+            }
+        }
+        let with_retry_horizon = retry_horizons.is_some()
+            || events.iter().any(|event| event.retry_horizon().is_some());
+        let Some(event_schema) = EventSchema::plain_positioned_put(fields, with_retry_horizon, budget)? else {
+            return Ok(None);
+        };
+        let Ok(header_bytes) = Self::header_bytes(events.len()) else { return Ok(None); };
+        let put_field_types: Arc<[LogicalType]> = fields.values().cloned().collect();
+        let Some((compact, headers, reservation, slab_upper)) = CompactPuts::try_new(
+            events, fields, &put_field_types, retry_horizons, &event_schema, header_bytes, budget,
+        )? else {
+            return Ok(None);
+        };
+        let system_times = header_times(headers.as_slice());
+        let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
+        Ok(Some(Arc::new(Self {
+            storage: BatchStorage::Compact(compact),
+            schema: Some(event_schema),
+            put_types: Arc::clone(fields),
+            put_field_types,
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers, reservation),
+        })))
+    }
+
     fn build_events_with_template_and_time<E: PutEvent>(
         events: &[E],
         declared: &StructFields<LogicalType>,
@@ -758,7 +812,11 @@ impl IndexBatch {
         }
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         if !captured && Self::puts_match_declared(events, declared) {
-            return Self::write_events(events, &Arc::new(declared.clone()), copy, retry_horizons, template, shared_time, budget);
+            let fields = Arc::new(declared.clone());
+            if let Some(compact) = Self::try_build_compact_fresh(events, &fields, retry_horizons, budget)? {
+                return Ok(compact);
+            }
+            return Self::write_events(events, &fields, copy, retry_horizons, template, shared_time, budget);
         }
         let rows = if captured { None } else { event_column_types(events) };
         let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
@@ -769,7 +827,11 @@ impl IndexBatch {
         };
         let any_put = events.iter().any(|event| event.header().op == EventOp::Put);
         if rows_step::writes_put_columns(has_put, fields.len(), any_put) {
-            return Self::write_events(events, &Arc::new(fields), copy, retry_horizons, template, shared_time, budget);
+            let fields = Arc::new(fields);
+            if !captured && let Some(compact) = Self::try_build_compact_fresh(events, &fields, retry_horizons, budget)? {
+                return Ok(compact);
+            }
+            return Self::write_events(events, &fields, copy, retry_horizons, template, shared_time, budget);
         }
         let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
             events, None, copy, retry_horizons, template.map(Self::schema_ref), budget,
@@ -992,6 +1054,13 @@ impl IndexBatch {
         }
     }
 
+    pub fn has_delete_units(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.has_delete_units(),
+            BatchStorage::Compact(_) => false,
+        }
+    }
+
     pub fn schema_ref(&self) -> &arrow_schema::SchemaRef {
         match &self.storage {
             BatchStorage::Arrow(arrow) => arrow.0.schema(),
@@ -1118,17 +1187,27 @@ impl IndexBatch {
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
         let first = run.first()?;
         let budget = first.arrow_reservation().budget().snapshot_budget()?;
-        let parts: Vec<Part> = run.iter().map(|batch| Part {
+        let first_schema = first.schema_ref();
+        let make_part = |batch: &Self| Part {
             rows: batch.len(),
             level: batch.packing_level,
             bytes: batch.approx_array_memory_size(),
             plain: rows_step::plain_batch(batch.has_entity_keys(), batch.has_commit_positions(), batch.has_origin_column()),
             alike: rows_step::joinable(
-                batch.schema_ref() == first.schema_ref(),
+                Arc::ptr_eq(batch.schema_ref(), first_schema) || batch.schema_ref() == first_schema,
                 batch.arrow_reservation().budget().snapshot_budget().is_some_and(|other| Arc::ptr_eq(budget, other)),
             ),
-        }).collect();
-        let level = relation::joined_level(&parts)?;
+        };
+        let level = if run.len() <= relation::FAN_IN {
+            let stack: [Part; relation::FAN_IN] = std::array::from_fn(|idx| match run.get(idx) {
+                Some(&batch) => make_part(batch),
+                None => Part { rows: 0, level: 0, bytes: 0, plain: false, alike: false },
+            });
+            relation::joined_level(stack.get(..run.len())?)?
+        } else {
+            let parts: Vec<Part> = run.iter().map(|&batch| make_part(batch)).collect();
+            relation::joined_level(&parts)?
+        };
         let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;
         Arc::get_mut(&mut packed)?.packing_level = level;
         Some(packed)
@@ -1327,8 +1406,19 @@ fn packing() -> Packing<
     Packing {
         weigh: |batch: &Arc<IndexBatch>| (batch.len(), batch.packing_level),
         bytes: |batch: &Arc<IndexBatch>| batch.approx_array_memory_size(),
-        alike: |one: &Arc<IndexBatch>, other: &Arc<IndexBatch>| one.schema_ref() == other.schema_ref(),
+        alike: |one: &Arc<IndexBatch>, other: &Arc<IndexBatch>| {
+            Arc::ptr_eq(one.schema_ref(), other.schema_ref()) || one.schema_ref() == other.schema_ref()
+        },
         join: |run: &[(u32, Arc<IndexBatch>)]| {
+            if let Some((_, first)) = run.first()
+                && run.len() <= relation::FAN_IN
+            {
+                let mut stack = [first.as_ref(); relation::FAN_IN];
+                for (slot, (_, batch)) in stack.iter_mut().zip(run.iter()) {
+                    *slot = batch.as_ref();
+                }
+                return IndexBatch::try_join_live_run(stack.get(..run.len())?);
+            }
             let parts: Vec<&IndexBatch> = run.iter().map(|(_, batch)| batch.as_ref()).collect();
             IndexBatch::try_join_live_run(&parts)
         },
@@ -1575,5 +1665,37 @@ mod tests {
         let page_events = template.view().page_events().unwrap();
         let arrow_bytes: Vec<usize> = page_events.iter().map(|e| e.stored_bytes().unwrap()).collect();
         assert_eq!(compact_bytes, arrow_bytes);
+    }
+
+    #[test]
+    fn first_write_and_live_run_join_stay_compact_and_match_arrow() {
+        let budget = MemoryBudget::new(4 << 20);
+        let declared = StructFields::from([
+            ("_id".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64)),
+            ("payload".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8)),
+        ]);
+        let mut batches = Vec::with_capacity(relation::FAN_IN);
+        for i in 1..=(relation::FAN_IN as u8) {
+            let events = [event(i, 32)];
+            let prev = batches.last().map(Arc::as_ref);
+            let batch = IndexBatch::copy_events_with_hint(&events, &declared, prev, &budget).unwrap();
+            assert!(batch.is_compact(), "write {i} must start compact");
+            assert!(batch.resident_view().is_none(), "write {i} must not materialize Arrow");
+            if let Some(first) = batches.first() {
+                assert!(Arc::ptr_eq(batch.schema_ref(), first.schema_ref()));
+            }
+            batches.push(batch);
+        }
+        let refs: Vec<&IndexBatch> = batches.iter().map(Arc::as_ref).collect();
+        let joined = IndexBatch::try_join_live_run(&refs).expect("8-batch compact run joins");
+        assert!(joined.is_compact(), "level-1 joined batch must stay compact");
+        assert!(joined.resident_view().is_none(), "joining compact batches must not materialize Arrow");
+        for batch in &batches {
+            assert!(batch.resident_view().is_none(), "inputs must not be materialized during compact join");
+        }
+        let expected_events: Vec<StoredEvent> = (1..=(relation::FAN_IN as u8)).map(|i| event(i, 32)).collect();
+        let expected_arrow = IndexBatch::copy_events_with_put_schema(&expected_events, &declared, &budget).unwrap();
+        assert!(!expected_arrow.is_compact());
+        assert_eq!(joined.arrow(), expected_arrow.arrow());
     }
 }

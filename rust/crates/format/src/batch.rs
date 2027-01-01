@@ -476,6 +476,7 @@ impl EventBatch {
     pub fn has_commit_positions(&self) -> bool { self.layout.commit_positions.is_some() }
     pub fn has_origin_column(&self) -> bool { self.layout.origins.is_some() }
     pub fn has_position_column(&self) -> bool { self.layout.event_positions.is_some() }
+    pub fn has_delete_units(&self) -> bool { self.layout.units.is_some() }
 
     pub fn origin(&self, row: usize) -> Result<Option<EventOrigin>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
@@ -950,6 +951,40 @@ impl EventSchema {
             &self.schema, operations, false, false, false, false,
             Some(EventPositionLayout::Positioned), false, with_retry_horizon,
         )
+    }
+
+    /// Builds a canonical plain positioned-put [`EventSchema`] directly from `put_fields` without
+    /// materializing an Arrow [`RecordBatch`] first, so even a table's first batch can stay compact.
+    pub fn plain_positioned_put(
+        put_fields: &Arc<StructFields<LogicalType>>,
+        with_retry_horizon: bool,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<Self>>> {
+        if put_fields.is_empty() {
+            return Ok(None);
+        }
+        let reservation = memory.reserve(event_schema_bytes(Some(put_fields))?)?;
+        let columns: Fields = put_fields
+            .iter()
+            .map(|(name, ty)| put_column_field(name, ty))
+            .collect::<Result<Vec<_>>>()?
+            .into();
+        let operations = operation_fields(Some(DataType::Struct(columns.clone())), false);
+        let mut fields = event_field_refs(DataType::Union(operations.clone(), UnionMode::Dense), false);
+        if let Some(pos) = static_position_field(EventPositionLayout::Positioned) {
+            fields.push(pos);
+        }
+        if with_retry_horizon {
+            fields.push(static_retry_horizon_field());
+        }
+        let schema = Arc::new(Schema::new(fields));
+        Ok(Some(Arc::new(Self {
+            put: Arc::clone(put_fields),
+            columns,
+            operations,
+            schema,
+            reservation,
+        })))
     }
 
     fn of(put: &Arc<StructFields<LogicalType>>, schema: &SchemaRef, reservation: Arc<MemoryReservation>) -> Option<Self> {

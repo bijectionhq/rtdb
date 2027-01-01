@@ -1,6 +1,6 @@
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
-use crate::erasure::compact_event_mask_with_table;
+use crate::erasure::{compact_event_mask_with_table, page_event_mask_with_table};
 use rtdb_unit_store::decoded_page::PutBounds;
 
 /// What a rewrite leaves of a put that an erase named.
@@ -869,6 +869,7 @@ impl LiveTable {
         &self,
         mut event: PageEvent,
         erased: &LineageErasures,
+        table_erased: Option<&rtdb_fold_core::erasure::ErasedIids>,
         put: ErasedPut,
         is_receipts: bool,
         memory: &Arc<MemoryBudget>,
@@ -877,14 +878,18 @@ impl LiveTable {
         Self::prepare_event_horizon(&mut event, is_receipts)?;
         // A put that only a closed unit masks shows it by its units, so without them no reader could tell that it is masked.
         if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, event.op == EventOp::Put)
-            && Self::named_by_an_erase(erased, &self.table, &event)
+            && table_erased.is_some_and(|te| {
+                let header = event.header();
+                let version = header.version();
+                te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
+            })
             && let Some(changed) = event.keep_key()
         {
             return Ok((event, changed));
         }
         let deletes = event.op == EventOp::Delete;
         let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
-        let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries);
+        let mask = masked_row(page_event_mask_with_table(erased, table_erased, &self.table, &event, memory)?, deletes, carries);
         let changed = Self::apply_row_mask(&mut event, mask, tombstones);
         Self::clear_masked_horizon(&mut event);
         Ok((event, changed))
@@ -908,12 +913,6 @@ impl LiveTable {
             }
             MaskedRow::Stripped { changed } => { event.mask_as(EventOp::Delete); changed }
         }
-    }
-
-    fn named_by_an_erase(erased: &LineageErasures, table: &TableRef, event: &PageEvent) -> bool {
-        let header = event.header();
-        let version = header.version();
-        erased.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
     }
 
     fn batch_needs_masking(
@@ -979,7 +978,7 @@ impl LiveTable {
             }
             let deletes = header.op == EventOp::Delete;
             let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
-            let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries);
+            let mask = masked_row(page_event_mask_with_table(erased, table_erased, &self.table, &event, memory)?, deletes, carries);
             if mask_changes_row(mask) {
                 return Ok(true);
             }
@@ -1056,26 +1055,20 @@ impl LiveTable {
             match slot {
                 FilterSlot::Keep(batch) => new_batches.push(batch),
                 FilterSlot::CompactSubset(batch, kept_rows) => {
-                    let headers = batch.headers();
-                    for group in kept_rows.chunk_by(|&a, &b| {
-                        headers.get(a).zip(headers.get(b)).is_some_and(|(x, y)| x.system_from == y.system_from)
-                    }) {
-                        if group.is_empty() { continue; }
-                        if let Some(compact) = batch.filter_compact_rows(group, memory)? {
-                            new_batches.push(compact);
-                        } else {
-                            let all_events = batch.view().page_events()?;
-                            let subset = group.iter().map(|&row| {
-                                all_events.get(row).cloned().ok_or_else(|| invalid("Selected live event is absent"))
-                            }).collect::<Result<Vec<_>>>()?;
-                            new_batches.push(IndexBatch::copy_page_events(&subset, &self.column_types, memory)?);
-                        }
+                    if kept_rows.is_empty() { continue; }
+                    if let Some(compact) = batch.filter_compact_rows(&kept_rows, memory)? {
+                        new_batches.push(compact);
+                    } else {
+                        let all_events = batch.view().page_events()?;
+                        let subset = kept_rows.iter().map(|&row| {
+                            all_events.get(row).cloned().ok_or_else(|| invalid("Selected live event is absent"))
+                        }).collect::<Result<Vec<_>>>()?;
+                        new_batches.push(IndexBatch::copy_page_events(&subset, &self.column_types, memory)?);
                     }
                 }
                 FilterSlot::Rebuilt(events) => {
-                    for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
-                        if group.is_empty() { continue; }
-                        new_batches.push(IndexBatch::copy_page_events(group, &self.column_types, memory)?);
+                    if !events.is_empty() {
+                        new_batches.push(IndexBatch::copy_page_events(&events, &self.column_types, memory)?);
                     }
                 }
             }
@@ -1111,7 +1104,7 @@ impl LiveTable {
             let mut batch_events = Vec::with_capacity(batch.len());
             for event in batch.view().page_events()? {
                 let before_horizon = event.retry_horizon;
-                let (event, changed) = self.mask_one_event(event, erased, put, is_receipts, memory, &mut tombstones)?;
+                let (event, changed) = self.mask_one_event(event, erased, table_erased, put, is_receipts, memory, &mut tombstones)?;
                 batch_masked |= changed;
                 horizon_changed |= is_receipts && event.retry_horizon != before_horizon;
                 batch_events.push(event);
@@ -1140,9 +1133,8 @@ impl LiveTable {
             match slot {
                 MaskSlot::Keep(batch) => new_batches.push(batch),
                 MaskSlot::Rebuilt(events) => {
-                    for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
-                        if group.is_empty() { continue; }
-                        new_batches.push(IndexBatch::copy_page_events(group, &types, memory)?);
+                    if !events.is_empty() {
+                        new_batches.push(IndexBatch::copy_page_events(&events, &types, memory)?);
                     }
                 }
             }
@@ -1305,7 +1297,7 @@ impl LiveTable {
     }
     /// Whether a delete of this table carries erasure units.
     pub fn carries_delete_units(&self) -> bool {
-        self.batches().any(|batch| batch.schema_ref().field_with_name(rtdb_format::event::DELETE_UNITS_FIELD).is_ok())
+        self.batches().any(|batch| batch.has_delete_units())
     }
 
     fn block_page_evidence_fields(&self) -> Vec<Field> {

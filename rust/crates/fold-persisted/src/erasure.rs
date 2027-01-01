@@ -96,10 +96,98 @@ pub fn mask_page_for_compaction(
 pub fn page_event_mask(
     masks: &LineageErasures, table: &TableRef, event: &impl EncodedEvent, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<EventMask> {
-    captured_mask(masks, table, event.header(), || {
-        let read = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, event, memory))?;
-        Ok(units_step::known_units(read))
-    })
+    page_event_mask_with_table(masks, masks.table(table), table, event, memory)
+}
+
+/// Zero-allocation fast path for Arrow `ListArray<BinaryArray>` attachment cells in `page_event_mask`,
+/// reusing a pre-looked-up `table_erased = masks.table(table)` across all rows of a table or batch.
+pub(crate) fn page_event_mask_with_table(
+    masks: &LineageErasures,
+    table_erased: Option<&rtdb_fold_core::erasure::ErasedIids>,
+    table: &TableRef,
+    event: &impl EncodedEvent,
+    memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<EventMask> {
+    let header = event.header();
+    let version = header.version();
+    let slot = table_erased.and_then(|erased| {
+        erased.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal())
+    });
+    let columns = unit_mask_columns(masks, table);
+    let closed = match read_op::attachments(header.op, slot.is_some(), !columns.is_empty(), masks.has_closed_units()) {
+        read_op::Attachments::Columns => {
+            if let Some(fast) = try_arrow_units_closed(masks, table, header, event, columns) {
+                fast
+            } else {
+                let read = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(table, event, memory))?;
+                closes_any(masks, table, header, &units_step::known_units(read))
+            }
+        }
+        read_op::Attachments::DeleteUnits => {
+            if let Some(units) = event.delete_units() {
+                masks.has_closed_units()
+                    && rtdb_format::event::encoded_units(units).any(|unit| masks.closes_in_memory(&KeyId::of(unit).0))
+            } else {
+                false
+            }
+        }
+        read_op::Attachments::Skip => false,
+    };
+    Ok(EventMask::of(header.op, slot, closed))
+}
+
+/// Evaluates attachment-unit closure directly over a plain Arrow `ListArray<BinaryArray>` without
+/// allocating `Value::List`, `Vec<KeyId>`, or `MemoryReservation`. Returns `None` for non-standard
+/// Arrow layouts or null list items so callers fall back to `rtdb_catalog::erasure_units_of`.
+fn try_arrow_units_closed(
+    masks: &LineageErasures,
+    table: &TableRef,
+    header: EventHeader,
+    event: &impl EncodedEvent,
+    columns: &[&str],
+) -> Option<bool> {
+    use arrow_array::{Array, BinaryArray, ListArray};
+    use arrow_schema::DataType;
+    use rtdb_format::event::PutColumn;
+
+    let &column = columns.first()?;
+    let PutColumn::Stored(field, values, offset) = event.put_column(column)? else {
+        return Some(false);
+    };
+    if !field.metadata().is_empty() {
+        return None;
+    }
+    let DataType::List(item_field) = field.data_type() else {
+        return None;
+    };
+    if !item_field.metadata().is_empty() || !matches!(item_field.data_type(), DataType::Binary) {
+        return None;
+    }
+    let list = values.as_any().downcast_ref::<ListArray>()?;
+    if offset >= list.len() {
+        return None;
+    }
+    if list.is_null(offset) {
+        return Some(false);
+    }
+    let offsets = list.value_offsets();
+    let start = usize::try_from(*offsets.get(offset)?).ok()?;
+    let end = usize::try_from(*offsets.get(offset + 1)?).ok()?;
+    if start == end {
+        return Some(false);
+    }
+    let child = list.values().as_any().downcast_ref::<BinaryArray>()?;
+    if end > child.len() {
+        return None;
+    }
+    if child.null_count() != 0 && (start..end).any(|i| child.is_null(i)) {
+        return None;
+    }
+    let closed = match event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0) {
+        Some(recorded) => (start..end).any(|i| masks.closes_raw_dependency(child.value(i), recorded)),
+        None => masks.has_closed_units() && (start..end).any(|i| masks.closes_in_memory(&KeyId::of(child.value(i)).0)),
+    };
+    Some(closed)
 }
 
 /// Zero-Arrow, zero-allocation mask evaluation for a row in a `CompactPuts` batch.
@@ -385,6 +473,77 @@ mod tests {
         assert_eq!(compact_event_mask(&masks, &table, &compact, 0).unwrap(), EventMask::Redact);
         assert_eq!(compact_event_mask(&masks, &table, &compact, 1).unwrap(), EventMask::Retain);
         assert!(compact.resident_view().is_none(), "compact_event_mask must not materialize Arrow");
+    }
+
+    #[test]
+    fn arrow_page_event_mask_fast_path_matches_catalog_across_units_and_receipts() {
+        use rtdb_fold_core::erasure::dependency;
+        use rtdb_fold_core::temporal::time_map::receipts_table;
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+
+        let memory = MemoryBudget::new(1 << 20);
+        let mut masks = LineageErasures::default();
+        masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
+
+        // Plain table Arrow batch with closed, open, empty, and null `_units`.
+        let table = TableRef::new("app", "rows");
+        let make = |ord: u64, units: Value| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal: ord }),
+            origin: None, entity_key: None, iid: Iid([ord as u8; 16]), system_from: Timestamp(10),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![ord as u8])),
+                (UNITS.into(), units),
+            ])),
+        };
+        let list = |items: &[&[u8]]| Value::List(items.iter().map(|u| Value::Binary(u.to_vec())).collect::<Vec<_>>().into());
+        let events = [
+            make(0, list(&[b"open", b"closed"])),
+            make(1, list(&[b"open"])),
+            make(2, list(&[])),
+            make(3, Value::Null),
+        ];
+        let row_fields = rtdb_storage_encoding::ordered::StructFields::from([
+            ("_id".into(), rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary)),
+            (UNITS.into(), rtdb_storage_encoding::logical::LogicalType::List {
+                kind: rtdb_storage_encoding::logical::ListKind::List,
+                element: Box::new(rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary)),
+            }.maybe()),
+        ]);
+        let batch = rtdb_format::batch::EventBatch::new(rtdb_format::batch::build_event_batch(&events, Some(row_fields), None).unwrap()).unwrap();
+        let expected = [EventMask::Redact, EventMask::Retain, EventMask::Retain, EventMask::Retain];
+        for (row, exp) in expected.into_iter().enumerate() {
+            let ev = batch.borrow_event(row).unwrap();
+            assert_eq!(page_event_mask(&masks, &table, &ev, &memory).unwrap(), exp);
+        }
+
+        // Receipts table Arrow batch with withheld, lineage, and unit dependencies.
+        let receipts = receipts_table();
+        let make_receipt = |ord: u64, deps: &[Vec<u8>]| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(5), ordinal: ord }),
+            origin: None, entity_key: None, iid: Iid([ord as u8; 16]), system_from: Timestamp(10),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("key".into(), Value::Binary(vec![ord as u8])),
+                (UNITS.into(), Value::List(deps.iter().cloned().map(Value::Binary).collect::<Vec<_>>().into())),
+            ])),
+        };
+        let rec_events = [
+            make_receipt(0, &[dependency::withheld()]),
+            make_receipt(1, &[b"open".to_vec()]),
+            make_receipt(2, &[b"closed".to_vec()]),
+        ];
+        let rec_fields = rtdb_storage_encoding::ordered::StructFields::from([
+            ("key".into(), rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary)),
+            (UNITS.into(), rtdb_storage_encoding::logical::LogicalType::List {
+                kind: rtdb_storage_encoding::logical::ListKind::List,
+                element: Box::new(rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary)),
+            }),
+        ]);
+        let rec_batch = rtdb_format::batch::EventBatch::new(rtdb_format::batch::build_event_batch(&rec_events, Some(rec_fields), None).unwrap()).unwrap();
+        assert_eq!(page_event_mask(&masks, &receipts, &rec_batch.borrow_event(0).unwrap(), &memory).unwrap(), EventMask::Redact);
+        assert_eq!(page_event_mask(&masks, &receipts, &rec_batch.borrow_event(1).unwrap(), &memory).unwrap(), EventMask::Retain);
+        assert_eq!(page_event_mask(&masks, &receipts, &rec_batch.borrow_event(2).unwrap(), &memory).unwrap(), EventMask::Redact);
     }
 
 }

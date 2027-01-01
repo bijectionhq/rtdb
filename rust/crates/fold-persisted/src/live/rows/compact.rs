@@ -438,7 +438,8 @@ impl CompactPuts {
         let Some(&(first, _)) = parts.first() else { return Ok(None); };
         let num_cols = first.num_cols;
         let id_col = first.id_col;
-        let has_retry_horizons = parts.iter().any(|(c, _)| c.retry_horizons.is_some());
+        let has_retry_horizons = parts.iter().any(|(c, _)| c.retry_horizons.is_some())
+            || first.schema.is_plain_positioned_put(true);
         if !first.schema.is_plain_positioned_put(has_retry_horizons) {
             return Ok(None);
         }
