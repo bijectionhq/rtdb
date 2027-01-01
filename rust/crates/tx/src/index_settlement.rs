@@ -52,14 +52,17 @@ pub(crate) fn needs_epoch_rows(
 fn write_routers(write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead) -> Result<Vec<CommittedRouter>> {
     let (generations, models) = (router_generations_table(), router_models_table());
     let snapshot = base.snapshot();
+    if !reads_routers(write, snapshot.contains_table(&generations), meta) { return Ok(Vec::new()); }
+    committed_routers(&histories.catalog_rows(&generations)?, &histories.catalog_rows(&models)?, snapshot)
+}
+
+fn reads_routers(write: &StagedWrite, stored: bool, meta: &DbHead) -> bool {
     let typed = write.tables().keys().any(|table| TableName::new(&table.schema, &table.table).is_some());
-    let reads = match index_settlement_step::router_read(snapshot.contains_table(&generations), typed) {
+    match index_settlement_step::router_read(stored, typed) {
         RouterRead::Skip => false,
         RouterRead::Load => true,
         RouterRead::IfSqlRoutes => routes_sql(write, meta),
-    };
-    if !reads { return Ok(Vec::new()); }
-    committed_routers(&histories.catalog_rows(&generations)?, &histories.catalog_rows(&models)?, snapshot)
+    }
 }
 
 /// Whether `write` reaches a vector index that SQL declares.
@@ -217,16 +220,10 @@ pub(crate) fn require_later_counts_fit(write: &StagedWrite, histories: &dyn RowH
 pub(crate) fn require_definitions_countable(
     defines: &[(TableRef, BranchTable)], write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead,
 ) -> Result<()> {
-    let (cut, time) = (meta.head(), write.tx_key().system_time.0);
-    let baseline = base.cut();
     for (table, definition) in defines {
-        let begun = sql::begun_text_sections(base.meta.table(table), definition, time);
-        if begun.is_empty() { continue; }
-        let mut room = RecordRoom::whole();
-        let counted = index_derive::uncounted_rows(table, &begun, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
-        require_countable(table, counted, write, histories, meta, |rows| TextWriteUpdates::new(cut, BTreeMap::new(),
-            edits(rows, SqlTextWriteEdit::Initialize)))?;
+        require_sql_definition_countable(table, definition, write, histories, base, meta)?;
     }
+    let (cut, time, baseline) = (meta.head(), write.tx_key().system_time.0, base.cut());
     for defined in typed_derive::begun_text_tables(write, histories, meta, time)? {
         let mut room = RecordRoom::whole();
         let counted = typed_derive::uncounted_rows(&defined, histories, base, meta, time, &mut room);
@@ -234,6 +231,18 @@ pub(crate) fn require_definitions_countable(
             edits(rows, |sources| TextWriteEdit::Seed { baseline, sources, changes: SourceDeltas::new() }), BTreeMap::new()))?;
     }
     Ok(())
+}
+
+fn require_sql_definition_countable(
+    table: &TableRef, definition: &BranchTable, write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead,
+) -> Result<()> {
+    let (cut, time) = (meta.head(), write.tx_key().system_time.0);
+    let begun = sql::begun_text_sections(base.meta.table(table), definition, time);
+    if begun.is_empty() { return Ok(()); }
+    let mut room = RecordRoom::whole();
+    let counted = index_derive::uncounted_rows(table, &begun, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
+    require_countable(table, counted, write, histories, meta, |rows| TextWriteUpdates::new(cut, BTreeMap::new(),
+        edits(rows, SqlTextWriteEdit::Initialize)))
 }
 
 fn edits<E>(rows: UncountedRows, edit: impl Fn(SourceDeltas) -> E) -> BTreeMap<SectionKey, BTreeMap<Vec<u8>, E>> {
@@ -244,37 +253,47 @@ fn require_countable(
     table: &TableRef, counted: Result<UncountedRows>, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
     record: impl FnOnce(UncountedRows) -> Result<TextWriteUpdates>,
 ) -> Result<()> {
-    let refused = |of: String, found: String, room: usize| Anomaly::from_code(rtdb_log::errors::RECORD_TOO_LARGE, format!(
-        "Nothing was defined. The first write after this definition has to record the counts of {of} that {table} already has, and they take \
-        {found} of one log record, where {room} bytes are left for them. No setting raises that. Define the text index while the table \
-        is empty or smaller")).with_context("table", table.to_string().into());
-    let rows = match counted.map_err(count_failure) {
-        Ok(rows) => rows,
-        Err(CountFailure::Other(error)) => return Err(error),
-        Err(CountFailure::TooLarge(_)) => {
-            return Err(refused("the rows".into(), format!("more than {} bytes", RecordRoom::BYTES), RecordRoom::BYTES));
-        }
-    };
+    let rows = counted.map_err(|error| uncounted_refusal(table, error))?;
     let Some((key, count)) = rows.iter().map(|(key, places)| (key.clone(), places.values().map(SourceDeltas::len).sum::<usize>()))
         .reduce(index_settlement_step::larger_count) else { return Ok(()) };
     let Some(excess) = record_excess(Framed::encode(&record(rows)?)?.bytes(), FIRST_WRITE_BYTES)? else { return Ok(()) };
     let name = counted_index(write, histories, meta, &key)?;
-    Err(refused(format!("{count} row versions in the text index {name}"), format!("{} bytes", excess.bytes), excess.room)
+    Err(uncountable_definition(table, &format!("{count} row versions in the text index {name}"), &format!("{} bytes", excess.bytes), excess.room)
         .with_context("index", name.into()))
+}
+
+fn uncounted_refusal(table: &TableRef, error: Anomaly) -> Anomaly {
+    match count_failure(error) {
+        CountFailure::Other(error) => error,
+        CountFailure::TooLarge(_) =>
+            uncountable_definition(table, "the rows", &format!("more than {} bytes", RecordRoom::BYTES), RecordRoom::BYTES),
+    }
+}
+
+fn uncountable_definition(table: &TableRef, of: &str, found: &str, room: usize) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::RECORD_TOO_LARGE, format!(
+        "Nothing was defined. The first write after this definition has to record the counts of {of} that {table} already has, and they take \
+        {found} of one log record, where {room} bytes are left for them. No setting raises that. Define the text index while the table \
+        is empty or smaller")).with_context("table", table.to_string().into())
 }
 
 /// The declared name of the index maintained under `key`, or its identity where no declaration names it.
 fn counted_index(write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead, key: &SectionKey) -> Result<String> {
     let time = write.tx_key().system_time.0;
-    if let Some(definition) = meta.table(&key.table) {
-        for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND) {
-            if sql::targets(declaration, definition.generation)?.iter().any(|target| target.key == *key) {
-                return Ok(declaration.name.clone());
-            }
-        }
-    }
+    if let Some(name) = declared_index(meta, key, time)? { return Ok(name); }
     Ok(typed_derive::index_name(write, histories, key, time)?
         .unwrap_or_else(|| key.identity.iter().map(|byte| format!("{byte:02x}")).collect()))
+}
+
+/// The SQL declaration that maintains `key`.
+fn declared_index(meta: &DbHead, key: &SectionKey, time: i64) -> Result<Option<String>> {
+    let Some(definition) = meta.table(&key.table) else { return Ok(None) };
+    for declaration in index_derive::search_indexes(definition, time) {
+        if sql::targets(declaration, definition.generation)?.iter().any(|target| target.key == *key) {
+            return Ok(Some(declaration.name.clone()));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

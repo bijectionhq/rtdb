@@ -85,6 +85,25 @@ pub(crate) enum HoldMask {
     Family,
 }
 
+/// Only a mask of unnamed units touches every fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> mask is Unbound,
+))]
+pub(crate) fn touches_all(mask: HoldMask) -> bool {
+    match mask {
+        HoldMask::Unbound => true,
+        HoldMask::Clean | HoldMask::Family => false,
+    }
+}
+
+/// A settlement of staged parts commits, unless an erase released them and the same record publishes no manifest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!settled || (released && !published)),
+))]
+pub(crate) fn staging_commits(settled: bool, released: bool, published: bool) -> bool {
+    settled && (!released || published)
+}
+
 /// A family names every masked unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

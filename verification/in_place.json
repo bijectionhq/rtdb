@@ -214407,6 +214407,11 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::index_derive::epoch_step::immediate": "rust/crates/tx/src/index_derive/epoch_step.rs",
+        "rtdb_tx::index_derive::epoch_step::erased_epochs": "rust/crates/tx/src/index_derive/epoch_step.rs",
+        "rtdb_tx::index_derive::epoch_step::signed_unit": "rust/crates/tx/src/index_derive/epoch_step.rs",
+        "rtdb_tx::log_entry_step::touches_all": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::staging_commits": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::replay::dispatch_step::census_load": "rust/crates/tx/src/replay/dispatch_step.rs",
         "rtdb_tx::replay::dispatch_step::freeze_pending": "rust/crates/tx/src/replay/dispatch_step.rs",
         "rtdb_tx::replay::dispatch_step::marker_advances": "rust/crates/tx/src/replay/dispatch_step.rs",
@@ -215322,6 +215327,41 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_index_epoch_immediate_mutant": {
+          "function": "rtdb_tx::index_derive::epoch_step::immediate",
+          "file": "rust/crates/tx/src/index_derive/epoch_step.rs",
+          "find": "        PlaceStep::Join => if shared { Immediate::Correct } else { Immediate::Settle },",
+          "replace": "        PlaceStep::Join => if shared { Immediate::Settle } else { Immediate::Correct },",
+          "defect": "Give the changes of a place with one owner to the erase before they settle."
+        },
+        "tx_index_epoch_erased_mutant": {
+          "function": "rtdb_tx::index_derive::epoch_step::erased_epochs",
+          "file": "rust/crates/tx/src/index_derive/epoch_step.rs",
+          "find": "    if corrected && !unbacked { return ErasedEpochs::Kept; }",
+          "replace": "    if corrected { return ErasedEpochs::Kept; }",
+          "defect": "Keep the epochs of a table whose checkpoint has no backing."
+        },
+        "tx_index_epoch_signed_unit_mutant": {
+          "function": "rtdb_tx::index_derive::epoch_step::signed_unit",
+          "file": "rust/crates/tx/src/index_derive/epoch_step.rs",
+          "find": "    if added { 1 } else { -1 }",
+          "replace": "    if added { 1 } else { 1 }",
+          "defect": "Count a retracted boundary as an added one."
+        },
+        "tx_log_entry_touches_all_mutant": {
+          "function": "rtdb_tx::log_entry_step::touches_all",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "        HoldMask::Unbound => true,\n        HoldMask::Clean | HoldMask::Family => false,",
+          "replace": "        HoldMask::Unbound => false,\n        HoldMask::Clean | HoldMask::Family => false,",
+          "defect": "Let an erase of unnamed units pass every hold."
+        },
+        "tx_log_entry_staging_commits_mutant": {
+          "function": "rtdb_tx::log_entry_step::staging_commits",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    settled && (!released || published)",
+          "replace": "    settled && !released",
+          "defect": "Treat an erase release beside a published manifest as erasure only."
+        },
         "tx_census_load_mutant": {
           "function": "rtdb_tx::replay::dispatch_step::census_load",
           "file": "rust/crates/tx/src/replay/dispatch_step.rs",

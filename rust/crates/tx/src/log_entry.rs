@@ -25,25 +25,14 @@ impl FrameClass for HoldFrame<'_> {
     fn gated(&self) -> Result<Option<GatedFrame>> {
         let Self(stream, record, sections, facts) = self;
         let projection = record_projection(record, *facts)?;
-        if *stream == FrameStream::Control {
-            return Ok(None);
-        }
+        if *stream == FrameStream::Control { return Ok(None); }
         if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() {
             return Ok(Some(GatedFrame::Restore));
         }
         if let RecordProjection::Commit { transactions, .. } = projection {
-            let mut written = FencedWrites::default();
-            for transaction in &transactions {
-                let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
-                let holds = transaction_holds(&tx);
-                written.units.extend(holds.units);
-                written.masked.extend(holds.masked);
-                written.touches_all |= holds.touches_all;
-            }
-            return Ok(Some(GatedFrame::Commit(written)));
+            return Ok(Some(GatedFrame::Commit(commit_holds(&transactions)?)));
         }
-        let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? else { return Ok(None) };
-        Ok(Some(GatedFrame::Transaction(transaction_holds(&tx))))
+        application_gate(sections)
     }
 }
 
@@ -59,23 +48,39 @@ pub fn hold_writes(effects: &[Effect]) -> FencedWrites {
     written.units.extend(written_units(effects));
     let mut mask = HoldMask::Clean;
     for effect in effects {
-        let next = match effect {
-            Effect::FamilyErase { units, .. } => {
-                written.masked.extend(units);
-                HoldMask::Family
-            }
-            Effect::EraseVersions { .. } | Effect::RowsOwed { .. } => HoldMask::Unbound,
-            | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::Erase { .. }
-            | Effect::EraseIid { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. }
-            | Effect::FoldExpired { .. } => continue,
-        };
-        mask = log_entry_step::hold_mask(mask, next);
+        if let Effect::FamilyErase { units, .. } = effect { written.masked.extend(units); }
+        mask = log_entry_step::hold_mask(mask, effect_mask(effect));
     }
-    match mask {
-        HoldMask::Clean | HoldMask::Family => {}
-        HoldMask::Unbound => written.touches_all = true,
-    }
+    written.touches_all = log_entry_step::touches_all(mask);
     written
+}
+
+fn effect_mask(effect: &Effect) -> HoldMask {
+    match effect {
+        Effect::FamilyErase { .. } => HoldMask::Family,
+        Effect::EraseVersions { .. } | Effect::RowsOwed { .. } => HoldMask::Unbound,
+        | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::Erase { .. }
+        | Effect::EraseIid { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. }
+        | Effect::FoldExpired { .. } => HoldMask::Clean,
+    }
+}
+
+/// The holds of every transaction that a commit carries.
+fn commit_holds(transactions: &[rtdb_format_keys::log_record::TransactionPayload]) -> Result<FencedWrites> {
+    let mut written = FencedWrites::default();
+    for transaction in transactions {
+        let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
+        let holds = transaction_holds(&tx);
+        written.units.extend(holds.units);
+        written.masked.extend(holds.masked);
+        written.touches_all |= holds.touches_all;
+    }
+    Ok(written)
+}
+
+fn application_gate(sections: &HistoryEntry) -> Result<Option<GatedFrame>> {
+    let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? else { return Ok(None) };
+    Ok(Some(GatedFrame::Transaction(transaction_holds(&tx))))
 }
 
 /// The sections a writer will append in its singleton genesis.
@@ -92,13 +97,38 @@ pub enum GenesisAppend {
 impl GenesisAppend {
     /// Refuses a genesis that is no beacon, or that stands at another place than its birth gives it.
     fn require_place(lsn: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>, birth: Birth) -> Result<()> {
-        // Every log begins at position one. A child's line starts at the version after its root's, above that position.
-        let at_birth = match birth.forked() {
-            None => coordinates.version(lsn)?.0 == lsn.0,
-            Some(fork) => fork.open_import(lsn.0, coordinates.place()).is_some() || fork.opens_line(lsn.0, coordinates.place()),
-        };
+        let at_birth = Self::opens_log(lsn, coordinates, birth)?;
         if !matches!(entry.record, Record::Beacon) || !at_birth { return Err(invalid_genesis()); }
         Ok(())
+    }
+
+    /// Every log begins at position one. A child's line starts at the version after its root's, above that position.
+    fn opens_log(lsn: Lsn, coordinates: FrameCoordinates, birth: Birth) -> Result<bool> {
+        Ok(match birth.forked() {
+            None => coordinates.version(lsn)?.0 == lsn.0,
+            Some(fork) => fork.open_import(lsn.0, coordinates.place()).is_some() || fork.opens_line(lsn.0, coordinates.place()),
+        })
+    }
+
+    /// The signed birth of the genesis, and the fork that its entry names.
+    fn birth(
+        &self, codec: &RecordCodec, at: Lsn, coordinates: FrameCoordinates, epoch: WriterEpoch,
+    ) -> Result<(Birth, Option<ForkedBirth>)> {
+        match self {
+            Self::Created { terms } => Ok((Birth::Created { database: codec.database().into(), writer_epoch: epoch, terms: *terms }, None)),
+            Self::EmptyLoss => Ok((Birth::Forked(empty_loss_birth(codec)?), None)),
+            Self::Imported => {
+                let birth = authenticated_birth(codec, "The replacement has no authenticated birth")?;
+                birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;
+                Ok((Birth::Forked(birth), None))
+            }
+            Self::Forked => {
+                let birth = authenticated_birth(codec, "The fork has no authenticated parent cut")?;
+                let birth = log_entry_step::fork_origin(birth, birth.point().is_some(), birth.import_cut().is_some())
+                    .ok_or_else(invalid_genesis)?;
+                Ok((Birth::Forked(birth), Some(birth)))
+            }
+        }
     }
 }
 
@@ -136,24 +166,7 @@ pub async fn encode_genesis(
 ) -> Result<PreparedFrame> {
     let (at, coordinates) = (slot.at, slot.coordinates.require_aligned()?);
     let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked))?;
-    let (birth, fork) = match genesis {
-        GenesisAppend::Created { terms } =>
-            (Birth::Created { database: codec.database().into(), writer_epoch: entry.epoch, terms: *terms }, None),
-        GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(codec)?), None),
-        GenesisAppend::Imported => {
-            let birth = codec.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-            birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;
-            (Birth::Forked(birth), None)
-        }
-        GenesisAppend::Forked => {
-            let birth = codec.fork_birth().ok_or_else(|| Anomaly::from_code(
-                crate::errors::FORK_HEADER, "The fork has no authenticated parent cut",
-            ))?;
-            let birth = log_entry_step::fork_origin(birth, birth.point().is_some(), birth.import_cut().is_some())
-                .ok_or_else(invalid_genesis)?;
-            (Birth::Forked(birth), Some(birth))
-        }
-    };
+    let (birth, fork) = genesis.birth(codec, at, coordinates, entry.epoch)?;
     GenesisAppend::require_place(at, coordinates, entry, birth)?;
     require_birth_fields(codec.database(), at, entry.epoch, birth)?;
     let frame = codec.seal(slot, entry.epoch, &sections.encode()?, false, HeaderInput::Genesis { birth }).await?;
@@ -161,6 +174,10 @@ pub async fn encode_genesis(
     entry.coordinates = coordinates;
     entry.fork = fork;
     Ok(frame)
+}
+
+fn authenticated_birth(codec: &RecordCodec, missing: &'static str) -> Result<ForkedBirth> {
+    codec.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, missing))
 }
 
 /// Opens the entry that the log delivered at `at`. `None` where the key of its record was erased.
@@ -334,26 +351,12 @@ fn continuing_body_with_hints(
     codec: &RecordCodec, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
     hints: Option<ContinuingHints>,
 ) -> Result<ContinuingPayload> {
-    if log_entry_step::can_use_continuing_hints(
-        hints.is_some(),
-        matches!(entry.record, Record::Beacon),
-        entry.sections.any_in(SectionFamily::masks_older_cuts),
-    ) && let Some(hints) = hints
-    {
+    if let Some(hints) = admitted_hints(entry, hints) {
         let payload = encode_continuing(&entry.record, &entry.sections)?;
-        return Ok(ContinuingPayload {
-            payload,
-            masks: hints.masks,
-            header: HeaderInput::Continuing { time: hints.time, decision: hints.decision },
-        });
+        let header = HeaderInput::Continuing { time: hints.time, decision: hints.decision };
+        return Ok(ContinuingPayload { payload, masks: hints.masks, header });
     }
-    let (time, decision) = match &entry.record {
-        Record::Beacon | Record::Reservation(_) => {
-            let basis = Basis::new(codec.database().into_bytes(), coordinates.version(at)?.0);
-            sections_facts(&entry.sections, basis)?
-        }
-        Record::Extension(_) => return Err(rtdb_format_keys::log_record::extension_unsupported()),
-    };
+    let (time, decision) = entry_facts(codec, at, coordinates, entry)?;
     let payload = encode_continuing(&entry.record, &entry.sections)?;
     let masks = masking(&entry.record, &AlignedRecordFacts)? || sections_masking(&entry.sections)?;
     let header = match restored_control_fields(at, coordinates, &entry.sections)? {
@@ -361,6 +364,25 @@ fn continuing_body_with_hints(
         None => HeaderInput::Continuing { time, decision },
     };
     Ok(ContinuingPayload { payload, masks, header })
+}
+
+fn admitted_hints(entry: &Entry<Record>, hints: Option<ContinuingHints>) -> Option<ContinuingHints> {
+    let admitted = log_entry_step::can_use_continuing_hints(
+        hints.is_some(), matches!(entry.record, Record::Beacon), entry.sections.any_in(SectionFamily::masks_older_cuts),
+    );
+    if admitted { hints } else { None }
+}
+
+fn entry_facts(
+    codec: &RecordCodec, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
+) -> Result<(ContinuingTime, Option<[u8; 32]>)> {
+    match &entry.record {
+        Record::Beacon | Record::Reservation(_) => {
+            let basis = Basis::new(codec.database().into_bytes(), coordinates.version(at)?.0);
+            sections_facts(&entry.sections, basis)
+        }
+        Record::Extension(_) => Err(rtdb_format_keys::log_record::extension_unsupported()),
+    }
 }
 
 /// What a continuing header states of the transaction its sections carry: its time and its decision commitment.
@@ -397,23 +419,25 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
 }
 
 pub fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
-    match header.birth() {
-        Some(Birth::Created { .. }) => Ok(OpenedBody::Created(
-            genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
-        )),
-        Some(Birth::Forked(birth)) if birth.point().is_none() => Ok(OpenedBody::EmptyLoss(
-            birth, genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
-        )),
-        Some(Birth::Forked(birth)) => decode_fork_body(bytes, birth, at, header.coordinates()?),
-        None => {
-            header.coordinates()?;
-            match decode_continuing_body(bytes)? {
-                ContinuingBody::Reservation(record, sections) => Ok(OpenedBody::Reservation(record, sections)),
-                ContinuingBody::Extension(_) => Err(rtdb_format_keys::log_record::extension_unsupported()),
-                ContinuingBody::Sections(sections) => Ok(OpenedBody::Sections(sections)),
-            }
-        }
+    if let Some(birth) = header.birth() { return decode_genesis_body(bytes, birth, at, header); }
+    header.coordinates()?;
+    match decode_continuing_body(bytes)? {
+        ContinuingBody::Reservation(record, sections) => Ok(OpenedBody::Reservation(record, sections)),
+        ContinuingBody::Extension(_) => Err(rtdb_format_keys::log_record::extension_unsupported()),
+        ContinuingBody::Sections(sections) => Ok(OpenedBody::Sections(sections)),
     }
+}
+
+fn decode_genesis_body(bytes: &[u8], birth: Birth, at: Lsn, header: &FrameHeader) -> Result<OpenedBody> {
+    match birth {
+        Birth::Created { .. } => Ok(OpenedBody::Created(decode_unforked_sections(bytes)?)),
+        Birth::Forked(birth) if birth.point().is_none() => Ok(OpenedBody::EmptyLoss(birth, decode_unforked_sections(bytes)?)),
+        Birth::Forked(birth) => decode_fork_body(bytes, birth, at, header.coordinates()?),
+    }
+}
+
+fn decode_unforked_sections(bytes: &[u8]) -> Result<HistoryEntry> {
+    genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)
 }
 
 fn decode_fork_body(
@@ -467,20 +491,33 @@ pub fn agrees_with_header(
     purpose: OpeningPurpose,
     restore_digest: impl FnOnce(&rtdb_frame_evidence::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
-    match (body, header) {
-        (OpenedBody::Created(_), FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
-            created_header_matches(database, Lsn(at), epoch, header),
-        (_, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) if birth.child().0 == database.into_bytes() =>
-            fork_header_agrees(at, body, header, birth),
-        (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) =>
-            section_header_agrees(database, at, sections, next, purpose, restore_digest),
-        (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) => {
-            let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
-            let (time, decision) = sections_facts(sections, basis)?;
-            Ok(log_entry_step::header_agreement(next.time == time, names_decision(&next.commitment, decision)))
-        }
+    match header {
+        FrameHeader::Genesis { birth, .. } => genesis_header_agrees(database, at, epoch, body, header, birth),
+        FrameHeader::Continuing(next) => match body {
+            OpenedBody::Sections(sections) => section_header_agrees(database, at, sections, next, purpose, restore_digest),
+            OpenedBody::Reservation(_, sections) => reservation_header_agrees(database, at, sections, next),
+            _ => Ok(false),
+        },
+        FrameHeader::Local(_) | FrameHeader::Extension { .. } => Ok(false),
+    }
+}
+
+fn genesis_header_agrees(
+    database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader, birth: &Birth,
+) -> Result<bool> {
+    match (body, birth) {
+        (OpenedBody::Created(_), Birth::Created { .. }) => created_header_matches(database, Lsn(at), epoch, header),
+        (_, Birth::Forked(birth)) if birth.child().0 == database.into_bytes() => fork_header_agrees(at, body, header, birth),
         _ => Ok(false),
     }
+}
+
+fn reservation_header_agrees(
+    database: uuid::Uuid, at: u64, sections: &HistoryEntry, next: &rtdb_frame_evidence::frame_header::ContinuingHeader,
+) -> Result<bool> {
+    let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
+    let (time, decision) = sections_facts(sections, basis)?;
+    Ok(log_entry_step::header_agreement(next.time == time, names_decision(&next.commitment, decision)))
 }
 
 fn fork_header_agrees(
@@ -488,16 +525,17 @@ fn fork_header_agrees(
     birth: &rtdb_history::lineage::ForkedBirth,
 ) -> Result<bool> {
     match body {
-        OpenedBody::EmptyLoss(body_birth, _) => Ok(
-            log_entry_step::empty_loss_origin(body_birth == birth, birth.point().is_none(), at)
-                && header.coordinates()?.version(Lsn(at))?.0 == 1,
-        ),
+        OpenedBody::EmptyLoss(body_birth, _) => loss_header_agrees(at, body_birth == birth, header, birth),
         OpenedBody::Imported(cut, _) => Ok(birth.open_import(at, header.coordinates()?.place()) == Some(*cut)),
-        OpenedBody::Forked { genesis, .. } => Ok(
-            birth == genesis && birth.opens_line(at, header.coordinates()?.place()),
-        ),
+        OpenedBody::Forked { genesis, .. } => Ok(birth == genesis && birth.opens_line(at, header.coordinates()?.place())),
         OpenedBody::Created(_) | OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => Ok(false),
     }
+}
+
+/// An empty loss restarts its version line with its first position.
+fn loss_header_agrees(at: u64, same_birth: bool, header: &FrameHeader, birth: &ForkedBirth) -> Result<bool> {
+    Ok(log_entry_step::empty_loss_origin(same_birth, birth.point().is_none(), at)
+        && header.coordinates()?.version(Lsn(at))?.0 == 1)
 }
 
 fn section_header_agrees(
@@ -508,11 +546,16 @@ fn section_header_agrees(
     // Only keepers prove an idle bound, and the log keeps their rounds to itself.
     if matches!(next.time, ContinuingTime::Idle(_)) { return Ok(false); }
     // Positioned replay checks the trust carrier against its exact predecessor.
-    if purpose == OpeningPurpose::OrderedReplay
-        && crate::transact::has_trust_batch(sections)?
-    {
+    if purpose == OpeningPurpose::OrderedReplay && crate::transact::has_trust_batch(sections)? {
         return Ok(log_entry_step::header_agreement(next.time == ContinuingTime::Untimed, next.commitment.is_none()));
     }
+    ordinary_header_agrees(database, at, sections, next, restore_digest)
+}
+
+fn ordinary_header_agrees(
+    database: uuid::Uuid, at: u64, sections: &HistoryEntry, next: &rtdb_frame_evidence::frame_header::ContinuingHeader,
+    restore_digest: impl FnOnce(&rtdb_frame_evidence::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
+) -> Result<bool> {
     let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
     let (time, decision) = sections_facts(sections, basis)?;
     if next.time != time { return Ok(false); }
@@ -550,18 +593,29 @@ pub fn masking(record: &Record, facts: &dyn RecordFacts) -> Result<bool> {
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     match record {
-        Record::Beacon if log_entry_step::beacon_sections_allowed(
-            sections.section(Operation::NAME).is_some(),
-            sections.section(ReservationRecord::NAME).is_some(),
-        ) => sections.encode(),
-        Record::Reservation(edit) if sections.section(Operation::NAME).is_none() => {
-            require_reservation_sections(edit, sections)?;
-            let edit = rtdb_storage_encoding::schema::Framed::encode(edit)?;
-            HistoryEntry::new(sections.sections().iter().cloned().chain([edit]).collect())?.encode()
+        Record::Beacon => {
+            require_unmixed(log_entry_step::beacon_sections_allowed(
+                sections.section(Operation::NAME).is_some(), sections.section(ReservationRecord::NAME).is_some(),
+            ))?;
+            sections.encode()
         }
-        Record::Extension(operation) if sections.is_empty() => HistoryEntry::single(operation)?.encode(),
-        _ => Err(mixed_entry()),
+        Record::Reservation(edit) => encode_reservation(edit, sections),
+        Record::Extension(operation) => {
+            require_unmixed(sections.is_empty())?;
+            HistoryEntry::single(operation)?.encode()
+        }
     }
+}
+
+fn encode_reservation(edit: &ReservationRecord, sections: &HistoryEntry) -> Result<Vec<u8>> {
+    require_unmixed(sections.section(Operation::NAME).is_none())?;
+    require_reservation_sections(edit, sections)?;
+    let edit = rtdb_storage_encoding::schema::Framed::encode(edit)?;
+    HistoryEntry::new(sections.sections().iter().cloned().chain([edit]).collect())?.encode()
+}
+
+fn require_unmixed(allowed: bool) -> Result<()> {
+    if allowed { Ok(()) } else { Err(mixed_entry()) }
 }
 
 /// The continuing section envelope before the selected codec opens a critical operation.
@@ -582,7 +636,7 @@ pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
 pub fn decode_continuing_body(bytes: &[u8]) -> Result<ContinuingBody> {
     let entry = HistoryEntry::try_decode(bytes)?;
     if let Some(operation) = entry.decode_section::<Operation>()? {
-        if !log_entry_step::extension_singleton_valid(entry.sections().len()) { return Err(mixed_entry()); }
+        require_unmixed(log_entry_step::extension_singleton_valid(entry.sections().len()))?;
         return Ok(ContinuingBody::Extension(operation));
     }
     if let Some(edit) = entry.decode_section::<ReservationRecord>()? {
@@ -633,17 +687,25 @@ fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_storage
 
 /// Erasure may post changes and refund bounds without ending a suspension.
 pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect]) -> bool {
-    use rtdb_index::generation::router_models_table;
     let derived = derived_tables(submission, effects);
-    let models = effects.iter().filter_map(|effect| match effect {
-        Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
+    let models = erased_models(effects);
+    effects.iter().filter(|effect| !router_taint(effect, &models)).any(|effect| commits_independently(effect, derived.as_ref()))
+}
+
+fn erased_models(effects: &[Effect]) -> std::collections::BTreeSet<&rtdb_storage_encoding::id::EntityId> {
+    let models = rtdb_index::generation::router_models_table();
+    effects.iter().filter_map(|effect| match effect {
+        Effect::EraseVersions { table, id, .. } if *table == models => Some(id),
         _ => None,
-    }).collect::<std::collections::BTreeSet<_>>();
-    effects.iter().filter(|effect| !router_taint(effect, &models)).any(|effect| {
-        let commits = effect.commits_beyond_erasure();
-        let derived = commits && derived.as_ref().is_some_and(|tables| derived_write(effect, tables));
-        log_entry_step::independent_commit(commits, derived)
-    })
+    }).collect()
+}
+
+fn commits_independently(
+    effect: &Effect, derived: Option<&std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef>>,
+) -> bool {
+    let commits = effect.commits_beyond_erasure();
+    let derived = commits && derived.is_some_and(|tables| derived_write(effect, tables));
+    log_entry_step::independent_commit(commits, derived)
 }
 
 fn derived_tables(
@@ -669,31 +731,42 @@ fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_stor
 }
 
 fn router_taint(effect: &Effect, models: &std::collections::BTreeSet<&rtdb_storage_encoding::id::EntityId>) -> bool {
-    use rtdb_fold_persisted::router_rows::decode_generation;
-    use rtdb_index::generation::{RouterGenerationState, router_generations_table};
-
     let Effect::Put { table, cells, .. } = effect else { return false; };
-    if models.is_empty() || *table != router_generations_table() { return false; }
-    let taint = decode_generation(cells).is_ok_and(|generation| matches!(generation.state(), RouterGenerationState::Tainted { .. }));
-    let matched = cells.get("_id").and_then(|id| id.entity_id().ok()).is_some_and(|id| models.contains(&id));
-    log_entry_step::removed_model_taint(taint, matched)
+    if models.is_empty() || *table != rtdb_index::generation::router_generations_table() { return false; }
+    log_entry_step::removed_model_taint(taints_generation(cells), names_model(cells, models))
+}
+
+type Cells = rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>;
+
+/// A generation that no reader decodes taints nothing, so its put counts as a commit.
+fn taints_generation(cells: &Cells) -> bool {
+    use rtdb_index::generation::RouterGenerationState;
+    rtdb_fold_persisted::router_rows::decode_generation(cells)
+        .is_ok_and(|generation| matches!(generation.state(), RouterGenerationState::Tainted { .. }))
+}
+
+fn names_model(cells: &Cells, models: &std::collections::BTreeSet<&rtdb_storage_encoding::id::EntityId>) -> bool {
+    cells.get("_id").and_then(|id| id.entity_id().ok()).is_some_and(|id| models.contains(&id))
 }
 
 /// Whether the resolved transaction `tx` commits anything beyond erasure: any metadata (a definition, hold or source
 /// step), or an effect that does ([`effects_commit_beyond_erasure`]); its request is decoded only when an
 /// effect would otherwise commit, and one that does not decode derives nothing, so the record commits.
 fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
-    if tx.metadata().has_non_staging_edits() {
-        return true;
-    }
-    if tx.staging_settlement().is_some()
-        && (!tx.has_erasure_staging_release() || tx.adapter_frame().is_some_and(|frame| {
-            rtdb_tx_derive::adapter::SubmitFrame::decode(frame).map_or(true, |frame| frame.publication_manifest().is_some())
-        }))
-    {
-        return true;
-    }
-    changes_beyond_erasure(tx)
+    tx.metadata().has_non_staging_edits() || staging_commits(tx) || changes_beyond_erasure(tx)
+}
+
+/// The adapter frame is decoded only for a release that an erase made.
+fn staging_commits(tx: &crate::transact::ResolvedTransact) -> bool {
+    let settled = tx.staging_settlement().is_some();
+    let released = settled && tx.has_erasure_staging_release();
+    let published = released && tx.adapter_frame().is_some_and(publishes_manifest);
+    log_entry_step::staging_commits(settled, released, published)
+}
+
+/// Whether an adapter frame publishes a manifest. One that does not decode counts as a publication.
+fn publishes_manifest(frame: &[u8]) -> bool {
+    rtdb_tx_derive::adapter::SubmitFrame::decode(frame).map_or(true, |frame| frame.publication_manifest().is_some())
 }
 
 /// Whether the effects of `tx` commit anything beyond erasure.
@@ -734,27 +807,28 @@ fn turn_commits_beyond_erasure(event: &ReservationEvent) -> bool {
 /// event other than a lapse, or an edit of the staged parts that does more than expire releases.
 pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
     let projection = record_projection(record, facts)?;
-    if sections.any_in(SectionFamily::commits_beyond_erasure) {
-        return Ok(true);
-    }
-    let batch_beyond = match EntryBatch::read(sections)? {
-        Some(EntryBatch::Application(tx)) => tx_commits_beyond_erasure(&tx),
-        Some(EntryBatch::Trust(_)) | None =>
-            sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| !edit.only_expires_releases()),
-    };
-    let record_beyond = match record {
-        Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),
-        // The projection says what an extension commits.
-        Record::Beacon | Record::Extension(_) => false,
-    };
-    let structural = match &projection {
-        RecordProjection::Structural { .. } => true,
-        RecordProjection::None | RecordProjection::Commit { .. } | RecordProjection::Copy(_) => false,
-    };
-    if log_entry_step::beyond_erasure(batch_beyond, record_beyond, structural) {
+    if sections.any_in(SectionFamily::commits_beyond_erasure) { return Ok(true); }
+    let structural = matches!(&projection, RecordProjection::Structural { .. });
+    if log_entry_step::beyond_erasure(batch_commits_beyond_erasure(sections)?, record_commits_beyond_erasure(record), structural) {
         return Ok(true);
     }
     projected_transactions_beyond_erasure(&projection)
+}
+
+fn batch_commits_beyond_erasure(sections: &HistoryEntry) -> Result<bool> {
+    Ok(match EntryBatch::read(sections)? {
+        Some(EntryBatch::Application(tx)) => tx_commits_beyond_erasure(&tx),
+        Some(EntryBatch::Trust(_)) | None =>
+            sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| !edit.only_expires_releases()),
+    })
+}
+
+fn record_commits_beyond_erasure(record: &Record) -> bool {
+    match record {
+        Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),
+        // The projection says what an extension commits.
+        Record::Beacon | Record::Extension(_) => false,
+    }
 }
 
 fn projected_transactions_beyond_erasure(projection: &RecordProjection) -> Result<bool> {
@@ -932,11 +1006,9 @@ impl WalBatchCodec {
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<arrow_buffer::Buffer> {
         let registered = self.registry.resolve_table_schema(table_id, schema_version);
-        let already_emitted = registered.as_ref().is_some_and(|reg| {
-            self.emitted.read().is_ok_and(|seen| seen.contains(&reg.id()))
-        });
+        let route = log_entry_step::wal_compact_route(registered.is_some(), self.already_emitted(registered.as_deref()));
         let (buffer, ()) = rtdb_format::batch_ipc::encode_buffer(memory, |out| {
-            match (log_entry_step::wal_compact_route(registered.is_some(), already_emitted), registered) {
+            match (route, registered) {
                 (WalCompactRoute::RegisteredRef, Some(reg)) => {
                     rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &reg, memory, out)
                 }
@@ -945,15 +1017,18 @@ impl WalBatchCodec {
                     rtdb_format::batch_ipc::encode_batch_with_registered_schema_stream(batch, &reg, &mut emitted, memory, out)
                 }
                 _ => {
-                    let ids = {
-                        let mut emitted = self.emitted_write_guard()?;
-                        rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, out)?
-                    };
+                    let mut emitted = self.emitted_write_guard()?;
+                    let ids = rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, out)?;
+                    drop(emitted);
                     self.register_single_schema_id(table_id, schema_version, &ids)
                 }
             }
         })?;
         Ok(buffer)
+    }
+
+    fn already_emitted(&self, registered: Option<&rtdb_format::batch_ipc::RegisteredSchema>) -> bool {
+        registered.is_some_and(|registered| self.emitted.read().is_ok_and(|seen| seen.contains(&registered.id())))
     }
 
     /// Default self-contained compact WAL encoder for an Arrow `RecordBatch` under `(table_id, schema_version)`.
@@ -1017,35 +1092,39 @@ impl WalBatchCodec {
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Vec<arrow_array::RecordBatch>> {
         let batches = self.decode_batches(arrow_buffer::Buffer::from(bytes), memory)?;
-        let mut records = Vec::with_capacity(batches.len());
-        for batch in batches {
-            let mut fields = Vec::with_capacity(batch.columns.len());
-            let mut arrays = Vec::with_capacity(batch.columns.len());
-            for column in &batch.columns {
-                match column {
-                    rtdb_columnar::Column::Arrow { array, field, .. } => {
-                        fields.push(std::sync::Arc::clone(field));
-                        arrays.push(std::sync::Arc::clone(array));
-                    }
-                    rtdb_columnar::Column::Selected(selected) => {
-                        if let Some(((source, field, _), rows)) = selected.fragment_source(0..batch.len) {
-                            fields.push(field);
-                            arrays.push(source.slice(rows.start, rows.len()));
-                        } else {
-                            let ((array, field, _), _grant) = selected.fragment_vector(0..batch.len, memory)?;
-                            fields.push(field);
-                            arrays.push(array);
-                        }
-                    }
-                }
+        batches.iter().map(|batch| record_from_batch(batch, memory)).collect()
+    }
+}
+
+fn record_from_batch(
+    batch: &rtdb_columnar::ColumnBatch, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<arrow_array::RecordBatch> {
+    let mut fields = Vec::with_capacity(batch.columns.len());
+    let mut arrays = Vec::with_capacity(batch.columns.len());
+    for column in &batch.columns {
+        let (field, array) = arrow_column(column, batch.len, memory)?;
+        fields.push(field);
+        arrays.push(array);
+    }
+    let schema = std::sync::Arc::new(arrow_schema::Schema::new(fields));
+    let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.len));
+    arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options)
+        .map_err(|error| Anomaly::from_code(rtdb_format::errors::FRAGMENT_DECODE, error.to_string()))
+}
+
+/// The field and the array of a whole column. Rows of one source share its array.
+fn arrow_column(
+    column: &rtdb_columnar::Column, rows: usize, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<(arrow_schema::FieldRef, arrow_array::ArrayRef)> {
+    match column {
+        rtdb_columnar::Column::Arrow { array, field, .. } => Ok((std::sync::Arc::clone(field), std::sync::Arc::clone(array))),
+        rtdb_columnar::Column::Selected(selected) => {
+            if let Some(((source, field, _), rows)) = selected.fragment_source(0..rows) {
+                return Ok((field, source.slice(rows.start, rows.len())));
             }
-            let schema = std::sync::Arc::new(arrow_schema::Schema::new(fields));
-            let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.len));
-            let record = arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options)
-                .map_err(|error| Anomaly::from_code(rtdb_format::errors::FRAGMENT_DECODE, error.to_string()))?;
-            records.push(record);
+            let ((array, field, _), _grant) = selected.fragment_vector(0..rows, memory)?;
+            Ok((field, array))
         }
-        Ok(records)
     }
 }
 

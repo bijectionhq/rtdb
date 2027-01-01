@@ -32218,6 +32218,38 @@ rust/crates/tx/src/index_derive.rs	sql_text_targets	shell	keeps the text indexes
 rust/crates/tx/src/index_derive.rs	told_in_record	shell	is_told of the verified derive_step decides under the recorded name
 rust/crates/tx/src/index_derive.rs	uncounted_rows	shell	has_rows and is_counted of the verified derive_step decide
 rust/crates/tx/src/index_derive.rs	count_bytes	shell	Passes the number of term frequencies of one row to derive_step::row_bytes, which counts the bytes.
+rust/crates/tx/src/index_derive.rs	search_indexes	shell	Selects the declarations of the search kind.
+rust/crates/tx/src/index_derive.rs	add_epoch_rows	shell	Projects one checkpoint into rows_to_read and adds the due rows that it selects.
+rust/crates/tx/src/index_derive.rs	recorded_projections	shell	Projects the SQL edits of a replayed record.
+rust/crates/tx/src/index_derive.rs	retiring_places	shell	Projects the erased places of an author's publication.
+rust/crates/tx/src/index_derive.rs	written_class	shell	Selects the placement of the write, or that of the table under a home write.
+rust/crates/tx/src/index_derive.rs	live_definition	shell	Looks up a definition that is not dropped.
+rust/crates/tx/src/index_derive.rs	changed_targets	shell	Gathers the maintained targets of a live table with written rows and routes them.
+rust/crates/tx/src/index_derive.rs	settle_places	shell	Counts the planned places and feeds each one to settle_place.
+rust/crates/tx/src/index_derive.rs	due_iids	shell	Gathers the due rows of the planned places that the write leaves alone.
+rust/crates/tx/src/index_derive.rs	publish_place	shell	Records an author's edit and applies it with publish_sql_edit.
+rust/crates/tx/src/index_derive.rs	require_consumed	shell	Compares the number of recorded indexes with the consumed ones and refuses the rest.
+rust/crates/tx/src/index_derive.rs	settles	shell	Looks up a place in the erase corrections and in the carried edits.
+rust/crates/tx/src/index_derive.rs	only_seeds	shell	Checks that the edits carried under the own name are all initial counts.
+rust/crates/tx/src/index_derive.rs	publish_name	shell	Keeps the own name of an index that the author published.
+rust/crates/tx/src/index_derive.rs	take_place	shell	Removes one place from a map of deltas; an absent place has an empty image.
+rust/crates/tx/src/index_derive.rs	due_partitions	shell	Forwards to the due partitions of held counts.
+rust/crates/tx/src/index_derive.rs	places_with_rows	shell	Gathers the planned places whose checkpoint has row history.
+rust/crates/tx/src/index_derive.rs	due_room	shell	Borrows the author's room, or the unbounded one of a replay.
+rust/crates/tx/src/index_derive.rs	read_page	shell	Requests every history of a page and pairs the readable ones with their rows.
+rust/crates/tx/src/index_derive.rs	take_page	shell	Offers each row to DueRoom::take in order and stops at the first refusal.
+rust/crates/tx/src/index_derive.rs	keep_table_largest	shell	Walks the later puts of one table and feeds them to keep_largest.
+rust/crates/tx/src/index_derive.rs	later_put	shell	Consults begins_later on the header before it reads one put.
+rust/crates/tx/src/index_derive.rs	require_fit	shell	Maps the verdict of fits to a refusal.
+rust/crates/tx/src/index_derive.rs	initialize_epochs	shell	Builds the seeded epochs and restores a matching predecessor.
+rust/crates/tx/src/index_derive.rs	stored_rows	shell	Copies the catalog histories of a stored table.
+rust/crates/tx/src/index_derive.rs	add_uncounted_history	shell	Walks targets and times of one row; is_counted decides which places are added.
+rust/crates/tx/src/index_derive.rs	erased_epochs	shell	Projects corrections, placement and declarations into epoch_step::erased_epochs.
+rust/crates/tx/src/index_derive.rs	erased_entity	shell	Projects the entity, row and versions of each erase effect.
+rust/crates/tx/src/index_derive.rs	reaches_version	shell	Applies is_named to the marks of an erase.
+rust/crates/tx/src/index_derive.rs	entries_by_version	shell	Groups signed entries by their version.
+rust/crates/tx/src/index_derive.rs	corrupt_statistics_entry	shell	Builds the typed anomaly of a corrupt statistics entry.
+rust/crates/tx/src/index_derive.rs	add_expiries	shell	Splits one document entry and adds the boundaries that boundary_ahead admits.
 rust/crates/tx/src/index_settlement.rs	count_failure	shell	Passes the actual log error and its RECORD_TOO_LARGE comparison to the count failure classifier
 rust/crates/tx/src/index_settlement.rs	counted_index	shell	Looks up the maintained SQL or typed name of the section key and formats the key for an unnamed index
 rust/crates/tx/src/index_settlement.rs	edits	shell	puts each place of the counted rows into its edit
@@ -32233,6 +32265,11 @@ rust/crates/tx/src/index_settlement.rs	routes_sql	shell	Scans maintained SQL ind
 rust/crates/tx/src/index_settlement.rs	settle_write	shell	derives the SQL and the typed entries at one predecessor and joins them
 rust/crates/tx/src/index_settlement.rs	uncountable_write	shell	puts the index, the table and the limit into the refusal
 rust/crates/tx/src/index_settlement.rs	write_routers	shell	index_settlement_step::router_read decides; the committed routers are read where it asks
+rust/crates/tx/src/index_settlement.rs	reads_routers	shell	Maps the verdict of router_read, asking SQL only where it says so.
+rust/crates/tx/src/index_settlement.rs	require_sql_definition_countable	shell	Counts the rows under the begun indexes of one definition and passes them to require_countable.
+rust/crates/tx/src/index_settlement.rs	uncounted_refusal	shell	Maps a counting failure classified by count_failure to its refusal.
+rust/crates/tx/src/index_settlement.rs	uncountable_definition	shell	Formats the typed refusal of a definition that no record can count.
+rust/crates/tx/src/index_settlement.rs	declared_index	shell	Looks up the SQL declaration whose target has the section key.
 rust/crates/tx/src/log_entry.rs	agrees_with_header	shell	Dispatch signed births and continuing bodies to their opening checks and pair reservation timing with its decision commitment.
 rust/crates/tx/src/log_entry.rs	capture_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	changes_beyond_erasure	shell	log_entry_step judges the generation floors and whether the effects need the erasure check.
@@ -32305,6 +32342,33 @@ rust/crates/tx/src/log_entry.rs	tx_commits_beyond_erasure	shell	Asks for the met
 rust/crates/tx/src/log_entry.rs	tx_continuing_hints	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	database	shell	Projects the database that the record codec names.
 rust/crates/tx/src/log_entry.rs	new	shell	Starts with an empty schema registry and an empty set of emitted schemas.
+rust/crates/tx/src/log_entry.rs	effect_mask	shell	Maps each effect to its hold mask, over every effect.
+rust/crates/tx/src/log_entry.rs	commit_holds	shell	Joins the holds of each carried transaction.
+rust/crates/tx/src/log_entry.rs	application_gate	shell	Reads the application batch and projects its holds.
+rust/crates/tx/src/log_entry.rs	opens_log	shell	Compares a birth's place with the first position of its log.
+rust/crates/tx/src/log_entry.rs	birth	shell	Builds the signed birth of each genesis form; fork_origin decides which birth forks.
+rust/crates/tx/src/log_entry.rs	authenticated_birth	shell	Takes the codec's birth or refuses with the given message.
+rust/crates/tx/src/log_entry.rs	admitted_hints	shell	Passes the record and sections to can_use_continuing_hints.
+rust/crates/tx/src/log_entry.rs	entry_facts	shell	Reads the facts of a local record and refuses an extension.
+rust/crates/tx/src/log_entry.rs	decode_genesis_body	shell	Dispatches each birth to its body decoder.
+rust/crates/tx/src/log_entry.rs	decode_unforked_sections	shell	Decodes the sections of a genesis without a parent cut.
+rust/crates/tx/src/log_entry.rs	genesis_header_agrees	shell	Dispatches a genesis body and its birth to the matching header check.
+rust/crates/tx/src/log_entry.rs	reservation_header_agrees	shell	Projects the time and decision of a turn into header_agreement.
+rust/crates/tx/src/log_entry.rs	loss_header_agrees	shell	Passes the birth to empty_loss_origin and compares the first version.
+rust/crates/tx/src/log_entry.rs	ordinary_header_agrees	shell	Compares time and restore digest or decision commitment with the sections.
+rust/crates/tx/src/log_entry.rs	encode_reservation	shell	Checks the sections beside a turn and encodes them with its edit.
+rust/crates/tx/src/log_entry.rs	require_unmixed	shell	Maps a verified section verdict to the mixed entry refusal.
+rust/crates/tx/src/log_entry.rs	erased_models	shell	Gathers the router models whose versions are erased.
+rust/crates/tx/src/log_entry.rs	commits_independently	shell	Projects one effect into independent_commit.
+rust/crates/tx/src/log_entry.rs	taints_generation	shell	Decodes a generation row and tests its state.
+rust/crates/tx/src/log_entry.rs	names_model	shell	Looks up the entity of a row among the erased models.
+rust/crates/tx/src/log_entry.rs	staging_commits	shell	Projects settlement, release and publication into log_entry_step::staging_commits.
+rust/crates/tx/src/log_entry.rs	publishes_manifest	shell	Decodes an adapter frame and tests its manifest; an undecodable frame counts as one.
+rust/crates/tx/src/log_entry.rs	batch_commits_beyond_erasure	shell	Dispatches the batch section to the transaction or staging check.
+rust/crates/tx/src/log_entry.rs	record_commits_beyond_erasure	shell	Dispatches a turn to its event check.
+rust/crates/tx/src/log_entry.rs	already_emitted	shell	Looks up a registered schema among the emitted ones.
+rust/crates/tx/src/log_entry.rs	record_from_batch	shell	Assembles the fields and arrays of one batch into an Arrow record.
+rust/crates/tx/src/log_entry.rs	arrow_column	shell	Projects one column to its field and array, copying only rows of several sources.
 rust/crates/tx-derive/src/record_codec.rs	anomaly	shell	Maps each extension kind to its owning codec refusal.
 rust/crates/tx-derive/src/record_codec.rs	charge	shell	codec_step::retained_charge decides over the length of the body
 rust/crates/tx-derive/src/record_codec.rs	compress	shell	Calls the level-one compressor and maps its error to the compression anomaly.
