@@ -41,12 +41,13 @@ fn db_schemas_schema() -> Schema {
 }
 
 fn tables_schema(include_schema: bool) -> Schema {
-    let mut fields = vec![
+    let mut fields = Vec::with_capacity(if include_schema { 5 } else { 4 });
+    fields.extend([
         Field::new("catalog_name", DataType::Utf8, true),
         Field::new("db_schema_name", DataType::Utf8, true),
         Field::new("table_name", DataType::Utf8, false),
         Field::new("table_type", DataType::Utf8, false),
-    ];
+    ]);
     if include_schema {
         fields.push(Field::new("table_schema", DataType::Binary, false));
     }
@@ -190,27 +191,12 @@ fn empty_info_lists(credit: &Credit) -> Result<(FundedColumn, FundedColumn), Sta
     Ok((lists.finish().map_err(status)?, maps.finish().map_err(status)?))
 }
 
-fn build_table_types_batch(memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
+fn single_name_batch(schema: Schema, name: &str, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
     let credit = Credit::new(memory);
-    let mut table_types = FundedStringBuilder::new(&credit);
-    table_types.append_value("TABLE").map_err(status)?;
-    let col = table_types.finish().map_err(status)?;
-    FundedBatch::from_columns(Arc::new(table_types_schema()), vec![col], 1).map_err(status)
-}
-
-fn build_catalogs_batch(
-    mut catalogs: Vec<String>,
-    memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch, Status> {
-    catalogs.sort_unstable();
-    let row_count = catalogs.len();
-    let credit = Credit::new(memory);
-    let mut builder = FundedStringBuilder::new(&credit);
-    for name in &catalogs {
-        builder.append_value(name).map_err(status)?;
-    }
+    let mut builder = FundedStringBuilder::with_capacity(&credit, 1, name.len()).map_err(status)?;
+    builder.append_value(name).map_err(status)?;
     let col = builder.finish().map_err(status)?;
-    FundedBatch::from_columns(Arc::new(catalogs_schema()), vec![col], row_count).map_err(status)
+    FundedBatch::from_columns(Arc::new(schema), vec![col], 1).map_err(status)
 }
 
 fn compile_filter<'a>(
@@ -234,50 +220,43 @@ fn fits(pattern: Option<&LikeProgram>, name: &str) -> bool {
     metadata_step::admits(pattern.map(|pattern| pattern.is_match(name)))
 }
 
-/// The database and the name of each schema that holds a table and that the command asks for, in order.
-fn schema_rows(
+/// The snapshot visits databases in name order and tables in (schema, table) order.
+/// Append while the snapshot's name reservation is live, releasing it after each database.
+fn build_schemas_batch(
     catalog: &StatementRead, command: &CommandGetDbSchemas, memory: &Arc<MemoryBudget>,
-) -> Result<Vec<(String, String)>, Status> {
+) -> Result<FundedBatch, Status> {
     let asked = command.catalog.as_deref();
     let scope = AllocationScope::new(memory).map_err(status)?;
     let mut schemas = LikePatterns::new(Some('\\'), false, &scope);
     let pattern = compile_filter(&mut schemas, command.db_schema_filter_pattern.as_deref())?;
-    let mut rows = Vec::new();
-    for database in catalog.database_names().filter(|database| is_listed(true, asked, database)) {
-        let tables = catalog.table_names(database, memory).map_err(status)?;
-        rows.extend(listed_schemas(tables.rows(), pattern).into_iter().map(|schema| (database.to_owned(), schema.to_owned())));
-    }
-    rows.sort_unstable();
-    Ok(rows)
-}
-
-/// The schemas that fit the pattern, each once. The tables come in the order of their schemas.
-fn listed_schemas<'a>(tables: &'a [TableRef], pattern: Option<&LikeProgram>) -> Vec<&'a str> {
-    let mut listed = Vec::new();
-    let mut previous: Option<&str> = None;
-    for table in tables {
-        let schema = table.schema.as_str();
-        let is_new = metadata_step::is_new_schema(previous.map(|previous| previous == schema));
-        previous = Some(schema);
-        if is_new && fits(pattern, schema) { listed.push(schema); }
-    }
-    listed
-}
-
-fn build_schemas_batch(rows: &[(String, String)], memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
     let credit = Credit::new(memory);
     let mut catalog_col = FundedStringBuilder::new(&credit);
     let mut schema_col = FundedStringBuilder::new(&credit);
-    for (database, schema) in rows {
-        catalog_col.append_value(database).map_err(status)?;
-        schema_col.append_value(schema).map_err(status)?;
+    for database in catalog.database_names().filter(|database| is_listed(true, asked, database)) {
+        let tables = catalog.table_names(database, memory).map_err(status)?;
+        for schema in listed_schemas(tables.rows(), pattern) {
+            catalog_col.append_value(database).map_err(status)?;
+            schema_col.append_value(schema).map_err(status)?;
+        }
     }
+    let rows = catalog_col.len();
     FundedBatch::from_columns(
         Arc::new(db_schemas_schema()),
         vec![catalog_col.finish().map_err(status)?, schema_col.finish().map_err(status)?],
-        rows.len(),
+        rows,
     )
     .map_err(status)
+}
+
+/// The schemas that fit the pattern, each once.
+fn listed_schemas<'a>(tables: &'a [TableRef], pattern: Option<&'a LikeProgram>) -> impl Iterator<Item = &'a str> {
+    let mut previous: Option<&str> = None;
+    tables.iter().filter_map(move |table| {
+        let schema = table.schema.as_str();
+        let is_new = metadata_step::is_new_schema(previous.map(|previous| previous == schema));
+        previous = Some(schema);
+        (is_new && fits(pattern, schema)).then_some(schema)
+    })
 }
 
 /// Whether the command asks for base tables.
@@ -290,9 +269,9 @@ fn table_fits(schemas: Option<&LikeProgram>, names: Option<&LikeProgram>, table:
 }
 
 /// The database, the schema and the name of each table that the command asks for, in order.
-fn table_rows(
+fn build_tables_batch(
     catalog: &StatementRead, command: &CommandGetTables, memory: &Arc<MemoryBudget>,
-) -> Result<Vec<(String, String, String)>, Status> {
+) -> Result<FundedBatch, Status> {
     let asked = command.catalog.as_deref();
     let wanted = asks_base_tables(command);
     let scope = AllocationScope::new(memory).map_err(status)?;
@@ -300,14 +279,14 @@ fn table_rows(
     let mut table_patterns = LikePatterns::new(Some('\\'), false, &scope);
     let schemas = compile_filter(&mut schema_patterns, command.db_schema_filter_pattern.as_deref())?;
     let names = compile_filter(&mut table_patterns, command.table_name_filter_pattern.as_deref())?;
-    let mut rows = Vec::new();
+    let mut columns = TableColumns::new(command.include_schema, memory);
     for database in catalog.database_names().filter(|database| is_listed(wanted, asked, database)) {
         let tables = catalog.table_names(database, memory).map_err(status)?;
-        let kept = tables.rows().iter().filter(|table| table_fits(schemas, names, table));
-        rows.extend(kept.map(|table| (database.to_owned(), table.schema.clone(), table.table.clone())));
+        for table in tables.rows().iter().filter(|table| table_fits(schemas, names, table)) {
+            columns.append(database, table, || table_message(catalog, database, table.clone(), memory))?;
+        }
     }
-    rows.sort_unstable();
-    Ok(rows)
+    columns.finish()
 }
 
 /// The IPC message of the schema of a listed table.
@@ -321,40 +300,38 @@ fn table_message(
     encode_table_schema(table.columns.iter().map(|(name, ty)| (name.as_str(), ty)), memory)
 }
 
-/// The IPC messages of the schemas of the listed tables.
-fn table_messages(
-    catalog: &StatementRead, rows: &[(String, String, String)], credit: &Credit, memory: &Arc<MemoryBudget>,
-) -> Result<FundedColumn, Status> {
-    let mut messages = FundedBinaryBuilder::new(credit);
-    for (database, schema, table) in rows {
-        let message = table_message(catalog, database, TableRef::new(schema, table), memory)?;
-        messages.append_value(message.as_ref()).map_err(status)?;
-    }
-    messages.finish().map_err(status)
+struct TableColumns {
+    names: [FundedStringBuilder; 4],
+    schemas: Option<FundedBinaryBuilder>,
 }
 
-fn build_tables_batch(
-    catalog: &StatementRead, rows: &[(String, String, String)], include_schema: bool, memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch, Status> {
-    let credit = Credit::new(memory);
-    let mut catalog_col = FundedStringBuilder::new(&credit);
-    let mut schema_col = FundedStringBuilder::new(&credit);
-    let mut table_col = FundedStringBuilder::new(&credit);
-    let mut type_col = FundedStringBuilder::new(&credit);
-    for (database, schema, table) in rows {
-        catalog_col.append_value(database).map_err(status)?;
-        schema_col.append_value(schema).map_err(status)?;
-        table_col.append_value(table).map_err(status)?;
-        type_col.append_value("TABLE").map_err(status)?;
+impl TableColumns {
+    fn new(include_schema: bool, memory: &Arc<MemoryBudget>) -> Self {
+        let credit = Credit::new(memory);
+        Self {
+            names: std::array::from_fn(|_| FundedStringBuilder::new(&credit)),
+            schemas: include_schema.then(|| FundedBinaryBuilder::new(&credit)),
+        }
     }
-    let mut cols = vec![
-        catalog_col.finish().map_err(status)?,
-        schema_col.finish().map_err(status)?,
-        table_col.finish().map_err(status)?,
-        type_col.finish().map_err(status)?,
-    ];
-    if include_schema { cols.push(table_messages(catalog, rows, &credit, memory)?); }
-    FundedBatch::from_columns(Arc::new(tables_schema(include_schema)), cols, rows.len()).map_err(status)
+
+    fn append(&mut self, database: &str, table: &TableRef, schema: impl FnOnce() -> Result<Bytes, Status>) -> Result<(), Status> {
+        for (column, value) in self.names.iter_mut().zip([database, table.schema.as_str(), table.table.as_str(), "TABLE"]) {
+            column.append_value(value).map_err(status)?;
+        }
+        if let Some(messages) = &mut self.schemas {
+            messages.append_value(schema()?).map_err(status)?;
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<FundedBatch, Status> {
+        let schema = Arc::new(tables_schema(self.schemas.is_some()));
+        let mut columns = Vec::with_capacity(schema.fields().len());
+        let rows = self.names[0].len();
+        for name in self.names { columns.push(name.finish().map_err(status)?); }
+        if let Some(messages) = self.schemas { columns.push(messages.finish().map_err(status)?); }
+        FundedBatch::from_columns(schema, columns, rows).map_err(status)
+    }
 }
 
 /// The schema of a command that lists names alone.
@@ -418,14 +395,13 @@ impl Service {
 
     async fn schemas_batch(&self, call: &Call, command: &CommandGetDbSchemas) -> Result<(FundedBatch, Option<StatementRead>), Status> {
         let catalog = self.metadata_catalog(call).await?;
-        let batch = build_schemas_batch(&schema_rows(&catalog, command, self.memory())?, self.memory())?;
+        let batch = build_schemas_batch(&catalog, command, self.memory())?;
         Ok((batch, Some(catalog)))
     }
 
     async fn tables_batch(&self, call: &Call, command: &CommandGetTables) -> Result<(FundedBatch, Option<StatementRead>), Status> {
         let catalog = self.metadata_catalog(call).await?;
-        let rows = table_rows(&catalog, command, self.memory())?;
-        let batch = build_tables_batch(&catalog, &rows, command.include_schema, self.memory())?;
+        let batch = build_tables_batch(&catalog, command, self.memory())?;
         Ok((batch, Some(catalog)))
     }
 
@@ -435,11 +411,11 @@ impl Service {
             Command::CommandGetSqlInfo(command) => self.sql_info(&command.info),
             Command::CommandGetTableTypes(_) => {
                 self.connection(call, &call.database).await?;
-                build_table_types_batch(self.memory())
+                single_name_batch(table_types_schema(), "TABLE", self.memory())
             }
             Command::CommandGetCatalogs(_) => {
                 self.connection(call, &call.database).await?;
-                build_catalogs_batch(vec![call.session.placed_database().to_owned()], self.memory())
+                single_name_batch(catalogs_schema(), call.session.placed_database(), self.memory())
             }
             _ => Err(unsupported()),
         }
@@ -479,7 +455,9 @@ fn metadata_frames(
         let schema = wire::schema_data(batch.schema().as_ref(), &memory)?;
         admit().await?;
         yield schema;
-        for data in wire::Encoder::new(batch.schema().as_ref(), &memory)?.batch(batch.as_record_batch(), &memory)? {
+        let frames = wire::Encoder::new(batch.schema().as_ref(), &memory)?.batch(batch.as_record_batch(), &memory)?;
+        drop(batch);
+        for data in frames {
             admit().await?;
             yield data;
         }
@@ -502,6 +480,84 @@ fn encode_table_schema<'a, S: AsRef<str> + 'a>(
 mod tests {
     use super::*;
     use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+
+    fn metadata_text(batch: &FundedBatch, column: usize, row: usize) -> &str {
+        let field = batch.schema().field(column);
+        let array = batch.column(column).unwrap().array().as_ref();
+        let ty = LogicalType::Scalar(ScalarType::Utf8);
+        let rtdb_columnar::TextCell::Utf8(text) = rtdb_columnar::text_cell(&ty, field, array, row).unwrap() else {
+            panic!("expected a metadata string")
+        };
+        text
+    }
+
+    #[test]
+    fn matching_schemas_borrow_the_first_name_of_each_sorted_group() {
+        let tables = [
+            TableRef::new("one", "a"), TableRef::new("one", "b"),
+            TableRef::new("other", "c"), TableRef::new("two", "d"),
+        ];
+        let memory = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&memory).unwrap();
+        let mut patterns = LikePatterns::new(Some('\\'), false, &scope);
+        let pattern = compile_filter(&mut patterns, Some("o%")).unwrap();
+        let mut listed = listed_schemas(&tables, pattern);
+        assert!(std::ptr::eq(listed.next().unwrap(), tables[0].schema.as_str()));
+        assert!(std::ptr::eq(listed.next().unwrap(), tables[2].schema.as_str()));
+        assert_eq!(listed.next(), None);
+        assert_eq!(listed_schemas(&tables, None).collect::<Vec<_>>(), ["one", "other", "two"]);
+    }
+
+    #[test]
+    fn table_columns_preserve_name_order_and_only_encode_requested_schemas() {
+        let memory = MemoryBudget::new(1 << 20);
+        for include in [false, true] {
+            let mut columns = TableColumns::new(include, &memory);
+            let mut encoded = 0;
+            let names = [("a", "s", "x"), ("a", "s", "y"), ("b", "p", "á")];
+            for (database, schema, table) in names {
+                columns.append(database, &TableRef::new(schema, table), || {
+                    encoded += 1;
+                    Ok(Bytes::copy_from_slice(table.as_bytes()))
+                }).unwrap();
+            }
+            assert_eq!(encoded, if include { names.len() } else { 0 });
+            let batch = columns.finish().unwrap();
+            assert_eq!(batch.schema().as_ref(), &tables_schema(include));
+            assert_eq!(batch.num_rows(), names.len());
+            for (row, (database, schema, table)) in names.into_iter().enumerate() {
+                assert_eq!([0, 1, 2, 3].map(|column| metadata_text(&batch, column, row)), [database, schema, table, "TABLE"]);
+                if include {
+                    let array = batch.column(4).unwrap().array().as_ref();
+                    assert_eq!(rtdb_columnar::binary_cell(batch.schema().field(4), array, row).unwrap(), Some(table.as_bytes()));
+                }
+            }
+            drop(batch);
+            let empty = TableColumns::new(include, &memory).finish().unwrap();
+            assert_eq!((empty.num_rows(), empty.num_columns()), (0, if include { 5 } else { 4 }));
+            drop(empty);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        let mut columns = TableColumns::new(true, &memory);
+        let error = columns.append("db", &TableRef::new("s", "t"), || Err(Status::cancelled("stop"))).unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Cancelled);
+        drop(columns);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_blocked_metadata_frame_releases_the_input_columns() {
+        use futures::StreamExt;
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = single_name_batch(table_types_schema(), "TABLE", &memory).unwrap();
+        let column = Arc::downgrade(batch.column(0).unwrap().array());
+        let mut frames = std::pin::pin!(metadata_frames(batch, memory, async || Ok(())));
+        assert!(frames.next().await.unwrap().unwrap().data_body.is_empty());
+        assert!(column.upgrade().is_some());
+        let data = frames.next().await.unwrap().unwrap();
+        assert!(!data.data_body.is_empty());
+        assert!(column.upgrade().is_none());
+    }
 
     #[test]
     fn table_schema_ipc_patches_extended_decimals_without_internal_metadata() {
@@ -546,7 +602,7 @@ mod tests {
 
         for allowed in [0, 1] {
             let memory = MemoryBudget::new(1 << 20);
-            let batch = build_table_types_batch(&memory).unwrap();
+            let batch = single_name_batch(table_types_schema(), "TABLE", &memory).unwrap();
             let checks = Cell::new(0);
             let mut frames = std::pin::pin!(metadata_frames(batch, memory, async || {
                 checks.set(checks.get() + 1);
@@ -564,14 +620,15 @@ mod tests {
     #[test]
     fn funded_metadata_batches_charge_and_release_memory_cleanly() {
         let memory = MemoryBudget::new(1 << 20);
-        let table_types = build_table_types_batch(&memory).unwrap();
+        let table_types = single_name_batch(table_types_schema(), "TABLE", &memory).unwrap();
         assert_eq!(table_types.num_rows(), 1);
         assert!(table_types.retained_bytes() > 0);
         drop(table_types);
         assert_eq!(memory.used_bytes(), 0);
 
-        let catalogs = build_catalogs_batch(vec!["zeta".into(), "alpha".into()], &memory).unwrap();
-        assert_eq!(catalogs.num_rows(), 2);
+        let catalogs = single_name_batch(catalogs_schema(), "zeta", &memory).unwrap();
+        assert_eq!(catalogs.num_rows(), 1);
+        assert_eq!(metadata_text(&catalogs, 0, 0), "zeta");
         assert!(catalogs.retained_bytes() > 0);
         drop(catalogs);
         assert_eq!(memory.used_bytes(), 0);
