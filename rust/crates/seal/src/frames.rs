@@ -173,8 +173,8 @@ fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Result<u64> {
 }
 
 /// The chunk table of `layout`, and the plaintext bytes that it covers.
-fn lay_out(layout: &PageLayout) -> Result<(Vec<FrameEntry>, u64)> {
-    let mut entries = Vec::with_capacity(layout.chunk_count());
+fn lay_out(layout: &PageLayout, chunk_count: usize) -> Result<(Vec<FrameEntry>, u64)> {
+    let mut entries = Vec::with_capacity(chunk_count);
     let mut start = 0u64;
     for (page, chunks) in layout.pages().iter().enumerate() {
         for Chunk { length, of } in chunks {
@@ -204,13 +204,14 @@ fn parse_table(table: &[u8]) -> Result<(Vec<FrameEntry>, u64, Option<u32>)> {
 }
 
 impl FrameHeader {
-    fn build(layout: &PageLayout, salt: [u8; 16]) -> Result<Self> {
+    fn build(layout: &PageLayout, salt: [u8; 16]) -> Result<(Self, Vec<u8>)> {
         let pages = u32::try_from(layout.page_count())
             .map_err(|_| invalid_frame("Frame page count exceeds u32"))?;
-        if !frame_step::layout_counts_valid(layout.page_count(), layout.chunk_count()) {
+        let chunks = layout.chunk_count();
+        if !frame_step::layout_counts_valid(layout.page_count(), chunks) {
             return Err(invalid_frame("Frame layout exceeds page or chunk limits"));
         }
-        let (entries, length) = lay_out(layout)?;
+        let (entries, length) = lay_out(layout, chunks)?;
         let mut header = Self {
             length,
             salt,
@@ -218,8 +219,9 @@ impl FrameHeader {
             entries,
             digest: [0; 32],
         };
-        header.digest = sha256(&header.encode());
-        Ok(header)
+        let encoded = header.encode();
+        header.digest = sha256(&encoded);
+        Ok((header, encoded))
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
@@ -402,8 +404,12 @@ impl Frames {
         if layout.length() != plaintext.len() as u64 {
             return Err(invalid_frame("The page layout does not tile its plaintext").into());
         }
-        let mut out = Vec::new();
-        Ok(Self::seal_stream(keys, binding, layout, salt, &mut &plaintext[..], &mut out)?
+        let (header, mut out) = FrameHeader::build(layout, salt)?;
+        let length = usize::try_from(header.sealed_length()?)
+            .map_err(|_| invalid_frame("The stored frame length overflows"))?;
+        out.try_reserve_exact(length - out.len())
+            .map_err(|_| invalid_frame("The stored frame exceeds memory limits"))?;
+        Ok(Self::seal_chunks(keys, binding, header, &mut &plaintext[..], &mut out)?
             .map(|_| Sealed::from_bytes(out)))
     }
 
@@ -416,10 +422,24 @@ impl Frames {
         source: &mut impl Read,
         sink: &mut impl Write,
     ) -> std::result::Result<std::result::Result<u64, LeaseStopped>, FrameError<K::Error>> {
-        let header = FrameHeader::build(layout, salt)?;
+        let (header, encoded) = FrameHeader::build(layout, salt)?;
         let length = header.sealed_length()?;
-        sink.write_all(&header.encode())?;
-        let mut buffer = Vec::new();
+        sink.write_all(&encoded)?;
+        drop(encoded);
+        Ok(Self::seal_chunks(keys, binding, header, source, sink)?.map(|()| length))
+    }
+
+    fn seal_chunks<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
+        binding: &Binding,
+        header: FrameHeader,
+        source: &mut impl Read,
+        sink: &mut impl Write,
+    ) -> std::result::Result<std::result::Result<(), LeaseStopped>, FrameError<K::Error>> {
+        let largest = header.entries.iter().map(|entry| entry.length).max().unwrap_or_default();
+        let capacity = usize::try_from(frame_step::sealed_chunk_bytes(largest))
+            .map_err(|_| invalid_frame("Frame chunk length overflows"))?;
+        let mut buffer = Zeroizing::new(Vec::with_capacity(capacity));
         let mut nonces = ChunkNonces::new();
         for (chunk, entry) in header.entries.iter().enumerate() {
             buffer.resize(entry.length as usize, 0);
@@ -432,7 +452,7 @@ impl Frames {
             seal_chunk(&material, &header, binding, chunk, nonce, &mut buffer)?;
             sink.write_all(&buffer)?;
         }
-        exhausted(source).map(|()| Ok(length))
+        exhausted(source).map(Ok)
     }
 
     pub fn open<S: KeySource, K: FrameKeyProvider<S>>(
@@ -602,8 +622,9 @@ mod tests {
             vec![column(2), column(0), column(4)],
             vec![column(0)],
         ]).unwrap();
-        let header = FrameHeader::build(&layout, [0; 16]).unwrap();
-        let header = FrameHeader::parse(&header.encode()).unwrap();
+        let (built, encoded) = FrameHeader::build(&layout, [0; 16]).unwrap();
+        let header = FrameHeader::parse(&encoded).unwrap();
+        assert_eq!(header, built);
         assert_eq!(header.page_range(0), Some(0..4));
         assert_eq!(header.page_range(1), Some(4..4));
         assert_eq!(header.page_range(2), Some(4..10));
@@ -615,7 +636,7 @@ mod tests {
         assert!(header.pages_covering(&[4..4, 10..10]).unwrap().is_empty());
         assert!(header.pages_covering(&[0..1, 10..11]).is_err());
 
-        let fixed = FrameHeader::build(&PageLayout::fixed(FIXED_PAGE_BYTES + 9), [0; 16]).unwrap();
+        let (fixed, _) = FrameHeader::build(&PageLayout::fixed(FIXED_PAGE_BYTES + 9), [0; 16]).unwrap();
         assert_eq!(fixed.page_range(1), Some(FIXED_PAGE_BYTES..FIXED_PAGE_BYTES + 9));
         assert_eq!(fixed.page_range(2), None);
     }
@@ -641,7 +662,7 @@ mod tests {
 
     #[test]
     fn frame_length_overflow_is_refused_before_reading_the_chunk_table() {
-        let mut header = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
+        let (mut header, _) = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
         header.length = u64::MAX;
         let bytes = header.encode();
         let prefix = &bytes[..FIXED_HEADER_BYTES];
@@ -653,7 +674,7 @@ mod tests {
 
     #[test]
     fn frame_aad_delimits_the_key_source_domain() {
-        let header = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
+        let (header, _) = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
         let binding = Binding::new("test/binding").with_u64(42);
         let mut expected = header.digest.to_vec();
         expected.push(1);
@@ -765,6 +786,45 @@ mod tests {
         let mut bytes = truncated.encode();
         bytes.extend_from_slice(&sealed.as_bytes()[first.start as usize..first.end as usize]);
         assert!(Frames::open(&key, &binding, &Sealed::<UnitSource>::from_bytes(bytes)).is_err());
+    }
+
+    #[test]
+    fn streamed_chunks_share_one_buffer_and_reject_short_or_trailing_sources() {
+        #[derive(Default)]
+        struct Sink {
+            writes: Vec<(*const u8, usize)>,
+            bytes: Vec<u8>,
+        }
+
+        impl Write for Sink {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.writes.push((data.as_ptr(), data.len()));
+                self.bytes.extend_from_slice(data);
+                Ok(data.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+
+        let chunk = |length| Chunk { length, of: ChunkOf::Page };
+        let layout = PageLayout::new(vec![vec![chunk(0)], vec![chunk(2), chunk(4096)], vec![chunk(1)]]).unwrap();
+        let key = KeyMaterial::<UnitSource>::new([1; 32]);
+        let binding = Binding::new("test/stream");
+        let mut sink = Sink::default();
+        let body = vec![3; 4099];
+        let len = Frames::seal_stream(&key, &binding, &layout, [4; 16], &mut body.as_slice(), &mut sink)
+            .unwrap().unwrap();
+        let (header, encoded) = FrameHeader::build(&layout, [4; 16]).unwrap();
+        assert_eq!(header.sealed_length().unwrap(), len);
+        assert!(sink.bytes.starts_with(&encoded));
+        let ptr = sink.writes[1].0;
+        assert_eq!(sink.writes[1..], [(ptr, 16), (ptr, 18), (ptr, 4112), (ptr, 17)]);
+        assert_eq!(Frames::open(&key, &binding, &Sealed::from_bytes(sink.bytes)).unwrap().as_ref(), body);
+        let stream = |mut bytes: &[u8]| {
+            Frames::seal_stream(&key, &binding, &layout, [4; 16], &mut bytes, &mut Vec::new())
+        };
+        assert!(matches!(stream(&body[..4098]), Err(FrameError::Io(_))));
+        assert!(matches!(stream(&[3; 4100]), Err(FrameError::Envelope(_))));
     }
 
     #[test]
