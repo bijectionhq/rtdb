@@ -1356,44 +1356,27 @@ mod history_reads {
             open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
         ) -> Result<()> {
             let Some(rows) = rows else { return Ok(()); };
-            if range.is_empty() {
-                return Ok(());
+            let headers = rows.headers().get(range.clone()).ok_or_else(miss)?;
+            let locations = rows.locations().get(range).ok_or_else(miss)?;
+            let mut selected = headers.iter().enumerate().filter(|&(ordinal, header)| {
+                let kept = closure.map(|kept| kept.contains(&(at, ordinal)));
+                reader_w48_step::examine_live(kept, self.admits_header(*header))
+            });
+            // A leaf orders equal IIDs by physical recency. A transaction can assign its
+            // ordinals in another order. Only then drain the iterator into sorting space.
+            let _scratch;
+            let mut reordered: Vec<(usize, &EventHeader)> = Vec::new();
+            if !headers.is_sorted_by_key(|header| std::cmp::Reverse(header.precedence())) {
+                _scratch = self.memory.reserve(headers.len().saturating_mul(size_of::<(usize, &EventHeader)>()))?;
+                reordered.reserve_exact(headers.len());
+                reordered.extend(&mut selected);
+                reordered.sort_unstable_by_key(|&(ordinal, header)| (std::cmp::Reverse(header.precedence()), ordinal));
             }
-            if range.len() == 1 {
-                let row_index = range.start;
-                let header = *rows.headers.get(row_index).ok_or_else(miss)?;
-                let selected = closure.map(|kept| kept.contains(&(at, 0)));
-                if !reader_w48_step::examine_live(selected, self.admits_header(header)) {
-                    return Ok(());
-                }
-                if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
-                if !history.wants(&header) {
-                    return Ok(());
-                }
-                let located = *rows.located.get(row_index).ok_or_else(miss)?;
-                let row = segment.row_at(located)?;
-                if let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, header)? {
-                    offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
-                }
-                return Ok(());
-            }
-            let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
-            let mut located = Vec::new();
-            for (ordinal, &header) in slice.iter().enumerate() {
-                let selected = closure.map(|kept| kept.contains(&(at, ordinal)));
-                if reader_w48_step::examine_live(selected, self.admits_header(header)) {
-                    located.push((header, range.start + ordinal));
-                }
-            }
-            if located.len() > 1 {
-                located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
-            }
-            for (header, row_index) in located {
+            for (ordinal, &header) in selected.chain(reordered) {
                 if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
                 if !history.wants(&header) { break; }
-                let pos = *rows.located.get(row_index).ok_or_else(miss)?;
-                let row = segment.row_at(pos)?;
-                if let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, header)? {
+                let (batch, row) = segment.batch_at(*numbered(locations, ordinal, miss)?)?;
+                if let Some(event) = open(EventSource::from_index_batch(batch), row as usize, header)? {
                     offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
                 }
             }
@@ -1574,19 +1557,16 @@ mod history_reads {
             charge: &mut ChargeEvent<'_, E>,
         ) -> Result<u64> {
             let mut live_versions = 0u64;
-            for segment in self.snapshot.iter_segments(table) {
-                for (&iid, history) in iids.iter().zip(histories.iter_mut()) {
-                    let mut located = Vec::new();
-                    for source in segment.iid_sources(iid, &self.memory)? {
-                        located.push(source?);
-                        live_versions = live_versions.saturating_add(1);
-                    }
-                    located.sort_by(|(left, _), (right, _)| right.precedence().cmp(&left.precedence()));
-                    for (header, row) in located {
-                        if !self.admits_header(header) || !history.wants(&header) { continue; }
-                        let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, header)? else { continue; };
-                        offer(history, event, charge)?;
-                    }
+            for (at, segment) in self.snapshot.iter_segments(table).enumerate() {
+                let (one, many) = if let &[iid] = iids {
+                    let prepaid = self.memory.is_prepaid().then_some(&self.memory);
+                    (Some(segment.iid_rows(iid, prepaid)?), Vec::new())
+                } else {
+                    (None, segment.batch_iid_rows(iids, &self.memory)?)
+                };
+                for ((rows, range), history) in one.into_iter().chain(many).zip(histories.iter_mut()) {
+                    live_versions = reader_w29_step::add_versions(live_versions, range.len() as u64);
+                    self.read_segment_history(segment, at, rows.as_deref(), range, None, history, &mut None, open, charge)?;
                 }
             }
             Ok(live_versions)

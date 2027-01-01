@@ -160,6 +160,57 @@ fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() 
 }
 
 #[tokio::test]
+async fn live_history_batches_count_all_versions_and_open_only_the_settling_prefix_in_precedence_order() {
+    use crate::live::{CompactCellRef, IndexBatch, LiveIndex, StagedWrite, TableWrite};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_storage_encoding::{position::{TransactionKey, TxId}, time::EventPosition};
+    use rtdb_value::time::Interval;
+
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let memory = MemoryBudget::new(1 << 24);
+    let table = TableRef::new("app", "probes");
+    let iid = |id| Iid([id; 16]);
+    let events = [(1, 3), (2, 1), (2, 2), (1, 0)].map(|(id, ordinal)| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(1), ordinal }),
+        origin: None, entity_key: None, iid: iid(id), system_from: Timestamp(1), commit_position: 0,
+        valid_time: if ordinal == 3 { Interval::from_micros(1, 5).unwrap() } else { Interval::ALL },
+        recency: None, operation: StoredOperation::Put(StructFields::from([("v".into(), Value::U64(ordinal))])),
+    });
+    let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    assert!(batch.is_compact());
+    let write = TableWrite::new(StructFields::new(), Some(Arc::clone(&batch)));
+    let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
+    let staged = StagedWrite::new(tx, None, BTreeMap::from([(table.clone(), write)])).unwrap();
+    let live = LiveIndex::new(None, TrieConfig::default()).apply(&staged).unwrap();
+    let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+    let reader = Reader::whole(snapshot, &storage, memory);
+    let compact = |source: &IndexBatch, row, header: EventHeader| {
+        let Some(CompactCellRef::U64(value)) = source.compact_cell(row, "v") else { unreachable!() };
+        assert_eq!(header.ordinal(), value);
+        assert_ne!(value, 1);
+        Ok(Some(value))
+    };
+    let open = reader.projection_with_compact(&table, &|_| unreachable!(), &compact);
+    let mut charged = Vec::new();
+    let (held, work) = reader.seek_iids_projecting_with_zone_map(
+        &table, &[iid(1), iid(2), iid(3)], None, SeekVersions::Visible, &open, None, None,
+        &mut |event| { charged.push(event.header.ordinal()); Ok(()) },
+    ).await.unwrap();
+    assert_eq!(work, OrderedWork { pages: 0, versions: 4 });
+    assert_eq!(charged, [3, 0, 2]);
+    assert_eq!(held[0].iter().map(|event| event.put).collect::<Vec<_>>(), [Some(3), Some(0)]);
+    assert_eq!(held[1][0].put, Some(2));
+    assert!(held[2].is_empty());
+    let (one, work) = reader.seek_iids_projecting_with_zone_map(
+        &table, &[iid(2)], None, SeekVersions::Visible, &open, None, None, &mut |_| Ok(()),
+    ).await.unwrap();
+    assert_eq!(work, OrderedWork { pages: 0, versions: 2 });
+    assert_eq!(one[0].len(), 1);
+    assert_eq!(one[0][0].put, Some(2));
+    assert!(batch.resident_view().is_none());
+}
+
+#[tokio::test]
 async fn iid_prefix_borrows_settled_leaf_rows_and_respects_exact_and_attachment_masks() {
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};

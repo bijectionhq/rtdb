@@ -603,6 +603,8 @@ entity TypedRead {
     -- A projected physical IID batch returns one history per caller position, including repeated identities and empty histories for misses.
     -- Duplicate positions share the lookup and each retained copy counts toward admission.
     -- Count every located live version once per distinct physical IID and every distinct persisted page decoded for history, even if an earlier result settles it in flight.
+    -- Distinct probes can share a live leaf lookup and borrow its batch only for versions the history still wants.
+    -- Equal system times still use transaction and ordinal precedence, including when physical order differs.
     -- A selected file without a table directory entry refuses the read, while absent optional page bounds keep the page eligible.
     -- A refused lookup or copy never supplies an empty history to a caller.
     -- Batched directory decisions agree with individual page decisions in caller order, including for absent metadata.
