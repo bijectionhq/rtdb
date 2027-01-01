@@ -52,11 +52,7 @@ impl AppliedProgress {
             Applied::Seat(applied) => return applied.changed(until).await,
             Applied::Replica { clock, .. } => clock.clone(),
         };
-        tokio::select! {
-            biased;
-            changed = self.local_changed() => changed,
-            () = clock.sleep_until(until) => Ok(()),
-        }
+        until_deadline(clock.as_ref(), until, self.local_changed()).await
     }
 
     pub async fn local_changed(&mut self) -> Result<()> {
@@ -79,32 +75,37 @@ pub(crate) enum ReadCutProgress {
     Fixed,
 }
 
+async fn until_deadline(clock: &dyn Monotonic, deadline: Tick, progress: impl Future<Output = Result<()>>) -> Result<()> {
+    tokio::select! {
+        biased;
+        changed = progress => changed,
+        () = clock.sleep_until(deadline) => Ok(()),
+    }
+}
+
 impl ReadCutProgress {
     fn prepare_cut_attempt(&mut self) -> bool {
-        match self {
+        use read_progress_step::CutProgressKind;
+        let (kind, ended, fault) = match self {
             Self::Replica(applied) => {
                 let state = applied.borrow_and_update();
-                let _ = read_progress_step::replica_can_advance(state.ended, state.fault.is_some());
-                read_progress_step::cut_progress_can_advance(
-                    read_progress_step::CutProgressKind::Replica,
-                    state.ended,
-                    state.fault.is_some(),
-                )
+                (CutProgressKind::Replica, state.ended, state.fault.is_some())
             }
             Self::Attachment(applied) => {
                 applied.mark_seen();
-                read_progress_step::cut_progress_can_advance(
-                    read_progress_step::CutProgressKind::Attachment,
-                    false,
-                    false,
-                )
+                (CutProgressKind::Attachment, false, false)
             }
-            Self::Fixed => read_progress_step::cut_progress_can_advance(
-                read_progress_step::CutProgressKind::Fixed,
-                false,
-                false,
-            ),
+            Self::Fixed => (CutProgressKind::Fixed, false, false),
+        };
+        read_progress_step::cut_progress_can_advance(kind, ended, fault)
+    }
+
+    async fn mark_attempt(&mut self) -> bool {
+        let can_advance = self.prepare_cut_attempt();
+        if rtdb_buggify::buggify!("database::stall_after_progress_mark") {
+            rtdb_effects::yield_now().await;
         }
+        can_advance
     }
 
     pub(crate) async fn admit<T, F>(
@@ -115,29 +116,27 @@ impl ReadCutProgress {
     {
         let deadline = clock.now().saturating_add(wait);
         loop {
-            // Mark before capture so an advance racing with the cut check can wake it.
-            let can_advance = self.prepare_cut_attempt();
-            if rtdb_buggify::buggify!("database::stall_after_progress_mark") {
-                rtdb_effects::yield_now().await;
-            }
-            let result = try_cut().await;
-            let basis_ahead = result.as_ref().is_err_and(|error| error.has_detail(public::BASIS_AHEAD));
-            if read_progress_step::cut_admit_should_wait(basis_ahead, can_advance, clock.now() < deadline) {
-                self.changed(clock, deadline).await?;
-                continue;
-            }
-            return result;
+            if let Some(result) = self.cut_attempt(clock, deadline, &mut try_cut).await { return result; }
+            self.changed(clock, deadline).await?;
         }
+    }
+
+    async fn cut_attempt<T, F: Future<Output = Result<T>>>(
+        &mut self, clock: &dyn Monotonic, deadline: Tick, try_cut: &mut impl FnMut() -> F,
+    ) -> Option<Result<T>> {
+        // Mark before capture so an advance racing with the cut check can wake it.
+        let can_advance = self.mark_attempt().await;
+        let result = try_cut().await;
+        let ahead = result.as_ref().is_err_and(|error| error.has_detail(public::BASIS_AHEAD));
+        (!read_progress_step::cut_admit_should_wait(ahead, can_advance, clock.now() < deadline)).then_some(result)
     }
 
     async fn changed(&mut self, clock: &dyn Monotonic, deadline: Tick) -> Result<()> {
         match self {
             // The replica drives its own log reads. A record waiting to be folded is not apply progress.
-            Self::Replica(applied) => tokio::select! {
-                biased;
-                changed = applied.changed() => changed.map_err(|_| crate::replica::replica_closed()),
-                () = clock.sleep_until(deadline) => Ok(()),
-            },
+            Self::Replica(applied) => until_deadline(clock, deadline, async {
+                applied.changed().await.map_err(|_| crate::replica::replica_closed())
+            }).await,
             Self::Attachment(applied) => applied.changed(deadline).await,
             Self::Fixed => Ok(()),
         }
@@ -183,17 +182,20 @@ pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
 pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
 
 /// Only these causes invalidate a continuation. A new basis also takes fresh erase masks.
-fn page_loss(error: &Anomaly) -> Option<PageLoss> {
+fn loss_kind(error: &Anomaly) -> read_progress_step::PageLossKindTag {
     use read_progress_step::PageLossKindTag;
-    let tag = match (&error.kind, error.code.detail) {
+    match (&error.kind, error.code.detail) {
         (Kind::Conflict(ConflictKind::EraseRetired), _) => PageLossKindTag::EraseRetired,
         (Kind::Conflict(ConflictKind::CutUndone | ConflictKind::IncarnationChanged), _) => PageLossKindTag::Restored,
         (Kind::Conflict(ConflictKind::RankedContinuationStale), _) => PageLossKindTag::RankedStale,
         (Kind::NotFound(NotFoundKind::NotRetained), _) | (_, Some(public::CUT_RETIRED | public::INVALID_READ_WITNESS)) =>
             PageLossKindTag::RetiredOrWitness,
         _ => PageLossKindTag::Other,
-    };
-    read_progress_step::page_loss_from_tag(erased_since_basis(error), tag).map(|loss| match loss {
+    }
+}
+
+fn page_loss(error: &Anomaly) -> Option<PageLoss> {
+    read_progress_step::page_loss_from_tag(erased_since_basis(error), loss_kind(error)).map(|loss| match loss {
         read_progress_step::PageLossTag::Erased => PageLoss::Erased,
         read_progress_step::PageLossTag::Retired => PageLoss::Retired,
         read_progress_step::PageLossTag::Restored => PageLoss::Restored,
@@ -254,42 +256,65 @@ impl InflightBasis {
 pub(crate) async fn check_erased_since(
     database: &crate::DatabaseHandle, basis: &InflightBasis,
 ) -> Result<rtdb_domain::region_answer::RegionServed> {
-    use rtdb_erase_ledger::retirement;
     let writes = &database.writes;
     let (meta, own_deadline, keeper_time, masks, own_retired, ancestor_retired) =
         writes.erase_inflight(basis.head, basis.restore).await?;
     basis.require_family_unchanged(&masks)?;
-    let mut site: Option<rtdb_writer::EraseSite> = None;
-    match own_retired {
-        Some(retired) => retirement::require_observed_basis(retired, basis.head.position())?,
-        None => {
-            let s = writes.erase_site().await?;
-            retirement::require_basis(&s.store, &s.domain, s.database, basis.head.position()).await?;
-            site = Some(s);
-        }
-    }
-    for (ancestor, (id, observed)) in meta.ancestors().iter().zip(ancestor_retired) {
-        let retired = match observed {
-            Some(retired) => retired,
-            None => {
-                let s = match &site {
-                    Some(s) => s,
-                    None => site.insert(writes.erase_site().await?),
-                };
-                retirement::frontier(&s.store, &s.domain, id).await?.map(|record| record.through)
-            }
-        };
-        if read_progress_step::ancestor_retired_past_read(retired, basis.masks.ancestor_read_through_entry(ancestor.database_id)) {
+    check_retirements(writes, basis, &meta, own_retired, ancestor_retired).await?;
+    let ledger = basis.ledger_deadline(&masks)?;
+    let deadline = crate::handle_step::delivery_deadline(own_deadline.map(|t| t.0), ledger.map(|t| t.0));
+    check_delivery_time(keeper_time.as_ref(), deadline.map(Timestamp)).await?;
+    database.require_region()
+}
+
+async fn check_retirements(
+    writes: &crate::WriterHandle, basis: &InflightBasis, meta: &rtdb_fold_persisted::history::DbHead,
+    own: Option<Option<u64>>, ancestors: Vec<(uuid::Uuid, Option<Option<u64>>)>,
+) -> Result<()> {
+    use rtdb_erase_ledger::retirement;
+    let mut site = check_own_retirement(writes, basis.head.position(), own).await?;
+    for (ancestor, (id, observed)) in meta.ancestors().iter().zip(ancestors) {
+        let retired = ancestor_frontier(writes, &mut site, id, observed).await?;
+        let read = basis.masks.ancestor_read_through_entry(ancestor.database_id);
+        if read_progress_step::ancestor_retired_past_read(retired, read) {
             return Err(retirement::erase_retired());
         }
     }
-    let ledger = basis.ledger_deadline(&masks)?;
-    let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return database.require_region() };
+    Ok(())
+}
+
+async fn check_own_retirement(
+    writes: &crate::WriterHandle, position: u64, observed: Option<Option<u64>>,
+) -> Result<Option<rtdb_writer::EraseSite>> {
+    use rtdb_erase_ledger::retirement;
+    if let Some(retired) = observed {
+        retirement::require_observed_basis(retired, position)?;
+        return Ok(None);
+    }
+    let site = writes.erase_site().await?;
+    retirement::require_basis(&site.store, &site.domain, site.database, position).await?;
+    Ok(Some(site))
+}
+
+async fn ancestor_frontier(
+    writes: &crate::WriterHandle, site: &mut Option<rtdb_writer::EraseSite>,
+    id: uuid::Uuid, observed: Option<Option<u64>>,
+) -> Result<Option<u64>> {
+    if let Some(retired) = observed { return Ok(retired); }
+    let s = match site {
+        Some(s) => s,
+        None => site.insert(writes.erase_site().await?),
+    };
+    Ok(rtdb_erase_ledger::retirement::frontier(&s.store, &s.domain, id).await?.map(|record| record.through))
+}
+
+async fn check_delivery_time(keeper_time: &dyn RtdbLog, deadline: Option<Timestamp>) -> Result<()> {
+    let Some(deadline) = deadline else { return Ok(()) };
     let witnessed = keeper_time.time_window().await;
     match witnessed {
         Ok(now) => {
             require_within(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper()))?;
-            database.require_region()
+            Ok(())
         }
         Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, format!(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",

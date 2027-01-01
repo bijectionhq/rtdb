@@ -51072,7 +51072,8 @@
         "rtdb_database::view_cache::turns::Turns::enter": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
-        "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
+        "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
+        "rtdb_database::handle_step::delivery_deadline": "rust/crates/database/src/handle_step.rs"
       },
       "controls": {
         "failed_read_renews_prefix": {
@@ -51998,6 +51999,13 @@
           "find": "(Err(error), _) => Err(Withheld::Refused(error)),",
           "replace": "(Err(_), _) => Err(Withheld::Interrupted),",
           "defect": "Hide a refused access behind an interruption."
+        },
+        "database_later_delivery_deadline": {
+          "function": "rtdb_database::handle_step::delivery_deadline",
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "Some(if a < b { a } else { b })",
+          "replace": "Some(if a > b { a } else { b })",
+          "defect": "Uses the later deadline when both ledgers constrain delivery."
         }
       }
     },

@@ -73,3 +73,30 @@ pub(crate) fn kept_refusal<E>(error: E, no_writer: bool) -> Option<E> {
 pub(crate) fn keyed_history(placed: bool, signed: bool) -> bool {
     signed && !placed
 }
+
+/// Both the writer and the lineage ledger can shorten the delivery window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        own is None ==> out == ledger,
+        ledger is None ==> out == own,
+        own matches Some(a) ==> (ledger matches Some(b) ==>
+            out == Some(if a <= b { a } else { b })),
+))]
+pub(crate) fn delivery_deadline(own: Option<i64>, ledger: Option<i64>) -> Option<i64> {
+    match (own, ledger) {
+        (Some(a), Some(b)) => Some(if a < b { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, other) => other,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn delivery_uses_the_first_known_deadline() {
+    assert_eq!(delivery_deadline(None, None), None);
+    assert_eq!(delivery_deadline(Some(3), None), Some(3));
+    assert_eq!(delivery_deadline(None, Some(-2)), Some(-2));
+    assert_eq!(delivery_deadline(Some(3), Some(-2)), Some(-2));
+    assert_eq!(delivery_deadline(Some(-2), Some(3)), Some(-2));
+    assert_eq!(delivery_deadline(Some(3), Some(3)), Some(3));
+}
