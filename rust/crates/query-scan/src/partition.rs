@@ -2417,7 +2417,7 @@ mod pruning_tests {
             assert_eq!(first.len, 2);
             assert_eq!(first.columns[0].value(1).unwrap(), Value::I64(2));
             let (task, _) = scan.pending.as_ref().unwrap();
-            let charge = Arc::downgrade(&task._group_reservations[0]);
+            let charge = Arc::downgrade(&task.group_reservations[0]);
             let second = scan.next_batch().await.unwrap().unwrap();
             assert!(charge.upgrade().is_none());
             assert_eq!(second.columns[0].value(0).unwrap(), Value::I64(3));
