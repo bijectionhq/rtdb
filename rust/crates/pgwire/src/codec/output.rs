@@ -192,10 +192,7 @@ fn text_payload(ty: PgType, value: &Value) -> Result<Vec<u8>> {
 fn bytes_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
     let (Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) = value else { return Err(incompatible(PgType::Bytes, value)); };
     if format == Format::Binary { return Ok(bytes.clone()); }
-    let mut output = Vec::new();
-    output.try_reserve_exact(PrimitivePayload::hex_len(bytes)?).map_err(|_| size_error())?;
-    PrimitivePayload::Hex(bytes).write_to(&mut output)?;
-    Ok(output)
+    owned_payload(PrimitivePayload::Hex(bytes))
 }
 
 fn uuid_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
@@ -235,8 +232,13 @@ pub fn integer_in_range(ty: PgType, integer: i128) -> Result<()> {
 }
 
 fn integer_bytes(ty: PgType, format: Format, integer: i128) -> Result<Vec<u8>> {
+    integer_payload(ty, format, integer, owned_payload)
+}
+
+fn owned_payload(payload: PrimitivePayload<'_>) -> Result<Vec<u8>> {
     let mut output = Vec::new();
-    write_integer(ty, format, integer, &mut output)?;
+    output.try_reserve_exact(payload.byte_len()?).map_err(|_| size_error())?;
+    payload.write_to(&mut output)?;
     Ok(output)
 }
 
@@ -244,11 +246,11 @@ fn write_integer(ty: PgType, format: Format, integer: i128, output: &mut impl Wr
     integer_payload(ty, format, integer, |payload| payload.write_to(output))
 }
 
-fn integer_payload(
-    ty: PgType, format: Format, integer: i128, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>,
-) -> Result<()> {
+fn integer_payload<T>(
+    ty: PgType, format: Format, integer: i128, send: impl FnOnce(PrimitivePayload<'_>) -> Result<T>,
+) -> Result<T> {
     integer_in_range(ty, integer)?;
-    if format == Format::Text { return send(PrimitivePayload::Digits(integer)); }
+    if format == Format::Text { return send(PrimitivePayload::Digits(integer as i64)); }
     match ty {
         PgType::Int2 => send(PrimitivePayload::Bytes(&(integer as i16).to_be_bytes())),
         PgType::Int4 => send(PrimitivePayload::Bytes(&(integer as i32).to_be_bytes())),
@@ -467,7 +469,7 @@ fn write_integer_cell(element: PgType, binary: bool, value: i128, output: &mut i
     match output_w29_step::integer_cell(binary, element == PgType::Int4) {
         IntegerCell::Four => write_array_number(output, (value as i32).to_be_bytes()),
         IntegerCell::Eight => write_array_number(output, (value as i64).to_be_bytes()),
-        IntegerCell::Digits => write!(output, "{value}").map_err(write_error),
+        IntegerCell::Digits => PrimitivePayload::Digits(value as i64).write_to(output),
     }
 }
 

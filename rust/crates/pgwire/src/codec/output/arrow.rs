@@ -343,7 +343,7 @@ impl<'a> PrimitiveColumn<'a> {
 /// Only decimal integers and hexadecimal bytea need a streaming text formatter.
 pub(crate) enum PrimitivePayload<'a> {
     Bytes(&'a [u8]),
-    Digits(i128),
+    Digits(i64),
     Hex(&'a [u8]),
 }
 
@@ -352,8 +352,15 @@ impl<'a> PrimitivePayload<'a> {
         if binary { Self::Bytes(bytes) } else { Self::Hex(bytes) }
     }
 
-    pub(crate) fn hex_len(bytes: &[u8]) -> Result<usize> {
-        arrow_step::hex_bytes(bytes.len()).ok_or_else(size_error)
+    pub(crate) fn byte_len(&self) -> Result<usize> {
+        match self {
+            Self::Bytes(bytes) => Ok(bytes.len()),
+            Self::Digits(integer) => {
+                let digits = integer.unsigned_abs().checked_ilog10().map_or(1, |log| log as usize + 1);
+                Ok(digits + usize::from(*integer < 0))
+            }
+            Self::Hex(bytes) => arrow_step::hex_bytes(bytes.len()).ok_or_else(size_error),
+        }
     }
 
     pub(crate) fn write_to(self, output: &mut impl Write) -> Result<()> {

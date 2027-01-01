@@ -135,24 +135,17 @@ impl DataRow {
     }
 
     fn primitive(&mut self, value: PrimitivePayload<'_>) -> Result<()> {
-        match value {
-            PrimitivePayload::Bytes(bytes) => self.cell(bytes),
-            PrimitivePayload::Hex(bytes) => {
-                let length = PrimitivePayload::hex_len(bytes)?;
-                self.cell_prefix(length)?;
-                let mut output = (&mut self.bytes).limit(length).writer();
-                value.write_to(&mut output)?;
-                if output.get_ref().has_remaining_mut() {
-                    return Err(protocol("Incomplete hexadecimal result"));
-                }
-                Ok(())
-            }
-            PrimitivePayload::Digits(_) => {
-                let mut payload = DataRowPayload::new(self, true);
-                value.write_to(&mut payload)?;
-                payload.finish()
-            }
+        if let PrimitivePayload::Bytes(bytes) = value {
+            return self.cell(bytes);
         }
+        let length = value.byte_len()?;
+        self.cell_prefix(length)?;
+        let mut output = (&mut self.bytes).limit(length).writer();
+        value.write_to(&mut output)?;
+        if output.get_ref().has_remaining_mut() {
+            return Err(protocol("Incomplete primitive result"));
+        }
+        Ok(())
     }
 
     fn cell_prefix(&mut self, bytes: usize) -> Result<()> {
@@ -329,6 +322,35 @@ mod tests {
         let encoder = CellEncoder::new(PgType::Keyword, Format::Text, &logical, &environment);
         let bound = ResultColumn::bind(encoder, &field, array.as_ref());
         assert!(matches!(bound, ResultColumn::Cell { .. }));
+    }
+
+    #[test]
+    fn signed_integer_text_reserves_the_sign_and_all_digits_before_emitting_the_length() {
+        let memory = MemoryBudget::new(288);
+        let mut row = DataRow::new(&memory).unwrap();
+        let powers = (0..=18).flat_map(|exponent| {
+            let power = 10i64.pow(exponent);
+            [power - 1, power, -power + 1, -power]
+        });
+        for value in [i64::MIN, i64::MAX].into_iter().chain(powers) {
+            let expected = value.to_string();
+            row.begin(1).unwrap();
+            row.primitive(PrimitivePayload::Digits(value)).unwrap();
+            let frame = row.frame().unwrap();
+            assert_eq!(&frame[7..11], &(expected.len() as i32).to_be_bytes());
+            assert_eq!(&frame[11..], expected.as_bytes());
+            let owned = crate::codec::encode_value(
+                PgType::Int8, Format::Text, &Value::I64(value), &SessionEnvironment::default(),
+            ).unwrap();
+            assert_eq!(owned, expected.as_bytes());
+        }
+        row.begin(2).unwrap();
+        row.cell(&[0; 16]).unwrap();
+        let before = row.bytes.len();
+        assert!(row.primitive(PrimitivePayload::Digits(-10)).unwrap_err().is_memory_exhausted());
+        assert_eq!(row.bytes.len(), before);
+        row.primitive(PrimitivePayload::Digits(0)).unwrap();
+        assert_eq!(&row.frame().unwrap()[before..], &[0, 0, 0, 1, b'0']);
     }
 
     #[test]
