@@ -172,3 +172,22 @@ pub(super) fn ends_versions(valid_time: bool, covered: bool) -> bool {
 pub(super) fn cell_room(columns: usize) -> usize {
     if columns <= usize::MAX - 3 { columns + 3 } else { columns }
 }
+
+/// Whether the newest put of a row without valid time shows: the reader admits it, and it holds over some time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> (!admitted || lower >= upper),
+))]
+pub(super) fn shows_newest(admitted: bool, lower: i64, upper: i64) -> bool {
+    admitted && lower < upper
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_newest_put_shows_when_admitted_over_some_time() {
+        assert!(super::shows_newest(true, 1, 2));
+        assert!(!super::shows_newest(false, 1, 2));
+        assert!(!super::shows_newest(true, 2, 2));
+    }
+}

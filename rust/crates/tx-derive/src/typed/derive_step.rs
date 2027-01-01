@@ -270,8 +270,23 @@ pub fn occupancy_position(written: Option<u64>, transaction: Option<u64>) -> Opt
     }
 }
 
+/// A batch needs the images of its rows for an index or for the ends of its rows, and for nothing else.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (indexes == 0 && !track_expiry),
+))]
+pub fn derives_images(indexes: usize, track_expiry: bool) -> bool {
+    indexes > 0 || track_expiry
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn images_are_derived_for_an_index_or_an_end() {
+        assert!(!super::derives_images(0, false));
+        assert!(super::derives_images(1, false));
+        assert!(super::derives_images(0, true));
+    }
+
     #[test]
     fn ledger_entries_fill_only_missing_names() {
         assert_eq!(super::visible_ledger_entry(true, 7), None);

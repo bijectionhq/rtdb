@@ -555,8 +555,8 @@ class ReadShellTests(ShellCase):
     def test_retained_place_census(self):
         for law, original, mutants in (
             ("every retained put contributes even when its table declares no indexes (R77)",
-             "if header.op == EventOp::Put {\n                occupied.push(",
-             ("if header.op == EventOp::Put && derives_images {\n                occupied.push(",)),
+             "if batch.header(row)?.op == EventOp::Put {\n            occupied.push(",
+             ("if batch.header(row)?.op == EventOp::Put && !defined.def.indexes.is_empty() {\n            occupied.push(",)),
             ("a filtered fork derives occupancy from all retained birth versions (R77)",
              "let postings = events.iter().filter(|event| event.header().op == EventOp::Put)\n        .map(|event| columnar_occupancy(defined, event, None)).collect::<Result<Vec<_>>>()?;",
              ("let postings = Vec::new();",)),

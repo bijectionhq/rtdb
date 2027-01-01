@@ -12,13 +12,14 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::live::{CompactBinaryList, CompactCellRef, IndexBatch};
 use rtdb_columnar::{FundedColumn, copy_funded_column_refs, to_field};
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_storage_encoding::coord::Cut as Basis;
 use {rtdb_value::{
-    error::Result,
+    error::{Anomaly, Result},
     time::Interval,
     timestamp::Timestamp,
 }, rtdb_storage_encoding::{
@@ -238,76 +239,80 @@ pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<
 /// Decodes one typed row directly from a compact [`rtdb_fold_persisted::live::IndexBatch`] without materializing Arrow.
 pub fn compact_batch_row(
     defined: &Defined,
-    batch: &rtdb_fold_persisted::live::IndexBatch,
+    batch: &IndexBatch,
     row: usize,
     key: &[u8],
 ) -> Result<Row> {
-    use rtdb_fold_persisted::live::CompactCellRef;
-    let header = batch.header(row)?;
-    let place = match batch.compact_cell(row, KEY_PREFIX) {
-        Some(CompactCellRef::Binary(b)) => Some(b),
-        _ => None,
-    };
-    let written = match batch.compact_cell(row, SystemColumn::WrittenBasis.name()) {
-        Some(CompactCellRef::Binary(b)) => Basis::from_bytes(b).ok().map(|basis| basis.position()),
-        _ => None,
-    };
+    let not_a_list = || invalid(format!("A row of {} holds units that are not a list", defined.def.table));
     read_row(
         defined,
         key,
-        header.valid_time,
-        place,
-        || match batch.compact_cell(row, UNITS) {
-            Some(CompactCellRef::BinaryList(list)) => Ok(list.iter().map(<[u8]>::to_vec).collect()),
-            Some(CompactCellRef::Null) | None => Ok(BTreeSet::new()),
-            _ => Err(invalid(format!("A row of {} holds units that are not a list", defined.def.table))),
-        },
-        || match batch.compact_cell(row, EXPIRES) {
-            Some(CompactCellRef::Timestamp { value, .. }) => Ok(Some(value)),
-            Some(CompactCellRef::Null) | None => Ok(None),
-            _ => Err(invalid("A stored expiry cell must be a timestamp")),
-        },
-        written,
+        batch.header(row)?.valid_time,
+        compact_binary(batch, row, KEY_PREFIX),
+        || Ok(compact_units(batch, row, not_a_list)?
+            .map_or_else(BTreeSet::new, |units| units.iter().map(<[u8]>::to_vec).collect())),
+        || compact_expiry(batch, row),
+        compact_written_position(batch, row),
         None,
         |_| Ok(()),
-        |name, ty| match batch.compact_cell(row, name) {
-            None | Some(CompactCellRef::Null) => Ok(Value::Null),
-            Some(CompactCellRef::Bool(b)) => match ty {
-                ColumnType::Bool => Ok(Value::Bool(b)),
-                _ => Err(invalid(format!("Column {name} does not match Bool"))),
-            },
-            Some(CompactCellRef::I64(v)) => match ty {
-                ColumnType::Int64 => Ok(Value::Int64(v)),
-                _ => Err(invalid(format!("Column {name} does not match Int64"))),
-            },
-            Some(CompactCellRef::F64(v)) => match ty {
-                ColumnType::Float64 => Ok(Value::Float64(F64(v))),
-                _ => Err(invalid(format!("Column {name} does not match Float64"))),
-            },
-            Some(CompactCellRef::Timestamp { value, .. }) => match ty {
-                ColumnType::Timestamp => Ok(Value::Timestamp(value)),
-                _ => Err(invalid(format!("Column {name} does not match Timestamp"))),
-            },
-            Some(CompactCellRef::Utf8(s)) => match ty {
-                ColumnType::Utf8 => Ok(Value::Utf8(s.to_owned())),
-                _ => Err(invalid(format!("Column {name} does not match Utf8"))),
-            },
-            Some(CompactCellRef::Binary(b)) | Some(CompactCellRef::FixedSizeBinary(b)) => match ty {
-                ColumnType::Binary => Ok(Value::Binary(b.to_vec())),
-                ColumnType::Id => Ok(Value::Id(b.to_vec())),
-                ColumnType::Geometry => Ok(Value::Geometry(b.to_vec())),
-                _ => {
-                    let stored = Stored::Binary(b.to_vec());
-                    value(ty, &stored)
-                }
-            },
-            Some(CompactCellRef::BinaryList(_)) | Some(CompactCellRef::BinarySet(_)) => {
-                // Fall back to EventBatch for non-scalar list user columns if ever encountered.
-                let event = batch.view().borrow_event(row)?;
-                columnar::event_column_value(&event, name, ty)
-            }
-        },
+        |name, ty| compact_value(batch, row, name, ty),
     )
+}
+
+/// The bytes of a binary cell of a compact batch, and none where the cell holds anything else.
+pub(super) fn compact_binary<'b>(batch: &'b IndexBatch, row: usize, name: &str) -> Option<&'b [u8]> {
+    match batch.compact_cell(row, name) {
+        Some(CompactCellRef::Binary(bytes)) => Some(bytes),
+        _ => None,
+    }
+}
+
+pub(super) fn compact_written_position(batch: &IndexBatch, row: usize) -> Option<u64> {
+    let basis = compact_binary(batch, row, SystemColumn::WrittenBasis.name())?;
+    Basis::from_bytes(basis).ok().map(|basis| basis.position())
+}
+
+/// The units cell of a compact row, none where it has none, and the refusal of `malformed` where it holds no list.
+pub(super) fn compact_units<'b>(
+    batch: &'b IndexBatch, row: usize, malformed: impl FnOnce() -> Anomaly,
+) -> Result<Option<CompactBinaryList<'b>>> {
+    match batch.compact_cell(row, UNITS) {
+        Some(CompactCellRef::BinaryList(units)) => Ok(Some(units)),
+        Some(CompactCellRef::Null) | None => Ok(None),
+        Some(_) => Err(malformed()),
+    }
+}
+
+fn compact_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
+    match batch.compact_cell(row, EXPIRES) {
+        Some(CompactCellRef::Timestamp { value, .. }) => Ok(Some(value)),
+        Some(CompactCellRef::Null) | None => Ok(None),
+        Some(_) => Err(invalid("A stored expiry cell must be a timestamp")),
+    }
+}
+
+fn compact_value(batch: &IndexBatch, row: usize, name: &str, ty: &ColumnType) -> Result<Value> {
+    match batch.compact_cell(row, name) {
+        None | Some(CompactCellRef::Null) => Ok(Value::Null),
+        Some(CompactCellRef::Binary(bytes) | CompactCellRef::FixedSizeBinary(bytes)) => bytes_value(ty, bytes),
+        // A compact batch holds no typed list of a declared column, so the event page reads it.
+        Some(CompactCellRef::BinaryList(_) | CompactCellRef::BinarySet(_)) => {
+            columnar::event_column_value(&batch.view().borrow_event(row)?, name, ty)
+        }
+        Some(cell) => compact_scalar(ty, cell),
+    }
+}
+
+/// Pairs each scalar column with its one compact cell and refuses every other.
+fn compact_scalar(ty: &ColumnType, cell: CompactCellRef<'_>) -> Result<Value> {
+    match (ty, cell) {
+        (ColumnType::Bool, CompactCellRef::Bool(value)) => Ok(Value::Bool(value)),
+        (ColumnType::Int64, CompactCellRef::I64(value)) => Ok(Value::Int64(value)),
+        (ColumnType::Float64, CompactCellRef::F64(value)) => Ok(Value::Float64(F64(value))),
+        (ColumnType::Timestamp, CompactCellRef::Timestamp { value, .. }) => Ok(Value::Timestamp(value)),
+        (ColumnType::Utf8, CompactCellRef::Utf8(value)) => Ok(Value::Utf8(value.to_owned())),
+        _ => Err(type_mismatch(ty)),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -389,18 +394,25 @@ pub fn visible_versions<'e>(
     visible_versions_as(defined, events, admits, |_, valid, stored| row(defined, id, valid, stored))
 }
 
+/// The row that a table without valid time shows of its newest event: none where that is no put, is not admitted or holds over
+/// no time.
+fn newest_visible<'e>(
+    event: &'e StoredEvent, admits: impl Fn(&StructFields<Stored>) -> bool,
+    mut read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
+) -> Result<Option<(&'e StoredEvent, Row)>> {
+    let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
+    let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
+    if !cells_step::shows_newest(admits(stored), lo, hi) { return Ok(None); }
+    Ok(Some((event, read(event, Interval::from_micros(lo, hi)?, stored)?)))
+}
+
 /// [`visible_versions`], each put read by `read` over the valid time that it shows.
 pub fn visible_versions_as<'e>(
     defined: &Defined, mut events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
     mut read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
     if !defined.def.valid_time() {
-        let Some(event) = events.next() else { return Ok(Vec::new()); };
-        let StoredOperation::Put(stored) = &event.operation else { return Ok(Vec::new()); };
-        if !admits(stored) { return Ok(Vec::new()); }
-        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        if lo >= hi { return Ok(Vec::new()); }
-        return Ok(vec![(event, read(event, Interval::from_micros(lo, hi)?, stored)?)]);
+        return Ok(events.next().map(|event| newest_visible(event, admits, read)).transpose()?.flatten().into_iter().collect());
     }
     let mut timeline = Timeline::new();
     let mut rows = Vec::new();

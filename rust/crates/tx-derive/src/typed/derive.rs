@@ -262,6 +262,36 @@ impl DefinitionsView {
     }
 }
 
+/// The generation of `table`, and zero before its first definition.
+fn generation_of(meta: &rtdb_fold_persisted::history::DbHead, table: &TableRef) -> u64 {
+    meta.table(table).map_or(0, |definition| definition.generation)
+}
+
+/// The name and the definition of a typed table that `definitions` holds.
+fn typed_definition<'d>(definitions: &'d DefinitionsView, table: &TableRef) -> Option<(TableName, &'d Defined)> {
+    let name = TableName::new(&table.schema, &table.table)?;
+    let defined = definitions.get(&name)?;
+    Some((name, defined))
+}
+
+fn staged_batch<'w>(write: &'w StagedWrite, table: &TableRef) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
+    write.tables().get(table).and_then(|written| written.batch()).map(Arc::as_ref)
+}
+
+/// The cells of a row whose newest event is a put.
+fn newest_put(events: &[StoredEvent]) -> Option<(Iid, &rtdb_storage_encoding::ordered::StructFields<Stored>)> {
+    let event = events.first()?;
+    match &event.operation {
+        StoredOperation::Put(stored) => Some((event.iid, stored)),
+        StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
+    }
+}
+
+/// The definitions that the registry held before the write.
+fn registry_before(histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Arc<Defined>>> {
+    registry_definitions_shared(histories.catalog_rows(&cells::definitions())?.into_iter().filter_map(|events| events.first()))
+}
+
 #[derive(Clone)]
 struct CrossCommitRegistryMemo {
     database_id: [u8; 16],
@@ -277,7 +307,7 @@ pub fn cached_registry_parts(
     snapshot: &Snapshot,
 ) -> Option<CachedRegistry> {
     let registry = cells::definitions();
-    let generation = meta.table(&registry).map_or(0, |definition| definition.generation);
+    let generation = generation_of(meta, &registry);
     let database_id = meta.head().basis.database_id();
     let guard = meta.registry_memo_slot().lock();
     let memo = guard.as_deref()?.downcast_ref::<CrossCommitRegistryMemo>()?;
@@ -309,7 +339,7 @@ pub fn store_cached_registry(
     };
     let registry = cells::definitions();
     if let Some(identity) = snapshot.table_identity(&registry) {
-        let generation = meta.table(&registry).map_or(0, |definition| definition.generation);
+        let generation = generation_of(meta, &registry);
         let entry = CrossCommitRegistryMemo {
             database_id: meta.head().basis.database_id(),
             generation,
@@ -326,13 +356,13 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
     let mut definitions = BTreeMap::new();
     let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
     for events in histories.catalog_rows(&cells::definitions())? {
-        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
+        if let Some((iid, stored)) = newest_put(events) {
             let defined = cells::decode_definition_shared(stored)?;
-            named.insert(event.iid, defined.def.table.clone());
+            named.insert(iid, defined.def.table.clone());
             definitions.insert(defined.def.table.clone(), defined);
         }
     }
-    if let Some(batch) = write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()) {
+    if let Some(batch) = staged_batch(write, &cells::definitions()) {
         apply_written_definitions(batch, &mut definitions, &mut named)?;
     }
     Ok(definitions)
@@ -345,7 +375,7 @@ fn definitions_shared(
     histories: &dyn RowHistories,
 ) -> Result<DefinitionsView> {
     let registry = cells::definitions();
-    if write.tables().get(&registry).and_then(|written| written.batch()).is_some() {
+    if staged_batch(write, &registry).is_some() {
         return definitions(write, histories).map(DefinitionsView::Owned);
     }
     if let Some(cached) = cached_registry(base) {
@@ -374,7 +404,7 @@ fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<
             decoded.max_version = crate::record_effect::newest_version(decoded.max_version, event);
             decoded.max_system_time = decoded.max_system_time.max(event.system_from);
         }
-        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
+        if let Some((_, stored)) = newest_put(events) {
             let defined = cells::decode_definition(stored)?;
             decoded.user.insert(defined.def.table.clone(), defined);
         }
@@ -483,7 +513,7 @@ impl TextIndexes {
     fn add_typed_indexes<D: Borrow<Defined>>(&mut self, definitions: &BTreeMap<TableName, D>, meta: &rtdb_fold_persisted::history::DbHead, time: i64) {
         for (name, defined) in definitions {
             let table = name.table_ref();
-            let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+            let generation = generation_of(meta, &table);
             self.typed.extend(index_targets(defined.borrow(), generation, time)
                 .filter(|target| matches!(target.projection.kind, Kind::Text { .. }))
                 .map(|target| statistics_names(&target.key, &target.projection)));
@@ -592,8 +622,8 @@ fn forget_dropped_text_statistics(
 ) {
     for (name, defined) in previous {
         let table = name.table_ref();
-        let held = base.meta.table(&table).map_or(0, |definition| definition.generation);
-        let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+        let held = generation_of(&base.meta, &table);
+        let generation = generation_of(meta, &table);
         let next = definitions.get(name);
         if derive_step::table_definition_unchanged(next == Some(defined), generation, held) { continue; }
         let kept: BTreeSet<_> = next.into_iter().flat_map(|next| declared_text_names(next, generation)).collect();
@@ -605,13 +635,12 @@ fn begin_text_statistics(
     write: &StagedWrite, definitions: &DefinitionsView, histories: &dyn RowHistories, time: i64,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
-    let registry = cells::definitions();
-    if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(()); }
+    // Only a write with a registry batch has definitions of its own.
     let DefinitionsView::Owned(definitions) = definitions else { return Ok(()); };
-    let previous = registry_definitions_shared(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    let previous = registry_before(histories)?;
     forget_dropped_text_statistics(&previous, definitions, base, meta);
     for (name, next) in definitions {
-        let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
+        let generation = generation_of(meta, &name.table_ref());
         for key in begun_text_sections(previous.get(name).map(Arc::as_ref), next, generation, time) { meta.begin_text_statistics(&key); }
     }
     Ok(())
@@ -621,11 +650,10 @@ fn begin_text_statistics(
 pub fn begun_text_tables(
     write: &StagedWrite, histories: &dyn RowHistories, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
 ) -> Result<Vec<Defined>> {
-    let registry = cells::definitions();
-    if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(Vec::new()); }
-    let previous = registry_definitions_shared(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    if staged_batch(write, &cells::definitions()).is_none() { return Ok(Vec::new()); }
+    let previous = registry_before(histories)?;
     Ok(definitions(write, histories)?.into_iter().filter(|(name, next)| {
-        let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
+        let generation = generation_of(meta, &name.table_ref());
         let begun = begun_text_sections(previous.get(name).map(Arc::as_ref), next, generation, time);
         derive_step::begun_text_table_eligible(next.def.valid_time(), begun.is_empty())
     }).map(|(_, next)| (*next).clone()).collect())
@@ -684,13 +712,11 @@ fn collect_uncounted_history(
 ) -> Result<()> {
     let column = visibility.map(|held| held.column.as_str());
     let position = at.basis.position();
-    let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect::<BTreeMap<_, _>>();
+    let labels = source_labels(history, visibility, snapshot);
     let held = asserted(defined, table, generation, history, snapshot.lineage_erasures())?;
     let mut entries = Vec::new();
     for target in targets {
-        for version in &held {
-            signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
-        }
+        sign_standing(target, (position, at.system_time.0), &held, &mut entries);
         for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
             if !counts_held(meta, &target.key, &place, column) {
                 add_uncounted(uncounted, &target.key, place, sources, room)?;
@@ -710,9 +736,9 @@ pub fn uncounted_rows(
     let (snapshot, table, at) = (base.snapshot(), defined.def.table.table_ref(), base.cut());
     let mut uncounted = UncountedRows::new();
     if !snapshot.contains_table(&table) { return Ok(uncounted); }
-    let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+    let generation = generation_of(meta, &table);
     let visibility = meta.visibility(&table).cloned();
-    let targets: Vec<_> = index_targets(defined, generation, time).filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
+    let targets = text_targets(defined, generation, time);
     for history in histories.catalog_rows(&table)? {
         collect_uncounted_history(defined, &table, generation, history, &targets, visibility.as_ref(), snapshot, meta, at, &mut uncounted, room)?;
     }
@@ -742,10 +768,9 @@ fn place_sources(
     let mut entries = Vec::new();
     for history in histories {
         let history = history.as_ref();
-        let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect::<BTreeMap<_, _>>();
-        for held in asserted(defined, &target.key.table, target.key.generation, history, erasures)? {
-            signed(target, (position, at.system_time.0), &held.image, Sign::Plus, &held.remaining, true, &mut entries);
-        }
+        let labels = source_labels(history, visibility, snapshot);
+        let held = asserted(defined, &target.key.table, target.key.generation, history, erasures)?;
+        sign_standing(target, (position, at.system_time.0), &held, &mut entries);
         let mut places = text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)?;
         entries.clear();
         if let Some(rows) = places.remove(place) {
@@ -760,6 +785,21 @@ pub fn statistics_label(event: &StoredEvent, visibility: Option<&ScopeTagColumn>
     let label = visibility.and_then(|visibility| visibility.label(cells))
         .map(|label| snapshot.lineage_keys().text_statistics_label(label));
     Some((version_of(event), label))
+}
+
+fn source_labels(
+    history: &[StoredEvent], visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot,
+) -> BTreeMap<VersionId, TextLabel> {
+    history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect()
+}
+
+/// The entries that the versions of one row which stand at `stamp` assert under `target`.
+fn sign_standing(
+    target: &IndexTarget<'_, ColumnDef>, stamp: (u64, i64), held: &[Asserted<Image>], entries: &mut Vec<SignedEntry>,
+) {
+    for version in held {
+        signed(target, stamp, &version.image, Sign::Plus, &version.remaining, true, entries);
+    }
 }
 
 pub type LabelDeltas = BTreeMap<Vec<u8>, BTreeMap<TextLabel, PartitionDelta>>;
@@ -829,6 +869,10 @@ fn retiring_places_of(publication: &TextPublication<'_>) -> BTreeSet<(TableRef, 
     }
 }
 
+fn text_targets(defined: &Defined, generation: u64, time: i64) -> Vec<IndexTarget<'_, ColumnDef>> {
+    index_targets(defined, generation, time).filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect()
+}
+
 fn table_index_targets<'d>(
     defined: &'d Defined, table: &TableRef, generation: u64, time: i64, routers: &'d [CommittedRouter],
 ) -> Result<Vec<IndexTarget<'d, ColumnDef>>> {
@@ -849,49 +893,62 @@ fn derive_table_batch(
     indexes: &[IndexTarget<'_, ColumnDef>], delta: &mut IndexDelta,
     automatic_expiries: &mut Option<ExpiryChanges<'_>>,
 ) -> Result<BTreeMap<VersionId, TextLabel>> {
-    let erasures = snapshot.lineage_erasures();
-    let occupancy = occupancy::key(table.clone());
-    let derives_images = !indexes.is_empty() || track_expiry;
+    add_occupancies(defined, table, at, batch, delta)?;
     for target in indexes { delta.entry(target.key.clone()).or_default(); }
+    let erasures = snapshot.lineage_erasures();
     let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
     let mut stood: BTreeMap<Iid, RowEnds> = BTreeMap::new();
     let mut labels = BTreeMap::new();
-    let mut occupied = Vec::with_capacity(batch.len());
-    if !batch.is_empty() {
-        if batch.is_compact() {
-            for row in 0..batch.len() {
-                let header = batch.header(row)?;
-                if header.op == EventOp::Put {
-                    occupied.push(compact_occupancy(batch, row, Some(at))?);
-                }
-                if !derives_images { continue; }
-                let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
-                let put = derive_compact_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, &mut labels)?;
-                let span = event_derive_span(&header);
-                rtdb_index::derive::derive_event(held, span, put, Some((at, time)), indexes, delta);
-            }
-        } else {
-            let view = batch.view();
-            for row in 0..batch.len() {
-                let event = view.borrow_event(row)?;
-                let header = event.header();
-                if header.op == EventOp::Put {
-                    occupied.push(columnar_occupancy(defined, &event, Some(at))?);
-                }
-                if !derives_images { continue; }
-                let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
-                let put = derive_put_image(defined, &event, epoch_eligible, visibility, snapshot, &mut labels)?;
-                let span = event_derive_span(&header);
-                rtdb_index::derive::derive_event(held, span, put, Some((at, time)), indexes, delta);
-            }
+    if derive_step::derives_images(indexes.len(), track_expiry) {
+        for row in 0..batch.len() {
+            let header = batch.header(row)?;
+            let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
+            let put = staged_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, &mut labels)?;
+            rtdb_index::derive::derive_event(held, event_derive_span(&header), put, Some((at, time)), indexes, delta);
         }
-    }
-    match delta.entry(occupancy) {
-        std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(occupied); }
-        std::collections::btree_map::Entry::Occupied(mut slot) => { slot.get_mut().extend(occupied); }
     }
     record_row_expiries(table, &rows, &mut stood, track_expiry, automatic_expiries)?;
     Ok(labels)
+}
+
+/// The place of every put of the batch, also of a table that declares no index.
+fn add_occupancies(
+    defined: &Defined, table: &TableRef, at: u64, batch: &rtdb_fold_persisted::live::IndexBatch, delta: &mut IndexDelta,
+) -> Result<()> {
+    let mut occupied = Vec::with_capacity(batch.len());
+    for row in 0..batch.len() {
+        if batch.header(row)?.op == EventOp::Put {
+            occupied.push(staged_occupancy(defined, batch, row, Some(at))?);
+        }
+    }
+    match delta.entry(occupancy::key(table.clone())) {
+        std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(occupied); }
+        std::collections::btree_map::Entry::Occupied(mut slot) => { slot.get_mut().extend(occupied); }
+    }
+    Ok(())
+}
+
+fn staged_occupancy(
+    defined: &Defined, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize, at: Option<u64>,
+) -> Result<SignedEntry> {
+    if batch.is_compact() {
+        compact_occupancy(batch, row, at)
+    } else {
+        columnar_occupancy(defined, &batch.view().borrow_event(row)?, at)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn staged_put_image(
+    defined: &Defined, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize,
+    header: rtdb_storage_encoding::time::EventHeader, epoch_eligible: bool, visibility: Option<&ScopeTagColumn>,
+    snapshot: &Snapshot, labels: &mut BTreeMap<VersionId, TextLabel>,
+) -> Result<Option<Image>> {
+    if batch.is_compact() {
+        derive_compact_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, labels)
+    } else {
+        derive_put_image(defined, &batch.view().borrow_event(row)?, epoch_eligible, visibility, snapshot, labels)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -906,7 +963,7 @@ fn load_row_held<'r>(
         std::collections::btree_map::Entry::Vacant(entry) => {
             let history = histories.believed(table, iid, Timestamp::MIN)?;
             if epoch_eligible {
-                labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)));
+                labels.extend(source_labels(history, visibility, snapshot));
             }
             let held = asserted(defined, table, generation, history, erasures)?;
             if track_expiry { stood.insert(iid, RowEnds::of(&held)); }
@@ -925,7 +982,6 @@ fn derive_compact_put_image(
     snapshot: &Snapshot,
     labels: &mut BTreeMap<VersionId, TextLabel>,
 ) -> Result<Option<Image>> {
-    use rtdb_fold_persisted::live::CompactCellRef;
     let Some(add_label) = derive_step::put_image_label(header.op == EventOp::Put, epoch_eligible) else {
         return Ok(None);
     };
@@ -935,10 +991,7 @@ fn derive_compact_put_image(
     let image = Image { row: cells::compact_batch_row(defined, batch, row, key)?, version: header.version().into() };
     if add_label {
         let label = visibility
-            .and_then(|vis| match batch.compact_cell(row, &vis.column) {
-                Some(CompactCellRef::Binary(b)) => Some(b),
-                _ => None,
-            })
+            .and_then(|vis| cells::compact_binary(batch, row, &vis.column))
             .map(|label| snapshot.lineage_keys().text_statistics_label(label));
         labels.insert(image.version, label);
     }
@@ -1173,10 +1226,9 @@ fn derive_one_typed_table(
     text_publication: &mut TextPublication<'_>, automatic_expiries: &mut Option<ExpiryChanges<'_>>,
     delta: &mut IndexDelta, consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
 ) -> Result<()> {
-    let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(()); };
-    let Some(defined) = definitions.get(&name) else { return Ok(()); };
-    let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { return Ok(()); };
-    let generation = meta.table(table).map_or(0, |definition| definition.generation);
+    let Some((_, defined)) = typed_definition(definitions, table) else { return Ok(()); };
+    let Some(batch) = staged_batch(write, table) else { return Ok(()); };
+    let generation = generation_of(meta, table);
     let epoch_eligible = !defined.def.valid_time();
     let visibility = meta.visibility(table).cloned();
     let track_expiry = derive_step::expiry_tracking_enabled(defined.def.expires, automatic_expiries.is_some());
@@ -1293,18 +1345,17 @@ impl<'a> ExpiryChanges<'a> {
         mut self, definitions: &DefinitionsView, histories: &dyn RowHistories, base: &HeadState,
         meta: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<()> {
-        let left: Vec<(TableRef, Iid)> = self.erased.iter().filter(|(table, _)| {
-            TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)).is_some_and(|defined| defined.def.expires)
-        }).flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid))).collect();
+        let left: Vec<(TableRef, Iid, &Defined)> = self.erased.iter().filter_map(|(table, rows)| {
+            let (_, defined) = typed_definition(definitions, table)?;
+            defined.def.expires.then_some((table, rows, defined))
+        }).flat_map(|(table, rows, defined)| rows.keys().map(move |iid| (table.clone(), *iid, defined))).collect();
         // A decision learns of each history it did not read before it decides again, so that one more round reads them all.
         // The record erases versions of each of these rows, so a cell that no reader decodes keeps none of them. Where that
         // cell is the end itself the index goes on naming the row, and the review of the erase finds it there.
-        let asked = left.iter().map(|(table, iid)| histories.standing(table, *iid, Timestamp::MIN)).collect::<Vec<_>>();
-        for ((table, iid), history) in left.iter().zip(asked) {
-            let history = history?;
-            let Some(defined) = TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) else { continue };
-            let generation = meta.table(table).map_or(0, |definition| definition.generation);
-            let stood = RowEnds::of(&asserted(defined, table, generation, history, base.snapshot().lineage_erasures())?);
+        let asked = left.iter().map(|(table, iid, _)| histories.standing(table, *iid, Timestamp::MIN)).collect::<Vec<_>>();
+        for ((table, iid, defined), history) in left.iter().zip(asked) {
+            let held = asserted(defined, table, generation_of(meta, table), history?, base.snapshot().lineage_erasures())?;
+            let stood = RowEnds::of(&held);
             self.move_row(table, *iid, &stood, &stood);
         }
         Ok(())
@@ -1339,7 +1390,7 @@ fn record_wholesale_definition_changes(
     changes: &mut BTreeMap<TableName, rtdb_submit::submit::TableChanges>,
 ) -> Result<()> {
     let registry = cells::definitions();
-    let Some(batch) = write.tables().get(&registry).and_then(|written| written.batch()) else { return Ok(()); };
+    let Some(batch) = staged_batch(write, &registry) else { return Ok(()); };
     for row in 0..batch.len() {
         let event = batch.view().borrow_event(row)?;
         let header = event.header();
@@ -1390,10 +1441,9 @@ pub fn candidate_changes(
     let definitions = definitions_shared(base, write, histories)?;
     let erasures = base.snapshot().lineage_erasures();
     for (table, written) in write.tables() {
-        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
-        let Some(defined) = definitions.get(&name) else { continue };
+        let Some((name, defined)) = typed_definition(&definitions, table) else { continue };
         let Some(batch) = written.batch() else { continue };
-        let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
+        let generation = generation_of(&base.meta, table);
         let change = changes.entry(name).or_default();
         collect_table_candidate_images(defined, table, generation, batch, at_version, histories, erasures, change)?;
     }
@@ -1487,12 +1537,10 @@ fn erased_lineage_overlay(
 fn republish_place_targets<'d>(
     table: &TableRef, definitions: &'d DefinitionsView, meta: &rtdb_fold_persisted::history::DbHead, cut: TimedCut,
 ) -> Option<(&'d Defined, Vec<IndexTarget<'d, ColumnDef>>)> {
-    let name = TableName::new(&table.schema, &table.table)?;
-    let defined = definitions.get(&name)?;
+    let (_, defined) = typed_definition(definitions, table)?;
     if defined.def.valid_time() { return None; }
-    let generation = meta.table(table).map_or(0, |definition| definition.generation);
-    let targets: Vec<_> = index_targets(defined, generation, cut.system_time.0)
-        .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
+    let generation = generation_of(meta, table);
+    let targets = text_targets(defined, generation, cut.system_time.0);
     (!targets.is_empty()).then_some((defined, targets))
 }
 
@@ -1540,7 +1588,7 @@ fn place_after_erase<'a>(
     table: &TableRef, place: &[u8], write: &StagedWrite, snapshot: &Snapshot, histories: &'a dyn RowHistories,
 ) -> Result<BTreeMap<Iid, std::borrow::Cow<'a, [StoredEvent]>>> {
     let mut rows = load_base_place_rows(table, place, snapshot, histories)?;
-    if let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) {
+    if let Some(batch) = staged_batch(write, table) {
         for ordinal in 0..batch.len() {
             let event = batch.view().read_event(ordinal)?;
             if derive_step::place_after_erase_takes_event(is_put_at_place(&event, place), rows.contains_key(&event.iid)) {
@@ -1568,17 +1616,28 @@ pub fn registry_definitions<'a>(events: impl IntoIterator<Item = &'a StoredEvent
 }
 
 fn registry_definitions_shared<'a>(events: impl IntoIterator<Item = &'a StoredEvent>) -> Result<BTreeMap<TableName, Arc<Defined>>> {
-    registry_from_events_shared(events.into_iter().map(Ok), |event| event.header(), |event| {
+    registry_from_events(events.into_iter().map(Ok), |event| event.header(), |event| {
         let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
         cells::decode_definition_shared(stored)
     })
 }
 
-fn registry_from_events_shared<E>(
+/// The newest put of each row, decoded by `decode`, under the name that it defines.
+fn registry_from_events<E, D: Borrow<Defined>>(
     events: impl Iterator<Item = Result<E>>,
     header: impl Fn(&E) -> rtdb_storage_encoding::time::EventHeader,
-    decode: impl Fn(&E) -> Result<Arc<Defined>>,
-) -> Result<BTreeMap<TableName, Arc<Defined>>> {
+    decode: impl Fn(&E) -> Result<D>,
+) -> Result<BTreeMap<TableName, D>> {
+    newest_events(events, &header)?.into_values().filter(|event| header(event).op == EventOp::Put).map(|event| {
+        let defined = decode(&event)?;
+        let name = Borrow::<Defined>::borrow(&defined).def.table.clone();
+        Ok((name, defined))
+    }).collect()
+}
+
+fn newest_events<E>(
+    events: impl Iterator<Item = Result<E>>, header: impl Fn(&E) -> rtdb_storage_encoding::time::EventHeader,
+) -> Result<BTreeMap<Iid, E>> {
     let mut newest: BTreeMap<Iid, E> = BTreeMap::new();
     for event in events {
         let event = event?;
@@ -1588,12 +1647,7 @@ fn registry_from_events_shared<E>(
             newest.insert(candidate.iid, event);
         }
     }
-    let mut definitions = BTreeMap::new();
-    for event in newest.into_values().filter(|event| header(event).op == EventOp::Put) {
-        let defined = decode(&event)?;
-        definitions.insert(defined.def.table.clone(), defined);
-    }
-    Ok(definitions)
+    Ok(newest)
 }
 
 /// The typed registry read directly from the fork's retained pages.
@@ -1607,49 +1661,38 @@ fn registry_from_pages<'a>(events: impl Iterator<Item = Result<EventRef<'a>>>) -
     })
 }
 
-fn registry_from_events<E>(
-    events: impl Iterator<Item = Result<E>>,
-    header: impl Fn(&E) -> rtdb_storage_encoding::time::EventHeader,
-    decode: impl Fn(&E) -> Result<Defined>,
-) -> Result<BTreeMap<TableName, Defined>> {
-    let mut newest: BTreeMap<Iid, E> = BTreeMap::new();
-    for event in events {
-        let event = event?;
-        let candidate = header(&event);
-        let existing = newest.get(&candidate.iid);
-        if derive_step::event_replaces_newest(existing.is_some(), existing.is_some_and(|held| header(held).precedence() < candidate.precedence())) {
-            newest.insert(candidate.iid, event);
-        }
-    }
-    let mut definitions = BTreeMap::new();
-    for event in newest.into_values().filter(|event| header(event).op == EventOp::Put) {
-        let defined = decode(&event)?;
-        definitions.insert(defined.def.table.clone(), defined);
-    }
-    Ok(definitions)
-}
-
 /// Reads only the place and erasure identity of a stored put. The physical version coordinates are preserved by
 /// compaction and fork births, while apply supplies the just-assigned version explicitly.
 fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Option<SignedEntry>> {
-    use rtdb_schema::model::UNITS;
-
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
-    let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
-    let Some(Stored::Binary(key)) = stored.get(ID) else { return Err(invalid()); };
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid)?;
-    let units = match stored.get(UNITS) {
-        None => Vec::new(),
-        Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
-            Stored::Binary(unit) => Ok(KeyId::of(unit)),
-            _ => Err(invalid()),
-        }).collect::<Result<Vec<_>>>()?,
-        Some(_) => return Err(invalid()),
-    };
-    let at = applied_at.or_else(|| cells::written_position(stored))
-        .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
-        .ok_or_else(invalid)?;
+    let Some(Stored::Binary(key)) = stored.get(ID) else { return Err(malformed_put()); };
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(malformed_put)?;
+    let units = stored_units(stored)?;
+    let at = applied_at
+        .or_else(|| derive_step::occupancy_position(cells::written_position(stored), header_transaction(&event.header())))
+        .ok_or_else(malformed_put)?;
     Ok(Some(occupancy::posting(&place, version_of(event), at, event.valid_time.lower().0, units)))
+}
+
+fn stored_units(stored: &rtdb_storage_encoding::ordered::StructFields<Stored>) -> Result<Vec<KeyId>> {
+    let units = match stored.get(rtdb_schema::model::UNITS) {
+        None => return Ok(Vec::new()),
+        Some(Stored::List(units)) => units,
+        Some(_) => return Err(malformed_put()),
+    };
+    units.iter().map(|unit| match unit.as_ref() {
+        Stored::Binary(unit) => Ok(KeyId::of(unit)),
+        _ => Err(malformed_put()),
+    }).collect()
+}
+
+fn malformed_put() -> Anomaly {
+    Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata")
+}
+
+/// The transaction that an event's header names, and none where it names none or a negative one.
+fn header_transaction(header: &rtdb_storage_encoding::time::EventHeader) -> Option<u64> {
+    header.position.and_then(|position| u64::try_from(position.transaction.0).ok())
 }
 
 /// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
@@ -1673,36 +1716,25 @@ fn compact_occupancy(
     row: usize,
     at: Option<u64>,
 ) -> Result<SignedEntry> {
-    use rtdb_fold_persisted::live::CompactCellRef;
-    let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
     let header = batch.header(row)?;
-    let key = batch.compact_binary_id(row).ok_or_else(invalid)?;
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid)?;
-    let units = match batch.compact_cell(row, rtdb_schema::model::UNITS) {
-        Some(CompactCellRef::BinaryList(list)) => list.iter().map(KeyId::of).collect::<Vec<_>>(),
-        Some(CompactCellRef::Null) | None => Vec::new(),
-        _ => return Err(invalid()),
-    };
-    let at = at.or_else(|| {
-        let written = match batch.compact_cell(row, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()) {
-            Some(CompactCellRef::Binary(b)) => rtdb_storage_encoding::coord::Cut::from_bytes(b).ok().map(|basis| basis.position()),
-            _ => None,
-        };
-        let transaction = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-        derive_step::occupancy_position(written, transaction)
-    }).ok_or_else(invalid)?;
-    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units))
+    let key = batch.compact_binary_id(row).ok_or_else(malformed_put)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(malformed_put)?;
+    let units = cells::compact_units(batch, row, malformed_put)?
+        .map(|units| units.iter().map(KeyId::of).collect::<Vec<_>>());
+    let at = at
+        .or_else(|| derive_step::occupancy_position(cells::compact_written_position(batch, row), header_transaction(&header)))
+        .ok_or_else(malformed_put)?;
+    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units.into_iter().flatten().collect()))
 }
 
 fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) -> Result<SignedEntry> {
-    let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
     let header = event.header();
-    let key = cells::event_binary(event, ID).ok_or_else(invalid)?;
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid)?;
+    let key = cells::event_binary(event, ID).ok_or_else(malformed_put)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(malformed_put)?;
     let units = cells::event_units(event, &defined.def.table)?.map(|unit| unit.map(KeyId::of)).collect::<Result<Vec<_>>>()?;
-    let at = at.or_else(|| cells::event_written_position(event))
-        .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
-        .ok_or_else(invalid)?;
+    let at = at
+        .or_else(|| derive_step::occupancy_position(cells::event_written_position(event), header_transaction(&header)))
+        .ok_or_else(malformed_put)?;
     Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units))
 }
 
