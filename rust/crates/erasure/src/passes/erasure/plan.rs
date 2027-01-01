@@ -115,13 +115,29 @@ pub(super) struct Erased<'a> {
     pub(super) leaves_postings: bool,
 }
 
+type BirthLines = BTreeMap<Uuid, Option<(Uuid, u64)>>;
+
+/// One version line and its cut on its parent. Parents precede children in the packed forest.
+struct SourceLine {
+    database: Uuid,
+    name: SpaceId,
+    depth: usize,
+    parent: Option<(usize, u64)>,
+}
+
+impl SourceLine {
+    fn above<'a>(&self, paths: &'a [Self]) -> Result<Option<(&'a Self, u64)>> {
+        let Some((index, cut)) = self.parent else { return Ok(None) };
+        let parent = paths.get(index).ok_or_else(|| super::corrupt("A retained source version line has no recorded parent"))?;
+        Ok(Some((parent, cut)))
+    }
+}
+
 /// One issuer's common-prefix evidence, read from the durable birth manifests of the family.
 pub(super) struct SourceCuts {
     through: BTreeMap<SpaceId, u64>,
-    /// Every line each database reads, with the last version it reads of it.
-    paths: BTreeMap<Uuid, BTreeMap<Uuid, u64>>,
-    /// The database of each of these lines.
-    lines: BTreeMap<SpaceId, Uuid>,
+    paths: Vec<SourceLine>,
+    lines: BTreeMap<SpaceId, usize>,
     /// Where one erase orders on each line ([`Self::ordering`]).
     below: BTreeMap<SpaceId, u64>,
 }
@@ -174,48 +190,71 @@ impl SourceCuts {
         store: &rtdb_unit_store::unit_store::UnitStore,
         issuer: Uuid,
         members: &[Member],
-    ) -> Result<BTreeMap<Uuid, Option<rtdb_lineage::Parent>>> {
+    ) -> Result<BirthLines> {
         let mut parents = BTreeMap::new();
-        let mut pending = vec![issuer];
-        pending.extend(members.iter().flat_map(|member| std::iter::once(member.database).chain(member.chain.iter().copied())));
-        while let Some(database) = pending.pop() {
-            if parents.contains_key(&database) { continue; }
-            let parent = lineage(store, database).await?.born_of;
-            if let Some(parent) = parent { pending.push(parent.database); }
-            parents.insert(database, parent);
+        let seeds = members.iter().flat_map(|member| std::iter::once(member.database).chain(member.chain.iter().copied()));
+        for mut database in std::iter::once(issuer).chain(seeds).rev() {
+            while !parents.contains_key(&database) {
+                let parent = lineage(store, database).await?.born_of.map(|birth| (birth.database, birth.source_through));
+                parents.insert(database, parent);
+                let Some((above, _)) = parent else { break };
+                database = above;
+            }
         }
         Ok(parents)
     }
 
-    fn build_path(
-        parents: &BTreeMap<Uuid, Option<rtdb_lineage::Parent>>,
-        mut database: Uuid,
-    ) -> Result<BTreeMap<Uuid, u64>> {
-        let mut path = BTreeMap::new();
-        let mut through = u64::MAX;
-        loop {
-            if path.insert(database, through).is_some() {
-                return Err(Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+    /// Every recorded parent was also read, so only a cycle can leave a line unreachable from any founder.
+    fn build_path(parents: BirthLines) -> Result<Vec<SourceLine>> {
+        let count = parents.len();
+        let mut children = Vec::new();
+        let mut ready = Vec::new();
+        for (database, parent) in parents {
+            match parent {
+                Some((above, cut)) => children.push((above, database, cut)),
+                None => ready.push((database, None, 0usize)),
             }
-            let Some(Some(parent)) = parents.get(&database) else { break };
-            through = through.min(parent.source_through);
-            database = parent.database;
         }
-        Ok(path)
+        children.sort_unstable_by_key(|edge| edge.0);
+        let mut paths = Vec::with_capacity(count);
+        while let Some((database, parent, depth)) = ready.pop() {
+            let index = paths.len();
+            paths.push(SourceLine { database, name: database_id(database), depth, parent });
+            let first = children.partition_point(|edge| edge.0 < database);
+            let branches = children.iter().skip(first).take_while(|edge| edge.0 == database);
+            ready.extend(branches.map(|&(_, child, cut)| (child, Some((index, cut)), depth + 1)));
+        }
+        if paths.len() != count {
+            return Err(Anomaly::from_code(rtdb_unit_contract::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+        }
+        Ok(paths)
     }
 
     pub(super) async fn read(store: &rtdb_unit_store::unit_store::UnitStore, issuer: Uuid, members: &[Member]) -> Result<Self> {
         let parents = Self::read_parents(store, issuer, members).await?;
-        let paths = parents.keys().map(|&source| Ok((source, Self::build_path(&parents, source)?))).collect::<Result<BTreeMap<_, _>>>()?;
-        let issuer_path = Self::build_path(&parents, issuer)?;
+        Self::from_parents(issuer, parents)
+    }
+
+    /// Seed the issuer and its ancestors. Each other line shares its parent's prefix clipped at its own birth.
+    fn from_parents(issuer: Uuid, parents: BirthLines) -> Result<Self> {
+        let paths = Self::build_path(parents)?;
+        let mut ancestor = paths.iter().find(|line| line.database == issuer)
+            .ok_or_else(|| super::corrupt("The erase issuer has no recorded source line"))?;
         let mut through = BTreeMap::new();
-        for (&source, lines) in &paths {
-            let shared = lines.iter().filter_map(|(ancestor, cut)| {
-                issuer_path.get(ancestor).map(|bound| *cut.min(bound))
-            }).max();
-            if let Some(shared) = shared { through.insert(database_id(source), shared); }
+        let mut shared = u64::MAX;
+        loop {
+            through.insert(ancestor.name, shared);
+            let Some((parent, cut)) = ancestor.above(&paths)? else { break };
+            shared = shared.min(cut);
+            ancestor = parent;
         }
-        let lines = paths.keys().map(|&source| (database_id(source), source)).collect();
+        for line in &paths {
+            let Some((parent, cut)) = line.above(&paths)? else { continue };
+            if let Some(&prefix) = through.get(&parent.name) {
+                through.entry(line.name).or_insert(prefix.min(cut));
+            }
+        }
+        let lines = paths.iter().enumerate().map(|(index, line)| (line.name, index)).collect();
         Ok(Self { through, paths, lines, below: BTreeMap::new() })
     }
 
@@ -232,40 +271,56 @@ impl SourceCuts {
             let Some(head) = storage.open_head(&member.catalog)? else { continue };
             if let Some(at) = head.erase_on_history(issuer.into_bytes(), position) { recorded.push((member.database, at.0)); }
         }
-        Ok(self.ordered_by(position, family, &recorded))
+        self.ordered_by(position, family, &recorded)
     }
 
-    fn reflections(&self, recorded: &[(Uuid, u64)]) -> BTreeMap<Uuid, u64> {
-        let mut reflected: BTreeMap<Uuid, u64> = BTreeMap::new();
-        for (member, at) in recorded {
-            for (&line, &cut) in self.paths.get(member).into_iter().flatten() {
-                if plan_step::reflection_in_path(*at, cut) { reflected.entry(line).and_modify(|held| *held = plan_step::first_dependency_source(*held, *at)).or_insert(*at); }
+    /// Each child contributes only its earliest reflection. If that misses the birth cut, every later one misses too.
+    fn reflections(&self, recorded: &[(Uuid, u64)]) -> Result<BTreeMap<Uuid, u64>> {
+        let mut reflected = BTreeMap::new();
+        let record = |map: &mut BTreeMap<Uuid, u64>, line, at| {
+            map.entry(line).and_modify(|held| *held = plan_step::first_dependency_source(*held, at)).or_insert(at);
+        };
+        for &(member, at) in recorded { record(&mut reflected, member, at); }
+        for line in self.paths.iter().rev() {
+            let Some(&at) = reflected.get(&line.database) else { continue };
+            let Some((parent, cut)) = line.above(&self.paths)? else { continue };
+            if plan_step::reflection_in_path(at, cut) {
+                record(&mut reflected, parent.database, at);
             }
         }
-        reflected
+        Ok(reflected)
     }
 
     /// A line holding the erase's own version orders it there. A line of the erase's subtree orders it where that line
     /// reflected it, which the line's own head records and, for a reflection below a fork of it, so does the fork's. A
     /// subtree line with no recorded reflection will reflect it above every receipt it holds. A line the subtree only
     /// inherits from gives it the receipts below the fork.
-    fn ordered_by(mut self, position: u64, family: &BTreeSet<Uuid>, recorded: &[(Uuid, u64)]) -> Self {
-        let reflected = self.reflections(recorded);
-        for (line, path) in &self.paths {
-            let Some(&through) = self.through.get(&database_id(*line)) else { continue };
-            let descends = path.keys().any(|database| family.contains(database));
-            self.below.insert(database_id(*line), ordered_below(position, through, descends, reflected.get(line).copied()));
+    fn ordered_by(mut self, position: u64, family: &BTreeSet<Uuid>, recorded: &[(Uuid, u64)]) -> Result<Self> {
+        let reflected = self.reflections(recorded)?;
+        let mut subtree = BTreeSet::new();
+        for line in &self.paths {
+            let Some(&through) = self.through.get(&line.name) else { continue };
+            let inherited = line.above(&self.paths)?.is_some_and(|(parent, _)| subtree.contains(&parent.database));
+            let descends = plan_step::member_in_subtree(family.contains(&line.database), inherited);
+            if descends { subtree.insert(line.database); }
+            self.below.insert(line.name, ordered_below(position, through, descends, reflected.get(&line.database).copied()));
         }
-        self
+        Ok(self)
     }
 
     /// The last version that the lines of `one` and `other` share, `None` where they share none.
+    /// The nearest common ancestor suffices because every higher ancestor can only narrow both cuts.
     pub(super) fn shared(&self, one: SourceCut, other: SourceCut) -> Result<Option<u64>> {
-        let path = |cut: SourceCut| self.lines.get(&cut.line).and_then(|database| self.paths.get(database))
+        let path = |cut: SourceCut| self.lines.get(&cut.line).and_then(|&index| self.paths.get(index))
             .ok_or_else(|| super::corrupt("A retained source version line has no recorded path"));
-        let (one, other) = (path(one)?, path(other)?);
-        let cuts: Vec<_> = one.iter().filter_map(|(ancestor, cut)| Some((*cut, *other.get(ancestor)?))).collect();
-        Ok(line_step::shared_through(&cuts))
+        let mut left = (path(one)?, u64::MAX);
+        let mut right = (path(other)?, u64::MAX);
+        while left.0.database != right.0.database {
+            if left.0.depth < right.0.depth { std::mem::swap(&mut left, &mut right); }
+            let Some((parent, cut)) = left.0.above(&self.paths)? else { return Ok(line_step::shared_through(&[])) };
+            left = (parent, left.1.min(cut));
+        }
+        Ok(line_step::shared_through(&[(left.1, right.1)]))
     }
 
     pub(super) fn bind(&self, line: SpaceId) -> Result<SourceCut> {
@@ -1565,6 +1620,60 @@ mod tests {
         assert_eq!(sources.shared(source, own).unwrap(), Some(5), "past the fork the ancestor numbers other commits");
     }
 
+    #[test]
+    fn parent_links_give_the_same_prefixes_and_reflections_as_every_full_ancestor_path() {
+        let [a, b, c, d, e, f, g, h, i] = [8, 2, 6, 9, 1, 5, 3, 7, 4].map(Uuid::from_u128);
+        let parents = BirthLines::from([
+            (a, None), (b, Some((a, 4))), (c, Some((b, 9))), (d, Some((b, 6))), (e, Some((c, 5))),
+            (f, Some((d, 0))), (g, Some((a, u64::MAX))), (h, None), (i, Some((h, 3))),
+        ]);
+        let paths: BTreeMap<_, _> = parents.keys().map(|&line| {
+            let mut path = BTreeMap::from([(line, u64::MAX)]);
+            let (mut current, mut cap) = (line, u64::MAX);
+            while let Some((parent, cut)) = parents[&current] {
+                cap = cap.min(cut);
+                path.insert(parent, cap);
+                current = parent;
+            }
+            (line, path)
+        }).collect();
+        let recorded = [(c, 11), (e, 6), (e, 5), (d, 7), (f, 0), (g, u64::MAX), (i, 1)];
+        let mut reflected = BTreeMap::new();
+        for (database, at) in recorded {
+            for (&line, &cut) in &paths[&database] {
+                if at <= cut { reflected.entry(line).and_modify(|held: &mut u64| *held = (*held).min(at)).or_insert(at); }
+            }
+        }
+        let cut = |line| SourceCut { line: database_id(line), through: 0, below: 0 };
+        for (&issuer, own) in &paths {
+            let family = BTreeSet::from([issuer, d]);
+            let sources = SourceCuts::from_parents(issuer, parents.clone()).unwrap();
+            assert_eq!(sources.paths.len(), parents.len());
+            assert_eq!(sources.reflections(&recorded).unwrap(), reflected);
+            let sources = sources.ordered_by(8, &family, &recorded).unwrap();
+            for (&line, path) in &paths {
+                let common = path.iter().filter_map(|(id, cut)| own.get(id).map(|bound| *cut.min(bound))).max();
+                assert_eq!(sources.shared(cut(line), cut(issuer)).unwrap(), common);
+                let Some(through) = common else { assert!(sources.bind(database_id(line)).is_err()); continue };
+                let descends = path.keys().any(|ancestor| family.contains(ancestor));
+                let bound = sources.bind(database_id(line)).unwrap();
+                assert_eq!(bound.through, through);
+                assert_eq!(bound.below, ordered_below(8, through, descends, reflected.get(&line).copied()));
+            }
+            assert!(sources.shared(cut(issuer), cut(Uuid::nil())).is_err());
+        }
+    }
+
+    #[test]
+    fn an_unrelated_parent_cycle_still_refuses_the_erase_walk() {
+        let [issuer, a, b] = [1, 2, 3].map(Uuid::from_u128);
+        for parent in [a, b] {
+            let parents = BirthLines::from([(issuer, None), (a, Some((b, 5))), (b, Some((parent, 3)))]);
+            let error = SourceCuts::from_parents(issuer, parents).err().unwrap();
+            assert_eq!(error.code, rtdb_unit_contract::errors::LINEAGE_CYCLE);
+        }
+    }
+
     /// C09-2 (lane 09, unrun): each line orders an inherited erase where that line reflected it. The fork leaves the issuer
     /// at 5 and the issuer erases at 9. Negative control: ordered by the erase's time, a receipt the fork decided after that
     /// time and before its reflection would keep its body.
@@ -1584,13 +1693,8 @@ mod tests {
             (vec![(grandchild, 11)], 11, 11),
             (vec![(fork, 14), (grandchild, 13)], 14, 13),
         ] {
-            let mut sources = SourceCuts::read(&store, grandchild, &[]).await.unwrap();
-            let issued = SourceCuts::read(&store, issuer, &[]).await.unwrap();
-            sources.through = sources.paths.iter().filter_map(|(line, path)| {
-                let shared = path.iter().filter_map(|(at, cut)| issued.paths[&issuer].get(at).map(|bound| *cut.min(bound))).max()?;
-                Some((member(*line), shared))
-            }).collect();
-            let sources = sources.ordered_by(9, &family, &recorded);
+            let parents = SourceCuts::read_parents(&store, grandchild, &[]).await.unwrap();
+            let sources = SourceCuts::from_parents(issuer, parents).unwrap().ordered_by(9, &family, &recorded).unwrap();
             let below = |line| sources.bind(member(line)).unwrap().below;
             assert_eq!(below(issuer), 9);
             assert_eq!(below(fork), fork_below);
