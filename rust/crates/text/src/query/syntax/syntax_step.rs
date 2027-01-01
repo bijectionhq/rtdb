@@ -162,3 +162,65 @@ pub(super) fn is_near(length: usize, letters: usize, edits: usize, distance: usi
     let between = if length <= letters { letters - length } else { length - letters };
     between <= distance && edits <= distance
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Operator { And, Or, Not, Open, Close }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is And <==> op is And,
+    out is Or <==> op is Or,
+    out is Not <==> op is Not,
+    out is Open <==> op is Open,
+    out is Close <==> op is Close,
+))]
+pub(super) fn operator_kind(op: Operator) -> Kind {
+    match op {
+        Operator::And => Kind::And,
+        Operator::Or => Kind::Or,
+        Operator::Not => Kind::Not,
+        Operator::Open => Kind::Open,
+        Operator::Close => Kind::Close,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    found is None ==> out == length,
+    found matches Some(at) ==> out == at,
+))]
+pub(super) fn fragment_end(found: Option<usize>, length: usize) -> usize {
+    match found { Some(at) => at, None => length }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= length,
+    ensures
+        start == 0 ==> out == (0usize, length),
+        start > 0 ==> out.0 + 1 == start && out.1 == outside,
+))]
+pub(super) fn left_edge(start: usize, length: usize, outside: usize) -> (usize, usize) {
+    if start == 0 { (0, length) } else { (start - 1, outside) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires term < old(scoring)@.len(),
+    ensures final(scoring)@ == old(scoring)@.update(term as int, old(scoring)@[term as int] || positive),
+))]
+pub(super) fn scoring_term(scoring: &mut [bool], term: usize, positive: bool) {
+    let marked = scoring[term];
+    scoring[term] = marked || positive;
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires edge < old(row)@.len(),
+    ensures final(row)@ == old(row)@.update(edge as int, value),
+))]
+pub(super) fn set_edge(row: &mut [usize], edge: usize, value: usize) {
+    row[edge] = value;
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if last == inner { Some(last) } else { None },
+))]
+pub(super) fn stable_letter(last: char, inner: char) -> Option<char> {
+    if last == inner { Some(last) } else { None }
+}

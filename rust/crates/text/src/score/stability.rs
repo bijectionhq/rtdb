@@ -117,15 +117,19 @@ impl TextBounds {
         Some((lower, upper))
     }
 
+    fn distinct_score(&self, candidate: &TextCandidate, next: &TextCandidate) -> (bool, Option<(f64, f64)>) {
+        if candidate == next { (true, None) } else { (false, self.score(candidate)) }
+    }
+
     fn proves_order(&self, candidates: &[TextCandidate], prefix: usize) -> bool {
         let Some((retained, last, outsiders)) = rank_partition(candidates, prefix) else { return true; };
         let Some((lower, upper)) = self.score(last) else { return false; };
         every_outsider(outsiders, |outsider| {
-            let tied = outsider == last;
-            (tied, if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) })
+            let (tied, score) = self.distinct_score(outsider, last);
+            (tied, score.map(|(_, outside)| lower > outside))
         }) && every_winner(retained, last, upper, |candidate, next, upper| {
-            let tied = candidate == next;
-            (tied, if tied { None } else { self.score(candidate).map(|(low, high)| (low > upper, high)) })
+            let (tied, score) = self.distinct_score(candidate, next);
+            (tied, score.map(|(low, high)| (low > upper, high)))
         })
     }
 }

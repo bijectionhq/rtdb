@@ -32911,6 +32911,15 @@ rust/crates/text/src/score/weights.rs	term_score	shell	text-scoring checks that 
 rust/crates/text/src/spec.rs	decode	shell	search-declaration checks UTF-8 conversion and error propagation from declaration and named
 rust/crates/text/src/spec.rs	encode	shell	search-declaration checks that write_header receives the history flag and exact analyzer name
 rust/crates/text/src/spec.rs	named	shell	search-declaration checks that Analyzer::require admits the name and the history flag is preserved
+rust/crates/text/src/lib.rs	append_letter	shell	Emits the boundary selected by placed before appending the character.
+rust/crates/text/src/lib.rs	folded_words	shell	Segments Unicode words and passes the folded buffer to the analyzer.
+rust/crates/text/src/lib.rs	listed	shell	Looks up a word only when stop word filtering is enabled.
+rust/crates/text/src/query/syntax.rs	add_symbol	shell	Updates the wildcard masks for one symbol.
+rust/crates/text/src/query/syntax.rs	contextual_letters	shell	Compares the two contextual lowercase forms with stable_letter.
+rust/crates/text/src/query/syntax.rs	invalid	shell	Constructs the typed invalid query anomaly.
+rust/crates/text/src/query/syntax.rs	mark_phrase	shell	Applies scoring_term to the terms in a parsed phrase.
+rust/crates/text/src/query/syntax.rs	operator_operand	shell	Invokes the recursive reader for negation or grouping and reports misplaced operators.
+rust/crates/text/src/score/stability.rs	distinct_score	shell	Projects equality and the distinct candidate score for keeps_order and climb.
 rust/crates/token-issuer/src/lib.rs	check_readable	shell	refuses a destroyed generation; the key service states it
 rust/crates/token-issuer/src/lib.rs	create	shell	creates the generation and then wraps a key under it; open callees: create (unit-store/src/unit_store.rs), wrapped (this file)
 rust/crates/token-issuer/src/lib.rs	current	shell	unwraps the current key of the ring; open callees: unwrap_material (this file)

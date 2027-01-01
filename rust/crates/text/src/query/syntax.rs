@@ -9,7 +9,7 @@ use crate::{Analyzer, errors::INVALID_SEARCH_QUERY, letters};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod syntax_step;
-use syntax_step::Kind;
+use syntax_step::{Kind, Operator};
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(INVALID_SEARCH_QUERY, message)
@@ -22,6 +22,12 @@ fn require(condition: bool, message: impl rtdb_value::error::Wording) -> Result<
 pub(super) const MAX_CLAUSES: usize = 64;
 const MAX_DEPTH: usize = 16;
 const MAX_PATTERN_CHARS: usize = 64;
+
+fn mark_phrase(terms: &[usize], scoring: &mut [bool], positive: bool) {
+    for &term in terms {
+        syntax_step::scoring_term(scoring, term, positive);
+    }
+}
 
 impl Expr {
     fn join(
@@ -47,11 +53,9 @@ impl Expr {
     #[allow(clippy::indexing_slicing, reason = "The parser gave this query's expression only indexes of its own terms and phrases, and the slices hold one item for each.")]
     fn mark_scoring(&self, phrases: &[Vec<usize>], positive: bool, scoring: &mut [bool]) {
         match self {
-            Self::Term(index) => scoring[*index] |= positive,
+            Self::Term(index) => syntax_step::scoring_term(scoring, *index, positive),
             Self::Phrase(index) => {
-                for &term in &phrases[*index] {
-                    scoring[term] |= positive;
-                }
+                mark_phrase(&phrases[*index], scoring, positive);
             },
             Self::And(left, right) | Self::Or(left, right) => {
                 left.mark_scoring(phrases, positive, scoring);
@@ -130,6 +134,10 @@ fn letters_of(analyzer: Analyzer, part: &str, starts: bool, ends: bool) -> Optio
     }
     let mut words = part.split(|character: char| !letters::is_alphanumeric(character)).filter(|word| !word.is_empty());
     let (word, None) = (words.next()?, words.next()) else { return None };
+    Some(contextual_letters(word, starts, ends))
+}
+
+fn contextual_letters(word: &str, starts: bool, ends: bool) -> Vec<Symbol> {
     let lowered = |text: &str| {
         let mut characters = Vec::new();
         letters::lowercase_word(text, |character| characters.push(character));
@@ -140,7 +148,10 @@ fn letters_of(analyzer: Analyzer, part: &str, starts: bool, ends: bool) -> Optio
     let (before, after) = (if starts { "" } else { "a" }, if ends { "" } else { "a" });
     let last = lowered(&format!("{before}{word}")).into_iter().skip(before.len());
     let inner = lowered(&format!("{word}{after}")).into_iter();
-    Some(last.zip(inner).map(|(last, inner)| if last == inner { Symbol::Letter(last) } else { Symbol::Sigma }).collect())
+    last.zip(inner).map(|(last, inner)| match syntax_step::stable_letter(last, inner) {
+        Some(letter) => Symbol::Letter(letter),
+        None => Symbol::Sigma,
+    }).collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -155,7 +166,7 @@ pub(super) struct Wildcard {
 
 impl Wildcard {
     fn new(pattern: &[Symbol]) -> Self {
-        let (lead, pattern) = pattern.split_at(pattern.iter().position(|symbol| symbol.is_operator()).unwrap_or(pattern.len()));
+        let (lead, pattern) = pattern.split_at(syntax_step::fragment_end(pattern.iter().position(|symbol| symbol.is_operator()), pattern.len()));
         let mut wildcard = Self {
             leads: lead_forms(lead),
             literals: BTreeMap::new(),
@@ -164,15 +175,19 @@ impl Wildcard {
             end: 1 << pattern.len(),
         };
         for (index, &symbol) in pattern.iter().enumerate() {
-            let mut admit = |letter| *wildcard.literals.entry(letter).or_default() |= 1 << index;
-            match symbol {
-                Symbol::Many => wildcard.stars |= 1 << index,
-                Symbol::One => wildcard.single |= 1 << index,
-                Symbol::Letter(letter) => admit(letter),
-                Symbol::Sigma => SIGMAS.into_iter().for_each(admit),
-            }
+            wildcard.add_symbol(index, symbol);
         }
         wildcard
+    }
+
+    fn add_symbol(&mut self, index: usize, symbol: Symbol) {
+        let mut admit = |letter| *self.literals.entry(letter).or_default() |= 1 << index;
+        match symbol {
+            Symbol::Many => self.stars |= 1 << index,
+            Symbol::One => self.single |= 1 << index,
+            Symbol::Letter(letter) => admit(letter),
+            Symbol::Sigma => SIGMAS.into_iter().for_each(admit),
+        }
     }
 
     /// The positions that take exactly `character`.
@@ -239,11 +254,8 @@ impl<'a> Edits<'a> {
         self.length += 1;
         let Some(band) = syntax_step::band_of(self.length, self.word.len(), self.distance) else { return false };
         let outside = self.distance + 1;
-        if band.start == 0 {
-            self.current[0] = self.length;
-        } else {
-            self.current[band.start - 1] = outside;
-        }
+        let (edge, value) = syntax_step::left_edge(band.start, self.length, outside);
+        syntax_step::set_edge(&mut self.current, edge, value);
         for column in band.start.max(1)..=band.end {
             let differs = self.word[column - 1] != character;
             self.current[column] = syntax_step::cheapest(self.previous[column], self.current[column - 1], self.previous[column - 1], differs);
@@ -260,11 +272,7 @@ impl<'a> Edits<'a> {
 enum Lexeme<'a> {
     Word(&'a str),
     Phrase(&'a str),
-    And,
-    Or,
-    Not,
-    Open,
-    Close,
+    Operator(Operator),
 }
 
 impl Lexeme<'_> {
@@ -272,11 +280,7 @@ impl Lexeme<'_> {
         match self {
             Self::Word(_) => Kind::Word,
             Self::Phrase(_) => Kind::Phrase,
-            Self::And => Kind::And,
-            Self::Or => Kind::Or,
-            Self::Not => Kind::Not,
-            Self::Open => Kind::Open,
-            Self::Close => Kind::Close,
+            Self::Operator(op) => syntax_step::operator_kind(*op),
         }
     }
 }
@@ -299,8 +303,8 @@ fn lex(mut text: &str) -> Result<Vec<Lexeme<'_>>> {
 /// The lexeme that `text` starts with, and what stands behind it. `text` is `first` and then `after`.
 fn lexeme<'a>(first: char, after: &'a str, text: &'a str) -> Result<(Lexeme<'a>, &'a str)> {
     Ok(match first {
-        '(' => (Lexeme::Open, after),
-        ')' => (Lexeme::Close, after),
+        '(' => (Lexeme::Operator(Operator::Open), after),
+        ')' => (Lexeme::Operator(Operator::Close), after),
         '"' => {
             let (phrase, rest) = after.split_once('"').ok_or_else(|| invalid("Unclosed search phrase"))?;
             (Lexeme::Phrase(phrase), rest)
@@ -310,12 +314,12 @@ fn lexeme<'a>(first: char, after: &'a str, text: &'a str) -> Result<(Lexeme<'a>,
 }
 
 fn word_lexeme(text: &str) -> (Lexeme<'_>, &str) {
-    let end = text.find(|character: char| syntax_step::ends_word(character.into(), character.is_whitespace())).unwrap_or(text.len());
+    let end = syntax_step::fragment_end(text.find(|ch: char| syntax_step::ends_word(ch.into(), ch.is_whitespace())), text.len());
     let (word, rest) = text.split_at(end);
     let token = match word {
-        "AND" => Lexeme::And,
-        "OR" => Lexeme::Or,
-        "NOT" => Lexeme::Not,
+        "AND" => Lexeme::Operator(Operator::And),
+        "OR" => Lexeme::Operator(Operator::Or),
+        "NOT" => Lexeme::Operator(Operator::Not),
         _ => Lexeme::Word(word),
     };
     (token, rest)
@@ -374,7 +378,7 @@ impl Parser<'_> {
 
     fn or(&mut self, depth: usize) -> Result<Option<Expr>> {
         let mut expr = self.and(depth)?;
-        while self.take(Lexeme::Or) {
+        while self.take(Lexeme::Operator(Operator::Or)) {
             expr = Expr::join(expr, self.and(depth)?, Expr::Or);
         }
         Ok(expr)
@@ -382,7 +386,7 @@ impl Parser<'_> {
 
     fn and(&mut self, depth: usize) -> Result<Option<Expr>> {
         let mut expr = self.operand(depth)?;
-        while self.take(Lexeme::And) || self.tokens.peek().is_some_and(|next| syntax_step::starts_operand(next.kind())) {
+        while self.take(Lexeme::Operator(Operator::And)) || self.tokens.peek().is_some_and(|next| syntax_step::starts_operand(next.kind())) {
             expr = Expr::join(expr, self.operand(depth)?, Expr::And);
         }
         Ok(expr)
@@ -395,26 +399,28 @@ impl Parser<'_> {
             .next()
             .ok_or_else(|| invalid("Expected a search term or group"))?
         {
-            Lexeme::Not => Ok(self
-                .operand(depth + 1)?
-                .map(|expr| Expr::Not(Box::new(expr)))),
-            Lexeme::Open => self.group(depth + 1),
-            Lexeme::Word(word) if word.contains(['*', '?', '~']) => self.pattern(word).map(Some),
+            Lexeme::Operator(op) => self.operator_operand(op, depth),
             Lexeme::Word(word) => self.words(word),
             Lexeme::Phrase(phrase) => self.phrase(phrase),
-            Lexeme::And | Lexeme::Or | Lexeme::Close => {
-                Err(invalid("Expected a search term or group"))
-            },
+        }
+    }
+
+    fn operator_operand(&mut self, op: Operator, depth: usize) -> Result<Option<Expr>> {
+        match op {
+            Operator::Not => Ok(self.operand(depth + 1)?.map(|expr| Expr::Not(Box::new(expr)))),
+            Operator::Open => self.group(depth + 1),
+            Operator::And | Operator::Or | Operator::Close => Err(invalid("Expected a search term or group")),
         }
     }
 
     fn group(&mut self, depth: usize) -> Result<Option<Expr>> {
         let expr = self.or(depth)?;
-        require(self.take(Lexeme::Close), "Unclosed search group")?;
+        require(self.take(Lexeme::Operator(Operator::Close)), "Unclosed search group")?;
         Ok(expr)
     }
 
     fn words(&mut self, word: &str) -> Result<Option<Expr>> {
+        if word.contains(['*', '?', '~']) { return self.pattern(word).map(Some); }
         let mut expr = None;
         for word in self.analyzer.tokens(word) {
             let term = self.term(word, None)?;
@@ -500,7 +506,7 @@ fn symbols_of(normalize: Analyzer, word: &str) -> Result<(Vec<Symbol>, bool)> {
     let mut literal = false;
     let mut rest = word;
     while !rest.is_empty() {
-        let (fragment, tail) = rest.split_at(rest.find(['*', '?']).unwrap_or(rest.len()));
+        let (fragment, tail) = rest.split_at(syntax_step::fragment_end(rest.find(['*', '?']), rest.len()));
         literal |= push_fragment(&mut pattern, normalize, fragment, tail.is_empty())?;
         let mut tail = tail.chars();
         let Some(operator) = tail.next() else { break };

@@ -69,7 +69,7 @@ impl Scorer {
         let mut weights: Vec<_> = (0..query.terms().len()).map(|term| {
             score_step::initial_weight(query.scores_term(term), absent.to_bits())
         }).collect();
-        let mut expanded_idfs = query.has_patterns().then(BTreeMap::new);
+        let mut expanded_idfs = score_step::expansion_table(query.has_patterns(), BTreeMap::new());
         for (token, &df) in terms.into_iter().zip(&statistics.frequencies) {
             let idf = statistics.term_idf(df);
             let operand = query.exact_operand(&token).map(|term| (term, query.scores_term(term)));

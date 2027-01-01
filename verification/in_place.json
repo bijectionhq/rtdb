@@ -214521,7 +214521,15 @@
         "rtdb_text::text_step::none_counted": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::read_header": "rust/crates/text/src/text_step.rs",
-        "rtdb_text::text_step::write_header": "rust/crates/text/src/text_step.rs"
+        "rtdb_text::text_step::write_header": "rust/crates/text/src/text_step.rs",
+        "rtdb_text::score::score_step::expansion_table": "rust/crates/text/src/score/score_step.rs",
+        "rtdb_text::query::syntax::syntax_step::fragment_end": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::language_value": "rust/crates/text/src/lib.rs",
+        "rtdb_text::query::syntax::syntax_step::left_edge": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::query::syntax::syntax_step::operator_kind": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::query::syntax::syntax_step::scoring_term": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::query::syntax::syntax_step::set_edge": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::query::syntax::syntax_step::stable_letter": "rust/crates/text/src/query/syntax/syntax_step.rs"
       },
       "controls": {
         "a_box_widens_again": {
@@ -215246,6 +215254,62 @@
           "find": "Ok(fields) => return Ok(fields),",
           "replace": "Ok(fields) => return Ok((!fields.0, fields.1)),",
           "defect": "A search index that keeps history is read as one that does not."
+        },
+        "text_expansion_table_mutant": {
+          "function": "rtdb_text::score::score_step::expansion_table",
+          "file": "rust/crates/text/src/score/score_step.rs",
+          "find": "if patterns { Some(empty)",
+          "replace": "if !patterns { Some(empty)",
+          "defect": "Discards pattern weights for wildcard queries."
+        },
+        "text_fragment_end_mutant": {
+          "function": "rtdb_text::query::syntax::syntax_step::fragment_end",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "Some(at) => at, None => length",
+          "replace": "Some(at) => at, None => 0",
+          "defect": "Drops an operator-free fragment."
+        },
+        "text_language_value_mutant": {
+          "function": "rtdb_text::language_value",
+          "file": "rust/crates/text/src/lib.rs",
+          "find": "Language::German => values.3",
+          "replace": "Language::German => values.2",
+          "defect": "Chooses French resources for German."
+        },
+        "text_left_edge_mutant": {
+          "function": "rtdb_text::query::syntax::syntax_step::left_edge",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "(start - 1, outside)",
+          "replace": "(start, outside)",
+          "defect": "Moves the band sentinel into its first cell."
+        },
+        "text_operator_kind_mutant": {
+          "function": "rtdb_text::query::syntax::syntax_step::operator_kind",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "Operator::Not => Kind::Not",
+          "replace": "Operator::Not => Kind::Or",
+          "defect": "Treats negation as disjunction."
+        },
+        "text_scoring_term_mutant": {
+          "function": "rtdb_text::query::syntax::syntax_step::scoring_term",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "marked || positive;",
+          "replace": "marked && positive;",
+          "defect": "Loses a positive occurrence."
+        },
+        "text_set_edge_mutant": {
+          "function": "rtdb_text::query::syntax::syntax_step::set_edge",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "row[edge] = value;",
+          "replace": "row[edge] = 0;",
+          "defect": "Zeroes the edit sentinel."
+        },
+        "text_stable_letter_mutant": {
+          "function": "rtdb_text::query::syntax::syntax_step::stable_letter",
+          "file": "rust/crates/text/src/query/syntax/syntax_step.rs",
+          "find": "\n    if last == inner { Some(last)",
+          "replace": "\n    if last != inner { Some(last)",
+          "defect": "Fixes the form of a context-sensitive sigma."
         }
       }
     },

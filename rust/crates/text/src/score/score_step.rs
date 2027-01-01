@@ -96,3 +96,11 @@ pub(crate) fn exact_count(frequencies: &mut Vec<u32>, operand: Option<usize>) {
 pub(crate) fn empty_counts(terms: usize) -> Vec<u32> {
     vec![0u32; terms]
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> patterns,
+    out matches Some(value) ==> value == empty,
+))]
+pub(super) fn expansion_table<T>(patterns: bool, empty: T) -> Option<T> {
+    if patterns { Some(empty) } else { None }
+}

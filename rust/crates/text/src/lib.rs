@@ -37,30 +37,41 @@ pub const MAX_TOKEN_BYTES: usize = text_step::TOKEN_BYTES;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Language { Dutch, English, French, German, Italian, Portuguese, Spanish }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures
+    language is Dutch ==> out == values.0,
+    language is English ==> out == values.1,
+    language is French ==> out == values.2,
+    language is German ==> out == values.3,
+    language is Italian ==> out == values.4,
+    language is Portuguese ==> out == values.5,
+    language is Spanish ==> out == values.6,
+))]
+fn language_value<T>(language: Language, values: (T, T, T, T, T, T, T)) -> T {
+    match language {
+        Language::Dutch => values.0,
+        Language::English => values.1,
+        Language::French => values.2,
+        Language::German => values.3,
+        Language::Italian => values.4,
+        Language::Portuguese => values.5,
+        Language::Spanish => values.6,
+    }
+}
+
 impl Language {
     fn algorithm(self) -> rust_stemmers::Algorithm {
         use rust_stemmers::Algorithm;
-        match self {
-            Self::Dutch => Algorithm::Dutch,
-            Self::English => Algorithm::English,
-            Self::French => Algorithm::French,
-            Self::German => Algorithm::German,
-            Self::Italian => Algorithm::Italian,
-            Self::Portuguese => Algorithm::Portuguese,
-            Self::Spanish => Algorithm::Spanish,
-        }
+        language_value(self, (
+            Algorithm::Dutch, Algorithm::English, Algorithm::French, Algorithm::German,
+            Algorithm::Italian, Algorithm::Portuguese, Algorithm::Spanish,
+        ))
     }
 
     fn stop_words(self) -> &'static [&'static str] {
-        match self {
-            Self::Dutch => stop_words::DUTCH,
-            Self::English => stop_words::ENGLISH,
-            Self::French => stop_words::FRENCH,
-            Self::German => stop_words::GERMAN,
-            Self::Italian => stop_words::ITALIAN,
-            Self::Portuguese => stop_words::PORTUGUESE,
-            Self::Spanish => stop_words::SPANISH,
-        }
+        language_value(self, (
+            stop_words::DUTCH, stop_words::ENGLISH, stop_words::FRENCH, stop_words::GERMAN,
+            stop_words::ITALIAN, stop_words::PORTUGUESE, stop_words::SPANISH,
+        ))
     }
 
     /// The elided article or pronoun a French or Italian word may start with, up to and including its apostrophe.
@@ -71,6 +82,10 @@ impl Language {
                 "pell", "s", "sugl", "sull", "t", "un", "v"],
             _ => &[],
         }
+    }
+
+    fn listed(self, word: &str, enabled: bool) -> bool {
+        enabled && self.stop_words().binary_search(&word).is_ok()
     }
 
     fn strip_elision(self, word: &str) -> &str {
@@ -139,26 +154,16 @@ impl Analyzer {
     fn tokenize(self, text: &str, mut output: impl TokenOutput) {
         match self {
             Self::Simple => simple_tokens(text, output),
-            Self::Standard => {
-                let mut folded = String::new();
-                for word in text.unicode_words() {
-                    folded.clear();
-                    fold(word, &mut folded);
-                    bounded_token(&folded, &mut output);
-                }
-            }
+            Self::Standard => folded_words(text, |word| bounded_token(word, &mut output)),
             Self::Language { language, stop_words } => {
                 let stemmer = rust_stemmers::Stemmer::create(language.algorithm());
-                let mut folded = String::new();
-                for word in text.unicode_words() {
-                    folded.clear();
-                    fold(word, &mut folded);
-                    let word = language.strip_elision(&folded);
-                    let listed = stop_words && language.stop_words().binary_search(&word).is_ok();
-                    if text_step::gives_none(word.is_empty(), stop_words, listed) { continue; }
+                folded_words(text, |word| {
+                    let word = language.strip_elision(word);
+                    let listed = language.listed(word, stop_words);
+                    if text_step::gives_none(word.is_empty(), stop_words, listed) { return; }
                     let stemmed: Cow<'_, str> = stemmer.stem(word);
                     bounded_token(&stemmed, &mut output);
-                }
+                });
             }
         }
     }
@@ -193,6 +198,15 @@ impl std::fmt::Display for Analyzer {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str(self.name()) }
 }
 
+fn folded_words(text: &str, mut emit: impl FnMut(&str)) {
+    let mut folded = String::new();
+    for word in text.unicode_words() {
+        folded.clear();
+        fold(word, &mut folded);
+        emit(&folded);
+    }
+}
+
 /// NFKC, then the Unicode lowercase mapping with the full case folding of sharp s and final sigma.
 fn fold(word: &str, folded: &mut String) {
     for character in word.nfkc() {
@@ -210,12 +224,16 @@ fn fold(word: &str, folded: &mut String) {
 fn bounded_token(token: &str, output: &mut impl TokenOutput) {
     let mut length = 0;
     for character in token.chars() {
-        let (ends, longer) = text_step::placed(length, character.len_utf8());
-        if ends { output.end_token(); }
-        output.push(character);
-        length = longer;
+        append_letter(output, &mut length, character);
     }
     output.end_token();
+}
+
+fn append_letter(output: &mut impl TokenOutput, length: &mut usize, character: char) {
+    let (ends, longer) = text_step::placed(*length, character.len_utf8());
+    if ends { output.end_token(); }
+    output.push(character);
+    *length = longer;
 }
 
 fn simple_tokens(text: &str, mut output: impl TokenOutput) {
@@ -229,13 +247,7 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
 
         // Lowercasing capital sigma depends on the surrounding characters in the original word.
         let mut length = 0;
-        let append = |character: char| {
-            let (ends, longer) = text_step::placed(length, character.len_utf8());
-            if ends { output.end_token(); }
-            output.push(character);
-            length = longer;
-        };
-        letters::lowercase_word(word, append);
+        letters::lowercase_word(word, |ch| append_letter(&mut output, &mut length, ch));
         output.end_token();
     }
 }
