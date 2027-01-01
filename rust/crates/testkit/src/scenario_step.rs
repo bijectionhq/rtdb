@@ -97,3 +97,24 @@ mod tests {
         assert_eq!(finish(Ok(7), Ok::<(), &str>(())), Ok(7));
     }
 }
+
+/// Each connected endpoint consumes exactly one process in startup order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> connected < processes@.len(),
+        out matches Some(process) ==> *process == processes@[connected as int].1,
+))]
+pub(super) fn next_process<A, P>(processes: &[(A, P)], connected: usize) -> Option<&P> {
+    match member(processes, connected) {
+        Some((_, process)) => Some(process),
+        None => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn endpoint_order_follows_startup_even_when_addresses_are_unsorted() {
+    let nodes = [(9, 3), (2, 4)];
+    assert_eq!(next_process(&nodes, 0), Some(&3));
+    assert_eq!(next_process(&nodes, 1), Some(&4));
+    assert_eq!(next_process(&nodes, 2), None);
+}

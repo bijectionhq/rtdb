@@ -33414,13 +33414,18 @@ rust/crates/testkit/src/lib.rs	keeper_count	shell	counts the members of the simu
 rust/crates/testkit/src/lib.rs	lose_keeper_disk	shell	calls replace_disk only after Cluster::keeper resolves the index
 rust/crates/testkit/src/lib.rs	placeable	shell	awaits the serving node and then the capacity of its pool within the fixed limit
 rust/crates/testkit/src/lib.rs	restart_keeper	shell	starts the keeper at this index on its retained media
-rust/crates/testkit/src/lib.rs	run	shell	starts each node on the port from scenario_step::next_client_port, runs the scenario, heals faults and drains the hosts before passing both results to scenario_step::finish
+rust/crates/testkit/src/lib.rs	run	shell	Starts nodes on next_client_port, connects endpoints in order and uses finish after healing and draining.
 rust/crates/testkit/src/lib.rs	serving	shell	awaits the serving state of the host within the fixed limit
 rust/crates/testkit/src/lib.rs	sleep	shell	sleeps on the virtual clock of the runtime
 rust/crates/testkit/src/lib.rs	slow_keeper	shell	forwards the requested delay only after Cluster::keeper resolves the index
 rust/crates/testkit/src/lib.rs	start_control	shell	assembles the control process with the configured access and spawns its driver
 rust/crates/testkit/src/lib.rs	start_node	shell	assembles one serving node on its own cache directory and listener address and spawns its driver
 rust/crates/testkit/src/lib.rs	stop_keeper	shell	stops the keeper at this index
+rust/crates/testkit/src/lib.rs	connect_endpoints	shell	Connects the process selected by next_process and propagates placement or connection failures.
+rust/crates/testkit/src/lib.rs	unavailable	shell	Constructs the not-served anomaly with the supplied message.
+rust/crates/testkit/src/lib.rs	invalid	shell	Constructs the invalid node configuration anomaly.
+rust/crates/testkit/src/lib.rs	admin	shell	Builds the admin client from the endpoint login and fixed patience.
+rust/crates/testkit/src/lib.rs	filter	shell	Scopes the site filter to the endpoint client.
 rust/crates/text-epochs/src/epochs.rs	accumulate	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	add_count	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	admits	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step

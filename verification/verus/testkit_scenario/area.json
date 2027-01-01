@@ -7,12 +7,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::scenario_step::next_process": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::next_client_port": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::member": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::keeper_id": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::finish": "rust/crates/testkit/src/scenario_step.rs"
   },
   "controls": {
+    "testkit_repeated_endpoint": {
+      "defect": "Reuses the first node for every endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/testkit/src/scenario_step.rs",
+          "find": "match member(processes, connected) {",
+          "replace": "match member(processes, 0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/testkit/src/scenario_step.rs",
+          "function": "next_process",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "testkit_zero_based_port": {
       "defect": "Assigns the first node port zero and shifts every subsequent listener down one.",
       "mutate": [{

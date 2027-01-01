@@ -241,11 +241,7 @@ pub fn run<T>(
             processes.push((address, start_node(&media, &auth, address).await?));
         }
         control.serving().await?;
-        let mut endpoints = Vec::new();
-        for (_, process) in &processes {
-            let client_addr = placeable(&control, process, &effects).await?;
-            endpoints.push(endpoint(&media, &anchors, &effects, &consultation, client_addr)?);
-        }
+        let endpoints = connect_endpoints(&media, &anchors, &effects, &consultation, &control, &processes).await?;
         let mut cluster = Cluster { media, endpoints };
         let result = scenario(&cluster).await;
         for endpoint in cluster.endpoints() { endpoint.heal(); }
@@ -253,4 +249,16 @@ pub fn run<T>(
         let drained = drain_all(&mut processes, &mut control).await;
         scenario_step::finish(result, drained)
     })
+}
+
+async fn connect_endpoints(
+    media: &MemoryMedia, anchors: &TrustBundle, effects: &rtdb_effects::Effects, consultation: &Consultation,
+    control: &Process, processes: &[(SocketAddr, Process)],
+) -> Result<Vec<Endpoint>> {
+    let mut endpoints = Vec::with_capacity(processes.len());
+    while let Some(process) = scenario_step::next_process(processes, endpoints.len()) {
+        let client_addr = placeable(control, process, effects).await?;
+        endpoints.push(endpoint(media, anchors, effects, consultation, client_addr)?);
+    }
+    Ok(endpoints)
 }
