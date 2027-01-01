@@ -14,7 +14,7 @@ use super::grants::{LiveReservation, ReservationRedemption};
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
 
-pub(crate) closed spec fn is_digest(bytes: Option<Vec<u8>>) -> bool { bytes matches Some(bytes) && bytes@.len() == 32 }
+pub(crate) open spec fn is_digest(bytes: Option<Vec<u8>>) -> bool { bytes matches Some(bytes) && bytes@.len() == 32 }
 
 } // verus!
 

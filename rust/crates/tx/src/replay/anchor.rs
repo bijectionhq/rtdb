@@ -22,7 +22,7 @@ pub(super) open spec fn anchor_matches(
 }
 
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.digestMatch
-pub(super) closed spec fn digest_match(held: Option<[u8; 32]>, observed: [u8; 32]) -> Option<bool> {
+pub(super) open spec fn digest_match(held: Option<[u8; 32]>, observed: [u8; 32]) -> Option<bool> {
     match held {
         Some(previous) => Some(previous@ == observed@),
         None => None,

@@ -48,7 +48,7 @@
     "replay_ignores_snapshot": {
       "defect": "Compare the reopened snapshot to the book before replaying its covered records.",
       "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "every_step(read, after(book, earlier), later);", "replace": "every_step(read, book, later);"}],
-      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "every_grant_is_read_back", "category": "precondition not satisfied"}]
+      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "every_grant_is_read_back", "category": "postcondition not satisfied"}, {"file": "verification/verus/reservation_grants/laws.rs", "function": "every_grant_is_read_back", "category": "precondition not satisfied"}]
     },
     "closed_receipt_still_redeemable": {
       "defect": "Protect a receipt one position below the closure boundary even after its turn ends.",

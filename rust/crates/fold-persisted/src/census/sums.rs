@@ -14,7 +14,7 @@ pub(super) type Four = (u64, u64, u64, u64);
 verus! {
 
 /// `whole` is what `part` and `rest` make together.
-pub(super) closed spec fn made_of(whole: Four, part: Four, rest: Four) -> bool {
+pub(super) open spec fn made_of(whole: Four, part: Four, rest: Four) -> bool {
     &&& whole.0 == part.0 + rest.0
     &&& whole.1 == part.1 + rest.1
     &&& whole.2 == part.2 + rest.2

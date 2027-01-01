@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
     // lean-link: typed_registry = RTDB.Recovery.StoredRecords.registryKey
-    pub(super) closed spec fn registry_key_spec(schema: Seq<u8>, table: Seq<u8>) -> Seq<u8> {
+    pub(super) open spec fn registry_key_spec(schema: Seq<u8>, table: Seq<u8>) -> Seq<u8> {
         schema + (seq![46u8] + table)
     }
 

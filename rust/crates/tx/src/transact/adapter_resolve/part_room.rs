@@ -231,17 +231,17 @@ pub(super) fn units_left(carried: &[Vec<usize>], later: &[usize], named: usize, 
 verus! {
 
 // lean-link: erase_part = RTDB.Erase.PartRead.historyLimit
-pub closed spec fn history_limit_spec(changed: bool, probe: usize, full: usize) -> usize {
+pub open spec fn history_limit_spec(changed: bool, probe: usize, full: usize) -> usize {
     if changed { full } else { probe }
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.mayLimitHistory
-pub closed spec fn may_limit_history_spec(changed: bool) -> bool {
+pub open spec fn may_limit_history_spec(changed: bool) -> bool {
     !changed
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.removePosting
-pub closed spec fn remove_posting_spec(remaining: Option<bool>) -> bool {
+pub open spec fn remove_posting_spec(remaining: Option<bool>) -> bool {
     match remaining {
         Some(carried) => !carried,
         None => false,
@@ -249,7 +249,7 @@ pub closed spec fn remove_posting_spec(remaining: Option<bool>) -> bool {
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.rowComplete
-pub closed spec fn row_complete_spec(named: usize, loaded: usize, beyond: usize) -> bool {
+pub open spec fn row_complete_spec(named: usize, loaded: usize, beyond: usize) -> bool {
     named == loaded && beyond == 0
 }
 

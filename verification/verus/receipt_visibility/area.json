@@ -350,7 +350,7 @@
     "complete_prefix_is_empty": {
       "defect": "Treat a prefix spanning all rows as empty.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "            assert(values.take(i) =~= values);", "replace": "            assert(values.take(i) =~= Seq::<Seq<u8>>::empty());"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "prefix_bound", "category": "assertion failed"}]
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "prefix_bound", "category": "assertion failed"}, {"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "prefix_bound", "category": "postcondition not satisfied"}]
     },
     "empty_rows_consume_suffix": {
       "defect": "Discard the suffix when there are no repeated rows.",
@@ -485,7 +485,7 @@
     "tail_displaces_decisive_winner": {
       "defect": "Require the tail to displace a winner already decided by the prefix.",
       "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "ensures wins(prefix + tail, valid, system, i) == wins(prefix, valid, system, i),", "replace": "ensures wins(prefix, valid, system, i) ==> !wins(prefix + tail, valid, system, i),"}],
-      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "prefix_suffices", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "exact_stop", "category": "assertion failed"}, {"file": "verification/verus/receipt_visibility/proof.rs", "function": "prefix_suffices", "category": "postcondition not satisfied"}]
     },
     "nonempty_prefix_always_suffices": {
       "defect": "Treat every nonempty prefix as decisive even when no row applies.",
@@ -505,7 +505,7 @@
     "fork_excludes_boundary": {
       "defect": "Exclude the inherited position at the fork itself.",
       "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "p <= edge.forked_at && (id == edge.database_id || ancestry::inherited(rows, id, p)),", "replace": "p < edge.forked_at && (id == edge.database_id || ancestry::inherited(rows, id, p)),"}],
-      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "prepend", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "verification/verus/receipt_visibility/proof.rs", "function": "intervening_fork", "category": "assertion failed"}, {"file": "verification/verus/receipt_visibility/proof.rs", "function": "prepend", "category": "postcondition not satisfied"}]
     },
     "skip_intervening_fork": {
       "defect": "Consult the direct ancestor past the child’s fork limit.",
@@ -570,7 +570,7 @@
     "frame_ignores_fields": {
       "defect": "Treat frames with the same payload and different receipt fields as equal.",
       "mutate": [{"file": "verification/verus/receipt_visibility/storage.rs", "find": "ensures (body::frame(p, a) == body::frame(q, b)) == (p == q && a == b),", "replace": "ensures (body::frame(p, a) == body::frame(q, b)) == (p == q),"}],
-      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "injective", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "verification/verus/receipt_visibility/storage.rs", "function": "injective", "category": "postcondition not satisfied"}, {"file": "verification/verus/receipt_visibility/storage.rs", "function": "prefix", "category": "postcondition not satisfied"}]
     },
     "intent_uses_fingerprint": {
       "defect": "Authorize publication by comparing the request fingerprint in place of intent.",
@@ -3601,7 +3601,7 @@
     "the_first_number_past_a_width_fits_it": {
       "defect": "The least number that needs one byte more counts as fitting the width.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "(bytes(n).len() <= k) == (n < capacity(k)),", "replace": "(bytes(n).len() <= k) == (n <= capacity(k)),"}],
-      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "fits", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "fits", "category": "postcondition not satisfied"}, {"file": "rust/crates/scalar/src/varint.rs", "function": "measured", "category": "postcondition not satisfied"}, {"file": "rust/crates/scalar/src/varint.rs", "function": "signed_width", "category": "postcondition not satisfied"}]
     },
     "the_least_signed_number_of_a_width_is_left_out": {
       "defect": "The least signed number of each width counts as one byte longer.",

@@ -6,6 +6,7 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_format;
 
 pub mod id {
+    #[derive(Copy, Clone)]
     pub struct Iid(pub [u8; 16]);
 }
 

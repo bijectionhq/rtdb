@@ -585,8 +585,8 @@ verus! {
         &&& forall|s: u64| (#[trigger] base(s)) is Some ==> exists|i: int| 0 <= i < all.len() && (#[trigger] all[i]).0 == s
     }
 
-    /// A book rebuilt from the whole list is sound, and it is the one the list was made from.
-    proof fn rebuilt<K, P, F>(
+    #[verifier::spinoff_prover]
+    proof fn rebuilt_sound<K, P, F>(
         book_turns: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         book_receipts: spec_fn(K) -> Option<ReservationRedemption<P>>,
         turns: Seq<(u64, LiveReservation<P, F>)>,
@@ -594,7 +594,6 @@ verus! {
         receipts: Seq<(K, ReservationRedemption<P>)>,
         through: u64,
         fence: Option<u64>,
-        saved: Grants<K, P, F>,
     )
         requires
             forall|s: u64| (#[trigger] base(s)) is Some ==> 0 < s <= through && !fenced(fence, s),
@@ -602,12 +601,9 @@ verus! {
             forall|i: int| 0 <= i < turns.len() ==> base((#[trigger] turns[i]).0) == Some(turns[i].1),
             records_from(book_receipts, receipts, 0), checked_from(receipts, 0, through), charged_from(book_turns, base, receipts, 0),
         ensures
-            sound(grants_of(book_turns, book_receipts, through, fence)),
-            sound(saved) && lists(turns, receipts, saved) && saved.through == through && saved.fence == fence
-                ==> alike(grants_of(book_turns, book_receipts, through, fence), saved),
+            sound(grants_of(book_turns, book_receipts, through, fence))
     {
         reveal(sound);
-        reveal(lists);
         reveal(checked_from);
         let made = grants_of(book_turns, book_receipts, through, fence);
         assert forall|s: u64| (#[trigger] (made.turns)(s)) is Some implies 0 < s <= through && !fenced(fence, s) by {
@@ -640,7 +636,34 @@ verus! {
             let i = choose|i: int| 0 <= i < receipts.len() && (#[trigger] receipts[i]).1.sequence == s;
             assert((made.receipts)(receipts[i].0) == Some(receipts[i].1));
         }
+    }
+
+    /// A book rebuilt from the whole list is sound, and it is the one the list was made from.
+    #[verifier::spinoff_prover]
+    proof fn rebuilt<K, P, F>(
+        book_turns: spec_fn(u64) -> Option<LiveReservation<P, F>>,
+        book_receipts: spec_fn(K) -> Option<ReservationRedemption<P>>,
+        turns: Seq<(u64, LiveReservation<P, F>)>,
+        base: spec_fn(u64) -> Option<LiveReservation<P, F>>,
+        receipts: Seq<(K, ReservationRedemption<P>)>,
+        through: u64,
+        fence: Option<u64>,
+        saved: Grants<K, P, F>,
+    )
+        requires
+            forall|s: u64| (#[trigger] base(s)) is Some ==> 0 < s <= through && !fenced(fence, s),
+            forall|s: u64| (#[trigger] base(s)) is Some ==> exists|i: int| 0 <= i < turns.len() && (#[trigger] turns[i]).0 == s,
+            forall|i: int| 0 <= i < turns.len() ==> base((#[trigger] turns[i]).0) == Some(turns[i].1),
+            records_from(book_receipts, receipts, 0), checked_from(receipts, 0, through), charged_from(book_turns, base, receipts, 0),
+        ensures
+            sound(grants_of(book_turns, book_receipts, through, fence)),
+            sound(saved) && lists(turns, receipts, saved) && saved.through == through && saved.fence == fence
+                ==> alike(grants_of(book_turns, book_receipts, through, fence), saved),
+    {
+        rebuilt_sound(book_turns, book_receipts, turns, base, receipts, through, fence);
+        let made = grants_of(book_turns, book_receipts, through, fence);
         if sound(saved) && lists(turns, receipts, saved) && saved.through == through && saved.fence == fence {
+            reveal(lists);
             assert forall|k: K| #[trigger] (made.receipts)(k) == (saved.receipts)(k) by {
                 assert((made.receipts)(k) == book_receipts(k));
                 if book_receipts(k) is Some {
@@ -658,6 +681,7 @@ verus! {
         }
     }
 
+    #[verifier::spinoff_prover]
     proof fn saved_turn<K, P, F>(
         book_turns: spec_fn(u64) -> Option<LiveReservation<P, F>>,
         turns: Seq<(u64, LiveReservation<P, F>)>,

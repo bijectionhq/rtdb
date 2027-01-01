@@ -195,7 +195,7 @@ verus! {
         }
     }
 
-    pub(super) closed spec fn valid_state(state: Option<Stored>, close_at: i64, limit: usize, bytes: Seq<u8>) -> bool {
+    pub(super) open spec fn valid_state(state: Option<Stored>, close_at: i64, limit: usize, bytes: Seq<u8>) -> bool {
         match state {
             Some(Stored::Pending(due, attempt)) => due > 0 && (attempt == 0 ==> due == close_at),
             Some(Stored::Parked(cause)) => 0 < encode_utf8(cause@).len() <= limit,

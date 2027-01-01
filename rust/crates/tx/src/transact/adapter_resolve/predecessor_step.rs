@@ -17,7 +17,7 @@ pub open spec fn ends_in_spec(expires: i64, after: i64, through: Option<i64>) ->
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.boundedExpiry
-pub closed spec fn bounded_expiry_spec(ends: Option<(Option<i64>, Option<i64>)>) -> Option<(Option<i64>, i64)> {
+pub open spec fn bounded_expiry_spec(ends: Option<(Option<i64>, Option<i64>)>) -> Option<(Option<i64>, i64)> {
     match ends {
         None => None,
         Some((lower, upper)) => match upper {
@@ -106,7 +106,7 @@ pub enum EditAt {
 verus! {
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.locate
-pub closed spec fn edit_at_spec(at: Option<u64>, time: i64, since: u64, clock: i64, latest: u64) -> EditAt {
+pub open spec fn edit_at_spec(at: Option<u64>, time: i64, since: u64, clock: i64, latest: u64) -> EditAt {
     match at {
         None => if clock <= time { EditAt::Untold } else { EditAt::Before },
         Some(position) => if latest < position {
@@ -151,12 +151,12 @@ pub fn edit_at(at: Option<u64>, time: i64, since: u64, clock: i64, latest: u64) 
 verus! {
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.withMarker
-pub closed spec fn is_closed_spec<E>(ledgers: Result<bool, E>, marked: bool) -> Result<bool, E> {
+pub open spec fn is_closed_spec<E>(ledgers: Result<bool, E>, marked: bool) -> Result<bool, E> {
     if !marked { ledgers } else { Ok(true) }
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.unitAnswer
-pub closed spec fn closed_unit_spec<E>(ledgers: Result<bool, E>, read: Result<Option<bool>, E>) -> Result<bool, E> {
+pub open spec fn closed_unit_spec<E>(ledgers: Result<bool, E>, read: Result<Option<bool>, E>) -> Result<bool, E> {
     match ledgers {
         Ok(true) => Ok(true),
         _ => match read {
