@@ -122469,11 +122469,11 @@
       }
     },
     "rust/crates/bounds": {
-      "revision": "69ed822736f16a7eba095c102bb8bd6fa441e3d5",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0c0074089b4239a6456a214076797e6f2c7b857b395bb609144a60fe70a601ab",
-      "interface": "48224b842202ddbb7e5e6370f2a295763175d4f02387d9a24be8191ed033d36f",
-      "proof_interface": "aed694073b78c3ad78a08d6a9050100fda463312d59eb0102fc0a9290aaed854",
+      "source": "ae7c9f5327d1ae57e983324840fe6b7bd726814081dbcc259386cb84bc4ae926",
+      "interface": "7ca8a7ee32307dc0ae6417cf6008dd191a2ac2cf30595e6d6542faa0cab98a44",
+      "proof_interface": "0efc8123fc99b51ea712fd333a303fca5b21a680671e33fcde3f46917d2bda1c",
       "modules": {
         "bound::account": {
           "body": "90a28bb4fe349113a8013660a12abc2a3b5517e7c1027c08905661a3f7bec90c",
@@ -124370,6 +124370,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -124403,6 +124404,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -346224,11 +346226,11 @@
       }
     },
     "rust/crates/columnar": {
-      "revision": "426ecc037aee4cbbe479bd122da6973727a0bcb3",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "6e24de777d24f3baf2a1156952eedfe8630b9833e4db51bec8a5704c2a0c4715",
-      "interface": "40a4f805acc58d9a838a2465e6986a887663678aa8c7ae1a457e4d0770ec457d",
-      "proof_interface": "fad35c9ef258096f6ba29934a4fc18eac09d5bddf384c64ffa292c86ea6a9376",
+      "source": "bbede9e14dfc8c528eba6dc361d476608f8ca389a282ff2e1a08bee066702871",
+      "interface": "a3896c38bab0079ef617dfc8f1be1adad3ee5664bd327d76a6ed43039c1f4006",
+      "proof_interface": "db05c2539770f13d900880efc033bc167025f6a8bc30ceaae78dbcd23a5b4b29",
       "modules": {
         "apply::apply_step": {
           "body": "c763e138e5051b7356b3f02bcbcd5c20f5b47236240f8a487e25dde89d891765",
@@ -346308,8 +346310,8 @@
           }
         },
         "batch_step": {
-          "body": "32ddd0d32105cbaed72ee2e5ab1f571b6aaf149c9b001cf28fba3e0686b94f0d",
-          "mod_interface": "984da83c180a2ba055a43e3cad816b09ce7c250642786fcea33ffab25399104f",
+          "body": "de082ec4ff725c3507f3ed9b0e2259dc0462e81e5b9285b35f40a338991f59db",
+          "mod_interface": "cae32bc48c4a52b8c8eb3c77254467e9eac39a0a049deda234b5c701c67361b8",
           "fn_bodies": {
             "rust/crates/columnar/src/batch_step.rs::list_span_bytes": "0c09d7ba734f450146cdd70866d313b313024fa87db18eda5fb812c9c9b1e5a1",
             "rust/crates/columnar/src/batch_step.rs::gather_scratch_spec": "0df5718f5d3001aa47423062af9d82867918f1a8bf27834d217c4c35b2d08d20",
@@ -346369,7 +346371,10 @@
             "rust/crates/columnar/src/batch_step.rs::compact_part": "b5220649a91ec681fed30f3b49dc598edfa6fefde3bd083a22317a594cd7ba37",
             "rust/crates/columnar/src/batch_step.rs::float_run_member": "1d2c1ef72c72b70eec32cd379aff121a6e4d3249207f863fd56f2d4831066d1a",
             "rust/crates/columnar/src/batch_step.rs::move_projected": "41b8f878eac1149c063650eab31b04285eec7ba630a12dfdaf7639f27a1ab247",
-            "rust/crates/columnar/src/batch_step.rs::projection_ownership_and_compaction_boundaries": "ae5c667d2643ffd999db0f8713538f3f616753bb552a84031ebde84b37122b98"
+            "rust/crates/columnar/src/batch_step.rs::projection_ownership_and_compaction_boundaries": "ae5c667d2643ffd999db0f8713538f3f616753bb552a84031ebde84b37122b98",
+            "rust/crates/columnar/src/batch_step.rs::union_leg_matches": "3815bc62e9047878e25bf66aece954abb58fc791dda6061765c083419f3a9cec",
+            "rust/crates/columnar/src/batch_step.rs::scalar_union_leg": "8177c3bcb49847a60c2eadac6951193c82e3554a8552dbccd1c728a1adb2d8e1",
+            "rust/crates/columnar/src/batch_step.rs::union_routing_requires_metadata_and_never_substitutes_a_scalar_for_null": "cd974ef3a2343af0eec432c7c753c9ab5a8104cc417ab6b886589fd8d649f7cd"
           },
           "functions": {
             "rust/crates/columnar/src/batch_step.rs": {
@@ -346425,7 +346430,9 @@
               "718": "rtdb_columnar::batch_step::needs_retype",
               "725": "rtdb_columnar::batch_step::compact_part",
               "732": "rtdb_columnar::batch_step::float_run_member",
-              "739": "rtdb_columnar::batch_step::move_projected"
+              "739": "rtdb_columnar::batch_step::move_projected",
+              "756": "rtdb_columnar::batch_step::union_leg_matches",
+              "765": "rtdb_columnar::batch_step::scalar_union_leg"
             }
           }
         },
@@ -348740,7 +348747,9 @@
           "718": "rtdb_columnar::batch_step::needs_retype",
           "725": "rtdb_columnar::batch_step::compact_part",
           "732": "rtdb_columnar::batch_step::float_run_member",
-          "739": "rtdb_columnar::batch_step::move_projected"
+          "739": "rtdb_columnar::batch_step::move_projected",
+          "756": "rtdb_columnar::batch_step::union_leg_matches",
+          "765": "rtdb_columnar::batch_step::scalar_union_leg"
         },
         "rust/crates/columnar/src/batch_work_step.rs": {
           "29": "rtdb_columnar::batch_work_step::arrow_failure",
@@ -353751,11 +353760,11 @@
       }
     },
     "rust/crates/cow-tree": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "cf78cee032f75e8a62ab3bbb0ce300591c267a6fbd9c8e53edbadd3fb4e1ff36",
-      "interface": "80a7649f2ff19e3aeea6a7268f770069cf7c5da6b5f29f069b34055a54fcdb22",
-      "proof_interface": "9b6becd21d3878bf8ccc9beec328068b238d4fe0db1ff34f8a1bf196b3f2dfe1",
+      "source": "4544f7726f270dc343a1a78a3872c496a2c9ab94f1f5a598c0725e010636b6fc",
+      "interface": "8980a04dabd7fbba51be0f86fbab72b97c42b06b04e90f1a4f2c4f452a14d761",
+      "proof_interface": "d9850b715f6b941213a834808ad910b16c128d028bdb6277cbe94e2597e1ee47",
       "modules": {
         "cow_page::cow_page_step": {
           "body": "c5b0928ca1d4de4379a5bb0dd435c589a06b9d9f0cccb710f4244f469ea033ee",
@@ -354809,6 +354818,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -355014,6 +355024,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -355189,12 +355200,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -355305,6 +355318,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -355721,6 +355735,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -359149,6 +359164,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -640379,11 +640395,11 @@
       }
     },
     "rust/crates/eval": {
-      "revision": "d3c6b85dcadda548cbd2e889ebcc66d68f55caf4",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "80ff8a00cbbfbd29e69e220bb4a981dbdf5b4b63893e7a73db9291df2a79263d",
-      "interface": "72160b56c7997da7db0cf7cb8def8f4e43d4a74f300eb25c9bf6feff44b23982",
-      "proof_interface": "7fa86f001f4f1a6a3985c42de3b9153d4c55ad7f241e8d1e812bbb354eedd62d",
+      "source": "c0f76e09a6d09212dac715aa8480a8231dc09617673f519ce791777834aa47d4",
+      "interface": "0f860adbdd9f593acaa477356df53e58e1cf50e892a1fea842a771a8e880db2e",
+      "proof_interface": "0a17c4bb2563adc5924374b99e34920f7e4e4376aefed56f6cbc63affa8792e9",
       "modules": {
         "draws": {
           "body": "e1791e95fdff2256f5922433c4d5c61a6a65a9c07c74c839db5b44f717b78611",
@@ -641852,6 +641868,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -642056,6 +642073,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -642233,12 +642251,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -642350,6 +642370,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -642765,6 +642786,7 @@
           "shown_runs",
           "sign_byte",
           "signed",
+          "signed_column",
           "signed_kind",
           "signed_of",
           "signed_word",
@@ -642776,6 +642798,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "spread",
@@ -643625,6 +643648,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -643658,6 +643682,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -644413,6 +644438,7 @@
           "DifferentUnitIntervals",
           "Digest",
           "Digits",
+          "Direct",
           "Direction",
           "DispatchShape",
           "Display",
@@ -644493,6 +644519,7 @@
           "Float64Type",
           "FloatComponent",
           "FloatPred",
+          "FloatRoute",
           "Floats",
           "Floor",
           "Fold",
@@ -644765,10 +644792,12 @@
           "OverloadIndex",
           "Own",
           "PATTERN_BYTES",
+          "PairAccess",
           "Parallel",
           "ParameterEntityId",
           "Params",
           "ParamsArity",
+          "Parse",
           "ParseIdent",
           "Parts",
           "PastTheStart",
@@ -644840,6 +644869,7 @@
           "Reference",
           "References",
           "Refusal",
+          "Refuse",
           "Refused",
           "Refuses",
           "RegClass",
@@ -645283,6 +645313,7 @@
           "decimal_digits",
           "decimal_op",
           "decimal_row",
+          "decimal_scale",
           "decimal_spelling",
           "decimal_term",
           "decimal_text",
@@ -645465,6 +645496,7 @@
           "integer_interval",
           "integer_leg",
           "integer_value",
+          "integer_width",
           "integers",
           "interval_parts",
           "interval_scratch",
@@ -645579,6 +645611,7 @@
           "operator_row",
           "ordered",
           "overflow",
+          "overload",
           "padded",
           "pair",
           "parse_predicate",
@@ -645672,6 +645705,7 @@
           "shows",
           "signed",
           "signed_series",
+          "single",
           "size",
           "size_of",
           "skipped",
@@ -649657,6 +649691,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -714252,11 +714287,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/fold-contract": {
-      "revision": "4d6fc5ea3cdde3387694d6c2e08dc39ea3c924d0",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9da6e6f3c82dcf90de94be16b8db560fca2f14a4e9008a931dbc8f8f0f2928ca",
-      "interface": "6b09c904af4c8f80ae385a5539ea499a120714602bbf8f5f57fc38b838536a82",
-      "proof_interface": "68d53ed2f0ed8bcface5e070505a60ba3da8212ccac642f091a6966414918807",
+      "source": "3fd5e09a563b85cf68bcacd9f92b74a99b6e0e29fcb9b17df3aaffb76cb4e26b",
+      "interface": "4441c1827516a6d0fd1c8c021df8ca3ca19ea2b153aa9c473237da4e2431daaa",
+      "proof_interface": "a2dcc9a30fa73be277adb4767ddbc2a205d2cf48645f86b9192e55c6f75c897c",
       "modules": {
         "obligations::derive_step": {
           "body": "58b967b6f12a27e775ee665a6593b6fbb3badd87f7e49d154611f9af28bc59aa",
@@ -715859,6 +715894,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -715892,6 +715928,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -719537,11 +719574,11 @@
       }
     },
     "rust/crates/fold-core": {
-      "revision": "09e091d99c4eb6f2cd6845610047cf6241543f67",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9d7c25470cd5af5592cc4a8d237bc1f4b940807522ebdebf7e832ad31376ce5b",
-      "interface": "efb1023ec8a4f8c11d0046246a4fbd523817a9a18c0a9ba605c50bf48e1cbbed",
-      "proof_interface": "57f07aac108ba8025abf4d7f7b4beeb27e3b97b15cb7a89c3de80de983ae9cb6",
+      "source": "7f99dd2799ac0e84842dc0512dd10d7b512723538a48f20986b49ac5ecc1b08b",
+      "interface": "7c014e3e0d472ff302b8a06b6c3c2673fa528981e16799fa8e4d1d20f224c5a8",
+      "proof_interface": "58035a51c82030f6733595bab320b06763f2629126daaac7cfa690b50821cb60",
       "modules": {
         "ancestry": {
           "body": "5757cd1f10d8b9258bbb9e3eb92e8597f9d1fc069afc3a82e4cad1da0cafcb95",
@@ -757580,11 +757617,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "40d8cf8541fb4e94f929cc0cc3b1e74247c8ce5fe2c64484ecb058314a662cfc",
-      "interface": "24d22920c36db808ddd6df42c477626eb9aa43ebf5a38734383aa42b8b1c8718",
-      "proof_interface": "e3bb83ed769799c90a4300264e4d2d7a4ce2fea7f6a6b86aa177f16336b07066",
+      "source": "6f9478cde9833ab519538f3017a5b24b8ebf23245fa565b3ca1f8012f6e7ff03",
+      "interface": "0d7f0c9060e226a0fd19bfff7fc4a2fe3887d867c4fc3873d2cc47d609f2faea",
+      "proof_interface": "25d581579142c69b780b6fddb3313534c3e3c9ae42f5ce7e05f957251e97c678",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -764394,6 +764431,7 @@
           "Compact",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -764602,6 +764640,7 @@
           "L",
           "LIST_OFFSET_OVERFLOW",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -764780,12 +764819,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -764901,11 +764942,13 @@
           "allocation_bytes",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
           "arrow_document_struct",
           "arrow_error",
+          "arrow_pages",
           "arrow_relayout_bound",
           "backing",
           "base_charge",
@@ -765268,6 +765311,7 @@
           "raw_bytes",
           "raw_cell",
           "raw_cell_step",
+          "raw_payload",
           "reach",
           "reached",
           "read",
@@ -765376,7 +765420,9 @@
           "slotted",
           "sole_charge",
           "some_cells",
+          "source_layout",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "spread",
@@ -765429,6 +765475,7 @@
           "union_leg",
           "union_offsets",
           "union_type",
+          "unique_leg",
           "used",
           "valid",
           "valid_rows",
@@ -765452,6 +765499,7 @@
           "within",
           "word",
           "word_of",
+          "write_pages",
           "xxhash32",
           "zero_outside",
           "zero_under_nulls",
@@ -769203,6 +769251,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -798637,11 +798686,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/grpc": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "bceb9269e207c4c650c6f84ad1fa7373fdd7656e232c199810afea16722e5977",
-      "interface": "95c89cb6c5223cbbd2b1ad8660bd49f53f7c22cfaee7d6440b56d719886a44eb",
-      "proof_interface": "22ea3af9a14cfc293ffcd0b33732e01f66bd5aad79db1804b203e707ebb43a80",
+      "source": "3067af7726da04d45bb0e396e0edc41b739c914da0d779bfc9113f1c4847838f",
+      "interface": "e50bfb613193e8919c5382972a176251a54b23dfc4a2b492ad6370c8d34e2a74",
+      "proof_interface": "9739ef101065b4c1cd99bd47037533c0b8fc5718db3ef15449f5c0aef96c9549",
       "modules": {
         "admission_step": {
           "body": "2071090a4a051f98cf8ff7f63efb484e53924b91e15bcee6abde54ac7ceaa1fd",
@@ -800236,6 +800285,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -800441,6 +800491,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -800616,12 +800667,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -800733,6 +800786,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -801160,6 +801214,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -805182,6 +805237,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -810754,11 +810810,11 @@
       "controls": {}
     },
     "rust/crates/history": {
-      "revision": "4d6fc5ea3cdde3387694d6c2e08dc39ea3c924d0",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "f09f58f205785cf6616d2a8fcfced6bd63d95bd07b306e93a5c0de269b46d5ed",
-      "interface": "f7525cdf20a60e02d7d18e245b6a184e663452c9bbbb24e413f8410daa27bf5b",
-      "proof_interface": "a5a2bed4bb2c722f15ca758c1167d39c0af87bee8d31d3fde2dfd0dfaa459b2c",
+      "source": "e5a5c22645fb82b42d5002e3c1494f535934d2af18601e4f81b110ef9b8252a9",
+      "interface": "66db95d41151d51b2cbf29967a90872d7aa34d7f9aef94414eb7f76e2871d1ed",
+      "proof_interface": "570cc83c8f6295f6edec2a40af1aabd1065dd132f34fef72729fab66a45a6d9a",
       "modules": {
         "admission::admission_step": {
           "body": "7fbe6296792013b4a0f1f8345cad6993d85acabc271cf825428f2be9cf02fc09",
@@ -813544,6 +813600,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -813577,6 +813634,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -967422,11 +967480,11 @@
       }
     },
     "rust/crates/index": {
-      "revision": "09e091d99c4eb6f2cd6845610047cf6241543f67",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "64e9e9f43b073973be1fb1aac77c7509d48b5f39693290cf1256bf4748a545b9",
-      "interface": "92a781c2fb9bfe0cf215d20c6c35bf9abb580c2e56e05751d0728e75fbabadfd",
-      "proof_interface": "ba9a77c32a7fcff4a9b44ac71d3bceb453b3f2809264326050d66b71304338cc",
+      "source": "e8be081bf60451e6ab1b3dcdc71c3f0dbd60e3474a81bfcb55848c3efaf85a65",
+      "interface": "263ba125d329b86c9485a1c8ea86b609e89befc60281ceda369d06e3816c40f2",
+      "proof_interface": "46ac2f161ce8e4196048194e0b177611a35f16b42174e55123f5570e8daf77a8",
       "modules": {
         "activation_step": {
           "body": "544f5202b9929bf52c24658e18c7b1d25d76b550acd4153cb9837df4ce068b50",
@@ -967986,8 +968044,8 @@
           }
         },
         "router_step": {
-          "body": "959f1b46568d2249fa6e60e079c9d3cd24f654055942844f31f35f686d2646bf",
-          "mod_interface": "c619a88f3364017b8968d1da229eddf53877d518201a7f284add66f8473955c5",
+          "body": "6fd68af4a89fa2460407bddf3991e9d91c84b8b6484a18cc8a032f6ee3f3c3eb",
+          "mod_interface": "04ca2a2e22b9f6b5ffae8e2f4f66c9931588c6177abc447fe711079c2cedb723",
           "fn_bodies": {
             "rust/crates/index/src/router_step.rs::dimensions_valid": "c0fa3ad937df023cd3b495b6061b932ee9d925a6f635455c3c8034c666d7a19d",
             "rust/crates/index/src/router_step.rs::population_trains_router": "a22fdb19effb4076fd7e50e8666161c6ad6e47ef0bdc82fbbdf88dd0dd2f5f39",
@@ -968000,7 +968058,11 @@
             "rust/crates/index/src/router_step.rs::node_can_split": "3d003014e7043378f814bdd7ff040617faf8074baa34cd0f7b7606827df0e241",
             "rust/crates/index/src/router_step.rs::split_position_valid": "b7dcfb119a135534f2ba0892808750436b905cd210bc99aed187283b58823e71",
             "rust/crates/index/src/router_step.rs::branch_count_sum": "cac5b208a58d74e8d6b3f7a9bfd10f1f66bec367fcca92815d625483f4e8ccfe",
-            "rust/crates/index/src/router_step.rs::calibrated_by_owner": "932a6123ce13bf37eb1b3fd601acd6a17a3152b7161ce0658c5637848e3e51fc"
+            "rust/crates/index/src/router_step.rs::calibrated_by_owner": "932a6123ce13bf37eb1b3fd601acd6a17a3152b7161ce0658c5637848e3e51fc",
+            "rust/crates/index/src/router_step.rs::node_header": "6ac09f6de434c7ef1b036b9fcedc71e09233250013e05e66ba346e23a7a92d44",
+            "rust/crates/index/src/router_step.rs::leaf_admitted": "3b92718e6aca69003891672ba466842f1769bdeaedd248090b744e2d917ea61c",
+            "rust/crates/index/src/router_step.rs::split_admitted": "b9f3c42b05a65be233e2e83ea00d0367ca1c338c6034962d7c0a21f1e17b094b",
+            "rust/crates/index/src/router_step.rs::decoding_spends_depth_only_on_branches_and_accepts_the_minimum_leaf": "8a8c799dd29adb87b1205de83861241130e861c49503f67ad7e95e4f31854d0b"
           },
           "functions": {
             "rust/crates/index/src/router_step.rs": {
@@ -968015,7 +968077,10 @@
               "129": "rtdb_index::router_step::node_can_split",
               "138": "rtdb_index::router_step::split_position_valid",
               "153": "rtdb_index::router_step::branch_count_sum",
-              "161": "rtdb_index::router_step::calibrated_by_owner"
+              "161": "rtdb_index::router_step::calibrated_by_owner",
+              "184": "rtdb_index::router_step::node_header",
+              "195": "rtdb_index::router_step::leaf_admitted",
+              "202": "rtdb_index::router_step::split_admitted"
             }
           }
         },
@@ -968394,7 +968459,10 @@
           "129": "rtdb_index::router_step::node_can_split",
           "138": "rtdb_index::router_step::split_position_valid",
           "153": "rtdb_index::router_step::branch_count_sum",
-          "161": "rtdb_index::router_step::calibrated_by_owner"
+          "161": "rtdb_index::router_step::calibrated_by_owner",
+          "184": "rtdb_index::router_step::node_header",
+          "195": "rtdb_index::router_step::leaf_admitted",
+          "202": "rtdb_index::router_step::split_admitted"
         },
         "rust/crates/index/src/spatial.rs": {
           "198": "rtdb_index::spatial::leaf_range::LeafRange::first_meeting"
@@ -970773,6 +970841,7 @@
           "check",
           "checked",
           "child",
+          "child_depth",
           "chosen",
           "chunk_ended",
           "chunks_from",
@@ -976023,11 +976092,11 @@
       }
     },
     "rust/crates/index-witness": {
-      "revision": "69ed822736f16a7eba095c102bb8bd6fa441e3d5",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "761ce5cd08a3f702ccc232c1c698fa9e8e48ed73f1600a608e434d3c28d706db",
-      "interface": "9f7de3be088ea2d47225c049ed709607e328cbe4b795a92e32b6429644bc5224",
-      "proof_interface": "e9cd44cddd7f287afe380f0f21f6cdf039bf584ba4916e0ae182061982068cab",
+      "source": "c816525b6ad8362d1988611cede3afe9205c091a4078fb48e5fc0abfc1b8bc09",
+      "interface": "f65f42ce4d5554be2f5c6da98729a2b12be7ff1f5608010b06169037f7374185",
+      "proof_interface": "d7e34772b11f4d49516787d43fc9323f92d80dbb9d5fff06ab436cde7aa48ec2",
       "modules": {
         "count": {
           "body": "4f0844c241b85ca53323e01523a00a55b538060d0d1c8767251e8995a590463f",
@@ -977145,6 +977214,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -977178,6 +977248,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -980794,11 +980865,11 @@
       }
     },
     "rust/crates/ipc": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "8387afba60c09ad49573521d933f5947fd9ca4e9c3b89cf9266a43d6a59e76ba",
-      "interface": "e048262323c49373a2f90a68ff8cf9e980fd411f54b4004247ba7b9875cbcd3c",
-      "proof_interface": "944e24d77f992ef99091704111fa70409ca775b66c461f04e9570cd5d956ed7b",
+      "source": "57c5628daf12bcb0ea3be06e9cccd6fcf91785a45bb51f88e47389131abb873e",
+      "interface": "b773050351fd58172700b8860770fb181b90e5e4f2bd761ec28665142b1fe38f",
+      "proof_interface": "a774ff675bd71b72ea539833dcc2b3b86e7c1e8523aa7a09861a25cfe13f197c",
       "modules": {
         "admission_step": {
           "body": "ada1a5b91ef4bd0743ac90d88bec5c9f2cfd51050b0ceadd3ce6883b8de99eb3",
@@ -982480,6 +982551,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -982688,6 +982760,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -982864,12 +982937,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -982981,6 +983056,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -983412,6 +983488,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -983476,6 +983553,7 @@
           "within",
           "word",
           "word_of",
+          "write_pages",
           "xxhash32",
           "zero_outside",
           "zero_under_nulls",
@@ -986231,6 +986309,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -1000779,11 +1000858,11 @@
       }
     },
     "rust/crates/lang": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "e0471dbefb9089eb9ad4ef8046ab34840e8dd8aefd46c2e42fa08fbcc182b17d",
-      "interface": "5cbacd16a7e01649a878d61ba01c95c67864fe6d079b8f52027408fb5f05bc73",
-      "proof_interface": "640d924c14dfd55f2cb787ac8e3ea09218e02f9ac9e9222b926729bc79bb2b58",
+      "source": "4674e60b57bc0e0e0e8dc2a3831b75c573906eff5cc0b8c13b385b8b038d4361",
+      "interface": "e4ec43a663784e4105b008f8005de3d7a435d403bc7cccfa19ac3a2be722a53a",
+      "proof_interface": "1120291ee275bb47e2fd2622629e936dd593fef3450b11f4f526e01a4c99f631",
       "modules": {
         "aggregate::spatial": {
           "body": "3f40a7e25427602a44fd7042c0cf12085a7d85caf97c047959ddc0783b678238",
@@ -1001019,8 +1001098,8 @@
           }
         },
         "cast_step": {
-          "body": "d3f754e86ae5d17f4c758030557d61c4dcb7014003cf28ad7a21b50558fdc20c",
-          "mod_interface": "061f119d2545b38fe86cdc050aa172a647966dd1ecc86af0703e6faefcb7ecaf",
+          "body": "5b40440422f8b0b9a8a1c7a596375e83125784a69f6d1de54fd24e1adf4b931a",
+          "mod_interface": "5a0935b530f291b1b7e174ebdbb4408691b7c67583408152d6b478580fd4ba5c",
           "fn_bodies": {
             "rust/crates/lang/src/cast_step.rs::cast_plan_forces_stable": "701d5ecbfa392b64ce020670fce84a3eacf79777a7a300c3aa1b3bd6645f3211",
             "rust/crates/lang/src/cast_step.rs::arrow_cast_eligible": "d5277483b9329b4fad217fad312ae165871f9851233c4de55111c2224ee455bd",
@@ -1001039,7 +1001118,13 @@
             "rust/crates/lang/src/cast_step.rs::tick_step_size": "f41e26834b7559c4688a43becff818df50d0351fc0b688420514d523b622e8c6",
             "rust/crates/lang/src/cast_step.rs::instant_ticks_checked": "b492bf8dfbe64b670d06533acd02261923a0077937ebd80e387d62760fa0ad5d",
             "rust/crates/lang/src/cast_step.rs::date_millis_checked": "db8c5677064ed4c007d9084981d5760b26eef7c99aec7aabcb74b4ddfcd08e0c",
-            "rust/crates/lang/src/cast_step.rs::leg_volatility_is_stable": "85e9b46b0e2c9a03d611abde2df184d3ac64dc6bef7fa26f13ccac4175cd92dd"
+            "rust/crates/lang/src/cast_step.rs::leg_volatility_is_stable": "85e9b46b0e2c9a03d611abde2df184d3ac64dc6bef7fa26f13ccac4175cd92dd",
+            "rust/crates/lang/src/cast_step.rs::pair_access": "79fc1c6029b5231ce84995bb3a8e0fc8bc8fe0e08915232dd8d08193d98aac63",
+            "rust/crates/lang/src/cast_step.rs::identity_needs_no_shape_conversion_and_session_access_precedes_direct_access": "53a4f26fdba7b55fd4810a1b686950a13f20b78e3177fe3bde9fdc941f9d4d55",
+            "rust/crates/lang/src/cast_step.rs::signed_common_integer": "6309a0611454b60d8ac33afc769f790fda27ad616de90e403a712f9ee3bc32ab",
+            "rust/crates/lang/src/cast_step.rs::integer_truth": "829cf74bb015d0500c354c8e40484049afe1168c9cf5bd461f86bc982044b212",
+            "rust/crates/lang/src/cast_step.rs::float_route": "1c89a2c98f627738a0f7e802bc6718ab1c34b06715f597bae8122c74cc653186",
+            "rust/crates/lang/src/cast_step.rs::scalar_cast_routes_preserve_values_and_parse_text_before_selecting_width": "65452c25cf94d404a097be08126577dff5c9768a5c9a59fad1829ca1bfdb5e0a"
           },
           "functions": {
             "rust/crates/lang/src/cast_step.rs": {
@@ -1001059,14 +1001144,21 @@
               "246": "rtdb_lang::cast_step::tick_step_size",
               "262": "rtdb_lang::cast_step::instant_ticks_checked",
               "279": "rtdb_lang::cast_step::date_millis_checked",
-              "289": "rtdb_lang::cast_step::leg_volatility_is_stable"
+              "289": "rtdb_lang::cast_step::leg_volatility_is_stable",
+              "309": "rtdb_lang::cast_step::pair_access",
+              "331": "rtdb_lang::cast_step::signed_common_integer",
+              "336": "rtdb_lang::cast_step::integer_truth",
+              "349": "rtdb_lang::cast_step::float_route"
             }
           }
         },
         "cast_table": {
-          "body": "b68ca5e12e198a6d60fd3fdf38aa180b01c7ee088257194f2e74283636425c53",
-          "mod_interface": "19b2e2c9decdab30e303a3f830bcf776e83a37380c2683f72289fb99456b9621",
+          "body": "1351f89bfead1cddc932f18d8a04f2964cb74d5f05679cdab09e2a37242f7686",
+          "mod_interface": "e14de691c7db05f12df384e481ac5ae0b0611a6d15b5da648dca06b254872ea3",
           "fn_bodies": {
+            "rust/crates/lang/src/cast_table.rs::integer_kind": "709f1860bd0255c057c5dd9225da626b8023f69195297ddfee96d0f770c5d7cf",
+            "rust/crates/lang/src/cast_table.rs::span_kind": "d93e9a5e6d6881feaa41792c47b8ac6389ac3325003d19cfb9c5f6b30942d86b",
+            "rust/crates/lang/src/cast_table.rs::cast_classes_preserve_integer_ranges_and_distinguish_spans": "6d2b3c5bc146a9147b2b23d7c17befe0d54b39b868e3a208d259a1d9a541b272",
             "rust/crates/lang/src/cast_table.rs::is_number_of": "242774ee7e2859ee4b9646ec8fd71e08b1276b90c691a6837b2beec2facce12d",
             "rust/crates/lang/src/cast_table.rs::is_whole": "4e12f938fddc2a08faa134b3686b01c2593b9380aaf5f48f814d7f5eb01abee5",
             "rust/crates/lang/src/cast_table.rs::least": "ba8c630d14abc7dc41df5d3551b257f860ec707fbd5eee2d3ab4056d12e3cc56",
@@ -1001084,13 +1001176,15 @@
           },
           "functions": {
             "rust/crates/lang/src/cast_table.rs": {
-              "123": "rtdb_lang::cast_table::a_total_cast_holds_each_number",
-              "137": "rtdb_lang::cast_table::a_checked_cast_has_a_number_to_refuse",
-              "168": "rtdb_lang::cast_table::cast_of",
-              "247": "rtdb_lang::cast_table::qualified_interval_of",
-              "261": "rtdb_lang::cast_table::is_total_for_rows",
-              "272": "rtdb_lang::cast_table::is_total",
-              "284": "rtdb_lang::cast_table::to_signed"
+              "49": "rtdb_lang::cast_table::integer_kind",
+              "60": "rtdb_lang::cast_table::span_kind",
+              "157": "rtdb_lang::cast_table::a_total_cast_holds_each_number",
+              "171": "rtdb_lang::cast_table::a_checked_cast_has_a_number_to_refuse",
+              "202": "rtdb_lang::cast_table::cast_of",
+              "281": "rtdb_lang::cast_table::qualified_interval_of",
+              "295": "rtdb_lang::cast_table::is_total_for_rows",
+              "306": "rtdb_lang::cast_table::is_total",
+              "318": "rtdb_lang::cast_table::to_signed"
             }
           }
         },
@@ -1001760,8 +1001854,8 @@
           }
         },
         "kernel_step": {
-          "body": "c1b8bb4c6644b77b92bff140f0c7b11a0018066ddaf41543fa5aede563abe6f9",
-          "mod_interface": "2a0323a526ef8c39cdbe20dc80deedfc9b6717ee80995f867429bb01e31aefb2",
+          "body": "dca7662382d1bacdbc879c93aa9cd38db5ef5058f5bf4c9941181c902d5426cc",
+          "mod_interface": "7f6f42a3b0656e1f71b3d8c946808e6e790882ba689c8e2c1c22e01d3b960346",
           "fn_bodies": {
             "rust/crates/lang/src/kernel_step.rs::Source::call": "69de2579645a1964ac8e9daaa88cf53233073e8bbd663be47b93a4562ba85e97",
             "rust/crates/lang/src/kernel_step.rs::column_read": "4b2a52622ae3d679922de13cedfdda9cb402cca6a7b245fd14550216d53847e4",
@@ -1001776,7 +1001870,9 @@
             "rust/crates/lang/src/kernel_step.rs::lift_type": "029e27bdd7495f46d327932e5ee16f204c869d822e0e25952134375fecee315c",
             "rust/crates/lang/src/kernel_step.rs::argument": "9ad41729edc5319f84500a8c47ea19e9fad8491add10fddd780b97c9abf1145d",
             "rust/crates/lang/src/kernel_step.rs::integer_count": "08da1106b9e3457401c4495c405bda38551aabc9dc93f1ed2a3ee622eb23d749",
-            "rust/crates/lang/src/kernel_step.rs::text_scratch": "9048791712b01f0f67f4b6df665e157626188cbc09395397ac7cf1572c262b5a"
+            "rust/crates/lang/src/kernel_step.rs::text_scratch": "9048791712b01f0f67f4b6df665e157626188cbc09395397ac7cf1572c262b5a",
+            "rust/crates/lang/src/kernel_step.rs::strict_pair_null": "6602751f37689ea31d655ec55fa7cca03814481835a59e49a0de437938ba8b45",
+            "rust/crates/lang/src/kernel_step.rs::strict_triple_null": "17979d0a394fb4c6612ec14fd90c40520fb0effe5f951e96528ff702c0a7923f"
           },
           "functions": {
             "rust/crates/lang/src/kernel_step.rs": {
@@ -1001794,7 +1001890,9 @@
               "265": "rtdb_lang::kernel_step::lift_type",
               "275": "rtdb_lang::kernel_step::argument",
               "284": "rtdb_lang::kernel_step::integer_count",
-              "293": "rtdb_lang::kernel_step::text_scratch"
+              "293": "rtdb_lang::kernel_step::text_scratch",
+              "302": "rtdb_lang::kernel_step::strict_pair_null",
+              "309": "rtdb_lang::kernel_step::strict_triple_null"
             }
           }
         },
@@ -1002622,16 +1002720,22 @@
           "246": "rtdb_lang::cast_step::tick_step_size",
           "262": "rtdb_lang::cast_step::instant_ticks_checked",
           "279": "rtdb_lang::cast_step::date_millis_checked",
-          "289": "rtdb_lang::cast_step::leg_volatility_is_stable"
+          "289": "rtdb_lang::cast_step::leg_volatility_is_stable",
+          "309": "rtdb_lang::cast_step::pair_access",
+          "331": "rtdb_lang::cast_step::signed_common_integer",
+          "336": "rtdb_lang::cast_step::integer_truth",
+          "349": "rtdb_lang::cast_step::float_route"
         },
         "rust/crates/lang/src/cast_table.rs": {
-          "123": "rtdb_lang::cast_table::a_total_cast_holds_each_number",
-          "137": "rtdb_lang::cast_table::a_checked_cast_has_a_number_to_refuse",
-          "168": "rtdb_lang::cast_table::cast_of",
-          "247": "rtdb_lang::cast_table::qualified_interval_of",
-          "261": "rtdb_lang::cast_table::is_total_for_rows",
-          "272": "rtdb_lang::cast_table::is_total",
-          "284": "rtdb_lang::cast_table::to_signed"
+          "49": "rtdb_lang::cast_table::integer_kind",
+          "60": "rtdb_lang::cast_table::span_kind",
+          "157": "rtdb_lang::cast_table::a_total_cast_holds_each_number",
+          "171": "rtdb_lang::cast_table::a_checked_cast_has_a_number_to_refuse",
+          "202": "rtdb_lang::cast_table::cast_of",
+          "281": "rtdb_lang::cast_table::qualified_interval_of",
+          "295": "rtdb_lang::cast_table::is_total_for_rows",
+          "306": "rtdb_lang::cast_table::is_total",
+          "318": "rtdb_lang::cast_table::to_signed"
         },
         "rust/crates/lang/src/catalog_step.rs": {
           "68": "rtdb_lang::catalog_step::all_names_capacity",
@@ -1002885,7 +1002989,9 @@
           "265": "rtdb_lang::kernel_step::lift_type",
           "275": "rtdb_lang::kernel_step::argument",
           "284": "rtdb_lang::kernel_step::integer_count",
-          "293": "rtdb_lang::kernel_step::text_scratch"
+          "293": "rtdb_lang::kernel_step::text_scratch",
+          "302": "rtdb_lang::kernel_step::strict_pair_null",
+          "309": "rtdb_lang::kernel_step::strict_triple_null"
         },
         "rust/crates/lang/src/like_runs.rs": {
           "46": "rtdb_lang::like_runs::Place::admits",
@@ -1003936,6 +1004042,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -1004141,6 +1004248,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -1004316,12 +1004424,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -1004435,6 +1004545,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -1004736,6 +1004847,7 @@
           "plain",
           "plain_scalar",
           "plain_scalar_field",
+          "plain_text",
           "plain_type",
           "planned",
           "plus",
@@ -1004835,6 +1004947,7 @@
           "shown_runs",
           "sign_byte",
           "signed",
+          "signed_column",
           "signed_kind",
           "signed_of",
           "signed_word",
@@ -1004844,6 +1004957,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -1007601,6 +1007715,7 @@
           "carrier",
           "carries",
           "carry",
+          "cast_float",
           "cast_number",
           "catalog_prefix",
           "cell_carries",
@@ -1008393,6 +1008508,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -1167826,11 +1167942,11 @@
       }
     },
     "rust/crates/plan": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "8f285e7a9afa92a1ad5dea6309ca47001299282272902e1dd27dbc145321edd1",
-      "interface": "9787ca3a37c75330cab65be73adebf7bc3b279fbda40f26caf64cf33d0b3c256",
-      "proof_interface": "fbb439455ac2c3286b653fab65242f0923aef928814c5c2d6ff67b52d9d3fd95",
+      "source": "5799c5632c9fb8deb3ce39bb1a9bc678475e92e857b99c0c3933029af3265169",
+      "interface": "93af2204d387c2cb88b9b6003f9e7f0cfa54454be829b6a2c19d41618c760175",
+      "proof_interface": "06c52105b65951e0a48e5d9a4b7dcfbc1e904df6eb6c4eedc5b7124cd25fb32a",
       "modules": {
         "access_step": {
           "body": "f97b5a23040bb88b589f1dfb44da737981c5dda58dafe57f9a0d031d1d2ae9fe",
@@ -1168448,9 +1168564,133 @@
             }
           }
         },
+        "expr": {
+          "body": "dac151cb5bb05d77f75f7d80106392070bee49762e5577dc27d8686769a82101",
+          "mod_interface": "b1bbfa05173876d7093942911dd03bc90ba36cf4eb60277fe789cc794bac7e7b",
+          "fn_bodies": {
+            "rust/crates/plan/src/expr.rs::comparison_relation": "81a6e5ca7ec9a99e0d325eeff34b402604feb10280211dfa31ce24ac6402e4bb",
+            "rust/crates/plan/src/expr.rs::arithmetic_operator": "e55031e7512afe63cac21e4d0b97e1918cccb1853fc1ebad87b75d44b1fcba5e",
+            "rust/crates/plan/src/expr.rs::bitwise_operator": "0cd889b84ceb804ed3cfd3de166e4647326bcca81842f242547bb10e7a2d45ae",
+            "rust/crates/plan/src/expr.rs::comparison_operator": "fe4d5e197fa217e7c63dd30842a1340ffb1a22a311bb30f23dea95036986075a",
+            "rust/crates/plan/src/expr.rs::BinaryOp::relation": "d63bde1ab4fa868d506d1d92875b509429f9643b8377ae00bc2cd1fa79b7d674",
+            "rust/crates/plan/src/expr.rs::BinaryOp::from": "ae81407eebcdcdbc24ab411479822a7c0c6eb93407d749b924f9f94e31e1b797",
+            "rust/crates/plan/src/expr.rs::Expr::eq_leaf": "f0610400af4ace41631c14fb34fb382e39f9ec759f09ed205480e76c67a2a4b3",
+            "rust/crates/plan/src/expr.rs::Expr::eq_op": "38761ae8345cbd8dc9ef74420b7f70c9f174f1875d2793b27e082ed89c63d4d9",
+            "rust/crates/plan/src/expr.rs::Expr::eq_control": "e208ed1db66d44301bdf715c9e3939c4f2b0f946bd3d5be67bd451ecfc0ffa7e",
+            "rust/crates/plan/src/expr.rs::Expr::eq_composite_head": "f2c374dc939277283297969f81fc8ad59eb093c2ecd4b3990bc464725b53feff",
+            "rust/crates/plan/src/expr.rs::Expr::eq_composite": "873293a0f4c74855e2324ee0babb3c74b64099a1373a79e5aeacffe0fed880a4",
+            "rust/crates/plan/src/expr.rs::Expr::eq": "a940492af6bc8478241330ad060c38ba5bc452bee030f7ebfee60464a6b425e4",
+            "rust/crates/plan/src/expr.rs::Expr::call": "2a216bf1c7fafd3cf1cc5e7937c436c844a9f7146b2990719e500727fb620119",
+            "rust/crates/plan/src/expr.rs::Expr::series_arg_flags": "0f658c453c0fd73eca3579f94f34f1e6e3278aa439c7911f9b5d40516cbd2359",
+            "rust/crates/plan/src/expr.rs::Expr::normalize_series_call": "f6082b34575e7d6ef77281235b23e11aaf233e0cd493ea924c0969a8392a22e7",
+            "rust/crates/plan/src/expr.rs::Expr::parse_clock_precision_unit": "516b934c4a7ed0b7f47d654e53be0f88054c28142b59795f71da01aa9116350a",
+            "rust/crates/plan/src/expr.rs::Expr::clock_call_return_type": "417217b16bf130787331bcf872e35348f2fccb8c1199d8b5ff86a48b35ce86dc",
+            "rust/crates/plan/src/expr.rs::Expr::finish_extract_call": "42c03693567a5fcd2e491b173db36814cbeab7fc113701bc58f6ce67673a2739",
+            "rust/crates/plan/src/expr.rs::Expr::normalize_call_args": "3b47aa1dedb348b84ef8a9bb4f46e429943c76ca31bf370c5c2f5e0807de9fe6",
+            "rust/crates/plan/src/expr.rs::Expr::finish_compute_call": "627511d9c65fad19abda92661c81600f309bd909f267266040890077189f0402",
+            "rust/crates/plan/src/expr.rs::Expr::call_with_catalog": "377385c0ddc696879494f58fc5b5134aa7ca9f38d2881f5bc99fd8ef03551967",
+            "rust/crates/plan/src/expr.rs::Expr::exact_round_leg_shape": "5a7a6d7f1f456e0f89f9988d309af91d38cb47d526c013c7a79067fe7f468a9a",
+            "rust/crates/plan/src/expr.rs::Expr::exact_round_wide_int_shape": "5d1778846ac3585a630ce1ae7e6841008947f55fcf61a94ca1a59f13bf9ad136",
+            "rust/crates/plan/src/expr.rs::Expr::decimal_round_scale": "a1b1c0873619d95040853c069e257934a29c5e3427ec0645e16ec33f5a454cbf",
+            "rust/crates/plan/src/expr.rs::Expr::decimal_round_target": "2063a02c9926abd3a85fdc114cd9c4589c0db37a0d6dbf054710a11cd47a0df8",
+            "rust/crates/plan/src/expr.rs::Expr::call_named": "7e5a415e6cb30272557977e1163f1f86abbd6203838ccf79531493ae0b1266df",
+            "rust/crates/plan/src/expr.rs::Expr::cast": "edaff42e573c30209c112fa76414b275fea77b3f0b2962c7040c2bacd6ac2945",
+            "rust/crates/plan/src/expr.rs::Expr::cast_target": "4d6ee795b41f9d93f9c8fb120c9d0c51bd4baaa4802991bf866b22792dae337b",
+            "rust/crates/plan/src/expr.rs::Expr::written_cast": "28031f9eaa0fd9e3aa8692ad5705e832f4cfabcb9313749b8bf083c3354eb5f3",
+            "rust/crates/plan/src/expr.rs::Expr::is_volatile": "fb43b1f0c5109a424b8bc3035d08f41289726f1c899dc974f8680c9e3159f6b9",
+            "rust/crates/plan/src/expr.rs::Expr::volatility": "e7b5303fa6170e03d697e861bdbd8866b9a00d2af1fe27245586619bf1fe3dce",
+            "rust/crates/plan/src/expr.rs::Expr::direct_column_id": "b9192c4de0071f407d3e8e5a2bbe18ed48e427bda250fb39a46a43ff9a030612",
+            "rust/crates/plan/src/expr.rs::Expr::column": "9b3af687bf31e5475ad5c117b0d488c36a5cfbd553673524fd1f25a4bd07fc7c",
+            "rust/crates/plan/src/expr.rs::Expr::operator": "66b92b75e4d48028026a1c6a71d2ba061df6ea62b9a5c1beb6239ee489d8b1b2",
+            "rust/crates/plan/src/expr.rs::Expr::unary_operator": "1e6895039a86071ce0d9ba933df076e1830c1dc62bbaf96ed138a1e19e8eed2e",
+            "rust/crates/plan/src/expr.rs::Expr::binary": "9c436eb07c132306213321d6b10a20b02a6373af7e2ed0ab9f10a03c7da70b17",
+            "rust/crates/plan/src/expr.rs::Expr::unary": "bd961dc1af50cc0409237c99660c7bcddd0c668585b1209c9cf206720f3e7aed",
+            "rust/crates/plan/src/expr.rs::Expr::subscript": "3b97a9aa1082c2fdcf3e1a074fca3bad0a9c6739b7d272fb5045949eee21d2d3",
+            "rust/crates/plan/src/expr.rs::Expr::any_of": "3281f30201bd962249ee9b1b762e8efbcb83c5c0de118b12f79df68f6f89f4d4",
+            "rust/crates/plan/src/expr.rs::Expr::between": "5bb58ab0efb052e0f6efff5696e9f8855ab78a8de49f9e571dfcfe765d096420",
+            "rust/crates/plan/src/expr.rs::Expr::data_type": "c4e6ff3c2b109cccdd14d7eb35b4391f330514c492a9f309ece045d58818d525",
+            "rust/crates/plan/src/expr.rs::Expr::data_type_with": "afa2937f40ee17a4f333ba51a502c1162cacd63209bb8c5e0375e3927e5295bb",
+            "rust/crates/plan/src/expr.rs::Expr::unary_data_type": "d7e23da3e95342c3e8c5774ca9f7d7f77ce91413c6f8112903942fe6d35080f9",
+            "rust/crates/plan/src/expr.rs::Expr::distinct_from_data_type": "443b407bf9089f92c964138c733ab3a84d0593c9a4eb89e4a7c0d3d3960ce44e",
+            "rust/crates/plan/src/expr.rs::Expr::binary_cmp_type": "a65cae337316daabdb895259d1568224de364c5c57b6b564634c584cec2e2ec9",
+            "rust/crates/plan/src/expr.rs::Expr::binary_arith_or_logic_type": "ef36afdadd1a2bc6e2a8b692193a9749293e05288c5ff6bf5dd17c8f4d449077",
+            "rust/crates/plan/src/expr.rs::Expr::binary_data_type": "4c4538957a8755a2575c7259e7ab1f07a7a49db0c2998bb01467f99723b823a9",
+            "rust/crates/plan/src/expr.rs::Expr::composite_collection_type": "6a6a1fb7ace34d404eea0957ecb60fe8eab0d3ab0ee545435c58027d1bac6c94",
+            "rust/crates/plan/src/expr.rs::Expr::composite_data_type": "18fd06fb3baf4c5c273d2a194e4d9e02178037904e2c3eb46b4fd3890ed9a815",
+            "rust/crates/plan/src/expr.rs::Expr::leaf_data_type": "b3d7968a0231e8c5d69048ffd5ad86d7f3fc44892c422c4891f113582d5c3516",
+            "rust/crates/plan/src/expr.rs::Expr::data_type_at": "91a71808b450c6ebfa6b16593baf9e5038b24e00092f1f1cfaf0128635726a95",
+            "rust/crates/plan/src/expr.rs::Expr::children_composite": "84ad8a51585d08e340b0ae4704d6c874d19a89b53b6109433e308faf3659f76b",
+            "rust/crates/plan/src/expr.rs::Expr::children": "5b8cb3a77a6c60364374220e595a930f867f73fd8b2268d3d6e34d118cdb8e48",
+            "rust/crates/plan/src/expr.rs::Expr::referenced_columns": "3387ade5ac25c2c6eddace30eae821a8e1aad44bf03ccc193dc97e592770dae6",
+            "rust/crates/plan/src/expr.rs::Expr::for_each_branch_child_rev": "267ca55f57c844c708c55af1e8f8a16284e72c68bcabfaebce1c2922b0f4a1f8",
+            "rust/crates/plan/src/expr.rs::Expr::for_each_composite_child_rev": "e955a17431787a515c806ba0d81ac0d506198879243bf1dce64f55968d522cf6",
+            "rust/crates/plan/src/expr.rs::Expr::for_each_child_rev": "667c0c103e3babfe3c9002d692bff2d8039638fa8d23d3ddc84476f84e36245d",
+            "rust/crates/plan/src/expr.rs::Expr::visit": "dc94b6a5349b1441d88b95248b170762f9df67cb50733af415c80283ed19fd81",
+            "rust/crates/plan/src/expr.rs::Expr::rewrite_branch": "aee620434ec5189dadbf9e700dcec3a7d811233717c1eddad7275fe565012cb1",
+            "rust/crates/plan/src/expr.rs::Expr::rewrite_composite": "0791533f725f2c489006b9acd442470104488df8ce4e0ccf0c0d9c54420224ff",
+            "rust/crates/plan/src/expr.rs::Expr::rewrite": "780a70d0b3eb44b9e812abc3466e007de7673a9133ce7cfcae8f470c64a8df0f",
+            "rust/crates/plan/src/expr.rs::Expr::parameter_count": "ac0d025600dfd668f94fa3d82e51d4b9ef3060a370ce65ab3c0155348d18c9cb",
+            "rust/crates/plan/src/expr.rs::Expr::validate_columns": "01e17b04bcf9d23f5db1b8793d475a2836f39203c771ea7f5f4f5376d1d61306",
+            "rust/crates/plan/src/expr.rs::Expr::find_missing_column": "49008e2daf89e44943c5c42b711440d6d998797c21ee443f2beb0e6c4af02e81",
+            "rust/crates/plan/src/expr.rs::Expr::validate_binary_node": "dcc10da5808a762b50bfadfcd327576f173de072f3e1c6b6f4067a6a3c357837",
+            "rust/crates/plan/src/expr.rs::Expr::validate_row_copy_names": "8d6faae5e2302a0f9a0f2d6045032ef89b8658285ea54dc9a0e35d1743071cfa",
+            "rust/crates/plan/src/expr.rs::Expr::validate_node_semantics": "6f7ca1751e00b3da51ab7f8784375c00a2edcb8a539f5e6668980ecaf4e420c8",
+            "rust/crates/plan/src/expr.rs::Expr::validate_columns_with": "33f2a412a6e4b2b565fefa07aafcbe65de72de50b8cd00867f7210a32b283518",
+            "rust/crates/plan/src/expr.rs::BuiltinTypes::catalog": "117bb8152d2169dfdfc5f1792190ce3192a2357362401f13f96109ceebb7fdd1",
+            "rust/crates/plan/src/expr.rs::select_subscript": "152238c04d7eab776ee4d563db872a9298996bf32737db48671db3d339a0fdc7",
+            "rust/crates/plan/src/expr.rs::select_subscript_with": "c116719af19fe30f675c2e205bcb36015fedc05ab1a52615741b44b066207940",
+            "rust/crates/plan/src/expr.rs::validate_equality_expression": "4cba7da64d8583f6f2db19e310e5fd4f8c6510af0840136e2f1546e464053f93",
+            "rust/crates/plan/src/expr.rs::validate_equality_list": "0f7ea9a3110120fcef165cc261cfba8441dd8b410ec8cd3e93f34825843612a7",
+            "rust/crates/plan/src/expr.rs::validate_equality_call": "ba881b837f9ff6e2eecc921fa6f077d047d03b308859ceaa2645afdd012fa9f5",
+            "rust/crates/plan/src/expr.rs::validate_equality_node": "74f0dce14394e59bffffa2c5a3ae06403e4491c0e1b8ca22cd172f463df47e3c",
+            "rust/crates/plan/src/expr.rs::validate_equality_expression_with": "e77da790def454f7b278903a390787a38df7373b913be6fd4f7b8b158a4195a1",
+            "rust/crates/plan/src/expr.rs::call_analyzer": "dd83eaff3bc8c2f622550702fffc611611b3981e85bac66f3ce987ab850ff1b1",
+            "rust/crates/plan/src/expr.rs::bind_clock_timezone": "d4049a1b211dd46bbc2990533bb47422343f462766ca789133aa8c43c1685631",
+            "rust/crates/plan/src/expr.rs::bitwise_scalar_id": "ca8764cba73c75347946ea00790266ed457a3d6afba90115726b57e06bb79831",
+            "rust/crates/plan/src/expr.rs::field_type": "4eb5a485d26612497988f9d082a1ec07a913503967a2b347db225bb0275c4964",
+            "rust/crates/plan/src/expr.rs::is_null_only": "ee7314800afd9b2f82a0d357b470681c4918c5041f47afffb16fcbd895cfce34",
+            "rust/crates/plan/src/expr.rs::decimal_scale_error": "72f2076f45bbd921c6b13a49837602048aa201310107ae4fa53b11171a83b95a",
+            "rust/crates/plan/src/expr.rs::boolean_type": "9ce50cba1251b13e5d4a11b1a2e2bb1df0cce857b640c9d6ef4937cf2ed128a2",
+            "rust/crates/plan/src/expr.rs::arithmetic_of": "ee7f3c5533ece6f909eb25dd1bc7ddf6344e06802f3f17814e5c81dcc98f7a4c",
+            "rust/crates/plan/src/expr.rs::is_catalogued": "6b77f1e18d9e4515ea63feb7e3f7208e1c14a0bb12acaaad2c02c0730b52e69e",
+            "rust/crates/plan/src/expr.rs::concatenated": "4da44dae17a78791593cc645809d7c860dbd7eb0d2f288a210717070d2561683",
+            "rust/crates/plan/src/expr.rs::shifted_operand": "77c5e1f8ba172715b188aa7b19010e9dc3b60a4af4d43b27bdaf6c07bd87f356",
+            "rust/crates/plan/src/expr.rs::check_operator": "32e54a0665062d653e23a6b31236bfdf3b34aa165b111a315e3f84b30a87b182",
+            "rust/crates/plan/src/expr.rs::check_unary_operator": "cdfc90f5d517adc7a4700da52cf0901bb72a6e7c0d65be5f14fa817aa1d47847",
+            "rust/crates/plan/src/expr.rs::check_arithmetic_pair": "09f65ae44befe1c2b59dad143059eecf97b63b30a57624455382e9546f9eab09",
+            "rust/crates/plan/src/expr.rs::check_arithmetic": "a2fa70a612c6c7eec4303df27cd6a26a0fc692ffc32172e7f7725a212928e958",
+            "rust/crates/plan/src/expr.rs::composite_pair_nullable": "acf9c6e2ac309680f2fb4e04e32924a9fa24e89981105cadbe0a76fc995ee5b1",
+            "rust/crates/plan/src/expr.rs::equality_nullable": "a81214ee1d466f500d3af06922914ce50cc1dd9b9d10716c410490d59820e883",
+            "rust/crates/plan/src/expr.rs::is_range_multiply": "ff1e29b3d760c6f34bc88c24b179dfb7c956fe7461b51458b2dea61936bd4459",
+            "rust/crates/plan/src/expr.rs::arithmetic_pair_type": "c43b840d877ec8074040dd56244d11cf04f4c8cecf7639805e99725f407f9d52",
+            "rust/crates/plan/src/expr.rs::arithmetic_type_with": "f03d85db8dade9c8741caf713e662cc75a5176e2ee8d61bd42402fd92963d38d",
+            "rust/crates/plan/src/expr.rs::conjuncts": "e9dd6b19c04d46c7ef33e70e9e53f29c16543bea4475bd52dd1c69723d77b7b8",
+            "rust/crates/plan/src/expr.rs::selected_type": "0f75fe44f424c0d908f81c498ec3f596bf88811f39ae76768d41e8ae4c3deca8",
+            "rust/crates/plan/src/expr.rs::non_null_legs": "2d3d4537066f05d6fe8e81b07b93feae224951bec0c942b485a03f579814e528",
+            "rust/crates/plan/src/expr.rs::composite_equality_nullable": "8c5a5711494a82e4fc220524ab38904150dafa2c122e5c72fcfd0b13815de158",
+            "rust/crates/plan/src/expr.rs::concat_pair": "20a4fb8d1db4548b62bd14dd9dc454407bc7175545a6ca48a29ff0584963199f",
+            "rust/crates/plan/src/expr.rs::check_concat": "33991268b4a7b5407eaf491555d4c39e68730920677578ddd17d6c0f5548d595",
+            "rust/crates/plan/src/expr.rs::predicate_type": "c29eb523c530f9027d4537dad2ced5d551aed8f7935f7e9837c74cf8bdfcb9ec",
+            "rust/crates/plan/src/expr.rs::check_negation": "9231ce6f97f90d65475dabdadb4b27640deed04edc91e012fa7ed21183b2fbc1",
+            "rust/crates/plan/src/expr.rs::check_scalar_pair": "6cf8515bed4837d088a3844a3dc864dc9b691c42b3e22673822d7af1daf64229",
+            "rust/crates/plan/src/expr.rs::integer_series_leg": "fd431ce295a702898bcd1a23ff106b39f39253f32ba1580adbc88470b7b0e5a0",
+            "rust/crates/plan/src/expr.rs::null_literal": "09160d041958f0f71a0411bc03cdb34663fbd964a3f73f4ac55e5c60937eca6e",
+            "rust/crates/plan/src/expr.rs::clock_width": "657d76b2ed6b46c13655ae5b3f6eb9a362afbd6241e4a0585d9c87baffeb4627",
+            "rust/crates/plan/src/expr.rs::clock_timezone": "f9b9319dcf6031dd93a555abd35511a14e3cbd6851ad13e27661da611e6f2ecf",
+            "rust/crates/plan/src/expr.rs::extract_narrowing": "a96c406c7f445dd2b79705d04ccf0fdae6b7cbd8c2069bec0ebbda836cc1f38d"
+          },
+          "functions": {
+            "rust/crates/plan/src/expr.rs": {
+              "33": "rtdb_plan::expr::comparison_relation",
+              "57": "rtdb_plan::expr::arithmetic_operator",
+              "80": "rtdb_plan::expr::bitwise_operator",
+              "103": "rtdb_plan::expr::comparison_operator"
+            }
+          }
+        },
         "expr_step": {
-          "body": "b0937a87d1b57699650eaa7177dc0387b25cc496a5f39a3eb5fe9b1e444de88b",
-          "mod_interface": "cfc29ed02905113b0a8663bec4c16a1e5c35520f1ffaf01f30492d39303bbbf1",
+          "body": "0c43a872f29da5d95407d41c72d56691888970d8911f5975445c1dbe1de248ab",
+          "mod_interface": "25349458fc0c6a7be84c9dd86c6e3f0a5e9674dc2c2dcf07c4b24d83dd66234c",
           "fn_bodies": {
             "rust/crates/plan/src/expr_step.rs::like_regex_needs_empty_flags": "0e59198363dce54dd3f7a7be0c8589a2e2c5ce4b65726a0a68089238b60f3b25",
             "rust/crates/plan/src/expr_step.rs::series_index_rewrite": "d8be6b6ac42f2636d6f9bf0f6eccfbbea59276024aecb4ee38ffb8c931b3175a",
@@ -1168469,7 +1168709,23 @@
             "rust/crates/plan/src/expr_step.rs::visit_pop_action": "143676371e2b839869efe737849dd600f480a44c21faddec584354d28585500e",
             "rust/crates/plan/src/expr_step.rs::concat_all_refused": "c50e445a7340798d9efeee816112e737e4e9efd40cedd9ad47bf07f38516fa6a",
             "rust/crates/plan/src/expr_step.rs::arithmetic_check_refused": "3dc9b098eb1d0183157e58cfa104f86658f41960720e3132658b12278c0fadbb",
-            "rust/crates/plan/src/expr_step.rs::shifted_operand_needs_cast": "399d9af0fddfc09d6bbd6772168ae8e553fb4b04fd433b8693117fe988902b0d"
+            "rust/crates/plan/src/expr_step.rs::shifted_operand_needs_cast": "399d9af0fddfc09d6bbd6772168ae8e553fb4b04fd433b8693117fe988902b0d",
+            "rust/crates/plan/src/expr_step.rs::equality_nullability": "cd7d476da8b2bd08467292022a133670713b1cff0d6c28252a674ad010a52c88",
+            "rust/crates/plan/src/expr_step.rs::propagates_null": "6602751f37689ea31d655ec55fa7cca03814481835a59e49a0de437938ba8b45",
+            "rust/crates/plan/src/expr_step.rs::scalar_arithmetic": "8087922724031e7680cf19896e5c0dadb1ee6baa99a9246f51e54fc6f254d1fa",
+            "rust/crates/plan/src/expr_step.rs::arithmetic_failure": "0e1737b734008770b5bd49f32cca0b39ac29e9f28778c80e7ab68dd4ef1eb80d",
+            "rust/crates/plan/src/expr_step.rs::concat_failure": "bb48ebd1bbb1101a3eb1a87ebce6bce70fc7eee15069f876822658d34d6d6134",
+            "rust/crates/plan/src/expr_step.rs::shift_target": "a46bdc9bbb919b3a16f9e04c5cf62e39c9206edeeabc511104e22a5af244988c",
+            "rust/crates/plan/src/expr_step.rs::compute_type": "2d06a43cc359a5b10f1bea1ec2c974016af76302552d02e90c87a749b1906cba",
+            "rust/crates/plan/src/expr_step.rs::negation_result": "62293c9815a45f2e9d6c3f986d04be3cdec3de933f034f33c2ebef9cdb62e48e",
+            "rust/crates/plan/src/expr_step.rs::arithmetic_progress": "615d3fdd2e87d4d610841af26ea8390ac0b01668e067ec166d05976a2621647a",
+            "rust/crates/plan/src/expr_step.rs::integer_series_leg": "d4cf712f044bdb46cda8b2738c129edb72c203dfa60d40abf9ace40640608439",
+            "rust/crates/plan/src/expr_step.rs::series_target": "ef1716464643bfc365bcc32611eb2a8ca4bae6ecbde988698fdf7e666cba4b14",
+            "rust/crates/plan/src/expr_step.rs::normalize_shift": "94b7b52be6f99789307c8dd78773ab77d58e90f82f77762643596870387f5a2a",
+            "rust/crates/plan/src/expr_step.rs::clock_precision": "c9b92d830a9d20eee44abd36275efd63b966f77c65a2f197d80bee499900d0ec",
+            "rust/crates/plan/src/expr_step.rs::clock_zone_unit": "51569428e1710eab495d5e33918ac86512cd0952033bb7933060c6fb5fdb8cc7",
+            "rust/crates/plan/src/expr_step.rs::round_source": "eb33eecc49e88bdb84315c551d21864c899567ad3f77020066926ef5e2c8fdfc",
+            "rust/crates/plan/src/expr_step.rs::extract_narrowing": "d93e644e5504b0b56123bfac5c5c10be90473d8634f0221ec612c61ad150793b"
           },
           "functions": {
             "rust/crates/plan/src/expr_step.rs": {
@@ -1168489,7 +1168745,23 @@
               "258": "rtdb_plan::expr_step::visit_pop_action",
               "273": "rtdb_plan::expr_step::concat_all_refused",
               "282": "rtdb_plan::expr_step::arithmetic_check_refused",
-              "291": "rtdb_plan::expr_step::shifted_operand_needs_cast"
+              "291": "rtdb_plan::expr_step::shifted_operand_needs_cast",
+              "305": "rtdb_plan::expr_step::equality_nullability",
+              "316": "rtdb_plan::expr_step::propagates_null",
+              "323": "rtdb_plan::expr_step::scalar_arithmetic",
+              "332": "rtdb_plan::expr_step::arithmetic_failure",
+              "339": "rtdb_plan::expr_step::concat_failure",
+              "346": "rtdb_plan::expr_step::shift_target",
+              "354": "rtdb_plan::expr_step::compute_type",
+              "365": "rtdb_plan::expr_step::negation_result",
+              "386": "rtdb_plan::expr_step::arithmetic_progress",
+              "399": "rtdb_plan::expr_step::integer_series_leg",
+              "408": "rtdb_plan::expr_step::series_target",
+              "419": "rtdb_plan::expr_step::normalize_shift",
+              "426": "rtdb_plan::expr_step::clock_precision",
+              "433": "rtdb_plan::expr_step::clock_zone_unit",
+              "440": "rtdb_plan::expr_step::round_source",
+              "448": "rtdb_plan::expr_step::extract_narrowing"
             }
           }
         },
@@ -1169966,6 +1170238,12 @@
           "432": "rtdb_plan::explain_step::access_step",
           "445": "rtdb_plan::explain_step::access_index_step"
         },
+        "rust/crates/plan/src/expr.rs": {
+          "33": "rtdb_plan::expr::comparison_relation",
+          "57": "rtdb_plan::expr::arithmetic_operator",
+          "80": "rtdb_plan::expr::bitwise_operator",
+          "103": "rtdb_plan::expr::comparison_operator"
+        },
         "rust/crates/plan/src/expr_step.rs": {
           "50": "rtdb_plan::expr_step::like_regex_needs_empty_flags",
           "67": "rtdb_plan::expr_step::series_index_rewrite",
@@ -1169983,7 +1170261,23 @@
           "258": "rtdb_plan::expr_step::visit_pop_action",
           "273": "rtdb_plan::expr_step::concat_all_refused",
           "282": "rtdb_plan::expr_step::arithmetic_check_refused",
-          "291": "rtdb_plan::expr_step::shifted_operand_needs_cast"
+          "291": "rtdb_plan::expr_step::shifted_operand_needs_cast",
+          "305": "rtdb_plan::expr_step::equality_nullability",
+          "316": "rtdb_plan::expr_step::propagates_null",
+          "323": "rtdb_plan::expr_step::scalar_arithmetic",
+          "332": "rtdb_plan::expr_step::arithmetic_failure",
+          "339": "rtdb_plan::expr_step::concat_failure",
+          "346": "rtdb_plan::expr_step::shift_target",
+          "354": "rtdb_plan::expr_step::compute_type",
+          "365": "rtdb_plan::expr_step::negation_result",
+          "386": "rtdb_plan::expr_step::arithmetic_progress",
+          "399": "rtdb_plan::expr_step::integer_series_leg",
+          "408": "rtdb_plan::expr_step::series_target",
+          "419": "rtdb_plan::expr_step::normalize_shift",
+          "426": "rtdb_plan::expr_step::clock_precision",
+          "433": "rtdb_plan::expr_step::clock_zone_unit",
+          "440": "rtdb_plan::expr_step::round_source",
+          "448": "rtdb_plan::expr_step::extract_narrowing"
         },
         "rust/crates/plan/src/failure_step.rs": {
           "114": "rtdb_plan::failure_step::accepted",
@@ -1171164,6 +1171458,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -1171368,6 +1171663,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -1171543,12 +1171839,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -1171660,6 +1171958,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -1171977,6 +1172276,7 @@
           "present",
           "preserves_metadata",
           "primitive_numeric",
+          "probe_column",
           "projection_page_bytes",
           "push_children",
           "range",
@@ -1172069,6 +1172369,7 @@
           "shown_runs",
           "sign_byte",
           "signed",
+          "signed_column",
           "signed_kind",
           "signed_of",
           "signed_word",
@@ -1172079,6 +1172380,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -1172933,6 +1173235,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1172966,6 +1173269,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1173725,6 +1174029,7 @@
           "DifferentUnitIntervals",
           "Digest",
           "Digits",
+          "Direct",
           "Direction",
           "DispatchShape",
           "Display",
@@ -1173803,6 +1174108,7 @@
           "Float64Type",
           "FloatComponent",
           "FloatPred",
+          "FloatRoute",
           "Floats",
           "Floor",
           "Fold",
@@ -1174075,10 +1174381,12 @@
           "OverloadIndex",
           "Own",
           "PATTERN_BYTES",
+          "PairAccess",
           "Parallel",
           "ParameterEntityId",
           "Params",
           "ParamsArity",
+          "Parse",
           "ParseIdent",
           "Parts",
           "PastTheStart",
@@ -1174149,6 +1174457,7 @@
           "Reference",
           "References",
           "Refusal",
+          "Refuse",
           "Refused",
           "Refuses",
           "RegClass",
@@ -1174557,10 +1174866,12 @@
           "checked_mul",
           "choose",
           "clock_of",
+          "clock_precision",
           "clock_step",
           "clock_time",
           "clock_time_bit_width",
           "clock_unit",
+          "clock_width",
           "coalesce_type",
           "collection_step",
           "combined",
@@ -1174594,6 +1174905,7 @@
           "decimal_digits",
           "decimal_op",
           "decimal_row",
+          "decimal_scale",
           "decimal_spelling",
           "decimal_term",
           "decimal_text",
@@ -1174751,6 +1175063,7 @@
           "integer_interval",
           "integer_leg",
           "integer_value",
+          "integer_width",
           "integers",
           "interval_parts",
           "interval_scratch",
@@ -1174865,6 +1175178,7 @@
           "operator_row",
           "ordered",
           "overflow",
+          "overload",
           "padded",
           "pair",
           "parse_predicate",
@@ -1174959,6 +1175273,7 @@
           "shows",
           "signed",
           "signed_series",
+          "single",
           "size",
           "size_of",
           "skipped",
@@ -1177463,6 +1177778,7 @@
           "local_nanos",
           "local_of",
           "local_times_follow_their_rungs",
+          "local_timestamp",
           "locality",
           "located",
           "locates",
@@ -1177862,6 +1178178,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -1345761,11 +1346078,11 @@
       "controls": {}
     },
     "rust/crates/schema": {
-      "revision": "9a96a04c3d6e3d757cd2555e0da837aed832dd6b",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "81d4ff457a7a5d8e3937687423026ed88d4f880f66c84f3ebd943b7463c020df",
-      "interface": "f55833beaf04bb56fb0086ee4914c58e9053f14663d96fbf488ef3e294dd7636",
-      "proof_interface": "c47ea2cb3757e4d5f63d43959669f671150a0e6166cd3d51d4c496a17e3a2f80",
+      "source": "4fdf741b72167e0e0228aa51525ec7a98315869054db79220bcfd25af2140a3c",
+      "interface": "32ef4e86f68da8ea0c7bff30b397c3c7c28b7232b661fba9acef4d4db8f5a5b1",
+      "proof_interface": "ebc9cd6909ef8a6de66534f8fd40e6365d18bec52d8f3bc35b2cac5152347565",
       "modules": {
         "errors_step": {
           "body": "f7df9ad2e3823279058fd9e95fcd1ef1e7538ee14703ac7c54c3fd941a32e8d3",
@@ -1346836,6 +1347153,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1346869,6 +1347187,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1359376,11 +1359695,11 @@
       }
     },
     "rust/crates/series": {
-      "revision": "69ed822736f16a7eba095c102bb8bd6fa441e3d5",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "cd9bc129e22e1e966d74182f5582ccf225ea388e460050c1d3c2fbdb8f3ef938",
-      "interface": "eabdbb145bb931e63d41a24a0b31b840487263ac60a1ddb0104e4b9d022e690b",
-      "proof_interface": "02b60c490c1745a21f7fbeda50e91644f5cca2ef5e11228d9e606bac145eeed8",
+      "source": "afc52df1b5e004b2af0ac45ef8dfcd4b2c9865dd417d54063a021331b4033fc3",
+      "interface": "88e9fc4c18362f2908703891a125212e57e04eef0109e9754e44bb7e4ff2355e",
+      "proof_interface": "ce8c9773161d2f4268606a1086aa1f928fd555bbbc684bb12e2a9e7d51296509",
       "modules": {
         "bucket_step": {
           "body": "4624dcb3f5af5712335057ccbb5142e890da219a9b2d42eff9f40aa9a13610c1",
@@ -1360892,6 +1361211,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1360925,6 +1361245,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1418808,11 +1419129,11 @@
       }
     },
     "rust/crates/sql": {
-      "revision": "d3c6b85dcadda548cbd2e889ebcc66d68f55caf4",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "e06270abd12bd0099df1da3e0d3607227be01d8c1a545a3d668b47973bf8de7b",
-      "interface": "3ae021806c0533e8a0cb0f2718c702635803d86572712a5ca45dc50e3eb45a98",
-      "proof_interface": "a60dab8d6d4c709b755379345a2b4147399c097edd2b5db04e9ab13045cb6612",
+      "source": "068f483bb232ee2c5784efa31d3b197e1cb532ed4f3895a1432e6dafc7930bfe",
+      "interface": "b26a26154156331127697b4782ad8c91d72f6a273b19dcc7fdcc5c3fc869ee97",
+      "proof_interface": "bc1060affea98621e9b5d73168a7119e68390be4280c3a5e28e6b0872b4f4ad3",
       "modules": {
         "bind_step": {
           "body": "80a7191ef66465ccfd30214c890a6cba34bedbd3d9c91111f31d75a7c1cc9bca",
@@ -1420703,6 +1421024,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -1420907,6 +1421229,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -1421083,12 +1421406,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -1421200,6 +1421525,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -1421604,6 +1421930,7 @@
           "shown_runs",
           "sign_byte",
           "signed",
+          "signed_column",
           "signed_kind",
           "signed_of",
           "signed_word",
@@ -1421614,6 +1421941,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -1422462,6 +1422790,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1422495,6 +1422824,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1423247,6 +1423577,7 @@
           "DifferentUnitIntervals",
           "Digest",
           "Digits",
+          "Direct",
           "Direction",
           "DispatchShape",
           "Display",
@@ -1423325,6 +1423656,7 @@
           "Float64Type",
           "FloatComponent",
           "FloatPred",
+          "FloatRoute",
           "Floats",
           "Floor",
           "Fold",
@@ -1423598,10 +1423930,12 @@
           "OverloadIndex",
           "Own",
           "PATTERN_BYTES",
+          "PairAccess",
           "Parallel",
           "ParameterEntityId",
           "Params",
           "ParamsArity",
+          "Parse",
           "ParseIdent",
           "Parts",
           "PastTheStart",
@@ -1423672,6 +1424006,7 @@
           "Reference",
           "References",
           "Refusal",
+          "Refuse",
           "Refused",
           "Refuses",
           "RegClass",
@@ -1424113,6 +1424448,7 @@
           "decimal_digits",
           "decimal_op",
           "decimal_row",
+          "decimal_scale",
           "decimal_spelling",
           "decimal_term",
           "decimal_text",
@@ -1424271,6 +1424607,7 @@
           "integer_interval",
           "integer_leg",
           "integer_value",
+          "integer_width",
           "integers",
           "interval_parts",
           "interval_scratch",
@@ -1424385,6 +1424722,7 @@
           "ordered",
           "output_type_for",
           "overflow",
+          "overload",
           "padded",
           "pair",
           "parse_predicate",
@@ -1424479,6 +1424817,7 @@
           "shows",
           "signed",
           "signed_series",
+          "single",
           "size",
           "size_of",
           "skipped",
@@ -1428468,6 +1428807,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -1429754,11 +1430094,11 @@
       }
     },
     "rust/crates/sql-indexes": {
-      "revision": "d3c6b85dcadda548cbd2e889ebcc66d68f55caf4",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "d0f7d8e7b5fe5e5d01e83722c1c064d4672f9008009c3fcd34c6bd08162b8c6b",
-      "interface": "add0b0f9c5808bf37204af219502a837bb436cccf58c85d989267dd653af5d08",
-      "proof_interface": "8c91af436fe21fb16d6082b3a7f6036d1d0643c837c49a6cd15f4b9e0800d918",
+      "source": "1fcf941b9a6435eee5596f94878d4b4c8ea5b32f20811303a914faac1a20049d",
+      "interface": "bbf87db875d60cb3d6ae089cfb2ff53e0251c5676c274f7c55aeac83d364b882",
+      "proof_interface": "8b46bc478b51150db382c462412f11afa9efa22c38fe5165c2ea932e77f6bad1",
       "modules": {
         "common::common_step": {
           "body": "2775466670726a5d71c0ce3a42b6b2d35f0313fce7f9631df80e71ac23418208",
@@ -1430879,6 +1431219,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -1431083,6 +1431424,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -1431258,12 +1431600,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -1431375,6 +1431719,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -1431779,6 +1432124,7 @@
           "shown_runs",
           "sign_byte",
           "signed",
+          "signed_column",
           "signed_kind",
           "signed_of",
           "signed_word",
@@ -1431789,6 +1432135,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -1432925,6 +1433272,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1432958,6 +1433306,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1433731,6 +1434080,7 @@
           "DifferentUnitIntervals",
           "Digest",
           "Digits",
+          "Direct",
           "Direction",
           "DispatchShape",
           "Display",
@@ -1433808,6 +1434158,7 @@
           "Float64Type",
           "FloatComponent",
           "FloatPred",
+          "FloatRoute",
           "Floats",
           "Floor",
           "Fold",
@@ -1434079,10 +1434430,12 @@
           "OverloadIndex",
           "Own",
           "PATTERN_BYTES",
+          "PairAccess",
           "Parallel",
           "ParameterEntityId",
           "Params",
           "ParamsArity",
+          "Parse",
           "ParseIdent",
           "Parts",
           "PastTheStart",
@@ -1434153,6 +1434506,7 @@
           "Reference",
           "References",
           "Refusal",
+          "Refuse",
           "Refused",
           "Refuses",
           "RegClass",
@@ -1434593,6 +1434947,7 @@
           "decimal_digits",
           "decimal_op",
           "decimal_row",
+          "decimal_scale",
           "decimal_spelling",
           "decimal_term",
           "decimal_text",
@@ -1434750,6 +1435105,7 @@
           "integer_interval",
           "integer_leg",
           "integer_value",
+          "integer_width",
           "integers",
           "interval_parts",
           "interval_scratch",
@@ -1434864,6 +1435220,7 @@
           "ordered",
           "overflow",
           "overlaid",
+          "overload",
           "padded",
           "pair",
           "parse_predicate",
@@ -1434956,6 +1435313,7 @@
           "shows",
           "signed",
           "signed_series",
+          "single",
           "size",
           "size_of",
           "skipped",
@@ -1438938,6 +1439296,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -1485612,11 +1485971,11 @@
       }
     },
     "rust/crates/text-epochs": {
-      "revision": "9a96a04c3d6e3d757cd2555e0da837aed832dd6b",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "34b05aa0c695814b56212a508a0a275d4a42e4daeb1fc6f9e4c2db68ddbc8e29",
-      "interface": "a7c4120cbff27bfa990307d3e9a72fc57c7f27da47b65c129d969d15c2320268",
-      "proof_interface": "cd04e652cd5fc99a19ddd66e12e250a40a3e4b911ae06d29ecded89708b3b162",
+      "source": "58917727d7d874117bb7626f2f1297d5a19a20be69da9bea0107bf70f34d5626",
+      "interface": "f13d6af2458993b31e9f91b813e69daa594a6af6f802aa6134a3517bcbaceb64",
+      "proof_interface": "0b4c3e56f7c7f3fbce1c13e552e75ae5e38b47cd539aeb76b4b8cba1e80c5f5b",
       "modules": {
         "corpus_step": {
           "body": "ec7427c3a508d4c7eeaf737b47f580bc38bb0ef937a94094dc8ad891ccfc2102",
@@ -1486638,6 +1486997,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1486671,6 +1487031,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1581064,11 +1581425,11 @@
       }
     },
     "rust/crates/typed-index": {
-      "revision": "69ed822736f16a7eba095c102bb8bd6fa441e3d5",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "6fb8b29684bf637c5237a587ae9690f3b85c30819e234cd18021edae90bc59a9",
-      "interface": "9752f96c85b0b4d6b93e90bdf3eecab27710b211daf0335da4e782b2713ae3b7",
-      "proof_interface": "7bb45c58d52e1dd6f84ed075d0ea7b4d6d0f1e440ecaf54def3ac1e0d6c471a1",
+      "source": "4382dbf490ad3bdd634f5659924bd61b73c664ebf7b10460909768df80df622a",
+      "interface": "329947b316be5d00dc7a554f9ac869aa39c887354e7817c2f897b7aced173245",
+      "proof_interface": "e393af750497fabe528d69b36aa47879d4c1c18201a6aa9d585d78740d184336",
       "modules": {
         "index_projection::projection_step": {
           "body": "f79bd6a81219ead242923d7a81f9293afe1f3771d256f3d8ec3e5b735ad89c53",
@@ -1581103,6 +1581464,21 @@
               "89": "rtdb_typed_index::index_projection::projection_step::omit_group",
               "96": "rtdb_typed_index::index_projection::projection_step::keep_erasure",
               "103": "rtdb_typed_index::index_projection::projection_step::hash_backfills"
+            }
+          }
+        },
+        "index_projection::total_step": {
+          "body": "4a158d21b3c82695e424359eb01645d928be50bea72f35fb7e06f9918612124f",
+          "mod_interface": "bd4ea8b2d706ecac379cf17eeac754e4e29c3159783f6375b5a792fa4c51e0f2",
+          "fn_bodies": {
+            "rust/crates/typed-index/src/index_projection/total_step.rs::total_order": "efdb11242d312e2daa308f56d8687dbc23a4d7d1a2a9e45ddb52d560c3ed597a",
+            "rust/crates/typed-index/src/index_projection/total_step.rs::sum_type": "c49c818231a09589ae3625e317900036ed2e1759fca473733f47658856691877",
+            "rust/crates/typed-index/src/index_projection/total_step.rs::total_projection_preserves_retention_and_decimal_shape": "88290d00ecfe3b0315fcda91ba2a329faeb549b8f5873937306f59c3e4f30ca0"
+          },
+          "functions": {
+            "rust/crates/typed-index/src/index_projection/total_step.rs": {
+              "23": "rtdb_typed_index::index_projection::total_step::total_order",
+              "45": "rtdb_typed_index::index_projection::total_step::sum_type"
             }
           }
         },
@@ -1581142,6 +1581518,10 @@
           "89": "rtdb_typed_index::index_projection::projection_step::omit_group",
           "96": "rtdb_typed_index::index_projection::projection_step::keep_erasure",
           "103": "rtdb_typed_index::index_projection::projection_step::hash_backfills"
+        },
+        "rust/crates/typed-index/src/index_projection/total_step.rs": {
+          "23": "rtdb_typed_index::index_projection::total_step::total_order",
+          "45": "rtdb_typed_index::index_projection::total_step::sum_type"
         },
         "rust/crates/typed-index/src/seek/keys.rs": {
           "20": "rtdb_typed_index::seek::keys::places_key",
@@ -1581969,6 +1582349,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1582002,6 +1582383,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1589594,11 +1589976,11 @@
       }
     },
     "rust/crates/unit-store": {
-      "revision": "ca1f6f2bacca1510990fb203cbea1aa3e9a298f8",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "2d455a7b11f086a66201a39881e5527cfd7f3cf6837bccd83374770213f64e5e",
-      "interface": "1a774426c451ec58654f3d0ec66c8692b9adbccfe6ce1878806cc47ba5d6c56a",
-      "proof_interface": "3b4be547d36e5fa1b198ec9a34a2870e99d06db21d634408f290cf43088a5ce5",
+      "source": "732ebd339a8087a7cc6c48098571918add8d27f7094b448dcf05a62894e8f701",
+      "interface": "84250af7dcf835ee02adf6e6e1a83afdc8d96b77b86dbc85c0ba691c6be736fc",
+      "proof_interface": "6c8d420566b54a00daabd3d3cf2263acb4ba46cbb8fef7bb5222430b7fd5c759",
       "modules": {
         "allocation_step": {
           "body": "67a577f63e73c5e4590ac69a85b21ba9f61342ca163f0004538bc96b9c8cf77c",
@@ -1589666,8 +1590048,8 @@
           }
         },
         "birth_records_step": {
-          "body": "cac0510afb1a8aa2ac67dbe13bea8b08d405d71850deea010ef37e266bea680a",
-          "mod_interface": "2929a22ff10abc24e03cbb2483e86113ee22401c055d5b107d54d5aacfd66187",
+          "body": "103fb3514636586892814943c72a08849657756e79ed2952daa43b0972e64445",
+          "mod_interface": "51685fa806f95f7527a5c6a7aed1d35e1522551b5825471cfd14637af28f3b71",
           "fn_bodies": {
             "rust/crates/unit-store/src/birth_records_step.rs::local_birth": "4067906dbace34caee87a8c51caee646deadcf83c4e46e63bda24cf08d3f4a72",
             "rust/crates/unit-store/src/birth_records_step.rs::leased": "0fa28767076012c1d294e7de14d79f195ae260bab28d3f006c7d8d1c102ead85",
@@ -1589680,7 +1590062,10 @@
             "rust/crates/unit-store/src/birth_records_step.rs::imported_root": "efd89f57290f3a6d0e2c8a8302291d894e3f1d1a48e02de8e875b10fb50a7ede",
             "rust/crates/unit-store/src/birth_records_step.rs::recovery_format": "0e3802fa79fb179185330d397e865df1d3f30d9a57c8eaf02c4e0e52cfed272d",
             "rust/crates/unit-store/src/birth_records_step.rs::release_lease": "2172574b89132bcdb72938835e28188e23b39eee21470419f347387119312a92",
-            "rust/crates/unit-store/src/birth_records_step.rs::commission_matches": "94f4d6fbd17ec9fc01e9564d8e734e01a24721eb0a83544938533b5c4a6d1f4c"
+            "rust/crates/unit-store/src/birth_records_step.rs::commission_matches": "94f4d6fbd17ec9fc01e9564d8e734e01a24721eb0a83544938533b5c4a6d1f4c",
+            "rust/crates/unit-store/src/birth_records_step.rs::names_loss": "ace17bcc9932807299461bcfc8fa46406fd384ac5fb51f8e515a0618f1f577d6",
+            "rust/crates/unit-store/src/birth_records_step.rs::accept_import": "bcbf98a58b5a75588abcb3117ab2e115185c536ad79d81a3fa155828a8442f81",
+            "rust/crates/unit-store/src/birth_records_step.rs::commission_needed": "bd56e278eb17da14bedeac9363d39fb4740d36a0a3826f9bc97433a2caada399"
           },
           "functions": {
             "rust/crates/unit-store/src/birth_records_step.rs": {
@@ -1589693,13 +1590078,16 @@
               "77": "rtdb_unit_store::birth_records::birth_records_step::imported_root",
               "87": "rtdb_unit_store::birth_records::birth_records_step::recovery_format",
               "98": "rtdb_unit_store::birth_records::birth_records_step::release_lease",
-              "105": "rtdb_unit_store::birth_records::birth_records_step::commission_matches"
+              "105": "rtdb_unit_store::birth_records::birth_records_step::commission_matches",
+              "131": "rtdb_unit_store::birth_records::birth_records_step::names_loss",
+              "138": "rtdb_unit_store::birth_records::birth_records_step::accept_import",
+              "148": "rtdb_unit_store::birth_records::birth_records_step::commission_needed"
             }
           }
         },
         "cache::cache_step": {
-          "body": "431d97ddd990cbffe26e044cad283b841f64314ab3e147643ac99d3c2c3e3f9d",
-          "mod_interface": "308dd807cb8497a699f03d433428cec8de30f85217f418bf4f476e43b06f00a0",
+          "body": "9bc041dacb59d1c934c06a118cf445bb233809f495e6b25549af0cddf466c7c3",
+          "mod_interface": "60edfe035675d894c583f3c9d9803c9d411c04b9a2d8fdd5e75c2af07bc0590a",
           "fn_bodies": {
             "rust/crates/unit-store/src/cache/cache_step.rs::is_partial_slice": "cf0801bfad73cdb78c783ce125c85be5b08ef7ff9af84472cf2403bdeff1a695",
             "rust/crates/unit-store/src/cache/cache_step.rs::subslice_bounds": "5b46c3602721ff733b667b718d48a5a592714304baa7adb4c5c0f3c96451eaa6",
@@ -1589713,7 +1590101,8 @@
             "rust/crates/unit-store/src/cache/cache_step.rs::ewma_step": "15651ba7c2984e88292c176832cf4ece7e589652892c2f185bd0efbf8fe626b4",
             "rust/crates/unit-store/src/cache/cache_step.rs::merge_gap_bytes": "1c22761946a654678a9168b3c9eaea69f2034222d235aa2f457dd61550e42ee4",
             "rust/crates/unit-store/src/cache/cache_step.rs::same_logical_pool": "404cfd9eddc0f6962d8b73c7a9f7c6ec4293c3725ad6d9fcaa34e79230e0e8d5",
-            "rust/crates/unit-store/src/cache/cache_step.rs::scan_known_range_valid": "42df2dcd14f2a8a013b755307b2ea55bd7c3bff5671d319da3ec061fe68d8132"
+            "rust/crates/unit-store/src/cache/cache_step.rs::scan_known_range_valid": "42df2dcd14f2a8a013b755307b2ea55bd7c3bff5671d319da3ec061fe68d8132",
+            "rust/crates/unit-store/src/cache/cache_step.rs::elapsed_micros": "61b208984a94615f1b76cf5a9297a818d989e39fde5d52b97de86db3d14bce98"
           },
           "functions": {
             "rust/crates/unit-store/src/cache/cache_step.rs": {
@@ -1589729,7 +1590118,8 @@
               "192": "rtdb_unit_store::cache::cache_step::ewma_step",
               "202": "rtdb_unit_store::cache::cache_step::merge_gap_bytes",
               "225": "rtdb_unit_store::cache::cache_step::same_logical_pool",
-              "233": "rtdb_unit_store::cache::cache_step::scan_known_range_valid"
+              "233": "rtdb_unit_store::cache::cache_step::scan_known_range_valid",
+              "240": "rtdb_unit_store::cache::cache_step::elapsed_micros"
             }
           }
         },
@@ -1589877,8 +1590267,8 @@
           }
         },
         "input_io::input_step": {
-          "body": "48e1f6f8f21028ef3b160841e8c3849d93eb67e0105f1241d57690811a8a7f43",
-          "mod_interface": "5e2ce81f0bdf41f0f05d655eac0d24789468c33b4fce3fcb39b1404a76d80243",
+          "body": "7b846dc7e3468e931bc300fca94855e26758b0d873f1730909c4a4811b0b48b8",
+          "mod_interface": "b6697afc5a0fba7783043da38ee0b37d14a40935ad8664e0fe5a32b648623e18",
           "fn_bodies": {
             "rust/crates/unit-store/src/input_io/input_step.rs::end": "89141a61880a0ed34541dd305b66e2e5fcef62f347f438b0b5be247f1a645705",
             "rust/crates/unit-store/src/input_io/input_step.rs::chunk": "76b5a502560c9bb71ce6afef639cb667167c118a8839075a2808b323f8611419",
@@ -1589889,7 +1590279,8 @@
             "rust/crates/unit-store/src/input_io/input_step.rs::length_matches": "92c6b2002c36fcf015cf80f1a0d4031022761f7fbcd00aa33c6faef66804a069",
             "rust/crates/unit-store/src/input_io/input_step.rs::needs_part": "6aaaf14d4bd2ed63fa0c4752ab4fe6336947a3c71366894dd3c2dc42a49aab5b",
             "rust/crates/unit-store/src/input_io/input_step.rs::part_length": "08be823930a072dbc57134f62fa15ae9ed968da53aae30f6b5a183684d9260d6",
-            "rust/crates/unit-store/src/input_io/input_step.rs::after_part": "b5b804ede31114e28e0e0333b3c7a5ee4d38d682030cc44c4db9bc1d189f4be5"
+            "rust/crates/unit-store/src/input_io/input_step.rs::after_part": "b5b804ede31114e28e0e0333b3c7a5ee4d38d682030cc44c4db9bc1d189f4be5",
+            "rust/crates/unit-store/src/input_io/input_step.rs::download_part": "23c3b74933fef323ba3487b64796759e729c119c7e9c25a6e326069a15bf1927"
           },
           "functions": {
             "rust/crates/unit-store/src/input_io/input_step.rs": {
@@ -1589900,7 +1590291,8 @@
               "52": "rtdb_unit_store::input_io::input_step::length_matches",
               "59": "rtdb_unit_store::input_io::input_step::needs_part",
               "67": "rtdb_unit_store::input_io::input_step::part_length",
-              "76": "rtdb_unit_store::input_io::input_step::after_part"
+              "76": "rtdb_unit_store::input_io::input_step::after_part",
+              "83": "rtdb_unit_store::input_io::input_step::download_part"
             }
           }
         },
@@ -1589933,8 +1590325,8 @@
           }
         },
         "lineage::body::stored": {
-          "body": "cd27218fe2886505a83ebb982bb9af4e2468d83df6ca0e93978a270754341299",
-          "mod_interface": "ff166d31eae9815807ffb4e457b0a643e7160c0c69ead8ba0cf2fc1dc38ec46a",
+          "body": "f899ed8f207b5cc73f9537871c4fff56a695ef117d58aca26745936bc10f0816",
+          "mod_interface": "ed93f1984417ed063e0776708075424424d787ea0b18f48b8fcc12f7d08544ef",
           "fn_bodies": {
             "rust/crates/unit-store/src/lineage/body/stored.rs::ascending": "c614b88fac019cca4cbee7d736f4f3532d075747117670bbd597598191d97150",
             "rust/crates/unit-store/src/lineage/body/stored.rs::Body::whole": "6da07d3548eb8bd3b0b5a23a65147789896a8d9b2cbe42630cd6ee6569d9278f",
@@ -1589942,7 +1590334,15 @@
             "rust/crates/unit-store/src/lineage/body/stored.rs::Body::written": "aea9c9301a89d090949b36f149c551796a3bba9cb077bfafc3c72dd09fcc83e7",
             "rust/crates/unit-store/src/lineage/body/stored.rs::Body::read": "c4f9b0f7cdf653971edc1c8997ef60fae276896472b348a295714cd76f731ff8",
             "rust/crates/unit-store/src/lineage/body/stored.rs::same_edges": "f8bdac4d9bd218054ec8c6efb8ae807ed5e09155b828088e602988f22ba39ddd",
-            "rust/crates/unit-store/src/lineage/body/stored.rs::same_fields": "315ce71c36a4785583452f3d1e86d860955787941c33fa7b041ad22ba9665a9c"
+            "rust/crates/unit-store/src/lineage/body/stored.rs::same_fields": "315ce71c36a4785583452f3d1e86d860955787941c33fa7b041ad22ba9665a9c",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::newest": "9defd84aca0449d0c1fde05b996c01f6a925e0e2b344e5d57c2115c4f539e651",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::newest_of": "7d9e2acd45bdd812ae6d1a4e9686abb50c0bb57fcffa04e53284e4ebff72b95f",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::origin": "50865c38c079e77f3e241fb7b5088343f895883a4cb3000ca0fc344576a3852e",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::origin_of": "4866a7ca03709051645bc390bfc90b9c300764f1273e483180e61c430098030a",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::refusal": "5c3840f7ae64a6f4553c66ba71acb38c0ef68ccde4a7d47487ae9eef9c29a16a",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::refusal_of": "1acc731436edf455f2e961b8441c70fc3d8cb163a4b9b4f4d67cb80b7897ceff",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::borrowed": "b6a98bcd58a7b1b94ce1b4e34c6f106d96cbfab0d3494accaf6c29a56be8ef35",
+            "rust/crates/unit-store/src/lineage/body/stored.rs::borrowed_of": "3faf061edc43295b238488d033d11999cd435953537fb1a7228ea67e6e710388"
           },
           "functions": {
             "rust/crates/unit-store/src/lineage/body/stored.rs": {
@@ -1589950,7 +1590350,15 @@
               "178": "rtdb_unit_store::lineage::body::stored::Body::written",
               "188": "rtdb_unit_store::lineage::body::stored::Body::read",
               "213": "rtdb_unit_store::lineage::body::stored::same_edges",
-              "235": "rtdb_unit_store::lineage::body::stored::same_fields"
+              "235": "rtdb_unit_store::lineage::body::stored::same_fields",
+              "255": "rtdb_unit_store::lineage::body::stored::newest",
+              "265": "rtdb_unit_store::lineage::body::stored::newest_of",
+              "275": "rtdb_unit_store::lineage::body::stored::origin",
+              "285": "rtdb_unit_store::lineage::body::stored::origin_of",
+              "295": "rtdb_unit_store::lineage::body::stored::refusal",
+              "305": "rtdb_unit_store::lineage::body::stored::refusal_of",
+              "315": "rtdb_unit_store::lineage::body::stored::borrowed",
+              "325": "rtdb_unit_store::lineage::body::stored::borrowed_of"
             }
           }
         },
@@ -1590211,8 +1590619,8 @@
           }
         },
         "lineage::fork_retention_step": {
-          "body": "3449dc35e3a665999c15e519ce74f7349fa44c00eee485187cc9ab6d888c0d27",
-          "mod_interface": "7b33ec3502618b159e8c7031cb51ab811b82904b449cb6230365ee667bdc14c6",
+          "body": "0ab0d6f91c705cd8fbe6ba99f59c0dba0e84bf7f2f25c30100c5f3e47b6f2b92",
+          "mod_interface": "74768ddd6eb12fcede6b77f8711f462d7eeb945ac2ba33cc97a25333e0451d52",
           "fn_bodies": {
             "rust/crates/unit-store/src/lineage/fork_retention_step.rs::floor_only": "4b05b7d8d791bef03097fb6093bf83fe6bdd7af7d07ca245028519a33189bf6f",
             "rust/crates/unit-store/src/lineage/fork_retention_step.rs::linked": "5ba9bcbaf2125d29a9b3334d32b722c55c44fac58bd551d107fe7c2362396664",
@@ -1590225,7 +1590633,9 @@
             "rust/crates/unit-store/src/lineage/fork_retention_step.rs::valid_link": "4cefb2bbaafa8e107a3b6c5239c7fe8e7e31c4091c48aea5df46635eaf37336d",
             "rust/crates/unit-store/src/lineage/fork_retention_step.rs::page_shape": "1b6b7f702a54a6774b2c1c60cac4a13ffecdba57226bb6cf813ee92c3c69b4c5",
             "rust/crates/unit-store/src/lineage/fork_retention_step.rs::accept_page": "c7fd5f21015fbb7e550085c25a9e2226bbd10ca7d20adf9849ada5f56a58a35b",
-            "rust/crates/unit-store/src/lineage/fork_retention_step.rs::allows_cut": "9c1f70f7cf1c85fe16c51a74533d7bf74ba7502f126146b877bbd97a70640cc1"
+            "rust/crates/unit-store/src/lineage/fork_retention_step.rs::allows_cut": "9c1f70f7cf1c85fe16c51a74533d7bf74ba7502f126146b877bbd97a70640cc1",
+            "rust/crates/unit-store/src/lineage/fork_retention_step.rs::can_discover": "05c8582ac32bfa16116fec1211c7a48ff583b7257c74ec8f4392198d743adcfa",
+            "rust/crates/unit-store/src/lineage/fork_retention_step.rs::visit_stamp": "622cb9aa28287c1499d215cadf2ad814bc11af8f3e7f811d7f83cf6a408666d4"
           },
           "functions": {
             "rust/crates/unit-store/src/lineage/fork_retention_step.rs": {
@@ -1590236,7 +1590646,9 @@
               "59": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::valid_link",
               "66": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::page_shape",
               "73": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::accept_page",
-              "80": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut"
+              "80": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut",
+              "87": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::can_discover",
+              "94": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::visit_stamp"
             }
           }
         },
@@ -1590492,15 +1590904,16 @@
           }
         },
         "lineage::unconfirmed_holds::unconfirmed_holds_step": {
-          "body": "6cbac66b055a05d703d6aa3ff66a2d43ff43894aeb096ff4fb40c8b6a79c1cb1",
-          "mod_interface": "fc3bc7223dacd1f89ea2b93bf9df4c7bcc43cabe92f0c7fa66c416e1a936b215",
+          "body": "3a3b2d4d93fb5b2fbdb539d66b1e9fc3108d1a2027bc9fe7073dadda7cc2a71c",
+          "mod_interface": "0c035a4d53948571f74074d7bfd8ceca9059cf834f0112dc7c1e282c52697052",
           "fn_bodies": {
             "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::undecided": "d0a139af6f0c52e072342fc832a00482f16f3cdf317c45222fc35290dc5af7eb",
             "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::is_final": "f33fe04cfaca9fabd19e4f8fd5eca24e4eb01abb8698854f850041e585803187",
             "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::waits": "4857eccb88984f9b218396459ac4993d18b7a35f3cc7bc6ffd67a10285188438",
             "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::fits": "f654083bb2c1c552616ab04e8d34ab8c53d7f20d82afc600fd64f5a4d69ceab7",
             "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::is_foreign": "e3138609e9c83546d7e7e4fe4ab7413609849bf6fd974ccb7a05f3fbfe07b263",
-            "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::grew": "b4677600cf067f358d2a502f38ff8144b244baa5fa796f3a0b9d91b04cd6dda4"
+            "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::grew": "b4677600cf067f358d2a502f38ff8144b244baa5fa796f3a0b9d91b04cd6dda4",
+            "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs::handoff_complete": "b4c46c2c9ad71f343a2bb3d1250f93b5d7dc604a310117b85426093e5431fc03"
           },
           "functions": {
             "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs": {
@@ -1590508,7 +1590921,8 @@
               "27": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::waits",
               "35": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::fits",
               "43": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::is_foreign",
-              "51": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::grew"
+              "51": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::grew",
+              "58": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::handoff_complete"
             }
           }
         },
@@ -1590526,8 +1590940,8 @@
           }
         },
         "lineage::unread_step": {
-          "body": "bf0eb182c91a7db68a99da4cb2140a168549e87bc0bc2416926c73f974f8d30f",
-          "mod_interface": "ed5496097f6b7e128af0341a3b1d14743ed443141cfa8ee549b41d070659388a",
+          "body": "eda583afb715afa0515e947215fe9bc46f33bee1164acd1d6744ff88cda87c65",
+          "mod_interface": "1cf311c5f84807ac88a5bf3a3459a4ada5be7da4a10afdd962c5046ba819007a",
           "fn_bodies": {
             "rust/crates/unit-store/src/lineage/unread_step.rs::contains_range": "bbdbcffc5529b29dd26190b0923877a56a11f863f58e7a7044c5af328a971331",
             "rust/crates/unit-store/src/lineage/unread_step.rs::same_pass": "ccda6f08bdbcb40d26e912d4f8e70fe5a75c956e9b350b207dacc1e7f0d224b6",
@@ -1590538,7 +1590952,9 @@
             "rust/crates/unit-store/src/lineage/unread_step.rs::is_ancestor": "4f33015a6b844ae2361da6d64a083f572e31cb82ec7a32f98975535a43bd9903",
             "rust/crates/unit-store/src/lineage/unread_step.rs::carries_loss": "3d4fd645b5be7687064741395ecc95ca9a09da2f90a118ddb7b517a31407ae85",
             "rust/crates/unit-store/src/lineage/unread_step.rs::write_needed": "405fbfb99f4682d8d775dec4c5dd2ad6552580465c52e30dcb9b69f33c33539c",
-            "rust/crates/unit-store/src/lineage/unread_step.rs::checked_record": "054aae150af1a3e75b7b2d31b8721b0d1348f44508a4768c3a811ba63a40ab44"
+            "rust/crates/unit-store/src/lineage/unread_step.rs::checked_record": "054aae150af1a3e75b7b2d31b8721b0d1348f44508a4768c3a811ba63a40ab44",
+            "rust/crates/unit-store/src/lineage/unread_step.rs::loss_evidence": "8b956d61a37e3ccae9a58776eaf9f86a0b48ce943635183bbd33e7f9bfad4df3",
+            "rust/crates/unit-store/src/lineage/unread_step.rs::write_result": "e871879267335add40f6b9628f98e6f51bf136bd50cff9d09d0a465f2944bd9e"
           },
           "functions": {
             "rust/crates/unit-store/src/lineage/unread_step.rs": {
@@ -1590548,7 +1590964,9 @@
               "48": "rtdb_unit_store::lineage::unread::unread_step::is_ancestor",
               "55": "rtdb_unit_store::lineage::unread::unread_step::carries_loss",
               "62": "rtdb_unit_store::lineage::unread::unread_step::write_needed",
-              "72": "rtdb_unit_store::lineage::unread::unread_step::checked_record"
+              "72": "rtdb_unit_store::lineage::unread::unread_step::checked_record",
+              "82": "rtdb_unit_store::lineage::unread::unread_step::loss_evidence",
+              "92": "rtdb_unit_store::lineage::unread::unread_step::write_result"
             }
           }
         },
@@ -1590580,8 +1590998,8 @@
           }
         },
         "nvme_cache_step": {
-          "body": "2d88d920b3b15b3b4c0e43e0d9acb1e6696e597ef640e539fd8dac324a7def08",
-          "mod_interface": "e3f5e7e0714600ff290c780d244bc0e6f613d99ace879c31fde2f0ca868f2a0a",
+          "body": "01487c2364d026a6e6d30e4593903f8b0e0b74d1cf2a80aa03da9fac94b63d99",
+          "mod_interface": "7cd6e6fbb29242b4cdefc41f03babfe20a31785432759f4497fd20e09b6965e5",
           "fn_bodies": {
             "rust/crates/unit-store/src/nvme_cache_step.rs::placement": "2d1a9fcc22a6e9e3729151b73fb8b5982a47a1f03158e2c1148e9982e1e372e4",
             "rust/crates/unit-store/src/nvme_cache_step.rs::released_span": "468c87328fc90eb05709a75fdb8b24f07512b9afad6134bff1bc25af091d60ca",
@@ -1590597,7 +1591015,10 @@
             "rust/crates/unit-store/src/nvme_cache_step.rs::can_slice": "f625b147f471255fa20fb1e2455df74a6aea722ff7dea64eb0941d3f97aa214c",
             "rust/crates/unit-store/src/nvme_cache_step.rs::valid_read": "83ab598434c2c528c70733ec37916ac8f6d806e47ba8b88ea02965e19352cdac",
             "rust/crates/unit-store/src/nvme_cache_step.rs::slice_range": "2e82e12869cccf330dfd5cef9ce963222ea996350d9bc7487d0919cec642fa33",
-            "rust/crates/unit-store/src/nvme_cache_step.rs::extent_end": "24792e9fcfc9d73c8c54e26b30aa4bedad8fc94021eaef640512e724e6a7506d"
+            "rust/crates/unit-store/src/nvme_cache_step.rs::extent_end": "24792e9fcfc9d73c8c54e26b30aa4bedad8fc94021eaef640512e724e6a7506d",
+            "rust/crates/unit-store/src/nvme_cache_step.rs::same_object": "6b04c7da7ae411f73d74e0f6141141086ec7f778c246faa4e434605072746644",
+            "rust/crates/unit-store/src/nvme_cache_step.rs::hash_candidate": "831f0cb0a40a0fd6f4e4bab031a1c890258a64383b70fbc44a812658a2cfdf9a",
+            "rust/crates/unit-store/src/nvme_cache_step.rs::fill_queue": "b1eaa30e7bdbf83115caaa610bffefc1bbb61848b351970287e9150198d72941"
           },
           "functions": {
             "rust/crates/unit-store/src/nvme_cache_step.rs": {
@@ -1590615,7 +1591036,10 @@
               "135": "rtdb_unit_store::nvme_cache_step::can_slice",
               "142": "rtdb_unit_store::nvme_cache_step::valid_read",
               "149": "rtdb_unit_store::nvme_cache_step::slice_range",
-              "158": "rtdb_unit_store::nvme_cache_step::extent_end"
+              "158": "rtdb_unit_store::nvme_cache_step::extent_end",
+              "165": "rtdb_unit_store::nvme_cache_step::same_object",
+              "172": "rtdb_unit_store::nvme_cache_step::hash_candidate",
+              "181": "rtdb_unit_store::nvme_cache_step::fill_queue"
             }
           }
         },
@@ -1590701,8 +1591125,8 @@
           }
         },
         "plaintext_cache::plaintext_cache_step": {
-          "body": "33aecd56880c28ca38d7929b9b91bc69254d6c0c03e0551edb4f9c2f8e793571",
-          "mod_interface": "418a6f2e8256421c3c3517c067a38133b9c063eb8c115284018126ad70cc54ce",
+          "body": "ae54307a23ccbb7c41bdde710cfa50bbfad6cae3e03f446c26bbfae68508a3ca",
+          "mod_interface": "f9372ebf8da4d0ea6715476fd67b03acf4f538ad36d5a025ab8a6fa818ff69cc",
           "fn_bodies": {
             "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::mapped": "b6c7dd5afc35f0901dd523af67a692c12e5cf92a1b22a4783ec59a74c5c4e50f",
             "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::held_as": "66260442ed483508485b073bc884425ee484566bbb26e0b8ed4330b40626154c",
@@ -1590720,7 +1591144,12 @@
             "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::spill_crowded": "6df8c46aa6b3706713cd5b47f18978d9f8dd2409e2b7114329e916bf5d645468",
             "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::held": "0029b6629699a2f7fe973199c3228818fb1a23383d8385012787e7ba650edebf",
             "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::retires": "072691482244d4ed8a7cd9744ed407885b58ac63bf017bfcea37f1abaadc906c",
-            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::still_spilled": "c69d77094b542d1d3682e3dd6dea833ddb4306dbf7ba2c386a58b099c7be404e"
+            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::still_spilled": "c69d77094b542d1d3682e3dd6dea833ddb4306dbf7ba2c386a58b099c7be404e",
+            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::map_swap": "1245205d123577c135b9cfb3d05f30e7b3c8f145f06dfb320e8fb9a45e69acd6",
+            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::advice_length": "c82c96a75708b631dd43e633515cd4dd8675493d77c3fcd86d00574946d1d9bb",
+            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::available": "768937b03d76421f980b45cd10dc507b7f0536f194d388223bab6c7d8aca8506",
+            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::vacant": "d5adee53e3aa29d2acb4873edfcf1ab98ee9db878baa5e93ecb2598658326673",
+            "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs::serve_spill": "730cd8bc26d5a99a947e8741ea998d6cf7a3bbffbb86c9efaf89e0cd76654b83"
           },
           "functions": {
             "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs": {
@@ -1590737,13 +1591166,18 @@
               "147": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::spill_crowded",
               "153": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::held",
               "165": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::retires",
-              "174": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::still_spilled"
+              "174": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::still_spilled",
+              "184": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::map_swap",
+              "193": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::advice_length",
+              "203": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::available",
+              "213": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::vacant",
+              "220": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::serve_spill"
             }
           }
         },
         "publication::claims_step": {
-          "body": "2048c0f99c3196d14dcc4bc13b87427f4665a272cfbb528a51d9e8e998fb9c81",
-          "mod_interface": "4103e2399116405ef6c3c6d0f954d82fb0a1522a91487af1f3250d41529cf7a4",
+          "body": "41ac3c6003baec3a783aec1313bc37ecd86a642a4f9418da4700b39eda168ae7",
+          "mod_interface": "69eeeb18abc5b4893ff364a45caec47137f43ef4445b0055e7acb1ba7de0f570",
           "fn_bodies": {
             "rust/crates/unit-store/src/publication/claims_step.rs::permitted": "4cacdd84dd033eeed57630863db43c28e13c35dac24b27a9cf5b21394378a5ae",
             "rust/crates/unit-store/src/publication/claims_step.rs::decoded": "6c9d6859ee888827579a0583ceec0e12597e4fe0db4bdf155b8e41b15e36b561",
@@ -1590754,7 +1591188,8 @@
             "rust/crates/unit-store/src/publication/claims_step.rs::unsealed_tag": "e74159cc3a4bb9b1b605f2c01e2b9af06de89b986be50f0120c8d7302c8a9ac3",
             "rust/crates/unit-store/src/publication/claims_step.rs::same_tag": "82777b849ae9da5e74a7a9ac331e6aa36d903821d64734f4b7e3684354746148",
             "rust/crates/unit-store/src/publication/claims_step.rs::segment": "4cdbc65174f08c3e76ba99ba891927ee0d59458389c0d260c49275c525bafaac",
-            "rust/crates/unit-store/src/publication/claims_step.rs::owner_allows": "070cc2cc5d1da284e7b4e73629d1d158991f63c570548254cfee27e1a7ad6d88"
+            "rust/crates/unit-store/src/publication/claims_step.rs::owner_allows": "070cc2cc5d1da284e7b4e73629d1d158991f63c570548254cfee27e1a7ad6d88",
+            "rust/crates/unit-store/src/publication/claims_step.rs::claim_fields": "d2cfdf568328dfe1c9db68033ac9dbc151b1e91949e44da29a5c1f87193f9b87"
           },
           "functions": {
             "rust/crates/unit-store/src/publication/claims_step.rs": {
@@ -1590765,7 +1591200,8 @@
               "64": "rtdb_unit_store::publication::claims::claims_step::unsealed_tag",
               "71": "rtdb_unit_store::publication::claims::claims_step::same_tag",
               "78": "rtdb_unit_store::publication::claims::claims_step::segment",
-              "95": "rtdb_unit_store::publication::claims::claims_step::owner_allows"
+              "95": "rtdb_unit_store::publication::claims::claims_step::owner_allows",
+              "108": "rtdb_unit_store::publication::claims::claims_step::claim_fields"
             }
           }
         },
@@ -1590863,8 +1591299,8 @@
           }
         },
         "retirement::close_run": {
-          "body": "4c96bd8e945d644145dec7bd07018d25a62da1726fe5fcb9a6336bd253943bd7",
-          "mod_interface": "66c22ae84330f8c06c2df4bea2047b8499f133a8165231e2c998d27789bf708a",
+          "body": "66b55b6f0677339c659910b440bd94b6245dd15e28a2fe53574677d0f0aebadc",
+          "mod_interface": "50eecea3386c69104ec4b73d96e49df06ada1a01668c0683cecef6ea86ae165c",
           "fn_bodies": {
             "rust/crates/unit-store/src/retirement/close_run.rs::sendless": "ee7c2b2985ed0a5e6caf407eb2921ad1dafbe67228ead6759df7b13173d17ae4",
             "rust/crates/unit-store/src/retirement/close_run.rs::CloseRun::goal": "e0a8b9dda97f67e94eda8e68d226864132ef2495d2bece9b9f7b63663d029a3d",
@@ -1590880,7 +1591316,7 @@
             "rust/crates/unit-store/src/retirement/close_run.rs": {
               "98": "rtdb_unit_store::retirement::close_run::judged",
               "122": "rtdb_unit_store::retirement::close_run::begin",
-              "141": "rtdb_unit_store::retirement::close_run::CloseRun::step"
+              "147": "rtdb_unit_store::retirement::close_run::CloseRun::step"
             }
           }
         },
@@ -1590946,8 +1591382,8 @@
           }
         },
         "retirement::pay_run": {
-          "body": "11fcc7bfd4284c7b31f962e3dbe03372c34ad5d84d890502b86bad022acf29c9",
-          "mod_interface": "5c21c6eb7606a0046f0b737e8e7aa2fc717c8b5d82c987ed716c7989e8a75c2d",
+          "body": "81aa3c21c1ed2aa7ac261472f0cf55f832453086e8e4671ba4a8f49d2d500cc7",
+          "mod_interface": "d2b8e6b8ba7c76e27aa213df0789764ca51499faedcb03ab6e23a47e4edd2ff5",
           "fn_bodies": {
             "rust/crates/unit-store/src/retirement/pay_run.rs::no_copy": "b5cad2d513c4a982d43376bb2bb8434b8a1d766234ea1bf86757916514b0f390",
             "rust/crates/unit-store/src/retirement/pay_run.rs::copies_gone": "2cc925e7a5cceffe3af373b3e2047893a4f4aba5d8459f6299df17882e0e2247",
@@ -1590961,12 +1591397,18 @@
             "rust/crates/unit-store/src/retirement/pay_run.rs::PayRun::meets": "092c1a7b9d8734622b36dfafebf522fe1d06eea6bdef054aaea625d95608c17b",
             "rust/crates/unit-store/src/retirement/pay_run.rs::PayRun::left": "6f2d9c95657a8cac28028f6c83a0647214d9ffb1b504ddaa33f0e31590e5cd15",
             "rust/crates/unit-store/src/retirement/pay_run.rs::begin": "b1561566a15560d47376b02886b2fbc93a40c3f92c51d0237f4eb3319ab20134",
-            "rust/crates/unit-store/src/retirement/pay_run.rs::PayRun::step": "1326b0ba186e464b02a4bad8db35d1d92d80b77bc75254285312ff0d8711ae0c"
+            "rust/crates/unit-store/src/retirement/pay_run.rs::PayRun::step": "1326b0ba186e464b02a4bad8db35d1d92d80b77bc75254285312ff0d8711ae0c",
+            "rust/crates/unit-store/src/retirement/pay_run.rs::report": "f222eabb897458177c30202164ba5e73eed47ddbe67c23edbd748e367c3ee558",
+            "rust/crates/unit-store/src/retirement/pay_run.rs::settlement": "977f9af093459795ad775fb3eb4fcd7c648fdf8a481614f79027033ec75a0bda",
+            "rust/crates/unit-store/src/retirement/pay_run.rs::observation": "6923f121bd820ddbc21e1b6fa8fe9c81b8765cc83c976cb47711cbf073ee5ae2"
           },
           "functions": {
             "rust/crates/unit-store/src/retirement/pay_run.rs": {
               "193": "rtdb_unit_store::retirement::pay_run::begin",
-              "213": "rtdb_unit_store::retirement::pay_run::PayRun::step"
+              "218": "rtdb_unit_store::retirement::pay_run::PayRun::step",
+              "258": "rtdb_unit_store::retirement::pay_run::report",
+              "273": "rtdb_unit_store::retirement::pay_run::settlement",
+              "280": "rtdb_unit_store::retirement::pay_run::observation"
             }
           }
         },
@@ -1591016,8 +1591458,8 @@
           }
         },
         "retirement::send_run": {
-          "body": "f42f8d87caa376a1dd116a25b39c02f441b7e2592ab61070b415f3ee4f5dcce6",
-          "mod_interface": "7c4ddc9bb6b505d85a48d81b73264082b9ef2488c84ac54f4a187b12b5aa5f00",
+          "body": "96112fa84db04e4a9b04cf554ac4aa66feff8dfa0d29360142144e7c6d037864",
+          "mod_interface": "03713e5515af4d7b16323df651ee26257f24f629deafd2016bf9b13ef944aa53",
           "fn_bodies": {
             "rust/crates/unit-store/src/retirement/send_run.rs::answered": "c1da9bb6b9222d0436831d4add83802ff7f4f5816c4ca6f61e7aaefcc733f14d",
             "rust/crates/unit-store/src/retirement/send_run.rs::may_be_named": "c1c745c274d2224db3c35eb4021a7e48792df8eb0e32c8181527065939448f27",
@@ -1591029,12 +1591471,14 @@
             "rust/crates/unit-store/src/retirement/send_run.rs::SendRun::meets": "ebe04bef5c146bf6efbd763342e2f99af7f34003942b3b79c9274e358a6bac1f",
             "rust/crates/unit-store/src/retirement/send_run.rs::SendRun::left": "6f2d9c95657a8cac28028f6c83a0647214d9ffb1b504ddaa33f0e31590e5cd15",
             "rust/crates/unit-store/src/retirement/send_run.rs::begin": "269619eaa58f34450b12d393ca877e88d320b695de01065c03b480ba1bbf9c4a",
-            "rust/crates/unit-store/src/retirement/send_run.rs::SendRun::step": "d7f5e4a5717f3346c435921dfa9e44e021c3c67ba31dd10d716018e39cafb4a2"
+            "rust/crates/unit-store/src/retirement/send_run.rs::SendRun::step": "d7f5e4a5717f3346c435921dfa9e44e021c3c67ba31dd10d716018e39cafb4a2",
+            "rust/crates/unit-store/src/retirement/send_run.rs::send_answer": "7c4fbdfe14de8ee92a04bad091f13c103eda3677c034e6664a7e88a2845a37bb"
           },
           "functions": {
             "rust/crates/unit-store/src/retirement/send_run.rs": {
               "130": "rtdb_unit_store::retirement::send_run::begin",
-              "137": "rtdb_unit_store::retirement::send_run::SendRun::step"
+              "142": "rtdb_unit_store::retirement::send_run::SendRun::step",
+              "163": "rtdb_unit_store::retirement::send_run::send_answer"
             }
           }
         },
@@ -1591139,7 +1591583,10 @@
           "77": "rtdb_unit_store::birth_records::birth_records_step::imported_root",
           "87": "rtdb_unit_store::birth_records::birth_records_step::recovery_format",
           "98": "rtdb_unit_store::birth_records::birth_records_step::release_lease",
-          "105": "rtdb_unit_store::birth_records::birth_records_step::commission_matches"
+          "105": "rtdb_unit_store::birth_records::birth_records_step::commission_matches",
+          "131": "rtdb_unit_store::birth_records::birth_records_step::names_loss",
+          "138": "rtdb_unit_store::birth_records::birth_records_step::accept_import",
+          "148": "rtdb_unit_store::birth_records::birth_records_step::commission_needed"
         },
         "rust/crates/unit-store/src/cache/cache_step.rs": {
           "46": "rtdb_unit_store::cache::cache_step::is_partial_slice",
@@ -1591154,7 +1591601,8 @@
           "192": "rtdb_unit_store::cache::cache_step::ewma_step",
           "202": "rtdb_unit_store::cache::cache_step::merge_gap_bytes",
           "225": "rtdb_unit_store::cache::cache_step::same_logical_pool",
-          "233": "rtdb_unit_store::cache::cache_step::scan_known_range_valid"
+          "233": "rtdb_unit_store::cache::cache_step::scan_known_range_valid",
+          "240": "rtdb_unit_store::cache::cache_step::elapsed_micros"
         },
         "rust/crates/unit-store/src/cache_budget/budget_step.rs": {
           "11": "rtdb_unit_store::cache_budget::budget_step::decoded_share",
@@ -1591208,7 +1591656,8 @@
           "52": "rtdb_unit_store::input_io::input_step::length_matches",
           "59": "rtdb_unit_store::input_io::input_step::needs_part",
           "67": "rtdb_unit_store::input_io::input_step::part_length",
-          "76": "rtdb_unit_store::input_io::input_step::after_part"
+          "76": "rtdb_unit_store::input_io::input_step::after_part",
+          "83": "rtdb_unit_store::input_io::input_step::download_part"
         },
         "rust/crates/unit-store/src/lineage/beside_loss.rs": {
           "15": "rtdb_unit_store::lineage::beside_loss::has_other_reader"
@@ -1591222,7 +1591671,15 @@
           "178": "rtdb_unit_store::lineage::body::stored::Body::written",
           "188": "rtdb_unit_store::lineage::body::stored::Body::read",
           "213": "rtdb_unit_store::lineage::body::stored::same_edges",
-          "235": "rtdb_unit_store::lineage::body::stored::same_fields"
+          "235": "rtdb_unit_store::lineage::body::stored::same_fields",
+          "255": "rtdb_unit_store::lineage::body::stored::newest",
+          "265": "rtdb_unit_store::lineage::body::stored::newest_of",
+          "275": "rtdb_unit_store::lineage::body::stored::origin",
+          "285": "rtdb_unit_store::lineage::body::stored::origin_of",
+          "295": "rtdb_unit_store::lineage::body::stored::refusal",
+          "305": "rtdb_unit_store::lineage::body::stored::refusal_of",
+          "315": "rtdb_unit_store::lineage::body::stored::borrowed",
+          "325": "rtdb_unit_store::lineage::body::stored::borrowed_of"
         },
         "rust/crates/unit-store/src/lineage/body_step.rs": {
           "37": "rtdb_unit_store::lineage::body::body_step::key_width",
@@ -1591318,7 +1591775,9 @@
           "59": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::valid_link",
           "66": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::page_shape",
           "73": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::accept_page",
-          "80": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut"
+          "80": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut",
+          "87": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::can_discover",
+          "94": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::visit_stamp"
         },
         "rust/crates/unit-store/src/lineage/lineage_step.rs": {
           "27": "rtdb_unit_store::lineage::lineage_step::cross_parent",
@@ -1591414,7 +1591873,8 @@
           "27": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::waits",
           "35": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::fits",
           "43": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::is_foreign",
-          "51": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::grew"
+          "51": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::grew",
+          "58": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::handoff_complete"
         },
         "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs": {
           "32": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_w42_step::handoff"
@@ -1591426,7 +1591886,9 @@
           "48": "rtdb_unit_store::lineage::unread::unread_step::is_ancestor",
           "55": "rtdb_unit_store::lineage::unread::unread_step::carries_loss",
           "62": "rtdb_unit_store::lineage::unread::unread_step::write_needed",
-          "72": "rtdb_unit_store::lineage::unread::unread_step::checked_record"
+          "72": "rtdb_unit_store::lineage::unread::unread_step::checked_record",
+          "82": "rtdb_unit_store::lineage::unread::unread_step::loss_evidence",
+          "92": "rtdb_unit_store::lineage::unread::unread_step::write_result"
         },
         "rust/crates/unit-store/src/memory_step.rs": {
           "23": "rtdb_unit_store::memory::memory_step::leaf_namespace",
@@ -1591453,7 +1591915,10 @@
           "135": "rtdb_unit_store::nvme_cache_step::can_slice",
           "142": "rtdb_unit_store::nvme_cache_step::valid_read",
           "149": "rtdb_unit_store::nvme_cache_step::slice_range",
-          "158": "rtdb_unit_store::nvme_cache_step::extent_end"
+          "158": "rtdb_unit_store::nvme_cache_step::extent_end",
+          "165": "rtdb_unit_store::nvme_cache_step::same_object",
+          "172": "rtdb_unit_store::nvme_cache_step::hash_candidate",
+          "181": "rtdb_unit_store::nvme_cache_step::fill_queue"
         },
         "rust/crates/unit-store/src/passthrough/record_frame.rs": {
           "27": "rtdb_unit_store::passthrough::record_frame::write",
@@ -1591493,7 +1591958,12 @@
           "147": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::spill_crowded",
           "153": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::held",
           "165": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::retires",
-          "174": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::still_spilled"
+          "174": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::still_spilled",
+          "184": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::map_swap",
+          "193": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::advice_length",
+          "203": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::available",
+          "213": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::vacant",
+          "220": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::serve_spill"
         },
         "rust/crates/unit-store/src/publication/claims_step.rs": {
           "36": "rtdb_unit_store::publication::claims::claims_step::epoch_tag",
@@ -1591503,7 +1591973,8 @@
           "64": "rtdb_unit_store::publication::claims::claims_step::unsealed_tag",
           "71": "rtdb_unit_store::publication::claims::claims_step::same_tag",
           "78": "rtdb_unit_store::publication::claims::claims_step::segment",
-          "95": "rtdb_unit_store::publication::claims::claims_step::owner_allows"
+          "95": "rtdb_unit_store::publication::claims::claims_step::owner_allows",
+          "108": "rtdb_unit_store::publication::claims::claims_step::claim_fields"
         },
         "rust/crates/unit-store/src/publication/lease_step.rs": {
           "44": "rtdb_unit_store::publication::lease_step::Lease::until",
@@ -1591536,7 +1592007,7 @@
         "rust/crates/unit-store/src/retirement/close_run.rs": {
           "98": "rtdb_unit_store::retirement::close_run::judged",
           "122": "rtdb_unit_store::retirement::close_run::begin",
-          "141": "rtdb_unit_store::retirement::close_run::CloseRun::step"
+          "147": "rtdb_unit_store::retirement::close_run::CloseRun::step"
         },
         "rust/crates/unit-store/src/retirement/codec.rs": {
           "56": "rtdb_unit_store::retirement::codec::Record::appended",
@@ -1591560,7 +1592031,10 @@
         },
         "rust/crates/unit-store/src/retirement/pay_run.rs": {
           "193": "rtdb_unit_store::retirement::pay_run::begin",
-          "213": "rtdb_unit_store::retirement::pay_run::PayRun::step"
+          "218": "rtdb_unit_store::retirement::pay_run::PayRun::step",
+          "258": "rtdb_unit_store::retirement::pay_run::report",
+          "273": "rtdb_unit_store::retirement::pay_run::settlement",
+          "280": "rtdb_unit_store::retirement::pay_run::observation"
         },
         "rust/crates/unit-store/src/retirement/retirement_step.rs": {
           "37": "rtdb_unit_store::retirement::retirement_step::erase_path",
@@ -1591579,7 +1592053,8 @@
         },
         "rust/crates/unit-store/src/retirement/send_run.rs": {
           "130": "rtdb_unit_store::retirement::send_run::begin",
-          "137": "rtdb_unit_store::retirement::send_run::SendRun::step"
+          "142": "rtdb_unit_store::retirement::send_run::SendRun::step",
+          "163": "rtdb_unit_store::retirement::send_run::send_answer"
         },
         "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs": {
           "23": "rtdb_unit_store::unit_store::unit_store_w35_step::part_end"
@@ -1592339,6 +1592814,7 @@
           "replace",
           "reserve_read",
           "retention",
+          "same_digest",
           "scratch_request",
           "selected",
           "settle_cancelled_upload",
@@ -1592842,6 +1593318,7 @@
           "Compact",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -1593048,6 +1593525,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -1593224,12 +1593702,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -1593341,6 +1593821,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -1593777,6 +1594258,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "spread",
@@ -1593846,6 +1594328,7 @@
           "within",
           "word",
           "word_of",
+          "write_pages",
           "xxhash32",
           "zero_outside",
           "zero_under_nulls",
@@ -1597764,6 +1598247,7 @@
           "row_key",
           "rows",
           "run",
+          "scope_matches",
           "section_order",
           "seek",
           "share",
@@ -1599970,6 +1600454,7 @@
           "is_whole",
           "later",
           "list",
+          "names_loss",
           "next",
           "nonzero",
           "one_opening",
@@ -1602544,6 +1603029,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",
@@ -1705968,11 +1706454,11 @@
       }
     },
     "rust/crates/xtql": {
-      "revision": "d3c6b85dcadda548cbd2e889ebcc66d68f55caf4",
+      "revision": "eaa12e83f8a86e46a5a44e31d7cbb736bf6db4b0",
       "verus": "0.2026.11.20.9da409b",
-      "source": "28130c6b1bbd056436cb91f630298a9f96ce582f95dada52ca3ab489b453e5aa",
-      "interface": "e2502add85e2c027bbee48878067749f472e103e94b73c034dbae9922e6bf4dc",
-      "proof_interface": "1d68ae61d37cd4cff53ac2faf4a851a04a87f26c70ae9cdad02fa1ff406bdb63",
+      "source": "e73555b7f7eff5c54ef7e31d47e35d60bf7af7f09dbb01137e5151a20a74b2af",
+      "interface": "516124cbc35091c5a23c40b78175649004f0d827c7b0be4a5b5157090d56bdae",
+      "proof_interface": "99f0ab7077b63270b7aad1f6b51ff47953b9421b7f89558a424c6bb97b7dd7a7",
       "modules": {
         "ast_step": {
           "body": "a583a932d95ff71af995aed27560c8dc4a39a31da2e5781b89decf1d0206c871",
@@ -1707114,6 +1707600,7 @@
           "ColumnSpan",
           "Component",
           "ConflictingLayouts",
+          "Consume",
           "Copy",
           "Count32",
           "Count64",
@@ -1707318,6 +1707805,7 @@
           "Kind",
           "L",
           "LargeListArray",
+          "Later",
           "Layout",
           "LeafLeg",
           "LeafLegs",
@@ -1707493,12 +1707981,14 @@
           "Single",
           "SingleColumn",
           "Skip",
+          "SliceTurn",
           "Slots",
           "Sole",
           "SoleOwnerKind",
           "Source",
           "Span",
           "Spilled",
+          "Split",
           "StoredCell",
           "StoredVector",
           "String",
@@ -1707611,6 +1708101,7 @@
           "allocation",
           "allocation_size_overflow",
           "append_page",
+          "append_run",
           "arguments_step",
           "array_holds_only_rows",
           "arrow_cell_is_null",
@@ -1708014,6 +1708505,7 @@
           "shown_runs",
           "sign_byte",
           "signed",
+          "signed_column",
           "signed_kind",
           "signed_of",
           "signed_word",
@@ -1708024,6 +1708516,7 @@
           "sole_charge",
           "some_cells",
           "source_row",
+          "span_position",
           "span_row_spec",
           "spans",
           "stable_encoded_result_layout",
@@ -1708871,6 +1709364,7 @@
           "IndexTarget",
           "Inside",
           "Int64",
+          "Invalid",
           "KeptContribution",
           "KeptEvent",
           "KeptGroup",
@@ -1708904,6 +1709398,7 @@
           "Needs",
           "NoStage",
           "Node",
+          "NodeHeader",
           "NonZeroUsize",
           "NotActivated",
           "NotFinite",
@@ -1709656,6 +1710151,7 @@
           "DifferentUnitIntervals",
           "Digest",
           "Digits",
+          "Direct",
           "Direction",
           "DispatchShape",
           "Display",
@@ -1709735,6 +1710231,7 @@
           "Float64Type",
           "FloatComponent",
           "FloatPred",
+          "FloatRoute",
           "Floats",
           "Floor",
           "Fold",
@@ -1710008,10 +1710505,12 @@
           "OverloadIndex",
           "Own",
           "PATTERN_BYTES",
+          "PairAccess",
           "Parallel",
           "ParameterEntityId",
           "Params",
           "ParamsArity",
+          "Parse",
           "ParseIdent",
           "Parts",
           "PastTheStart",
@@ -1710082,6 +1710581,7 @@
           "Reference",
           "References",
           "Refusal",
+          "Refuse",
           "Refused",
           "Refuses",
           "RegClass",
@@ -1710523,6 +1711023,7 @@
           "decimal_digits",
           "decimal_op",
           "decimal_row",
+          "decimal_scale",
           "decimal_spelling",
           "decimal_term",
           "decimal_text",
@@ -1710680,6 +1711181,7 @@
           "integer_interval",
           "integer_leg",
           "integer_value",
+          "integer_width",
           "integers",
           "interval_parts",
           "interval_scratch",
@@ -1710792,6 +1711294,7 @@
           "ordered",
           "output_type_for",
           "overflow",
+          "overload",
           "padded",
           "pair",
           "parse_predicate",
@@ -1710886,6 +1711389,7 @@
           "shows",
           "signed",
           "signed_series",
+          "single",
           "size",
           "size_of",
           "skipped",
@@ -1714875,6 +1715379,7 @@
           "sorted",
           "source",
           "span",
+          "span_position",
           "spanned",
           "spans",
           "sparse",

@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "The Home marker remains part of the ordered erasure check": "if candidate_step::already_closed\\(matches!\\(in_family, Ok\\(true\\)\\), self\\.closing\\.contains\\(&digest\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self\\.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version\\.cells\\.is_some\\(\\)\\);[\\s\\S]*?is_closed\\(in_family, marked\\)"
+        "The Home marker remains part of the ordered erasure check": "if candidate_step::already_closed\\(matches!\\(in_family, Ok\\(true\\)\\), self\\.closing\\.contains\\(&digest\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let table = erased_units::marker_table_ref\\(\\);\\s*let marked = if self\\.own\\.get\\(table\\)\\.is_none\\(\\) \\{\\s*let iid = self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\.binary_iid\\(table, &digest\\);\\s*self\\.view\\.reads\\.point\\(table, iid\\)\\?\\.iter\\(\\)\\s*\\.take_while\\(\\|event\\| !matches!\\(event\\.operation, rtdb_format::event::StoredOperation::Erase\\)\\)\\s*\\.any\\(\\|event\\| matches!\\(event\\.operation, rtdb_format::event::StoredOperation::Put\\(_\\)\\)\\)\\s*\\} else \\{\\s*self\\.stored\\(table, &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version\\.cells\\.is_some\\(\\)\\)\\s*\\};[\\s\\S]*?is_closed\\(in_family, marked\\)"
       }
     }
   ]

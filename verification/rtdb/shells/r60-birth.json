@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a fork child's replay fixes its line at the start of its own log from the cut that its birth took (SHARD-v2 R60 P1 §4)": "let fixed = if let Some\\(root\\) = &root \\{\\s+Some\\(FrameCoordinates::aligned_at\\(Lsn\\(root\\.root_publish\\.through\\.0\\), root\\.root_publish\\.frontier\\)\\?\\)\\s+\\} else if head\\.meta\\.is_forked\\(\\) && predecessor == Lsn\\(0\\) \\{\\s+let first = head\\.meta\\.fork_line_start\\(rtdb_storage_encoding::coord::Lsn\\(floor\\.0\\)\\)\\?;\\s+Some\\(FrameCoordinates::aligned_at\\(floor, first\\)\\?\\)[\\s\\S]*?stream: fixed\\.unwrap_or_default\\(\\),\\s+stream_fixed: fixed\\.is_some\\(\\),"
+        "a fork child's replay fixes its line at the start of its own log from the cut that its birth took (SHARD-v2 R60 P1 §4)": "let fixed = Self::opening_coordinates\\(&head, root\\.as_ref\\(\\), predecessor, floor\\)\\?;[\\s\\S]*?stream: fixed\\.unwrap_or_default\\(\\),\\s+stream_fixed: fixed\\.is_some\\(\\),[\\s\\S]*?fn opening_coordinates\\(\\s*head: &HeadState, root: Option<&RootPublished>, predecessor: Lsn, floor: Lsn,\\s*\\) -> Result<Option<FrameCoordinates>> \\{\\s*if let Some\\(root\\) = root \\{\\s*return FrameCoordinates::aligned_at\\(Lsn\\(root\\.root_publish\\.through\\.0\\), root\\.root_publish\\.frontier\\)\\.map\\(Some\\);\\s*\\}\\s*if !replay_step::fork_origin_needed\\(head\\.meta\\.is_forked\\(\\), predecessor\\.0\\) \\{ return Ok\\(None\\); \\}\\s*let first = head\\.meta\\.fork_line_start\\(rtdb_storage_encoding::coord::Lsn\\(floor\\.0\\)\\)\\?;\\s*FrameCoordinates::aligned_at\\(floor, first\\)\\.map\\(Some\\)\\s*\\}"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     }

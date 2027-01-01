@@ -159,7 +159,7 @@
       ],
       "require": {
         "an uncovered range requires the selected revision": "let Some\\(expected_version\\) = inquiry\\.expected_version else \\{ return Ok\\(self\\.waits\\(UnreadWait::MissingOrder\\)\\) \\};",
-        "a tail that opens keeps the database, with or without a reader": "\\(Asked::Tail,\\s+false\\)[\\s\\S]*?let\\s+wait\\s+=\\s+match\\s+accounting\\s+\\{\\s+Ok\\(Accounting::Whole\\(history\\)\\)\\s+if\\s+history\\.tail_opens\\s+=>\\s+UnreadWait::Tail,"
+        "a tail that opens keeps the database, with or without a reader": "\\(Asked::Tail,\\s+false\\)[\\s\\S]*?let\\s+wait\\s+=\\s+match\\s+accounting\\s+\\{\\s+Ok\\(Accounting::Whole\\(history\\)\\)\\s+=>\\s+return\\s+self\\.accounted_history\\(inquiry,\\s+range,\\s+history,\\s+owed,\\s+flagged\\),[\\s\\S]*?let\\s+wait\\s+=\\s+match\\s+disposal_evidence_w50_step::log_finding\\(history\\.tail_opens,\\s+owes\\)\\s+\\{\\s+LogFinding::Tail\\s+=>\\s+UnreadWait::Tail,"
       }
     },
     {
@@ -257,7 +257,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the readers of a database are read from its closed register first and from the family register last": "async fn relatives\\([\\s\\S]*?lineage::forks_of_closed\\(store, member\\)\\.await\\?[\\s\\S]*?lineage::Forks::Open if member == database => return Ok\\(Relatives::Open\\),[\\s\\S]*?lineage::descendants\\(store, founder\\)\\.await\\?[\\s\\S]*?if !living\\.is_subset\\(&members\\) \\{ return Ok\\(Relatives::UnderWay\\); \\}"
+        "the readers of a database are read from its closed register first and from the family register last": "async fn relatives\\([\\s\\S]*?closed_forks\\(store, member, database\\)\\.await\\?[\\s\\S]*?registered_relatives\\(store, records, database, &ended, living\\)\\.await[\\s\\S]*?async fn closed_forks\\([\\s\\S]*?lineage::forks_of_closed\\(store, member\\)\\.await\\?;\\s*if member != database \\{[\\s\\S]*?Ok\\(fork_result\\(forks\\)\\)[\\s\\S]*?lineage::Forks::Open => Err\\(Relatives::Open\\),[\\s\\S]*?async fn registered_relatives\\([\\s\\S]*?lineage::descendants\\(store, founder\\)\\.await\\?[\\s\\S]*?if !living\\.is_subset\\(&members\\) \\{ return Ok\\(Relatives::UnderWay\\); \\}"
       }
     },
     {

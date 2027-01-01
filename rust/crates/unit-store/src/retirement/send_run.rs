@@ -136,7 +136,7 @@ impl<T, E> Law<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {}
 impl<T, E> Plan<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            (answer matches Told::Stored(receipt))
+            answer matches Told::Stored(receipt)
                 ==> (self is Sending ==> out == Next::Ask(Ask::CountOff, SendRun::CountingOff(Ok(receipt)))),
     ))]
     fn step(self, answer: Told<T, E>) -> Turn<T, E> {

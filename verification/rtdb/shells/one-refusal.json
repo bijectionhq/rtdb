@@ -34,7 +34,7 @@
         "rust/crates/lang/src/cast/execution.rs"
       ],
       "require": {
-        "a cast of a column narrows by the one judge": "narrowed\\(v\\.into\\(\\),\\ \\$width\\)\\.map\\(\\|v\\|\\ v\\ as\\ \\$native\\)\\.map_err\\(Anomaly::from\\)",
+        "a cast of a column narrows by the one judge": "let checked = \\|row, width\\| input\\.get\\(row\\)\\.map\\(\\|v\\| narrowed\\(v\\.into\\(\\), width\\)\\.map_err\\(Anomaly::from\\)\\)\\.transpose\\(\\);\\s*match Self::arrow_int_kind\\(target\\) \\{\\s*ArrowIntCastKind::I8 => primitive_column::<Int8Type>\\(len, ctx, \\|row\\| Ok\\(checked\\(row, Width::W8\\)\\?\\.map\\(\\|v\\| v as i8\\)\\)\\)\\.map\\(Some\\),\\s*ArrowIntCastKind::I16 => primitive_column::<Int16Type>\\(len, ctx, \\|row\\| Ok\\(checked\\(row, Width::W16\\)\\?\\.map\\(\\|v\\| v as i16\\)\\)\\)\\.map\\(Some\\),\\s*ArrowIntCastKind::I32 => primitive_column::<Int32Type>\\(len, ctx, \\|row\\| Ok\\(checked\\(row, Width::W32\\)\\?\\.map\\(\\|v\\| v as i32\\)\\)\\)\\.map\\(Some\\),",
         "a cast to a timestamp makes it at the judged door": "Value::timestamp\\(ticks,\\ unit,\\ target_tz\\.map\\(ToOwned::to_owned\\)\\)"
       }
     },

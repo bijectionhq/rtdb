@@ -81,7 +81,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay claims the address section as the transaction's own": "\\| SectionFamily::RowAddresses => \\{\\s+if !carries\\(SectionFamily::TxBatch\\)"
+        "a replay claims the address section as the transaction's own": "BoundSection::RowAddresses => RowAddresses::ID,[\\s\\S]*?match dispatch_step::section_route\\(family\\) \\{[\\s\\S]*?Route::Local\\(local\\) => self\\.fold_local_section\\(lsn, frame_version, entry, section, local, admission\\),[\\s\\S]*?Local::Owner\\(owner\\) => self\\.fold_owner_section\\(entry, owner\\),[\\s\\S]*?fn fold_owner_section\\([^)]*\\) -> Result<\\(\\)> \\{\\s*let carries = \\|family: SectionFamily\\| entry\\.sections\\.section\\(family\\.name\\(\\)\\)\\.is_some\\(\\);\\s*let batch = carries\\(SectionFamily::TxBatch\\);\\s*match family \\{\\s*dispatch_step::Owner::Transaction if !batch => Err\\(invalid\\(\\\"A transaction owner section requires its batch\\\"\\)\\),"
       }
     },
     {

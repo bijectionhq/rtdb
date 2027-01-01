@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*self\\.rooted\\(frame_version\\)\\s*\\{\\s*let\\s*database\\s*=\\s*self\\.transactions\\.cut\\(\\)\\.basis\\.database_id\\(\\);\\s*if\\s*!tx\\.receipt\\(\\)\\.original_at\\(database,\\s*frame_version\\.0\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\"A\\s*covered\\s*transaction\\s*names\\s*another\\s*database\\s*or\\s*decision\\s*position\"\\)\\);\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*let\\s*record\\s*=\\s*TransactionRecord::Tx\\(tx\\);\\s*effects\\.receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*frame_version\\.0,\\s*record\\)\\.await\\?;"
+        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "Some\\(EntryBatch::Application\\(tx\\)\\)\\s*=>\\s*return\\s+self\\.fold_application_tx\\(frame_version,\\s*tx,\\s*effects\\)\\.await,[\\s\\S]*?async\\s+fn\\s+fold_application_tx\\(&mut\\s+self,\\s*version:\\s*Version,\\s*tx:\\s*ResolvedTransact,\\s*effects:\\s*&mut\\s*FrameEffects\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.rooted\\(version\\)\\s*\\{\\s*let\\s*database\\s*=\\s*self\\.transactions\\.cut\\(\\)\\.basis\\.database_id\\(\\);\\s*if\\s*!tx\\.receipt\\(\\)\\.original_at\\(database,\\s*version\\.0\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\\\"A\\s*covered\\s*transaction\\s*names\\s*another\\s*database\\s*or\\s*decision\\s*position\\\"\\)\\);\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*effects\\.receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*version\\.0,\\s*TransactionRecord::Tx\\(tx\\)\\)\\.await\\?;"
       }
     }
   ]

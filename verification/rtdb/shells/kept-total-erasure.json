@@ -32,7 +32,7 @@
         "rust/crates/typed-index/src/index_projection.rs"
       ],
       "require": {
-        "typed kept totals use only the immutable uncovered inputs": "(?s)pub(?:\\((?:crate|super)\\))? fn reads_erased_field\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> bool \\{\\s*let erased = ErasedColumns::Except\\(uncovered\\);\\s*def\\.indexes\\.iter\\(\\)\\.any\\(\\|index\\| \\{\\s*let IndexKind::Total \\{ group_by, sums, keeps_erased, on_expire, \\.\\. \\} = &index\\.kind else \\{ return false \\};\\s*erased\\.covers_declaration\\(\\*keeps_erased, \\*on_expire == OnExpire::Fold, group_by, sums\\)\\s*&& sums\\.iter\\(\\)\\.all\\(\\|name\\| def\\.column\\(name\\)\\.is_some_and\\(\\|c\\| matches!\\(c\\.ty, ColumnType::Int64 \\| ColumnType::Decimal \\{ \\.\\. \\}\\)\\)\\)\\s*\\}\\)\\s*\\}"
+        "typed kept totals use only the immutable uncovered inputs": "(?s)pub(?:\\((?:crate|super)\\))? fn reads_erased_field\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> bool \\{\\s*let erased = ErasedColumns::Except\\(uncovered\\);\\s*def\\.indexes\\.iter\\(\\)\\.any\\(\\|index\\| \\{\\s*let IndexKind::Total \\{ group_by, sums, keeps_erased, on_expire, \\.\\. \\} = &index\\.kind else \\{ return false \\};\\s*erased\\.covers_declaration\\(\\*keeps_erased, \\*on_expire == OnExpire::Fold, group_by, sums\\)\\s*&& sums\\.iter\\(\\)\\.all\\(\\|name\\| def\\.column\\(name\\)\\.is_some_and\\(\\|c\\| total_step::sum_type\\(&c\\.ty\\)\\.is_some\\(\\)\\)\\)\\s*\\}\\)\\s*\\}"
       }
     },
     {

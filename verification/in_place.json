@@ -132499,6 +132499,7 @@
       "in_part": [
         "rust/crates/plan/src/can_fail.rs",
         "rust/crates/plan/src/constants.rs",
+        "rust/crates/plan/src/expr.rs",
         "rust/crates/plan/src/optimize.rs",
         "rust/crates/plan/src/physical.rs",
         "rust/crates/plan/src/rewrite.rs",
