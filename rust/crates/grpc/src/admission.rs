@@ -490,12 +490,13 @@ where
     }
 }
 
-async fn serve_until<S: AdmittedRoutes>(
+async fn serve_until<S: AdmittedRoutes + 'static>(
     layer: &AdmissionLayer, path: &str, end: Option<deadline::CallEnd>,
     served: impl std::future::Future<Output = Result<http::Response<Body>, Infallible>>,
 ) -> Result<http::Response<Body>, Infallible> {
     let Some(end) = end else { return served.await };
-    let expired = S::stopped(end.stop, S::write_state(path));
+    let write = S::write_state(path);
+    let expired = move || S::stopped(end.stop, write);
     deadline::within(Arc::clone(&layer.0.clock), end.at, expired, served).await
 }
 

@@ -264,7 +264,7 @@ mod tests {
         let response = flight_response(Response::new(answer), 1024);
         let clock = rtdb_effects::system::monotonic();
         let deadline = clock.now() + Duration::from_secs(1);
-        let expired = anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads));
+        let expired = || anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads));
         let answer = crate::deadline::within(clock, deadline, expired, async { Ok(response) }).await.unwrap();
         let mut body = Body::new(rtdb_wire::whole_stream::whole_answer(answer).into_body());
         assert!(next(&mut body).await.unwrap().is_data());

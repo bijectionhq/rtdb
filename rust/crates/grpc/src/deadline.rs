@@ -77,12 +77,12 @@ fn parsed(raw: &[u8]) -> Option<Duration> {
 /// What `work` gives, or `None` once `deadline` has come on `clock` and it is still at work.
 pub(crate) async fn before<T>(clock: &dyn Monotonic, deadline: Tick, work: impl Future<Output = T>) -> Option<T> {
     let mut work = pin!(work);
-    let mut timer = clock.sleep_until(deadline);
+    let mut timer = None;
     poll_fn(|cx| {
         let done = work_turn(work.as_mut(), cx, clock, deadline);
         match done {
             Some(result) => Poll::Ready(result),
-            None => timer.as_mut().poll(cx).map(|()| None),
+            None => timer.get_or_insert_with(|| clock.sleep_until(deadline)).as_mut().poll(cx).map(|()| None),
         }
     }).await
 }
@@ -98,30 +98,29 @@ fn work_turn<T>(work: Pin<&mut impl Future<Output = T>>, cx: &mut Context<'_>, c
 
 /// The answer of `served`; `expired` takes the place of it, or of what is left of its stream, at `deadline`.
 pub(crate) async fn within(
-    clock: Arc<dyn Monotonic>, deadline: Tick, expired: Status,
+    clock: Arc<dyn Monotonic>, deadline: Tick, expired: impl FnOnce() -> Status + Send + Unpin + 'static,
     served: impl Future<Output = Result<http::Response<Body>, Infallible>>,
 ) -> Result<http::Response<Body>, Infallible> {
     match before(clock.as_ref(), deadline, served).await {
         Some(answer) => answer.map(|response| bounded(response, clock, deadline, expired)),
-        None => Ok(expired.into_http()),
+        None => Ok(expired().into_http()),
     }
 }
 
 /// `response`, whose stream ends with `expired` at `deadline` and drops what it still had to send.
-fn bounded(response: http::Response<Body>, clock: Arc<dyn Monotonic>, deadline: Tick, expired: Status) -> http::Response<Body> {
-    response.map(|body| {
-        let timed = Arc::clone(&clock);
-        let timer: Pause<'static> = Box::pin(async move { timed.sleep_until(deadline).await });
-        Body::new(BoundedBody { open: Some((body, expired)), clock, deadline, timer })
-    })
+fn bounded(
+    response: http::Response<Body>, clock: Arc<dyn Monotonic>, deadline: Tick,
+    expired: impl FnOnce() -> Status + Send + Unpin + 'static,
+) -> http::Response<Body> {
+    response.map(|body| Body::new(BoundedBody { open: Some((body, expired)), clock, deadline, timer: None }))
 }
 
-struct BoundedBody {
-    /// The rest of the answer, and the status that ends it at the deadline.
-    open: Option<(Body, Status)>,
+struct BoundedBody<F> {
+    /// Keep the route's write state until expiry. Only an expired call encodes the refusal.
+    open: Option<(Body, F)>,
     clock: Arc<dyn Monotonic>,
     deadline: Tick,
-    timer: Pause<'static>,
+    timer: Option<Pause<'static>>,
 }
 
 fn observed_data(polled: &Poll<Option<Result<Frame<Bytes>, Status>>>) -> Option<bool> {
@@ -132,14 +131,15 @@ fn observed_data(polled: &Poll<Option<Result<Frame<Bytes>, Status>>>) -> Option<
     })
 }
 
-fn expire_stream(open: Option<(Body, Status)>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+fn expire_stream<F: FnOnce() -> Status>(open: Option<(Body, F)>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
     let Some((body, expired)) = open else { return Poll::Ready(None) };
     drop(body);
-    let mut trailers = http::HeaderMap::new();
+    let expired = expired();
+    let mut trailers = http::HeaderMap::with_capacity(3 + expired.metadata().len());
     Poll::Ready(Some(expired.add_header(&mut trailers).map(|()| Frame::trailers(trailers))))
 }
 
-impl http_body::Body for BoundedBody {
+impl<F: FnOnce() -> Status + Unpin> http_body::Body for BoundedBody<F> {
     type Data = Bytes;
     type Error = Status;
 
@@ -152,7 +152,15 @@ impl http_body::Body for BoundedBody {
         let polled = Pin::new(body).poll_frame(cx);
         match deadline_step::frame_action(over, observed_data(&polled)) {
             FrameAction::Forward => return polled,
-            FrameAction::WatchTimer => std::task::ready!(this.timer.as_mut().poll(cx)),
+            FrameAction::WatchTimer => {
+                let clock = &this.clock;
+                let deadline = this.deadline;
+                let timer = this.timer.get_or_insert_with(|| {
+                    let clock = Arc::clone(clock);
+                    Box::pin(async move { clock.sleep_until(deadline).await })
+                });
+                std::task::ready!(timer.as_mut().poll(cx));
+            }
             FrameAction::Expire => {}
         }
         drop(polled);
@@ -220,6 +228,42 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn ready_work_and_terminal_trailers_need_neither_a_timer_nor_a_refusal() {
+        struct NoWait(Arc<dyn Monotonic>);
+
+        impl Monotonic for NoWait {
+            fn now(&self) -> Tick { self.0.now() }
+            fn sleep_until(&self, _: Tick) -> Pause<'_> { panic!("ready work armed a timer") }
+            fn yield_now(&self) -> Pause<'_> { self.0.yield_now() }
+            fn cooperate(&self) -> Pause<'_> { self.0.cooperate() }
+            fn through_suspend(&self) -> Option<Duration> { self.0.through_suspend() }
+        }
+
+        struct Answer(Option<Frame<Bytes>>);
+
+        impl http_body::Body for Answer {
+            type Data = Bytes;
+            type Error = Status;
+            fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+                Poll::Ready(self.0.take().map(Ok))
+            }
+        }
+
+        let clock: Arc<dyn Monotonic> = Arc::new(NoWait(rtdb_effects::system::monotonic()));
+        let deadline = clock.now() + Duration::from_secs(1);
+        let mut trailers = http::HeaderMap::new();
+        Status::ok("").add_header(&mut trailers).unwrap();
+        let body = Body::new(Answer(Some(Frame::trailers(trailers))));
+        let ready = async move { Ok(http::Response::new(body)) };
+        let answer = within(clock, deadline, || panic!("a successful call encoded a refusal"), ready).await.unwrap();
+        let mut body = answer.into_body();
+        tokio::time::advance(Duration::from_secs(1)).await;
+        let trailers = next(&mut body).await.unwrap().unwrap().into_trailers().unwrap();
+        assert_eq!(trailers["grpc-status"], "0");
+        assert!(next(&mut body).await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn an_answer_that_is_always_ready_ends_at_its_deadline() {
         struct Endless;
         impl http_body::Body for Endless {
@@ -229,7 +273,7 @@ mod tests {
                 Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"row")))))
             }
         }
-        let expired = rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::StatementTime, WriteState::Reads));
+        let expired = || rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::StatementTime, WriteState::Reads));
         let clock = rtdb_effects::system::monotonic();
         let deadline = clock.now() + Duration::from_secs(1);
         let mut body = bounded(http::Response::new(Body::new(Endless)), clock, deadline, expired).into_body();
@@ -264,7 +308,8 @@ mod tests {
         let answer = http::Response::new(Body::new(Pending(std::sync::Arc::clone(&work))));
         let clock = rtdb_effects::system::monotonic();
         let deadline = clock.now() + Duration::from_secs(4);
-        let mut body = bounded(answer, Arc::clone(&clock), deadline, rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads))).into_body();
+        let expired = || rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads));
+        let mut body = bounded(answer, Arc::clone(&clock), deadline, expired).into_body();
         let ended = next(&mut body).await.unwrap().unwrap().into_trailers().ok().unwrap();
         assert!(clock.now() >= deadline);
         assert_eq!(ended["grpc-status"], (tonic::Code::DeadlineExceeded as i32).to_string().as_str());

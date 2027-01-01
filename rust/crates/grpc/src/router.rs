@@ -147,7 +147,7 @@ where
         None => served.await,
         Some(end) => {
             let write = crate::refusal_step::flight_write(router_step::may_write(method));
-            deadline::within(clock, end.at, anomaly(stopped(end.stop, write)), served).await
+            deadline::within(clock, end.at, move || anomaly(stopped(end.stop, write)), served).await
         }
     }
 }
