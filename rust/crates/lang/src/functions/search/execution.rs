@@ -56,20 +56,8 @@ pub fn cosine_distance_with(
     left: impl Fn(usize) -> Result<f64>,
     right: impl Fn(usize) -> Result<f64>,
 ) -> Result<f64> {
-    let mut left_scale = 0.0f64;
-    for i in 0..len {
-        left_scale = left_scale.max(left(i)?.abs());
-    }
-    if left_scale == 0.0 {
-        return Err(Anomaly::from_code(crate::errors::ZERO_NORM, "Cosine distance requires a nonzero vector"));
-    }
-    let mut right_scale = 0.0f64;
-    for i in 0..len {
-        right_scale = right_scale.max(right(i)?.abs());
-    }
-    if right_scale == 0.0 {
-        return Err(Anomaly::from_code(crate::errors::ZERO_NORM, "Cosine distance requires a nonzero vector"));
-    }
+    let left_scale = vector_scale(len, &left)?;
+    let right_scale = vector_scale(len, &right)?;
     let mut dot = 0.0f64;
     let mut norm_a = 0.0f64;
     let mut norm_b = 0.0f64;
@@ -83,6 +71,17 @@ pub fn cosine_distance_with(
     Ok(cosine_range::distance(dot / (norm_a * norm_b).sqrt()))
 }
 
+fn vector_scale(len: usize, component: impl Fn(usize) -> Result<f64>) -> Result<f64> {
+    let mut scale = 0.0f64;
+    for i in 0..len {
+        scale = scale.max(component(i)?.abs());
+    }
+    if scale == 0.0 {
+        return Err(Anomaly::from_code(crate::errors::ZERO_NORM, "Cosine distance requires a nonzero vector"));
+    }
+    Ok(scale)
+}
+
 pub(super) fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
         return Err(search_err("COSINE_DISTANCE expects 2 arguments"));
@@ -93,6 +92,12 @@ pub(super) fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Re
     let (Some(va), Some(vb)) = (a.list_view(), b.list_view()) else {
         return Err(Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists"));
     };
+    cosine_lists(va, vb)
+}
+
+fn cosine_lists(
+    va: rtdb_storage_encoding::list_value::ListView<'_>, vb: rtdb_storage_encoding::list_value::ListView<'_>,
+) -> Result<Value> {
     if !search_step::comparable(va.len(), vb.len()) {
         return Err(Anomaly::from_code(crate::errors::DIMENSIONS, format!("Cosine distance requires equal non-empty dimensions: {} vs {}", va.len(), vb.len())));
     }
@@ -231,22 +236,32 @@ fn digest_text(digest: &mut Sha256, text: &str) {
 }
 
 pub(super) fn eval_search_corpus_fingerprint(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let invalid = || search_err("A search fingerprint requires equally sized arrays of text ids and bodies");
-    let [ids, bodies] = args else { return Err(invalid()); };
+    let [ids, bodies] = args else { return Err(invalid_corpus()); };
     if crate::kernel_step::strict_pair_null(is_null(ids), is_null(bodies)) {
         return Ok(Value::Null);
     }
     let (Some(ids), Some(bodies)) = (ids.list_view(), bodies.list_view()) else {
-        return Err(invalid());
+        return Err(invalid_corpus());
     };
+    fingerprint_lists(ids, bodies, ctx)
+}
+
+fn invalid_corpus() -> Anomaly {
+    search_err("A search fingerprint requires equally sized arrays of text ids and bodies")
+}
+
+fn fingerprint_lists(
+    ids: rtdb_storage_encoding::list_value::ListView<'_>, bodies: rtdb_storage_encoding::list_value::ListView<'_>,
+    ctx: &EvalContext<'_>,
+) -> Result<Value> {
     if !search_step::paired(ids.len(), bodies.len()) {
-        return Err(invalid());
+        return Err(invalid_corpus());
     }
     let mut digest = Sha256::new_with_prefix(b"rtdb.search.corpus.v1\0");
     for row in 0..ids.len() {
         ctx.check_cancelled()?;
-        digest_text(&mut digest, ids.utf8(row).ok_or_else(invalid)?);
-        digest_text(&mut digest, bodies.utf8(row).ok_or_else(invalid)?);
+        digest_text(&mut digest, ids.utf8(row).ok_or_else(invalid_corpus)?);
+        digest_text(&mut digest, bodies.utf8(row).ok_or_else(invalid_corpus)?);
     }
     let bytes = digest.finalize();
     ctx.reserve(bytes.len())?;
@@ -262,7 +277,11 @@ pub(super) fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -
     }
     let nonnegative = |value| search_step::count_of(rtdb_storage_encoding::numeric::integer(value))
         .ok_or_else(|| search_err("RANK_ADMITTED_COUNT requires nonnegative integers"));
-    match search_step::rank(nonnegative(count)?, nonnegative(limit)?) {
+    rank_value(search_step::rank(nonnegative(count)?, nonnegative(limit)?))
+}
+
+fn rank_value(rank: Rank) -> Result<Value> {
+    match rank {
         Rank::Admitted(count) => Ok(Value::I64(count)),
         Rank::Beyond => Err(Anomaly::from_code(crate::errors::RANK_BOUND, "The rank candidate count exceeds its bound")),
         Rank::TooWide => Err(Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "The rank candidate count exceeds signed 64 bits")),

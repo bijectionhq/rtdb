@@ -297,3 +297,35 @@ pub(crate) fn eval_set_strategy(has_short_integer: bool) -> EvalSetStrategy {
         EvalSetStrategy::WithDeclaredIntegers
     }
 }
+
+/// A missing array or dimension masks a malformed dimension. Otherwise None signals a type refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires null_dimension ==> index is None,
+    ensures
+        (out is None) <==> (length is Some && !null_dimension && index is None),
+        (length is None || null_dimension) ==> out == Some(ArrayBoundAction::Null),
+        (length is Some && index is Some && index != Some(1i64)) ==> out == Some(ArrayBoundAction::InvalidDimension),
+        (length is Some && index == Some(1i64) && lower) ==> out == Some(ArrayBoundAction::LowerOne),
+        length matches Some(n) ==> (index == Some(1i64) && !lower && n <= i32::MAX as usize
+            ==> out == Some(ArrayBoundAction::UpperLength(n as i32))),
+        length matches Some(n) ==> (index == Some(1i64) && !lower && n > i32::MAX as usize
+            ==> out == Some(ArrayBoundAction::Overflow)),
+))]
+pub(crate) fn bound_input(
+    length: Option<usize>, null_dimension: bool, index: Option<i64>, lower: bool,
+) -> Option<ArrayBoundAction> {
+    match (length, null_dimension, index) {
+        (None, _, _) | (_, true, _) => Some(ArrayBoundAction::Null),
+        (Some(_), false, None) => None,
+        (Some(n), false, Some(d)) => Some(array_bound_action(Some(n), true, d, lower)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn null_arrays_mask_a_wrong_dimension_type() {
+    assert_eq!(bound_input(None, false, None, true), Some(ArrayBoundAction::Null));
+    assert_eq!(bound_input(Some(2), true, None, true), Some(ArrayBoundAction::Null));
+    assert_eq!(bound_input(Some(2), false, None, true), None);
+    assert_eq!(bound_input(Some(2), false, Some(1), false), Some(ArrayBoundAction::UpperLength(2)));
+}

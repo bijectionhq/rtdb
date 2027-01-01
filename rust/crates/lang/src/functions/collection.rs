@@ -34,15 +34,17 @@ fn classify_nth_source(ty: &LogicalType) -> collection_step::NthSourceTag<&Logic
     match ty {
         LogicalType::Null => collection_step::NthSourceTag::Null,
         LogicalType::Nothing => collection_step::NthSourceTag::Nothing,
-        other => match unwrap_maybe(other) {
-            LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => {
-                collection_step::NthSourceTag::FixedSizeList(element.as_ref())
-            }
-            LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element } => {
-                collection_step::NthSourceTag::List(element.as_ref())
-            }
-            _ => collection_step::NthSourceTag::Other,
-        },
+        other => classify_list(unwrap_maybe(other)),
+    }
+}
+
+fn classify_list(ty: &LogicalType) -> collection_step::NthSourceTag<&LogicalType> {
+    use rtdb_storage_encoding::logical::ListKind;
+    use collection_step::NthSourceTag;
+    match ty {
+        LogicalType::List { kind: ListKind::FixedSizeList(_), element } => NthSourceTag::FixedSizeList(element),
+        LogicalType::List { kind: ListKind::List, element } => NthSourceTag::List(element),
+        _ => NthSourceTag::Other,
     }
 }
 
@@ -63,15 +65,15 @@ fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
     let (source, index) = (super::operand(args, 0)?, super::operand(args, 1)?);
     let src_tag = classify_nth_source(source);
     let idx_tag = classify_nth_index(index);
-    match collection_step::nth_type_decision(src_tag, idx_tag) {
+    nth_result(collection_step::nth_type_decision(src_tag, idx_tag))
+}
+
+fn nth_result(decision: collection_step::NthTypeDecision<&LogicalType>) -> Result<LogicalType> {
+    match decision {
         collection_step::NthTypeDecision::ReturnNull => Ok(LogicalType::Null),
         collection_step::NthTypeDecision::ReturnNothing => Ok(LogicalType::Nothing),
-        collection_step::NthTypeDecision::RejectNonIntIndex => {
-            Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH index must be a signed integer"))
-        }
-        collection_step::NthTypeDecision::RejectFixedSizeList => {
-            Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH does not accept fixed-size lists"))
-        }
+        collection_step::NthTypeDecision::RejectNonIntIndex => Err(col_err("NTH index must be a signed integer")),
+        collection_step::NthTypeDecision::RejectFixedSizeList => Err(col_err("NTH does not accept fixed-size lists")),
         collection_step::NthTypeDecision::ReturnElementMaybe(element) => Ok(element.clone().maybe()),
     }
 }

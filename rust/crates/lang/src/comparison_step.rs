@@ -246,3 +246,24 @@ pub(crate) fn id_eq_any_fold_step(found: IdEqAnyStep, equal: Option<bool>) -> Id
 pub(crate) fn truth_test_is_true_mode(expected: bool) -> bool {
     expected
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (found is Matched) <==> (out == Some(true)),
+    (found is NoMatch) <==> (out == Some(false)),
+    (found is Unknown) <==> (out is None),
+))]
+pub(crate) fn membership_truth(found: IdEqAnyStep) -> Option<bool> {
+    match found {
+        IdEqAnyStep::Matched => Some(true),
+        IdEqAnyStep::NoMatch => Some(false),
+        IdEqAnyStep::Unknown => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unknown_membership_is_distinct_from_a_completed_miss() {
+    assert_eq!(membership_truth(IdEqAnyStep::Unknown), None);
+    assert_eq!(membership_truth(IdEqAnyStep::NoMatch), Some(false));
+    assert_eq!(membership_truth(IdEqAnyStep::Matched), Some(true));
+}

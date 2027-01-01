@@ -21849,6 +21849,7 @@ rust/crates/lang/src/functions/arithmetic.rs	whole_overload	shell	thin arithmeti
 rust/crates/lang/src/functions/arithmetic.rs	whole_type	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	with_float	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/bitwise.rs	defs	shell	Wires the six fixed bitwise names to the corresponding signed kernels and result rules.
+rust/crates/lang/src/functions/collection.rs	classify_list	shell	Borrow the element type for ordinary and fixed size NTH sources.
 rust/crates/lang/src/functions/collection.rs	classify_nth_index	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	classify_nth_source	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	col_err	shell	Construct a typed anomaly for FUNCTION_TYPE_MISMATCH.
@@ -21856,6 +21857,7 @@ rust/crates/lang/src/functions/collection.rs	collection_access_defs	shell	thin c
 rust/crates/lang/src/functions/collection.rs	defs	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	i32_nullable	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	keyword_and_uri_defs	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
+rust/crates/lang/src/functions/collection.rs	nth_result	shell	Materialize the element type or the typed NTH refusal.
 rust/crates/lang/src/functions/collection.rs	nth_type	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	nullif_result_type	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection.rs	series_and_misc_defs	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
@@ -36097,9 +36099,12 @@ rust/crates/lang/src/functions/arithmetic/execution.rs	tick_scale	shell	thin ari
 rust/crates/lang/src/functions/arithmetic/execution.rs	type_mismatch	shell	Construct a typed anomaly for FUNCTION_TYPE_MISMATCH.
 rust/crates/lang/src/functions/arithmetic/execution.rs	unary_f64	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	whole_number	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/bitwise/execution.rs	apply_shift	shell	Translate shift_count refusals or dispatch the selected shift.
 rust/crates/lang/src/functions/bitwise/execution.rs	binary_bit	shell	Unpacks two operands for bit_pair, obtains the promoted scalar from ResultRule and wraps combined at that type.
 rust/crates/lang/src/functions/bitwise/execution.rs	bit_err	shell	Construct a typed anomaly for FUNCTION_TYPE_MISMATCH.
 rust/crates/lang/src/functions/bitwise/execution.rs	bit_input	shell	Projects NULL and Undefined to BitInput::Null and delegates integer extraction to numeric::integer.
+rust/crates/lang/src/functions/bitwise/execution.rs	bit_result	shell	Materialize combined bits at the promoted scalar width.
+rust/crates/lang/src/functions/bitwise/execution.rs	complement_integer	shell	Wrap complemented bits in the signed input width.
 rust/crates/lang/src/functions/bitwise/execution.rs	eval_bit_and	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
 rust/crates/lang/src/functions/bitwise/execution.rs	eval_bit_not	shell	Preserves the signed Value variant around complemented, whose contract retains every input width.
 rust/crates/lang/src/functions/bitwise/execution.rs	eval_bit_or	shell	binds a fixed bitwise operator to its row adapter without inspecting operands
@@ -36110,6 +36115,8 @@ rust/crates/lang/src/functions/bitwise/execution.rs	shift_bit	shell	Translates s
 rust/crates/lang/src/functions/bitwise/execution.rs	shift_operand	shell	selects the signed input width for bits::shifted and restores the corresponding value type
 rust/crates/lang/src/functions/collection/execution.rs	array_bound	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	array_bound_value	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
+rust/crates/lang/src/functions/collection/execution.rs	bound_result	shell	Materialize the array bound, NULL or typed refusal chosen by bound_input.
+rust/crates/lang/src/functions/collection/execution.rs	collection_len	shell	Read list, set or map lengths for checked CARDINALITY conversion.
 rust/crates/lang/src/functions/collection/execution.rs	eval_array_length	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	eval_array_lower	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	eval_cardinality	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
@@ -36136,8 +36143,11 @@ rust/crates/lang/src/functions/collection/execution.rs	eval_uri_port	shell	thin 
 rust/crates/lang/src/functions/collection/execution.rs	eval_uri_query	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	eval_uri_scheme	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	eval_uri_user_info	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
+rust/crates/lang/src/functions/collection/execution.rs	field_value	shell	Read the named struct or map member and return NULL for a missing field.
 rust/crates/lang/src/functions/collection/execution.rs	is_null	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	lookup_map_field	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
+rust/crates/lang/src/functions/collection/execution.rs	merge_fields	shell	Apply the field updates selected by patch_action in iteration order.
+rust/crates/lang/src/functions/collection/execution.rs	reserve_trim	shell	Reserve the checked result footprint after validating the list width.
 rust/crates/lang/src/functions/collection/execution.rs	sql_array_bound_value	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	sql_trim_array_length	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
 rust/crates/lang/src/functions/collection/execution.rs	trim_array_length	shell	thin collection callable wrapper delegating NTH type derivation, array bounds, TRIM_ARRAY limits/sizing, NULLIF, KEYWORD arity, PATCH null absorption, and SET strategy to collection_step
@@ -36184,16 +36194,25 @@ rust/crates/lang/src/functions/comparison/execution.rs	eval_uuid_pred	shell	thin
 rust/crates/lang/src/functions/comparison/execution.rs	is_false_column	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	is_null	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	is_true_column	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
+rust/crates/lang/src/functions/comparison/execution.rs	item_equality	shell	Read the SQL comparison of a present array member or pass unknown to the membership fold.
+rust/crates/lang/src/functions/comparison/execution.rs	membership_start	shell	Project the nullable needle and borrowed list into id_eq_any_start.
 rust/crates/lang/src/functions/comparison/execution.rs	not_distinct	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	operand_is_null	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	scalar_comparison	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	signum	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
+rust/crates/lang/src/functions/comparison/execution.rs	supported_comparison_type	shell	Retain the supported physical floating and temporal Arrow types.
+rust/crates/lang/src/functions/comparison/execution.rs	truth_array	shell	Reserve checked scratch space and apply truth::tested to the boolean array.
 rust/crates/lang/src/functions/comparison/execution.rs	truth_column	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
+rust/crates/lang/src/functions/comparison/execution.rs	truth_constant	shell	Append the truth result to a funded builder with per-row cancellation checks.
+rust/crates/lang/src/functions/comparison/execution.rs	truth_input	shell	Project boolean constants for the Arrow truth adapter.
 rust/crates/lang/src/functions/comparison/execution.rs	truth_of	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	truth_value	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/comparison/execution.rs	try_compare_arrow	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/period/execution.rs	bound_micros	shell	answers none for the open end and else the instant
 rust/crates/lang/src/functions/period/execution.rs	bound_value	shell	wraps an optional bound as a timestamp or null
+rust/crates/lang/src/functions/period/execution.rs	containment_value	shell	Run the selected period or point comparison or return the corresponding operand error.
+rust/crates/lang/src/functions/period/execution.rs	contains_instant	shell	Project period bounds and a microsecond to period_relation::contains_point.
+rust/crates/lang/src/functions/period/execution.rs	contains_period	shell	Project period bounds to period_relation::contains.
 rust/crates/lang/src/functions/period/execution.rs	eval_contains	shell	carries out the verdict of period_step::containment
 rust/crates/lang/src/functions/period/execution.rs	eval_intersection	shell	narrows two periods by period_relation::narrow
 rust/crates/lang/src/functions/period/execution.rs	eval_lower_inf	shell	answers period_step::starts_open for the one operand
@@ -36210,9 +36229,11 @@ rust/crates/lang/src/functions/period/execution.rs	operands	shell	refuses a call
 rust/crates/lang/src/functions/period/execution.rs	period_err	shell	Construct a typed anomaly for FUNCTION_TYPE_MISMATCH.
 rust/crates/lang/src/functions/period/execution.rs	period_of	shell	reads the period of an operand or refuses it
 rust/crates/lang/src/functions/period/execution.rs	period_pair	shell	asks period_relation::relates about two periods
+rust/crates/lang/src/functions/period/execution.rs	timestamp_parts	shell	Read timestamp ticks, unit and zone presence for period_step::placed.
 rust/crates/lang/src/functions/period/execution.rs	two_periods	shell	carries out the verdict of period_step::pair_answer
 rust/crates/lang/src/functions/search/execution.rs	cosine_distance_with	shell	scales each side and adds the products in floating point; cosine_range bounds the distance
 rust/crates/lang/src/functions/search/execution.rs	cosine_from_probe	shell	comparable decides; cosine_range bounds the distance
+rust/crates/lang/src/functions/search/execution.rs	cosine_lists	shell	Check comparable dimensions before reading numeric components.
 rust/crates/lang/src/functions/search/execution.rs	digest_text	shell	adds a length and its text
 rust/crates/lang/src/functions/search/execution.rs	document_tokens	shell	document_answer decides
 rust/crates/lang/src/functions/search/execution.rs	eval_cosine_distance	shell	comparable decides on the lengths
@@ -36226,14 +36247,19 @@ rust/crates/lang/src/functions/search/execution.rs	eval_search_term_matches	shel
 rust/crates/lang/src/functions/search/execution.rs	eval_search_terms	shell	query_answer decides
 rust/crates/lang/src/functions/search/execution.rs	eval_search_token_count	shell	gives the count
 rust/crates/lang/src/functions/search/execution.rs	f32_component	shell	takes a finite float32 component
+rust/crates/lang/src/functions/search/execution.rs	fingerprint_lists	shell	Feed paired identifiers and text into the digest in row order with cancellation checks.
 rust/crates/lang/src/functions/search/execution.rs	held	shell	maps a value to what it holds
+rust/crates/lang/src/functions/search/execution.rs	invalid_corpus	shell	Construct the typed search fingerprint shape refusal.
 rust/crates/lang/src/functions/search/execution.rs	is_null	shell	names the two nulls
 rust/crates/lang/src/functions/search/execution.rs	operands	shell	shape decides; parse_analyzer names the analyzer
 rust/crates/lang/src/functions/search/execution.rs	parse_analyzer	shell	names the analyzer, or the simple one
 rust/crates/lang/src/functions/search/execution.rs	probe_square	shell	probe_admitted decides; adds the squares in floating point
+rust/crates/lang/src/functions/search/execution.rs	rank_value	shell	Map the rank decision to a count or typed bound or width refusal.
 rust/crates/lang/src/functions/search/execution.rs	search_err	shell	Construct a typed anomaly for FUNCTION_TYPE_MISMATCH.
 rust/crates/lang/src/functions/search/execution.rs	vector_component	shell	cosine_component decides; gives the refusal
+rust/crates/lang/src/functions/search/execution.rs	vector_scale	shell	Read the maximum absolute component and report a zero norm before normalization.
 rust/crates/lang/src/functions/session_info/execution.rs	asked	shell	splits the grant option from one word
+rust/crates/lang/src/functions/session_info/execution.rs	current_setting	shell	Read the setting once and materialize session_info_step::setting.
 rust/crates/lang/src/functions/session_info/execution.rs	eval_current_schema	shell	copies the first schema of the search path
 rust/crates/lang/src/functions/session_info/execution.rs	eval_current_schemas	shell	lists the search path; session_info_step decides null and the implicit schema
 rust/crates/lang/src/functions/session_info/execution.rs	eval_current_setting	shell	refuses mistyped arguments; session_info_step::setting decides the answer
@@ -36255,6 +36281,7 @@ rust/crates/lang/src/functions/session_info/execution.rs	is_null	shell	one match
 rust/crates/lang/src/functions/session_info/execution.rs	object_id	shell	reads an object id; session_info_step::narrowed decides whether a number fits
 rust/crates/lang/src/functions/session_info/execution.rs	privilege	shell	one lookup in the table of privilege words
 rust/crates/lang/src/functions/session_info/execution.rs	require_own_user	shell	one refusal; session_info_step::is_own_user decides
+rust/crates/lang/src/functions/session_info/execution.rs	server_setting	shell	Read the server version or return the documented encoding and string settings.
 rust/crates/lang/src/functions/session_info/execution.rs	session_path	shell	hands out the search path; session_info_step::has_path decides whether there is one
 rust/crates/lang/src/functions/session_info/execution.rs	setting_value	shell	reads each known setting from its owner
 rust/crates/lang/src/functions/session_info/execution.rs	small_integer	shell	reads one integer; session_info_step::narrowed decides whether it fits

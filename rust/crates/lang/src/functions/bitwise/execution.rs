@@ -29,11 +29,15 @@ fn binary_bit(args: &[Value], op: BitOp) -> Result<Value> {
         BitPair::Mismatch => return Err(bit_err("Bitwise operator requires integer operands")),
         BitPair::Integers(left, right) => (left, right),
     };
+    bit_result(a, b, bits::combined(op, left, right))
+}
+
+fn bit_result(a: &Value, b: &Value, value: i128) -> Result<Value> {
     let result = ResultRule::PromoteArgs.derive(&[a.logical_type(), b.logical_type()])?;
     let LogicalType::Scalar(result) = result else {
         return Err(bit_err("Bitwise operator requires compatible integer operands"));
     };
-    integer_value(bits::combined(op, left, right), &result)
+    integer_value(value, &result)
 }
 
 pub(super) fn eval_bit_and(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { binary_bit(args, BitOp::And) }
@@ -48,6 +52,12 @@ pub(super) fn eval_bit_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Val
     };
     match a {
         Value::Null | Value::Undefined => Ok(Value::Null),
+        other => complement_integer(other),
+    }
+}
+
+fn complement_integer(a: &Value) -> Result<Value> {
+    match a {
         Value::I8(v) => Ok(Value::I8(bits::complemented(i64::from(*v)) as i8)),
         Value::I16(v) => Ok(Value::I16(bits::complemented(i64::from(*v)) as i16)),
         Value::I32(v) => Ok(Value::I32(bits::complemented(i64::from(*v)) as i32)),
@@ -60,7 +70,12 @@ fn shift_bit(args: &[Value], left: bool) -> Result<Value> {
     let [operand, count] = args else {
         return Err(bit_err("Bitwise shift expects 2 arguments"));
     };
-    let count = match bits::shift_count(matches!(operand, Value::Null | Value::Undefined), bit_input(count)) {
+    let count = bits::shift_count(matches!(operand, Value::Null | Value::Undefined), bit_input(count));
+    apply_shift(operand, left, count)
+}
+
+fn apply_shift(operand: &Value, left: bool, count: ShiftCount) -> Result<Value> {
+    let count = match count {
         ShiftCount::Null => return Ok(Value::Null),
         ShiftCount::Mismatch => return Err(bit_err("Bitwise shift requires integer operands")),
         ShiftCount::Overflow => return Err(crate::errors::overflow()),

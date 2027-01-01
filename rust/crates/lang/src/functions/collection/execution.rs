@@ -38,7 +38,7 @@ pub(super) fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     let [list, index] = args else { return Err(col_err("NTH expects 2 arguments")); };
     if crate::kernel_step::strict_pair_null(is_null(list), is_null(index)) { return Ok(Value::Null); }
     let Some(view) = list.list_view() else { return Ok(Value::Null); };
-    let Some(idx) = integer(index) else { return Err(col_err("NTH index must be integer")); };
+    let idx = integer(index).ok_or_else(|| col_err("NTH index must be integer"))?;
     Ok(places::element_index(idx, 0, view.len()).and_then(|index| view.get(index)).map_or(Value::Null, |v| v.into_owned()))
 }
 
@@ -55,6 +55,10 @@ pub(super) fn eval_get_field(args: &[Value], _ctx: &EvalContext<'_>) -> Result<V
     let [record, field] = args else { return Err(col_err("GET_FIELD expects 2 arguments")); };
     if crate::kernel_step::strict_pair_null(is_null(record), is_null(field)) { return Ok(Value::Null); }
     let Value::Utf8(name) = field else { return Err(col_err("GET_FIELD field name must be text")); };
+    field_value(record, name)
+}
+
+fn field_value(record: &Value, name: &str) -> Result<Value> {
     match record {
         Value::Struct(fields) => Ok(fields.get(name).cloned().unwrap_or(Value::Null)),
         Value::Map { entries, .. } => Ok(lookup_map_field(entries, name)),
@@ -75,28 +79,28 @@ pub(super) fn eval_set(args: &[Value], declared: &LogicalType, ctx: &EvalContext
 pub(super) fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(col_err("CARDINALITY expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
-    if let Some(view) = a.list_view() {
-        return crate::functions::count(view.len()).map(Value::I32);
-    }
+    crate::functions::count(collection_len(a)?).map(Value::I32)
+}
+
+fn collection_len(a: &Value) -> Result<usize> {
+    if let Some(view) = a.list_view() { return Ok(view.len()); }
     match a {
-        Value::Set(items) => crate::functions::count(items.len()).map(Value::I32),
-        Value::Map { entries, .. } => crate::functions::count(entries.len()).map(Value::I32),
+        Value::Set(items) => Ok(items.len()),
+        Value::Map { entries, .. } => Ok(entries.len()),
         _ => Err(col_err("CARDINALITY requires collection operand")),
     }
 }
 
 /// Returns an array bound using only the ordinary array's logical length.
 pub fn array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) -> Result<Value> {
-    let dim_present = !is_null(dimension);
-    let dim_value = if dim_present && length.is_some() {
-        let Value::I64(d) = dimension else {
-            return Err(col_err("An array bound requires a signed 64-bit dimension"));
-        };
-        *d
-    } else {
-        0
-    };
-    match collection_step::array_bound_action(length, dim_present, dim_value, lower) {
+    let index = match dimension { Value::I64(index) => Some(*index), _ => None };
+    let action = collection_step::bound_input(length, is_null(dimension), index, lower)
+        .ok_or_else(|| col_err("An array bound requires a signed 64-bit dimension"))?;
+    bound_result(action)
+}
+
+fn bound_result(action: collection_step::ArrayBoundAction) -> Result<Value> {
+    match action {
         collection_step::ArrayBoundAction::Null => Ok(Value::Null),
         collection_step::ArrayBoundAction::InvalidDimension => {
             Err(Anomaly::from_code(crate::errors::ARRAY_DIMENSION_ERROR, "The array dimension must be 1"))
@@ -161,17 +165,20 @@ pub(super) fn eval_sql_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Resu
     trimmed_array(args, ctx, sql_trim_array_length)
 }
 
+fn reserve_trim(keep: usize, ctx: &EvalContext<'_>) -> Result<()> {
+    if !collection_step::trim_keep_fits_i32(keep) { return Err(crate::errors::overflow()); }
+    let bytes = collection_step::trim_reservation_bytes(keep, std::mem::size_of::<Value>())
+        .ok_or_else(crate::errors::overflow)?;
+    ctx.allocation.reserve(bytes)?;
+    Ok(())
+}
+
 fn trimmed_array(args: &[Value], ctx: &EvalContext<'_>, kept: fn(usize, &Value) -> Result<usize>) -> Result<Value> {
     let [arr, count] = args else { return Err(col_err("TRIM_ARRAY expects 2 arguments")); };
     if crate::kernel_step::strict_pair_null(is_null(arr), is_null(count)) { return Ok(Value::Null); }
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
     let keep = kept(view.len(), count)?;
-    if !collection_step::trim_keep_fits_i32(keep) {
-        return Err(crate::errors::overflow());
-    }
-    let reserve = collection_step::trim_reservation_bytes(keep, std::mem::size_of::<Value>())
-        .ok_or_else(crate::errors::overflow)?;
-    ctx.allocation.reserve(reserve)?;
+    reserve_trim(keep, ctx)?;
     let mut items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();
     items.resize(keep, Value::Null);
     Ok(Value::list(items))
@@ -189,10 +196,10 @@ pub(super) fn eval_coalesce(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
 pub(super) fn eval_nullif(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else { return Err(col_err("NULLIF expects 2 arguments")); };
     let (left_null, right_null) = (is_null(a), is_null(b));
-    let eq_true = if !left_null && !right_null {
-        OrderKey::from_value(a, ctx.timezone)?.sql_eq(&OrderKey::from_value(b, ctx.timezone)?) == Some(true)
-    } else {
+    let eq_true = if crate::kernel_step::strict_pair_null(left_null, right_null) {
         false
+    } else {
+        OrderKey::from_value(a, ctx.timezone)?.sql_eq(&OrderKey::from_value(b, ctx.timezone)?) == Some(true)
     };
     match collection_step::nullif_action(left_null, right_null, eq_true) {
         collection_step::NullifAction::ReturnNull => Ok(Value::Null),
@@ -220,16 +227,11 @@ fn eval_keyword_binary(ns: &Value, name: &Value) -> Result<Value> {
 }
 
 pub(super) fn eval_keyword(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    match collection_step::keyword_arity_action(args.len()) {
-        collection_step::KeywordArityAction::Unary => {
-            let [a] = args else { return Err(col_err("KEYWORD expects 1 or 2 arguments")); };
-            eval_keyword_unary(a)
-        }
-        collection_step::KeywordArityAction::Binary => {
-            let [ns, name] = args else { return Err(col_err("KEYWORD expects 1 or 2 arguments")); };
-            eval_keyword_binary(ns, name)
-        }
-        collection_step::KeywordArityAction::Invalid => Err(col_err("KEYWORD expects 1 or 2 arguments")),
+    use collection_step::KeywordArityAction;
+    match (collection_step::keyword_arity_action(args.len()), args) {
+        (KeywordArityAction::Unary, [a]) => eval_keyword_unary(a),
+        (KeywordArityAction::Binary, [ns, name]) => eval_keyword_binary(ns, name),
+        _ => Err(col_err("KEYWORD expects 1 or 2 arguments")),
     }
 }
 
@@ -254,13 +256,13 @@ pub(super) fn eval_namespace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<V
 
 fn uri_part(args: &[Value], extract: fn(&UriParts<'_>) -> Option<Value>) -> Result<Value> {
     let [a] = args else { return Err(col_err("URI accessor expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
     let text = match a {
+        Value::Null | Value::Undefined => return Ok(Value::Null),
         Value::Uri(s) | Value::Utf8(s) => s.as_str(),
         _ => return Err(col_err("URI accessor requires URI or text")),
     };
     let parts = UriParts::parse(text)?;
-    Ok(extract(&parts).unwrap_or(Value::Null))
+    Ok(match extract(&parts) { Some(value) => value, None => Value::Null })
 }
 
 pub(super) fn eval_uri_scheme(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
@@ -290,16 +292,18 @@ pub(super) fn eval_patch(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
     match collection_step::patch_action(is_null(base), is_null(patch)) {
         collection_step::PatchAction::ReturnPatch => Ok(patch.clone()),
         collection_step::PatchAction::ReturnBase => Ok(base.clone()),
-        collection_step::PatchAction::MergeStructs => {
-            let (Value::Struct(mut fields), Value::Struct(updates)) = (base.clone(), patch) else {
-                return Err(col_err("PATCH requires struct operands"));
-            };
-            for (k, v) in updates {
-                fields.insert(k.clone(), v.clone());
-            }
-            Ok(Value::Struct(fields))
-        }
+        collection_step::PatchAction::MergeStructs => merge_fields(base, patch),
     }
+}
+
+fn merge_fields(base: &Value, patch: &Value) -> Result<Value> {
+    let (Value::Struct(mut fields), Value::Struct(updates)) = (base.clone(), patch) else {
+        return Err(col_err("PATCH requires struct operands"));
+    };
+    for (k, v) in updates {
+        fields.insert(k.clone(), v.clone());
+    }
+    Ok(Value::Struct(fields))
 }
 
 pub(super) fn eval_entity_sort_key(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

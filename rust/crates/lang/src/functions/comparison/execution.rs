@@ -135,8 +135,12 @@ fn comparison_arrow_type(operand: Operand<'_>) -> Result<Option<DataType>> {
         }
         _ => return Ok(None),
     };
-    Ok(matches!(physical, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..))
-        .then_some(physical))
+    Ok(supported_comparison_type(physical))
+}
+
+fn supported_comparison_type(physical: DataType) -> Option<DataType> {
+    matches!(physical, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..))
+        .then_some(physical)
 }
 
 fn comparison_key<'a>(operand: Operand<'a>, row: usize, ctx: &EvalContext<'_>) -> Result<OrderKey<'a>> {
@@ -301,6 +305,13 @@ pub(super) fn eval_is_false(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     Ok(Value::Bool(truth::tested(sql_truth(truth_of(args.first())), Definite::IsFalse)))
 }
 
+fn truth_input(operand: Operand<'_>) -> Option<ArrowInput<'_, BooleanArray, bool>> {
+    ArrowInput::new(operand, |value| match value {
+        Value::Bool(value) => Some(*value),
+        _ => None,
+    })
+}
+
 fn truth_column(
     args: &[Operand<'_>],
     len: usize,
@@ -309,26 +320,31 @@ fn truth_column(
     expected: bool,
     fallback: RowFn,
 ) -> Result<ChargedColumn> {
-    let Some(input) = args.first().copied().and_then(|input| {
-        ArrowInput::<BooleanArray, bool>::new(input, |value| match value {
-            Value::Bool(value) => Some(*value),
-            _ => None,
-        })
-    }) else {
+    let Some(input) = args.first().copied().and_then(truth_input) else {
         return crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx);
     };
     // `IS TRUE` or `IS FALSE`, decided row by row by verified `truth::tested`.
     let test = if comparison_step::truth_test_is_true_mode(expected) { Definite::IsTrue } else { Definite::IsFalse };
     if let ArrowInput::Array(array) = input {
-        ctx.check_cancelled()?;
-        let bytes = comparison_step::truth_column_scratch_bytes(len)
-            .ok_or_else(|| Anomaly::from_code(OVERFLOW_ERROR, "Truth column scratch size overflow"))?;
-        let _scratch = ctx.budget.reserve(bytes)?;
-        let values = (0..array.len())
-            .map(|row| truth::tested((!array.is_null(row)).then(|| array.value(row)), test))
-            .collect();
-        return ChargedColumn::built(Arc::new(BooleanArray::new(values, None)), ctx.budget);
+        return truth_array(array, len, ctx, test);
     }
+    truth_constant(input, len, ctx, test)
+}
+
+fn truth_array(array: &BooleanArray, len: usize, ctx: &EvalContext<'_>, test: Definite) -> Result<ChargedColumn> {
+    ctx.check_cancelled()?;
+    let bytes = comparison_step::truth_column_scratch_bytes(len)
+        .ok_or_else(|| Anomaly::from_code(OVERFLOW_ERROR, "Truth column scratch size overflow"))?;
+    let _scratch = ctx.budget.reserve(bytes)?;
+    let values = (0..array.len())
+        .map(|row| truth::tested((!array.is_null(row)).then(|| array.value(row)), test))
+        .collect();
+    ChargedColumn::built(Arc::new(BooleanArray::new(values, None)), ctx.budget)
+}
+
+fn truth_constant(
+    input: ArrowInput<'_, BooleanArray, bool>, len: usize, ctx: &EvalContext<'_>, test: Definite,
+) -> Result<ChargedColumn> {
     filled_column(len, ctx, |credit| {
         let mut output = FundedBooleanBuilder::new(credit);
         for row in 0..len {
@@ -401,37 +417,40 @@ pub(super) fn eval_set_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     Ok(Value::Bool(matches!(args.first(), Some(Value::Set(_)))))
 }
 
+fn item_equality(key: &OrderKey<'_>, item: &Value, ctx: &EvalContext<'_>) -> Result<Option<bool>> {
+    if is_null(item) { return Ok(None); }
+    Ok(key.sql_eq(&OrderKey::from_value(item, ctx.timezone)?))
+}
+
 fn eval_id_eq_any_scan(needle: &Value, items: &rtdb_storage_encoding::list_value::ListValue, ctx: &EvalContext<'_>) -> Result<Value> {
     let key = OrderKey::from_value(needle, ctx.timezone)?;
     let mut found = IdEqAnyStep::NoMatch;
     for item in items.iter() {
-        let equal = if is_null(&item) {
-            None
-        } else {
-            key.sql_eq(&OrderKey::from_value(&item, ctx.timezone)?)
-        };
+        let equal = item_equality(&key, &item, ctx)?;
         found = comparison_step::id_eq_any_fold_step(found, equal);
-        if matches!(found, IdEqAnyStep::Matched) {
+        if found == IdEqAnyStep::Matched {
             break;
         }
     }
-    Ok(match found {
-        IdEqAnyStep::Matched => Value::Bool(true),
-        IdEqAnyStep::NoMatch => Value::Bool(false),
-        IdEqAnyStep::Unknown => Value::Null,
-    })
+    Ok(comparison_step::membership_truth(found).map_or(Value::Null, Value::Bool))
+}
+
+fn membership_start<'a>(
+    needle: &'a Value, array: &'a Value,
+) -> IdEqAnyStart<&'a Value, &'a rtdb_storage_encoding::list_value::ListValue> {
+    let array = match array {
+        Value::Null | Value::Undefined => IdEqArray::Null,
+        Value::List(items) | Value::FixedSizeList(items) => IdEqArray::List { items, len: items.len() },
+        _ => IdEqArray::NonList,
+    };
+    comparison_step::id_eq_any_start((!is_null(needle)).then_some(needle), array)
 }
 
 pub(super) fn eval_id_eq_any(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [needle, array] = args else {
         return Err(Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY, "ID comparison requires two operands"));
     };
-    let array = match array {
-        Value::Null | Value::Undefined => IdEqArray::Null,
-        Value::List(items) | Value::FixedSizeList(items) => IdEqArray::List { items, len: items.len() },
-        _ => IdEqArray::NonList,
-    };
-    match comparison_step::id_eq_any_start((!is_null(needle)).then_some(needle), array) {
+    match membership_start(needle, array) {
         IdEqAnyStart::NullArray | IdEqAnyStart::NullNeedle => Ok(Value::Null),
         IdEqAnyStart::NonList => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Quantified comparison requires an array")),
         IdEqAnyStart::EmptyList => Ok(Value::Bool(false)),

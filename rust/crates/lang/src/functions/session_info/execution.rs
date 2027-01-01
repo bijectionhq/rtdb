@@ -66,29 +66,37 @@ fn setting_value(name: &str, ctx: &EvalContext<'_>) -> Result<Option<String>> {
         crate::env::version::XTDB_VERSION_SETTING => crate::env::version::runtime_version().to_owned(),
         "timezone" | "time zone" => ctx.timezone.to_string(),
         "search_path" => session_path(ctx)?.join(", "),
-        "server_version" => ctx.server_version.to_owned(),
-        "server_encoding" | "client_encoding" => "UTF8".to_owned(),
-        "standard_conforming_strings" => "on".to_owned(),
-        _ => return Ok(None),
+        _ => return Ok(server_setting(name, ctx)),
     }))
 }
 
+fn server_setting(name: &str, ctx: &EvalContext<'_>) -> Option<String> {
+    Some(match name {
+        "server_version" => ctx.server_version.to_owned(),
+        "server_encoding" | "client_encoding" => "UTF8".to_owned(),
+        "standard_conforming_strings" => "on".to_owned(),
+        _ => return None,
+    })
+}
+
 pub(super) fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let Some(first) = args.first() else {
-        return Err(Anomaly::from_code(crate::errors::ARITY, "current_setting expects 1 or 2 arguments"));
-    };
+    let first = args.first().ok_or_else(|| Anomaly::from_code(crate::errors::ARITY, "current_setting expects 1 or 2 arguments"))?;
     if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
     let Value::Utf8(name) = first else {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "current_setting name must be text"));
     };
+    current_setting(name, args.get(1), ctx)
+}
+
+fn current_setting(name: &str, missing: Option<&Value>, ctx: &EvalContext<'_>) -> Result<Value> {
     let found = setting_value(name, ctx)?;
-    match session_info_step::setting(found.is_some(), session_info_step::asks(flag(args.get(1)))) {
+    match session_info_step::setting(found.is_some(), session_info_step::asks(flag(missing))) {
         Setting::Value => Ok(found.map_or(Value::Null, Value::Utf8)),
         Setting::Null => Ok(Value::Null),
         Setting::Unsupported => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_SETTING, format!("Unsupported setting: {name}"))
-            .with_context("setting-name", name.as_str().into())),
+            .with_context("setting-name", name.into())),
     }
 }
 

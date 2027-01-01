@@ -65,13 +65,17 @@ fn bound_micros(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<i64>> {
     if is_null(value) { Ok(None) } else { instant_micros(value, ctx).map(Some) }
 }
 
+fn timestamp_parts(value: &Value) -> (i64, TimeUnit, Option<bool>) {
+    match value {
+        Value::Timestamp { value, unit, timezone, .. } => (*value, *unit, Some(timezone.is_some())),
+        _ => (0, TimeUnit::Microsecond, None),
+    }
+}
+
 /// The microsecond of an instant. A date and a local timestamp are placed in the session zone.
 fn instant_micros(value: &Value, ctx: &EvalContext<'_>) -> Result<i64> {
     let day = value.date_days();
-    let (ticks, unit, zoned) = match value {
-        Value::Timestamp { value, unit, timezone, .. } => (*value, *unit, Some(timezone.is_some())),
-        _ => (0, TimeUnit::Microsecond, None),
-    };
+    let (ticks, unit, zoned) = timestamp_parts(value);
     let endpoint = || period_err("PERIOD endpoints must be dates, timestamps or NULL");
     match period_step::placed(day.is_some(), zoned) {
         Placed::Day => crate::cast::date_timestamp_ticks(day.ok_or_else(endpoint)?, TimeUnit::Microsecond, Some(&ctx.timezone)),
@@ -121,21 +125,27 @@ pub(super) fn period_pair(args: &[Value], relation: Relation) -> Result<Value> {
 
 pub(super) fn eval_contains(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [outer, inner] = operands(args, "CONTAINS expects 2 arguments")?;
+    containment_value(outer, inner, ctx)
+}
+
+fn containment_value(outer: &Value, inner: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
     let first = "CONTAINS first operand must be a period";
     let second = "CONTAINS second operand must be period or timestamp";
     match period_step::containment(held(outer), held(inner)) {
         Containment::Null => Ok(Value::Null),
-        Containment::OfPeriod => {
-            let (outer, inner) = (period_of(outer, first)?, period_of(inner, second)?);
-            Ok(Value::Bool(period_relation::contains(outer.lower(), outer.upper(), inner.lower(), inner.upper())))
-        }
-        Containment::OfInstant => {
-            let outer = period_of(outer, first)?;
-            Ok(Value::Bool(period_relation::contains_point(outer.lower(), outer.upper(), i128::from(instant_micros(inner, ctx)?))))
-        }
+        Containment::OfPeriod => contains_period(period_of(outer, first)?, period_of(inner, second)?),
+        Containment::OfInstant => contains_instant(period_of(outer, first)?, instant_micros(inner, ctx)?),
         Containment::OuterRefused => Err(period_err(first)),
         Containment::InnerRefused => Err(period_err(second)),
     }
+}
+
+fn contains_period(outer: &Period, inner: &Period) -> Result<Value> {
+    Ok(Value::Bool(period_relation::contains(outer.lower(), outer.upper(), inner.lower(), inner.upper())))
+}
+
+fn contains_instant(outer: &Period, instant: i64) -> Result<Value> {
+    Ok(Value::Bool(period_relation::contains_point(outer.lower(), outer.upper(), i128::from(instant))))
 }
 
 pub(super) fn eval_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {

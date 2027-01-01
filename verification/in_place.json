@@ -117412,7 +117412,9 @@
         "rtdb_lang::types_step::comparison_family": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::comparison_route": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::date_needs_millis": "rust/crates/lang/src/types_step.rs",
-        "rtdb_lang::types_step::explicit_leg_refused": "rust/crates/lang/src/types_step.rs"
+        "rtdb_lang::types_step::explicit_leg_refused": "rust/crates/lang/src/types_step.rs",
+        "rtdb_lang::collection_step::bound_input": "rust/crates/lang/src/collection_step.rs",
+        "rtdb_lang::comparison_step::membership_truth": "rust/crates/lang/src/comparison_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121237,6 +121239,20 @@
           "find": "    nullable_target || identity",
           "replace": "    nullable_target && identity",
           "defect": "Accept identity casts to explicit non-null targets."
+        },
+        "lang_bound_input_mutant": {
+          "function": "rtdb_lang::collection_step::bound_input",
+          "file": "rust/crates/lang/src/collection_step.rs",
+          "find": "        (Some(_), false, None) => None,",
+          "replace": "        (Some(_), false, None) => Some(ArrayBoundAction::Null),",
+          "defect": "Accept a non-integer dimension for a present array."
+        },
+        "lang_membership_truth_mutant": {
+          "function": "rtdb_lang::comparison_step::membership_truth",
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "        IdEqAnyStep::Unknown => None,",
+          "replace": "        IdEqAnyStep::Unknown => Some(false),",
+          "defect": "Collapse an unknown array comparison to false."
         }
       }
     },
