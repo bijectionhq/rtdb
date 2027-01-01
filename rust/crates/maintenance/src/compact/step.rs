@@ -100,28 +100,29 @@ pub(crate) fn resolve_same_time(
     events: &[PageEvent],
     memory: &Arc<MemoryBudget>,
     stays: &mut impl FnMut(Found) -> bool,
-) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {
+) -> Result<(Vec<PageEvent>, Arc<MemoryReservation>)> {
+    // The fragments live together until the merge finishes writing this task.
+    let mut reservation = memory.reserve(0)?;
+    let charge = Arc::get_mut(&mut reservation).ok_or_else(|| crate::invalid("Shared reservation for a new resolved page"))?;
     let mut result = Vec::new();
-    let mut charges = Vec::new();
     let mut states = EntityState::new();
     for event in events {
         let state = states.get(event.iid, || SameTimeState {
             calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
             cohort: resolution::fresh(),
         });
-        take_turn(state, event, memory, stays, &mut result, &mut charges)?;
+        take_turn(state, event, stays, &mut result, charge)?;
     }
-    Ok((result, charges))
+    Ok((result, reservation))
 }
 
 /// Gives `event` its turn in the cohort of its time, as [`row_step::plan`] says.
 fn take_turn(
     state: &mut SameTimeState,
     event: &PageEvent,
-    memory: &Arc<MemoryBudget>,
     stays: &mut impl FnMut(Found) -> bool,
     result: &mut Vec<PageEvent>,
-    charges: &mut Vec<Arc<MemoryReservation>>,
+    charge: &mut MemoryReservation,
 ) -> Result<()> {
     let plan = row_step::plan(state.cohort, event.op, event.system_from.0);
     if plan.reset { state.calculator.reset(); }
@@ -130,9 +131,9 @@ fn take_turn(
         Turn::Hidden { behind, whole, parts } => {
             stays(Found::SameTime { behind, whole, parts });
         }
-        Turn::Mark => mark_erase(&mut state.calculator, event, memory, result, charges)?,
+        Turn::Mark => mark_erase(&mut state.calculator, event, result, charge)?,
         Turn::Resolve => {
-            stays(resolve_row(&mut state.calculator, event, memory, result, charges)?);
+            stays(resolve_row(&mut state.calculator, event, result, charge)?);
         }
     }
     Ok(())
@@ -142,12 +143,11 @@ fn take_turn(
 fn mark_erase(
     calculator: &mut AdmittedPolygonCalculator,
     event: &PageEvent,
-    memory: &Arc<MemoryBudget>,
     result: &mut Vec<PageEvent>,
-    charges: &mut Vec<Arc<MemoryReservation>>,
+    charge: &mut MemoryReservation,
 ) -> Result<()> {
     calculator.visit(&event.header(), |_| Ok(()))?;
-    charges.push(reserve_row(event, memory)?);
+    reserve_row(event, charge)?;
     let mut marker = event.clone();
     marker.valid_time = Interval::ALL;
     result.push(marker);
@@ -165,51 +165,45 @@ pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
     .ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
 
-fn reserve_row(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+fn reserve_row(event: &PageEvent, charge: &mut MemoryReservation) -> Result<()> {
     let bytes = step::copy_bytes(row_bytes(event)?)
         .ok_or_else(|| crate::invalid("Resolved row allocation overflow"))?;
-    memory.reserve(bytes)
+    charge.extend(bytes)
 }
 
-/// A part of a row, with what its copy is charged.
-type Part = (PageEvent, Arc<MemoryReservation>);
-
-/// The parts of `event` that the newer rows of its time leave in `polygon`.
-fn staying_parts(polygon: PolygonView<'_>, event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<(PartsSeen, Vec<Part>)> {
-    let none = (PartsSeen::none(event.system_from.0), Vec::new());
-    polygon.each_range(none, |(seen, mut stay), (valid_from, valid_to, system_to)| {
+/// Append the parts of `event` that the newer rows of its time leave in `polygon`.
+fn staying_parts(
+    polygon: PolygonView<'_>, event: &PageEvent, result: &mut Vec<PageEvent>, charge: &mut MemoryReservation,
+) -> Result<PartsSeen> {
+    let start = (PartsSeen::none(event.system_from.0), result, charge);
+    let (seen, _, _) = polygon.each_range(start, |(seen, result, charge), (valid_from, valid_to, system_to)| {
         if part_stays(event.system_from.0, system_to.0) {
-            let charge = reserve_row(event, memory)?;
+            reserve_row(event, charge)?;
             let mut part = event.clone();
             part.valid_time = Interval::new(valid_from, valid_to)?;
-            stay.push((part, charge));
+            result.push(part);
         }
-        Ok((seen.with(system_to.0), stay))
-    })
+        Ok((seen.with(system_to.0), result, charge))
+    })?;
+    Ok(seen)
 }
 
 fn resolve_row(
     calculator: &mut AdmittedPolygonCalculator,
     event: &PageEvent,
-    memory: &Arc<MemoryBudget>,
     result: &mut Vec<PageEvent>,
-    charges: &mut Vec<Arc<MemoryReservation>>,
+    charge: &mut MemoryReservation,
 ) -> Result<Found> {
     let header = event.header();
     let whole = row_step::whole_row(header.position.is_some(), header.commit_position, header.op);
     let mut parts = PartsSeen::none(event.system_from.0);
     calculator.visit(&header, |polygon| {
         if whole {
-            charges.push(reserve_row(event, memory)?);
+            reserve_row(event, charge)?;
             result.push(event.clone());
             return Ok(());
         }
-        let (seen, stay) = staying_parts(polygon, event, memory)?;
-        parts = seen;
-        for (part, charge) in stay {
-            charges.push(charge);
-            result.push(part);
-        }
+        parts = staying_parts(polygon, event, result, charge)?;
         Ok(())
     })?;
     let (behind, whole, parts) = merge_step::resolved(whole, parts.staying());

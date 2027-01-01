@@ -112,6 +112,59 @@ fn layout_keeps_an_unrepresentable_historical_partition_current() {
 /// The database whose files these tests rewrite.
 const OWNER: rtdb_storage_encoding::coord::DatabaseId = rtdb_storage_encoding::coord::DatabaseId([1; 16]);
 
+fn task_run(memory: Arc<MemoryBudget>, recency_mode: RecencyMode) -> Result<(SegmentCompactor, MergeRun)> {
+    use rtdb_storage_encoding::coord::Version;
+
+    let compactor = SegmentCompactor::new(
+        OWNER, rtdb_unit_store::memory::writer(),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        memory, MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
+    )?;
+    let job = Arc::new(CompactionJob {
+        table: TableRef::new("public", "docs"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&TrieKey::l0(Version(3))?])?, recency_mode,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    });
+    let positions = EventPositionLayout::Unpositioned;
+    let schema = OutputSchema {
+        put: None, iid_encoding: None, recency: false, include_origins: false, include_units: false,
+        include_retry_horizons: false, positions, redacted_leg: false,
+    };
+    let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+    Ok((compactor, MergeRun {
+        job, positions, historical_ceiling: None, outputs: vec![initial],
+        tallies: vec![Tally::default()], marker: false, survivors: None,
+    }))
+}
+
+#[tokio::test]
+async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<()> {
+    let mut events = versions(&[(100, StoredOperation::DELETE), (100, StoredOperation::Erase)]);
+    events[1].iid = Iid([1; 16]);
+    let taken = TaskRows {
+        rows: vec![planner::PageRows { source_precedence: 0, events: page(&events) }],
+        sources: vec![(0, 0)], erase_times: BTreeMap::new(),
+    };
+    let task = planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] };
+    let bytes = 2 * KEPT_ROW_BYTES;
+    let memory = MemoryBudget::new(bytes);
+    let (compactor, mut run) = task_run(Arc::clone(&memory), RecencyMode::Preserve)?;
+    let token = CancellationToken::new();
+    let (dealt, charge) = compactor.deal_rows(&[], &task, &taken, None, &mut run, &token)?;
+    assert_eq!(dealt.into_outputs()[0].1.len(), 2);
+    assert_eq!(charge.bytes(), bytes);
+    assert_eq!(memory.used_bytes(), bytes);
+    drop(charge);
+    assert_eq!(memory.used_bytes(), 0);
+
+    let limited = MemoryBudget::new(bytes - 1);
+    let (compactor, mut run) = task_run(Arc::clone(&limited), RecencyMode::Preserve)?;
+    let error = compactor.deal_rows(&[], &task, &taken, None, &mut run, &token).err().unwrap();
+    assert!(error.is_memory_exhausted());
+    assert_eq!(limited.used_bytes(), 0);
+    Ok(())
+}
+
 #[tokio::test]
 async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
     use rtdb_storage_encoding::coord::Version;
@@ -1970,6 +2023,31 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
             assert_eq!(memory.used_bytes(), 0);
         }
     }
+}
+
+#[test]
+fn same_time_fragments_and_erase_share_the_page_charge() -> Result<()> {
+    let mut events = versions(&[(100, StoredOperation::DELETE), (100, StoredOperation::DELETE), (100, StoredOperation::Erase)]);
+    events[0].valid_time = Interval::from_micros(1, 2)?;
+    events[1].valid_time = Interval::from_micros(0, 3)?;
+    events[2].iid = Iid([1; 16]);
+    let input = page(&events);
+    let memory = MemoryBudget::new(1 << 20);
+    let (rows, charge) = resolve_same_time(&input, &memory, &mut |_| true)?;
+    assert_eq!(rows.iter().map(|row| row.valid_time).collect::<Vec<_>>(), [
+        events[0].valid_time, Interval::from_micros(0, 1)?, Interval::from_micros(2, 3)?, Interval::ALL,
+    ]);
+    assert_eq!(rows[3].op, EventOp::Erase);
+    let bytes = 2 * (row_bytes(&input[0])? + 2 * row_bytes(&input[1])? + row_bytes(&input[2])?);
+    assert_eq!(charge.bytes(), bytes);
+    assert_eq!(memory.used_bytes(), bytes);
+    drop((rows, charge));
+    assert_eq!(memory.used_bytes(), 0);
+
+    let limited = MemoryBudget::new(memory.peak_bytes() - 1);
+    assert!(resolve_same_time(&input, &limited, &mut |_| true).unwrap_err().is_memory_exhausted());
+    assert_eq!(limited.used_bytes(), 0);
+    Ok(())
 }
 
 #[test]

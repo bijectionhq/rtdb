@@ -910,9 +910,9 @@ impl SegmentCompactor {
         let mut events = undropped_rows(job, events, tally);
         let mut stays = |found: Found| row_stays(tally, &found);
         if input.key.level() == 0 && needs_same_time_resolution(&events) {
-            let (resolved, reservations) = resolve_same_time(&events, &self.memory, &mut stays)?;
+            let (resolved, reservation) = resolve_same_time(&events, &self.memory, &mut stays)?;
             events = resolved;
-            charges.extend(reservations);
+            charges.push(reservation);
         }
         Ok(events)
     }
@@ -1107,14 +1107,15 @@ impl SegmentCompactor {
         }
     }
 
-    /// Deals each row that the merge keeps to one output, and returns them with the charges that hold them.
+    /// Deals each row that the merge keeps to one output, charging the task before copying each row.
     fn deal_rows(&self, inputs: &[InputSegment], task: &planner::Task, taken: &TaskRows, outside: Option<&OutsideRows>,
-        run: &mut MergeRun, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Vec<Arc<MemoryReservation>>)> {
+        run: &mut MergeRun, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Arc<MemoryReservation>)> {
         let mut heap = planner::RowHeap::new(&taken.rows)?;
         let mut step = MergeStep::new(run.job.horizon);
         let mut whole = MergeStep::new(None);
+        let mut reservation = self.memory.reserve(0)?;
+        let charge = Arc::get_mut(&mut reservation).ok_or_else(|| crate::invalid("Shared reservation for a new merge task"))?;
         let mut dealt = Dealt::none();
-        let mut row_charges = Vec::new();
         while let Some((stream, row)) = heap.next() {
             let event = taken.rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
             let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
@@ -1124,21 +1125,20 @@ impl SegmentCompactor {
             let (counted, fate) = judge(*tally, &found);
             *tally = counted;
             let Fate::Kept(until) = fate else { continue };
-            let (target, event, charge) = self.place_row(event, Timestamp(until), (inputs, segment), run, cancellation)?;
-            row_charges.push(charge);
+            let (target, event) = self.place_row(event, Timestamp(until), (inputs, segment), run, charge, cancellation)?;
             dealt = dealt.with(target, event);
         }
-        Ok((dealt, row_charges))
+        Ok((dealt, reservation))
     }
 
-    /// The place of a kept row, and the row as the output there holds it, with its charge.
+    /// The place of a kept row, and the row as the output there holds it.
     fn place_row(&self, event: &PageEvent, recency: Timestamp, source: (&[InputSegment], usize), run: &mut MergeRun,
-        cancellation: &CancellationToken) -> Result<(usize, PageEvent, Arc<MemoryReservation>)> {
+        charge: &mut MemoryReservation, cancellation: &CancellationToken) -> Result<(usize, PageEvent)> {
         let target = self.output_of(&run.job, recency, &mut run.outputs, cancellation)?;
-        let charge = self.memory.reserve(KEPT_ROW_BYTES)?;
+        charge.extend(KEPT_ROW_BYTES)?;
         let output = run.outputs.get_mut(target).ok_or_else(unplaced)?;
         let event = kept_row(event, recency, source, run.job.recency_mode, run.historical_ceiling, output)?;
-        Ok((target, event, charge))
+        Ok((target, event))
     }
 
     /// Whether the last output of a date takes the rows of one more task.
@@ -1196,7 +1196,7 @@ impl SegmentCompactor {
         let taken = self.take_rows(&job, plan, pages, &mut run.marker)?;
         let mut outside = self.rows_outside(&job, rebuild, &taken, cancellation).await
             .map_err(|error| names_its_input(error, inputs, &taken.rows, &taken.sources))?;
-        let (dealt, _row_charges) = self.deal_rows(inputs, task, &taken, outside.as_ref(), run, cancellation)?;
+        let (dealt, _row_charge) = self.deal_rows(inputs, task, &taken, outside.as_ref(), run, cancellation)?;
         match rebuild {
             Some(projections) => {
                 let (outside, later) = histories_outside(outside.as_mut());
