@@ -343,14 +343,15 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn bind_query_order_by(&mut self, mut input: Arc<Relation>, expressions: &[ast::OrderByExpr]) -> Result<Arc<Relation>> {
-        let fields = input.schema().fields().to_vec();
+        let schema = input.schema().clone();
         let order = expressions.iter().map(|order| {
-            let column = order_column(&order.expr, &fields)?;
+            let column = order_column(&order.expr, schema.fields())?;
             self.expression_binder().relational_sort_expr(order, &mut input, column)
         }).collect::<Result<_>>()?;
         input = Arc::new(input.sort(order)?);
-        if input.schema().len() != fields.len() {
-            input = Arc::new(input.project(fields.into_iter().map(|field| NamedExpr { expr: field.expression(), field }).collect())?);
+        if input.schema().len() != schema.len() {
+            let projected = schema.fields().iter().map(|field| NamedExpr { expr: field.expression(), field: field.clone() });
+            input = Arc::new(input.project(projected.collect())?);
         }
         Ok(input)
     }
@@ -408,10 +409,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         self.bind_query_order_by(input, order)
     }
 
-    fn union_value_rows(schema: Schema, fields: Vec<Field>, bound: Vec<(Arc<Relation>, Vec<Expr>)>) -> Result<Arc<Relation>> {
+    fn union_value_rows(schema: Schema, bound: Vec<(Arc<Relation>, Vec<Expr>)>) -> Result<Arc<Relation>> {
         let mut result = None;
         for (input, row) in bound {
-            let projected = Arc::new(input.project(fields.iter().cloned().zip(row).map(|(field, expr)| NamedExpr { field, expr }).collect())?);
+            let projected = Arc::new(input.project(schema.fields().iter().cloned().zip(row).map(|(field, expr)| NamedExpr { field, expr }).collect())?);
             result = Some(match result {
                 None => projected,
                 Some(left) => Arc::new(Relation::new(schema.clone(), RelationNode::Set { left, right: projected, operator: SetOperator::Union, all: true })?),
@@ -421,9 +422,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn bind_values_rows(&mut self, rows: &[ast::ValuesRow]) -> Result<Vec<(Arc<Relation>, Vec<Expr>)>> {
-        let mut bound = Vec::new();
+        let unit = Arc::new(Relation::unit());
+        let mut bound = Vec::with_capacity(rows.len());
         for row in rows {
-            let mut input = Arc::new(Relation::unit());
+            let mut input = Arc::clone(&unit);
             let expressions = row.exprs().iter().map(|expr| self.expression_binder().relational_expr(expr, &mut input, &BTreeMap::new())).collect::<Result<Vec<_>>>()?;
             bound.push((input, expressions));
         }
@@ -431,9 +433,19 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn values_fields(&mut self, bound: &[(Arc<Relation>, Vec<Expr>)], width: usize) -> Result<Vec<Field>> {
+        let mut types = Vec::new();
         (0..width).map(|index| {
-            let types = bound.iter().map(|(_, row)| row.get(index).map(Expr::data_type).ok_or_else(|| error("A VALUES row is short of a column"))).collect::<Result<Vec<_>>>()?;
-            self.expressions.ids.field(format!("_column_{}", index + 1), None, LogicalType::join_all(&types))
+            types.clear();
+            for (_, row) in bound {
+                let ty = row.get(index).ok_or_else(|| error("A VALUES row is short of a column"))?.data_type();
+                if matches!(ty, LogicalType::Scalar(_) | LogicalType::Null) && types.last() == Some(&ty) { continue; }
+                types.push(ty);
+            }
+            let ty = match types.as_slice() {
+                [ty] if matches!(ty, LogicalType::Scalar(_) | LogicalType::Null) => ty.clone(),
+                _ => LogicalType::join_all(&types),
+            };
+            self.expressions.ids.field(format!("_column_{}", index + 1), None, ty)
         }).collect()
     }
 
@@ -454,13 +466,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let prefix = self.expressions.ids.symbol("xt.values")?;
         let bound = self.bind_values_rows(rows)?;
         let width = Self::values_width(&bound)?;
-        let fields = self.values_fields(&bound, width)?;
-        let schema = Schema::new(fields.clone())?;
+        let schema = Schema::new(self.values_fields(&bound, width)?)?;
         if bound.iter().all(|(input, _)| Self::is_unit_values(input)) {
             let rows = bound.into_iter().map(|(_, row)| row).collect();
             return rename_source(Arc::new(Relation::new(schema, RelationNode::Values { rows })?), prefix);
         }
-        rename_source(Self::union_value_rows(schema, fields, bound)?, prefix)
+        rename_source(Self::union_value_rows(schema, bound)?, prefix)
     }
 
     fn bind_set_operation(

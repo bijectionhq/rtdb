@@ -82,6 +82,35 @@ fn invalid_values_projection_remains_available_for_resolution() {
 }
 
 #[test]
+fn values_join_each_column_independently_and_sort_by_its_original_position() {
+    let input = query("VALUES (1, NULL, 1, NULL), (2, NULL, 1, 'x'), (3, NULL, 'y', 'z') ORDER BY 4, 1");
+    let integer = LogicalType::Scalar(ScalarType::I64);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let fields = input.schema().fields();
+    assert_eq!(fields[0].data_type, integer);
+    assert_eq!(fields[1].data_type, LogicalType::Null);
+    assert_eq!(fields[2].data_type, LogicalType::join_all([&integer, &text]));
+    assert_eq!(fields[3].data_type, text.maybe());
+    let RelationNode::Sort { order_by, .. } = input.node() else { panic!("Expected an ordered VALUES table"); };
+    assert_eq!(order_by[0].expr, fields[3].expression());
+    assert_eq!(order_by[1].expr, fields[0].expression());
+}
+
+#[test]
+fn values_rows_share_the_unit_without_sharing_a_subquery_attachment() {
+    let input = query("VALUES (1), ((SELECT 2)), (3)");
+    let RelationNode::Rename { input, .. } = input.node() else { panic!("Expected VALUES"); };
+    let RelationNode::Set { left, right: last, .. } = input.node() else { panic!("Expected the last row"); };
+    let RelationNode::Set { left: first, right: middle, .. } = left.node() else { panic!("Expected two rows"); };
+    let RelationNode::Project { input: first, .. } = first.node() else { panic!("Expected the first projection"); };
+    let RelationNode::Project { input: middle, .. } = middle.node() else { panic!("Expected the middle projection"); };
+    let RelationNode::Project { input: last, .. } = last.node() else { panic!("Expected the last projection"); };
+    assert!(std::sync::Arc::ptr_eq(first, last));
+    assert!(first.schema().is_empty());
+    assert_eq!(middle.schema().len(), 1);
+}
+
+#[test]
 fn table_projection_failures_report_dependent_columns_in_order() {
     let sql = "INSERT INTO foo (_id) SELECT _id FROM UNNEST([1,2,3]) x (_id, foo)";
     let error = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap_err();
