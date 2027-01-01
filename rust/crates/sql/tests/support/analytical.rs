@@ -52,7 +52,7 @@ impl Case {
             Self::Join => "SELECT s._id, w.units FROM sales s JOIN weights w ON s.class_id = w._id",
             Self::Rebind => "SELECT _id, amount FROM sales WHERE amount >= $1 AND amount < $2",
             Self::XtqlArrow => return rtdb_xtql::compile_in(
-                "(fn [lo hi] (-> (from :sales [{:xt/id id} amount]) (where (>= amount lo) (< amount hi))))",
+                "(fn [lo hi] (-> (from :sales [xt/id amount]) (where (>= amount lo) (< amount hi))))",
                 catalog, &rtdb_xtql::CompileOptions { parameter_types: vec![BOUND, BOUND], ..Default::default() }, memory,
             ),
         };
@@ -151,6 +151,10 @@ impl Fixture {
         let memory = MemoryBudget::new(16 << 20);
         let statement = case.statement(&context.catalog, &memory)?;
         let query = PreparedQuery::from_prepared_in(statement, &context.catalog, &memory)?;
+        if let Case::Rebind | Case::XtqlArrow = case {
+            let names = query.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>();
+            assert_eq!(names, ["_id", "amount"]);
+        }
         for node in query.relation().nodes() {
             if let rtdb_plan::RelationNode::Scan(scan) = node.node() {
                 assert!(scan.columns.iter().all(|field| field.name != "unused"), "{case:?} projected the payload");
