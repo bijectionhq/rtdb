@@ -1,6 +1,11 @@
 //! Protobuf fields for admission and restore. Writers emit the declaration's numbered fields in order.
 //! Readers accept reordered fields and skip unknown ones, including bounded groups, as the schema reader did.
+#![allow(unexpected_cfgs)]
+
 use rtdb_storage_encoding::proto_field::{put_bytes, put_number, put_signed};
+use rtdb_scalar::varint;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 type Read<T> = Result<T, &'static str>;
 
@@ -14,9 +19,16 @@ impl<'a> Field<'a> {
     pub fn text(self) -> Read<String> {
         std::str::from_utf8(self.bytes()?).map(str::to_owned).map_err(|_| "Invalid UTF-8 field")
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> Field<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+        Field::Number(code) => out == Ok::<i64, &'static str>(varint::decoded_signed(code)),
+        _ => out is Err,
+    }))]
     fn signed(self) -> Read<i64> {
-        Ok(rtdb_scalar::varint::unzigzag(self.number()?))
+        Ok(varint::unzigzag(self.number()?))
     }
 }
 

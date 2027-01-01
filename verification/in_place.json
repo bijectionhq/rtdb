@@ -105593,6 +105593,9 @@
         "replication"
       ],
       "required": {
+        "rtdb_history::admission::invalid": "rust/crates/history/src/admission.rs",
+        "rtdb_history::entry::invalid": "rust/crates/history/src/entry.rs",
+        "rtdb_history::proto::wire::Field::signed": "rust/crates/history/src/proto.rs",
         "rtdb_history::entry::wire::field_len": "rust/crates/history/src/entry/wire.rs",
         "rtdb_history::entry::wire::joined": "rust/crates/history/src/entry/wire.rs",
         "rtdb_history::entry::wire::section_len": "rust/crates/history/src/entry/wire.rs",
@@ -105968,12 +105971,36 @@
         "rust/crates/history/src/attachment/tenant_access.rs"
       ],
       "in_part": [
+        "rust/crates/history/src/admission.rs",
+        "rust/crates/history/src/entry.rs",
         "rust/crates/history/src/history_pin.rs",
         "rust/crates/history/src/identity/mod.rs",
         "rust/crates/history/src/identity/restore.rs",
+        "rust/crates/history/src/proto.rs",
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "a_refused_admission_has_another_code": {
+          "function": "rtdb_history::admission::invalid",
+          "file": "rust/crates/history/src/admission.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_ADMISSION, message)",
+          "replace": "Anomaly::from_code(crate::errors::INVALID_RESTORE, message)",
+          "defect": "Refuse an invalid admission as a fault of a restore."
+        },
+        "a_refused_entry_has_another_code": {
+          "function": "rtdb_history::entry::invalid",
+          "file": "rust/crates/history/src/entry.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_ENTRY, message)",
+          "replace": "Anomaly::from_code(crate::errors::INVALID_RESTORE, message)",
+          "defect": "Refuse an invalid entry as a fault of a restore."
+        },
+        "a_signed_field_keeps_its_zigzag_code": {
+          "function": "rtdb_history::proto::wire::Field::signed",
+          "file": "rust/crates/history/src/proto.rs",
+          "find": "Ok(varint::unzigzag(self.number()?))",
+          "replace": "Ok(self.number()? as i64)",
+          "defect": "Read the zigzag code of a signed field as its value."
+        },
         "history_len_field_len_0": {
           "function": "rtdb_history::entry::wire::field_len",
           "file": "rust/crates/history/src/entry/wire.rs",

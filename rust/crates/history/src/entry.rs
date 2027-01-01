@@ -1,5 +1,7 @@
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -80,6 +82,7 @@ fn in_memory(len: Option<u64>) -> usize {
     len.and_then(|len| usize::try_from(len).ok()).unwrap_or(usize::MAX)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_ENTRY)))]
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_ENTRY, message)
 }

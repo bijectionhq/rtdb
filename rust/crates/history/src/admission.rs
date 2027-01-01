@@ -1,9 +1,13 @@
+#![allow(unexpected_cfgs)]
+
 use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 use std::sync::Arc;
 
 use rtdb_storage_encoding::proto_field::put_bytes;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId, behind_schema};
 use rtdb_value::error::{Anomaly, Result};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use crate::{Register, Section, proto::Fields};
 
@@ -274,6 +278,7 @@ impl Register<SchemaInventory> for AdmittedSchemas {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_ADMISSION)))]
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_ADMISSION, message)
 }
