@@ -99,6 +99,17 @@ pub(crate) fn stands_after(order: Ordering) -> bool {
     matches!(order, Ordering::Greater)
 }
 
+/// Reversing a run preserves stability only when every pair strictly decreases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (if reverse { order is Greater } else { order is Less || order is Equal }),
+))]
+pub(super) fn extends_run(order: Ordering, reverse: bool) -> bool {
+    match order {
+        Ordering::Less | Ordering::Equal => !reverse,
+        Ordering::Greater => reverse,
+    }
+}
+
 /// Whether a tuple of types still has to be joined, given its place among those that were.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> place is None))]
 pub(crate) fn joins_types(place: Option<usize>) -> bool {

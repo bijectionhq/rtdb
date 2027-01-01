@@ -139073,6 +139073,7 @@
         "rtdb_query::operators::sort::order_step::no_legs": "rust/crates/query/src/operators/sort/order_step.rs",
         "rtdb_query::operators::sort::order_step::refuses": "rust/crates/query/src/operators/sort/order_step.rs",
         "rtdb_query::operators::sort::order_step::scalar_class": "rust/crates/query/src/operators/sort/order_step.rs",
+        "rtdb_query::operators::sort::order_step::extends_run": "rust/crates/query/src/operators/sort/order_step.rs",
         "rtdb_query::operators::sort::order_step::stands_after": "rust/crates/query/src/operators/sort/order_step.rs",
         "rtdb_query::operators::sort::order_step::with_leg": "rust/crates/query/src/operators/sort/order_step.rs",
         "rtdb_query::operators::sort::sort_step::array_bytes": "rust/crates/query/src/operators/sort/sort_step.rs",
@@ -150203,6 +150204,13 @@
           "file": "rust/crates/query/src/operators/sort/order_step.rs",
           "find": "S::U32 | S::U64 => LegClass::Exact,",
           "replace": "S::U32 => LegClass::Exact,"
+        },
+        "query_reverse_run_accepts_ties": {
+          "function": "rtdb_query::operators::sort::order_step::extends_run",
+          "file": "rust/crates/query/src/operators/sort/order_step.rs",
+          "find": "Ordering::Less | Ordering::Equal => !reverse,",
+          "replace": "Ordering::Less => !reverse, Ordering::Equal => true,",
+          "defect": "Accepts equal rows in a decreasing run and reverses their input order."
         },
         "w21_c07_order_stands_after": {
           "function": "rtdb_query::operators::sort::order_step::stands_after",

@@ -11,7 +11,7 @@ mod flat_order_step;
 mod byte_order;
 
 use std::cmp::Ordering;
-use super::{SortWork, sort_size_error, sort_step};
+use super::{SortWork, order_step, sort_size_error, sort_step};
 use rtdb_value::error::Result;
 
 use arrow_array::types::{Float32Type, Float64Type, Int32Type};
@@ -301,12 +301,12 @@ fn ordered_run<T: Copy, E>(
     cells: &[T], compare: impl Fn(T, T) -> Ordering, mut check: impl FnMut() -> std::result::Result<(), E>,
 ) -> std::result::Result<Option<Vec<usize>>, E> {
     let Some((&first, rest)) = cells.split_first() else { return Ok(Some(vec![])) };
-    let reverse = rest.first().is_some_and(|&second| compare(first, second).is_gt());
+    let reverse = rest.first().is_some_and(|&second| order_step::stands_after(compare(first, second)));
     let mut previous = first;
     for chunk in rest.chunks(1024) {
         check()?;
         for &cell in chunk {
-            if compare(previous, cell).is_gt() != reverse { return Ok(None); }
+            if !order_step::extends_run(compare(previous, cell), reverse) { return Ok(None); }
             previous = cell;
         }
     }
