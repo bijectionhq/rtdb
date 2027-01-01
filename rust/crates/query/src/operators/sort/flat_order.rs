@@ -198,20 +198,27 @@ impl<'a> FlatKey<'a> {
     }
 
     pub(super) fn append(&mut self, column: SortColumn<'a>, rows: usize, work: &dyn SortWork) -> Result<()> {
-        match &mut self.cells {
-            FlatCells::Words(words) => for row in 0..rows {
-                work.check_cancelled_at(row)?;
-                words.push(column.word(row));
-            },
-            FlatCells::Bytes(bytes) => for row in 0..rows {
-                work.check_cancelled_at(row)?;
-                bytes.push(column.bytes(row));
-            },
+        for start in (0..rows).step_by(1024) {
+            work.check_cancelled()?;
+            let chunk = start..rows.min(start.saturating_add(1024));
+            match &mut self.cells {
+                FlatCells::Words(words) => words.extend(chunk.map(|row| column.word(row))),
+                FlatCells::Bytes(bytes) => bytes.extend(chunk.map(|row| column.bytes(row))),
+            }
         }
         Ok(())
     }
 
     pub(super) fn order(keys: &[Self], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
+        if let [key] = keys {
+            let check = || work.check_cancelled();
+            let ordered = match &key.cells {
+                FlatCells::Words(words) if words.len() == len => ordered_run(words, |a, b| key.key.words(a, b), check)?,
+                FlatCells::Bytes(values) if values.len() == len => ordered_run(values, |a, b| key.key.compare_bytes(a, b), check)?,
+                _ => None,
+            };
+            if let Some(order) = ordered { return Ok(order); }
+        }
         // Amortize the bucket setup on large blocks. Wide tuples benefit from
         // comparing only the leading keys until a tie is reached.
         if flat_order_step::use_radix(len, keys.len(), keys.iter().all(|key| key.key.is_word())) {
@@ -254,6 +261,25 @@ pub(super) fn flat_key_bytes(rows: usize, width: usize) -> usize {
     sort_step::flat_storage(
         rows, width, size_of::<FlatKey<'_>>(), size_of::<Option<u64>>(), size_of::<Option<&[u8]>>(),
     )
+}
+
+/// A nondecreasing run already has the desired order. Only a strictly
+/// decreasing run can be reversed without also reversing tied rows.
+fn ordered_run<T: Copy, E>(
+    cells: &[T], compare: impl Fn(T, T) -> Ordering, mut check: impl FnMut() -> std::result::Result<(), E>,
+) -> std::result::Result<Option<Vec<usize>>, E> {
+    let Some((&first, rest)) = cells.split_first() else { return Ok(Some(vec![])) };
+    let reverse = rest.first().is_some_and(|&second| compare(first, second).is_gt());
+    let mut previous = first;
+    for chunk in rest.chunks(1024) {
+        check()?;
+        for &cell in chunk {
+            if compare(previous, cell).is_gt() != reverse { return Ok(None); }
+            previous = cell;
+        }
+    }
+    let positions = 0..cells.len();
+    Ok(Some(if reverse { positions.rev().collect() } else { positions.collect() }))
 }
 
 /// Stable least-significant-byte passes over the same ordering words as Top-K.
@@ -315,6 +341,30 @@ fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<
 mod tests {
     use super::*;
     use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
+
+    #[test]
+    fn monotone_runs_keep_equal_rows_in_input_order() {
+        let run = |values: &[i32]| ordered_run(values, |a, b| a.cmp(&b), || Ok::<_, ()>(())).unwrap();
+        assert_eq!(run(&[]), Some(vec![]));
+        assert_eq!(run(&[2]), Some(vec![0]));
+        assert_eq!(run(&[2, 2, 2]), Some(vec![0, 1, 2]));
+        assert_eq!(run(&[1, 1, 2, 3]), Some(vec![0, 1, 2, 3]));
+        assert_eq!(run(&[3, 2, 1]), Some(vec![2, 1, 0]));
+        assert_eq!(run(&[3, 2, 2, 1]), None);
+        assert_eq!(run(&[3, 3, 2, 1]), None);
+        assert_eq!(run(&[1, 3, 2]), None);
+    }
+
+    #[test]
+    fn monotone_runs_check_cancellation_across_the_whole_column() {
+        let mut checks = 0;
+        let result = ordered_run(&[7; 4096], |a, b| a.cmp(&b), || {
+            checks += 1;
+            if checks == 3 { Err(()) } else { Ok(()) }
+        });
+        assert_eq!(result, Err(()));
+        assert_eq!(checks, 3);
+    }
 
     #[test]
     fn sort_admission_preserves_scalar_width_and_instant_resolution() {
