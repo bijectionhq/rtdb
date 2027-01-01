@@ -33569,6 +33569,7 @@ rust/crates/store-fs/src/blob_store.rs	write_ephemeral_replacement	shell	writes 
 rust/crates/store-fs/src/blob_store.rs	write_stage	shell	writes the payload with an optional prefix flush at settled::transfer_split and records the generation and digest
 rust/crates/store-fs/src/bucket.rs	access	shell	offloads the operation, takes the root file lock, and syncs the root entry before invoking the callback
 rust/crates/store-fs/src/bucket.rs	announce	shell	reads the lock width from bucket_step::counter_bytes and writes the count from settled::decode_change_count and settled::raised
+rust/crates/store-fs/src/bucket.rs	current_tag	shell	Opens through if_present using bucket_step::optional for absence, streams the file into SHA-256, syncs its entry and formats the digest as a tag.
 rust/crates/store-fs/src/bucket.rs	get	shell	resolves the relative path and runs read under the bucket lock
 rust/crates/store-fs/src/bucket.rs	if_present	shell	reports the OS NotFound observation to bucket_step::optional and returns its result
 rust/crates/store-fs/src/bucket.rs	invalid	shell	constructs the InvalidData I/O error for malformed on-disk names or counters
