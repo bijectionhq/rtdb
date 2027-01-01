@@ -482,23 +482,26 @@ fn page_metadata_reservation(page: &RecordBatch, sketched: bool) -> Result<usize
         bytes = bytes.checked_add(sketch_scratch(page)?).ok_or_else(|| invalid("Page metadata reservation overflow"))?;
     }
     let bloom_k_bytes = crate::bloom::BLOOM_K as usize * std::mem::size_of::<u32>();
-    let mut arrays: Vec<_> = page.columns().iter().map(|array| array.to_data()).collect();
     // Byte-backed arrays also use a buffer for sorting the positions that build a Bloom bitmap.
-    while let Some(array) = arrays.pop() {
-        let is_byte_backed = matches!(
-            array.data_type(),
-            arrow_schema::DataType::Utf8 | arrow_schema::DataType::Binary | arrow_schema::DataType::FixedSizeBinary(_)
-        );
-        bytes = metadata_step::page_metadata_array_bytes(bytes, array.len(), is_byte_backed, bloom_k_bytes)
-            .ok_or_else(|| invalid("Page metadata reservation overflow"))?;
-        arrays.extend(array.child_data().iter().cloned());
+    for column in page.columns().iter().rev() {
+        let root = column.to_data();
+        let mut pending = Vec::new();
+        let mut array = &root;
+        loop {
+            let is_byte_backed = matches!(array.data_type(), DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_));
+            bytes = metadata_step::page_metadata_array_bytes(bytes, array.len(), is_byte_backed, bloom_k_bytes)
+                .ok_or_else(|| invalid("Page metadata reservation overflow"))?;
+            pending.extend(array.child_data());
+            let Some(next) = pending.pop() else { break };
+            array = next;
+        }
     }
     Ok(bytes)
 }
 
 /// The page's own sketch of each put column, and the copy of the file's sketches the fold builds beside it.
 fn sketch_scratch(page: &RecordBatch) -> Result<usize> {
-    let Ok(op) = page.schema().field_with_name("op").cloned() else { return Ok(0) };
+    let Ok(op) = page.schema_ref().field_with_name("op") else { return Ok(0) };
     let DataType::Union(legs, _) = op.data_type() else { return Ok(0) };
     let Some((_, put)) = legs.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(0) };
     let DataType::Struct(columns) = put.data_type() else { return Ok(0) };
@@ -1876,6 +1879,32 @@ mod metadata_wave_tests {
         assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
         assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
         MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
+    }
+
+    #[test]
+    fn page_reservation_visits_every_nested_array_and_put_column_once() {
+        fn charge(array: &ArrayData) -> usize {
+            let bloom = match array.data_type() {
+                DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) => crate::bloom::BLOOM_K as usize * 4,
+                _ => 0,
+            };
+            4096 + (32 + bloom) * array.len() + array.child_data().iter().map(charge).sum::<usize>()
+        }
+        let row = StructFields::from([
+            ("tags".to_owned(), Value::list(vec![Value::Binary(vec![1]), Value::Binary(vec![2])])),
+            ("label".to_owned(), Value::Utf8("event".to_owned())),
+        ]);
+        let fields = row.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>();
+        let event = StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::MIN,
+            system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Put(row), recency: None,
+        };
+        let page = crate::batch::build_event_batch(&[event], Some(fields), None).unwrap();
+        let expected = 4 * page.get_array_memory_size() + 65_536 + 16 * page.num_rows()
+            + page.columns().iter().map(|column| charge(&column.to_data())).sum::<usize>();
+        let sketch = |name: &str| (name.len() + rtdb_storage_encoding::hll::DEFAULT_REGISTER_COUNT * 4 + 256) * 2;
+        assert_eq!(page_metadata_reservation(&page, false).unwrap(), expected);
+        assert_eq!(page_metadata_reservation(&page, true).unwrap(), expected + sketch("tags") + sketch("label"));
     }
 
     #[test]
