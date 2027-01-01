@@ -520,3 +520,40 @@ fn ordered_page_limits_and_fetch_accounting() {
     assert_eq!(base_page_reads(3, true), 3);
     assert_eq!(base_page_reads(0, false), 0);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (multiple ==> place_access),
+))]
+pub fn count_window_allowed(place_access: bool, multiple: bool) -> bool {
+    place_access || !multiple
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (rows && ancestry),
+))]
+pub fn needs_base_origin(rows: bool, ancestry: bool) -> bool {
+    rows && ancestry
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (complete && !evaluator),
+))]
+pub fn section_answers(complete: bool, evaluator: bool) -> bool {
+    complete && !evaluator
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn coverage_requires_complete_evidence() {
+    assert!(!count_window_allowed(false, true));
+    assert!(count_window_allowed(true, true));
+    assert!(count_window_allowed(false, false));
+    assert!(!needs_base_origin(false, true));
+    assert!(needs_base_origin(true, true));
+    assert!(!section_answers(false, false));
+    assert!(!section_answers(true, true));
+    assert!(section_answers(true, false));
+}

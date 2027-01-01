@@ -6012,7 +6012,10 @@
         "rtdb_adapter_feeds::feeds::adapter_read_step::base_page_reads": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::grow_batch": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::index_terms_match": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
-        "rtdb_adapter_feeds::feeds::adapter_read_step::observed_pages": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"
+        "rtdb_adapter_feeds::feeds::adapter_read_step::observed_pages": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::count_window_allowed": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::needs_base_origin": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::section_answers": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8234,6 +8237,27 @@
           "find": "    considered != 0 || decoded != 0\n}",
           "replace": "    decoded != 0\n}",
           "defect": "Drops statistics for a fully pruned read."
+        },
+        "feeds_count_window_allowed": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::count_window_allowed",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    place_access || !multiple\n}",
+          "replace": "    !multiple\n}",
+          "defect": "Refuses a multi-range count even with place access."
+        },
+        "feeds_needs_base_origin": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::needs_base_origin",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    rows && ancestry\n}",
+          "replace": "    ancestry\n}",
+          "defect": "Requires row origin metadata for counts on forks."
+        },
+        "feeds_section_answers": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::section_answers",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    complete && !evaluator\n}",
+          "replace": "    !evaluator\n}",
+          "defect": "Uses an incomplete covering section."
         }
       }
     },
