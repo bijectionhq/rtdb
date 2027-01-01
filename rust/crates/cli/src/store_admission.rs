@@ -17,15 +17,7 @@ const SCHEMA: &str = "rtdb/cell-admission/v1";
 
 pub(crate) async fn store_admission(action: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     let dialer = crate::operator_dialer(arguments, effects).await?;
-    let request = match action {
-        "show" => Request::ReadStoreAdmission {},
-        "set" => Request::SetStoreAdmission {
-            expected_generation: arguments.required_number("expected-generation")?,
-            revisions: RevisionSet::new(arguments.required("revisions")?.split(',').map(str::to_owned))
-                .ok_or_else(|| usage("--revisions takes one to eight full lowercase commits".into()))?,
-        },
-        _ => return Err(usage(format!("Unknown store-admission action {action}"))),
-    };
+    let request = admission_request(action, arguments)?;
     match dialer.execute_operator(arguments.required("control")?, request).await? {
         Reply::StoreAdmission { cell, admission } => crate::print(&Published::new(cell, admission, effects.wall().now().as_millis())),
         Reply::StoreAdmissionMoved { admission, .. } => Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED, format!(
@@ -33,6 +25,19 @@ pub(crate) async fn store_admission(action: &str, arguments: &Arguments, effects
         ))),
         _ => Err(Anomaly::from_code(rtdb_deploy::errors::OPERATOR, "Control did not answer about its store admission")),
     }
+}
+
+fn admission_request(action: &str, arguments: &Arguments) -> Result<Request> {
+    use rtdb_cli::cli_step::{AdmissionAction, admission_action};
+    Ok(match admission_action(action) {
+        Some(AdmissionAction::Show) => Request::ReadStoreAdmission {},
+        Some(AdmissionAction::Set) => Request::SetStoreAdmission {
+            expected_generation: arguments.required_number("expected-generation")?,
+            revisions: RevisionSet::new(arguments.required("revisions")?.split(',').map(str::to_owned))
+                .ok_or_else(|| usage("--revisions takes one to eight full lowercase commits".into()))?,
+        },
+        None => return Err(usage(format!("Unknown store-admission action {action}"))),
+    })
 }
 
 /// The cell's admission as release tooling reads it.

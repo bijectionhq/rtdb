@@ -174,3 +174,100 @@ pub fn nvme_cache_request<T, E>(
         Some(Some(Ok(bytes))) => Ok(Some((path, bytes))),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperatorCommand {
+    Admin,
+    Members,
+    Move,
+    Drain,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StorageCommand {
+    DueSigningKey,
+    DestroyedKeeperStore,
+    EndedNodeLogs,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DomainCommand {
+    BindPoolDomain,
+    MoveDomainMedia,
+    PoolDomains,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdmissionAction {
+    Show,
+    Set,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Help,
+    Run,
+    Operator(OperatorCommand),
+    Storage(StorageCommand),
+    Domain(DomainCommand),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if text@ == "help"@ || text@ == "--help"@ || text@ == "-h"@ { Some(Command::Help) }
+        else if text@ == "run"@ { Some(Command::Run) }
+        else if text@ == "admin"@ { Some(Command::Operator(OperatorCommand::Admin)) }
+        else if text@ == "members"@ { Some(Command::Operator(OperatorCommand::Members)) }
+        else if text@ == "move"@ { Some(Command::Operator(OperatorCommand::Move)) }
+        else if text@ == "drain"@ { Some(Command::Operator(OperatorCommand::Drain)) }
+        else if text@ == "due-signing-key"@ { Some(Command::Storage(StorageCommand::DueSigningKey)) }
+        else if text@ == "destroyed-keeper-store"@ { Some(Command::Storage(StorageCommand::DestroyedKeeperStore)) }
+        else if text@ == "ended-node-logs"@ { Some(Command::Storage(StorageCommand::EndedNodeLogs)) }
+        else if text@ == "bind-pool-domain"@ { Some(Command::Domain(DomainCommand::BindPoolDomain)) }
+        else if text@ == "move-domain-media"@ { Some(Command::Domain(DomainCommand::MoveDomainMedia)) }
+        else if text@ == "pool-domains"@ { Some(Command::Domain(DomainCommand::PoolDomains)) }
+        else { None },
+))]
+pub fn command(text: &str) -> Option<Command> {
+    if text == "help" || text == "--help" || text == "-h" { Some(Command::Help) }
+    else if text == "run" { Some(Command::Run) }
+    else if text == "admin" { Some(Command::Operator(OperatorCommand::Admin)) }
+    else if text == "members" { Some(Command::Operator(OperatorCommand::Members)) }
+    else if text == "move" { Some(Command::Operator(OperatorCommand::Move)) }
+    else if text == "drain" { Some(Command::Operator(OperatorCommand::Drain)) }
+    else if text == "due-signing-key" { Some(Command::Storage(StorageCommand::DueSigningKey)) }
+    else if text == "destroyed-keeper-store" { Some(Command::Storage(StorageCommand::DestroyedKeeperStore)) }
+    else if text == "ended-node-logs" { Some(Command::Storage(StorageCommand::EndedNodeLogs)) }
+    else if text == "bind-pool-domain" { Some(Command::Domain(DomainCommand::BindPoolDomain)) }
+    else if text == "move-domain-media" { Some(Command::Domain(DomainCommand::MoveDomainMedia)) }
+    else if text == "pool-domains" { Some(Command::Domain(DomainCommand::PoolDomains)) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if text@ == "show"@ { Some(AdmissionAction::Show) }
+        else if text@ == "set"@ { Some(AdmissionAction::Set) }
+        else { None },
+))]
+pub fn admission_action(text: &str) -> Option<AdmissionAction> {
+    if text == "show" { Some(AdmissionAction::Show) }
+    else if text == "set" { Some(AdmissionAction::Set) }
+    else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn commands_do_not_cross_dispatch_families() {
+    assert_eq!(command("--help"), Some(Command::Help));
+    assert_eq!(command("move"), Some(Command::Operator(OperatorCommand::Move)));
+    assert_eq!(command("move-domain-media"), Some(Command::Domain(DomainCommand::MoveDomainMedia)));
+    assert_eq!(command("ended-node-logs"), Some(Command::Storage(StorageCommand::EndedNodeLogs)));
+    assert_eq!(command("show"), None);
+    assert_eq!(admission_action("show"), Some(AdmissionAction::Show));
+    assert_eq!(admission_action("set"), Some(AdmissionAction::Set));
+    assert_eq!(admission_action("move"), None);
+}

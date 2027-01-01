@@ -236,6 +236,14 @@ pub(crate) fn help() -> String {
     HELP.to_owned()
 }
 
+fn option_value(tokens: &mut std::iter::Peekable<std::slice::Iter<'_, String>>) -> Option<String> {
+    let (has_next, next_is_flag) = match tokens.peek() {
+        Some(next) => (true, next.starts_with("--")),
+        None => (false, false),
+    };
+    if rtdb_cli::cli_step::flag_takes_value(has_next, next_is_flag) { tokens.next().cloned() } else { None }
+}
+
 impl Arguments {
     pub(crate) fn parse(command: &str, arguments: &[String]) -> Result<Self> {
         let Some((own, operator)) = command_spec(command) else {
@@ -248,11 +256,7 @@ impl Arguments {
             if !rtdb_cli::cli_step::option_admitted(own.contains(&name), operator, OPERATOR_FLAGS.contains(&name)) {
                 return Err(usage(format!("Unknown {command} option {flag}")));
             }
-            let (has_next, next_is_flag) = match iterator.peek() {
-                Some(next) => (true, next.starts_with("--")),
-                None => (false, false),
-            };
-            let value = if rtdb_cli::cli_step::flag_takes_value(has_next, next_is_flag) { iterator.next().cloned() } else { None };
+            let value = option_value(&mut iterator);
             flags.insert(name.to_owned(), value);
         }
         Ok(Self { flags })

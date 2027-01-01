@@ -41607,7 +41607,9 @@
         "rtdb_cli::cli_step::nvme_cache_request": "rust/crates/cli/src/cli_step.rs",
         "rtdb_cli::cli_step::operator_uses_issuer": "rust/crates/cli/src/cli_step.rs",
         "rtdb_cli::cli_step::option_admitted": "rust/crates/cli/src/cli_step.rs",
-        "rtdb_cli::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs"
+        "rtdb_cli::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs",
+        "rtdb_cli::cli_step::command": "rust/crates/cli/src/cli_step.rs",
+        "rtdb_cli::cli_step::admission_action": "rust/crates/cli/src/cli_step.rs"
       },
       "controls": {
         "cli_flag_takes_value_consumes_next_flag": {
@@ -41672,6 +41674,20 @@
           "find": "None | Some(None) => return Err(NvmeCacheRefusal::MissingDirectory),",
           "replace": "None | Some(None) => return Err(NvmeCacheRefusal::EmptyDirectory),",
           "defect": "Report a missing directory as an empty one."
+        },
+        "cli_command_mutant": {
+          "function": "rtdb_cli::cli_step::command",
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "text == \"move\" { Some(Command::Operator(OperatorCommand::Move)) }",
+          "replace": "text == \"move\" { Some(Command::Operator(OperatorCommand::Drain)) }",
+          "defect": "Routes a database move to drain."
+        },
+        "cli_admission_action_mutant": {
+          "function": "rtdb_cli::cli_step::admission_action",
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "text == \"show\" { Some(AdmissionAction::Show) }",
+          "replace": "text == \"show\" { Some(AdmissionAction::Set) }",
+          "defect": "Routes an admission read to a write."
         }
       }
     },

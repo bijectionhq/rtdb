@@ -21,6 +21,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use arguments::{Arguments, help, io, usage};
+use rtdb_cli::cli_step::{Command, DomainCommand, OperatorCommand, StorageCommand, LocalReadyDecision};
 use rtdb_deploy::config::{LocalSpec, ResolvedConfig, Runtime};
 use rtdb_deploy_config::{LocalProcess, Process};
 use rtdb_deploy::deployment::Deployment;
@@ -51,6 +52,11 @@ fn main() -> std::process::ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let result = runtime.block_on(execute(arguments));
     runtime.shutdown_timeout(Duration::ZERO);
+    report_exit(result)
+}
+
+fn report_exit(result: Result<std::process::ExitCode>) -> std::process::ExitCode {
+    use std::process::ExitCode;
     match result {
         Ok(code) => code,
         Err(error) => {
@@ -161,67 +167,68 @@ async fn run_store_admission_subcommand(arguments: &[String]) -> Result<()> {
 }
 
 async fn run_parsed(command: &str, arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
-    match command {
-        "help" | "--help" | "-h" => { print!("{}", help()); Ok(()) }
-        "run" => run_process(arguments, effects).await,
-        "admin" | "members" | "move" | "drain" => {
-            run_operator_command(command, arguments, &effects).await
-        }
-        "due-signing-key" | "destroyed-keeper-store" | "ended-node-logs"
-        | "bind-pool-domain" | "move-domain-media" | "pool-domains" => {
-            run_storage_command(command, arguments, &effects).await
-        }
-        _ => Err(usage(format!("Unknown command {command}"))),
+    let action = rtdb_cli::cli_step::command(command).ok_or_else(|| usage(format!("Unknown command {command}")))?;
+    match action {
+        Command::Help => { print!("{}", help()); Ok(()) }
+        Command::Run => run_process(arguments, effects).await,
+        Command::Operator(action) => run_operator_command(action, arguments, &effects).await,
+        Command::Storage(action) => run_storage_command(action, arguments, &effects).await,
+        Command::Domain(action) => run_domain_command(action, arguments, &effects).await,
     }
 }
 
-async fn run_operator_command(command: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+async fn run_operator_command(command: OperatorCommand, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     match command {
-        "admin" => {
-            let request = serde_json::from_str(arguments.required("request")?)
-                .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
-            let reply = operator_dialer(arguments, effects).await?
-                .execute_operator(arguments.required("control")?, request).await?;
-            print(&reply)
-        }
-        "members" => {
+        OperatorCommand::Admin => run_admin(arguments, effects).await,
+        OperatorCommand::Members => {
             let dialer = operator_dialer(arguments, effects).await?;
             print(&members::read(&dialer, arguments.required("control")?).await?)
         }
-        "move" => {
+        OperatorCommand::Move => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;
             operator_dialer(arguments, effects).await?
                 .move_database(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?, db_id, to).await
         }
-        "drain" => {
+        OperatorCommand::Drain => {
             operator_dialer(arguments, effects).await?
                 .drain(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?).await
         }
-        _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
 
-async fn run_storage_command(command: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+async fn run_storage_command(command: StorageCommand, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     match command {
-        "due-signing-key" => due_signing_key(arguments, effects).await,
-        "destroyed-keeper-store" => destroyed_keeper_store(arguments, effects).await,
-        "ended-node-logs" => ended_node_logs(arguments, effects).await,
-        "bind-pool-domain" => providers::bind_pool_domain(
+        StorageCommand::DueSigningKey => due_signing_key(arguments, effects).await,
+        StorageCommand::DestroyedKeeperStore => destroyed_keeper_store(arguments, effects).await,
+        StorageCommand::EndedNodeLogs => ended_node_logs(arguments, effects).await,
+    }
+}
+
+async fn run_domain_command(command: DomainCommand, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    match command {
+        DomainCommand::BindPoolDomain => providers::bind_pool_domain(
             &arguments.config()?.deployment, arguments.required("pool")?, effects,
         ).await,
-        "move-domain-media" => {
+        DomainCommand::MoveDomainMedia => {
             let from = arguments.document("from")?;
             providers::move_domain_media(&from.deployment, &arguments.config()?.deployment, effects).await
         }
-        "pool-domains" => {
+        DomainCommand::PoolDomains => {
             let bindings = providers::pool_domains(
                 &arguments.config()?.deployment, arguments.required("pools")?.split(','), effects,
             ).await?;
             print(&serde_json::json!({"node_pools": bindings}))
         }
-        _ => Err(usage(format!("Unknown command {command}"))),
     }
+}
+
+async fn run_admin(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    let request = serde_json::from_str(arguments.required("request")?)
+        .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
+    let reply = operator_dialer(arguments, effects).await?
+        .execute_operator(arguments.required("control")?, request).await?;
+    print(&reply)
 }
 
 /// `run`: the process the document names, on the deployment it names.
@@ -422,28 +429,22 @@ async fn ended_node_logs(arguments: &Arguments, effects: &rtdb_effects::Effects)
 
 /// `--ready-file`, an absolute path, for a local cell's process only.
 fn local_ready_file<'a>(arguments: &'a Arguments, config: &ResolvedConfig) -> Result<Option<&'a Path>> {
-    use rtdb_cli::cli_step::{LocalReadyDecision, local_ready_decision};
-    let ready_raw = arguments.optional("ready-file");
-    let ready_is_absolute = match ready_raw {
-        Some(path) => Path::new(path).is_absolute(),
-        None => false,
-    };
-    match local_ready_decision(
+    let decision = rtdb_cli::cli_step::local_ready_decision(
         arguments.present("ready-file"),
         arguments.present("parent-stdin"),
         arguments.optional("parent-stdin").is_some(),
         config.is_local(),
-        ready_is_absolute,
-    ) {
-        LocalReadyDecision::RejectNonLocal => {
-            Err(usage("--ready-file and --parent-stdin are for a local cell's processes".into()))
-        }
+        arguments.optional("ready-file").is_some_and(|path| Path::new(path).is_absolute()),
+    );
+    ready_outcome(arguments, decision)
+}
+
+fn ready_outcome(arguments: &Arguments, decision: LocalReadyDecision) -> Result<Option<&Path>> {
+    match decision {
+        LocalReadyDecision::RejectNonLocal => Err(usage("--ready-file and --parent-stdin are for a local cell's processes".into())),
         LocalReadyDecision::RejectParentStdinValue => Err(usage("--parent-stdin takes no value".into())),
         LocalReadyDecision::None => Ok(None),
-        LocalReadyDecision::RejectRelativePath => {
-            let _path = arguments.required("ready-file")?;
-            Err(usage("--ready-file requires an absolute path".into()))
-        }
+        LocalReadyDecision::RejectRelativePath => arguments.required("ready-file").and_then(|_| Err(usage("--ready-file requires an absolute path".into()))),
         LocalReadyDecision::UsePath => Ok(Some(Path::new(arguments.required("ready-file")?))),
     }
 }

@@ -7851,6 +7851,7 @@ rust/crates/cell/src/zone_peers.rs	admits	shell	passes live membership evidence 
 rust/crates/cell/src/zone_peers.rs	peers	shell	reads the current zone snapshot and returns the roster selected by zone_peers_step
 rust/crates/cell/src/zone_peers.rs	route	shell	cache_route decides at the time of the wall clock; open callees: cache_route (cell-membership/src/membership.rs), wall_millis (cell-registers/src/timing.rs)
 rust/crates/cli/src/arguments.rs	command_spec	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	option_value	shell	Consumes one token when flag_takes_value permits it.
 rust/crates/cli/src/arguments.rs	io	shell	Formats the operating system error under the CLI IO anomaly code.
 rust/crates/cli/src/arguments.rs	config	shell	passes the flag name to document
 rust/crates/cli/src/arguments.rs	document	shell	reads the named file; Config::decode_with_environment decides; open callees: required (this file), decode_with_environment (deploy/src/config.rs)
@@ -7867,6 +7868,10 @@ rust/crates/cli/src/failover_region.rs	failover_region	shell	makes one operator 
 rust/crates/cli/src/failover_region.rs	id	shell	reads one UUID of a flag
 rust/crates/cli/src/failover_region.rs	order	shell	reads the flags of one action into its order
 rust/crates/cli/src/main.rs	answered	shell	prints the report and passes the exit code of the answer on
+rust/crates/cli/src/main.rs	run_domain_command	shell	Runs the selected domain provider operation.
+rust/crates/cli/src/main.rs	run_admin	shell	Decodes a request and prints the operator response.
+rust/crates/cli/src/main.rs	report_exit	shell	Prints a typed failure after runtime shutdown or returns the command exit code.
+rust/crates/cli/src/main.rs	ready_outcome	shell	Translates local_ready_decision into the path or its usage error.
 rust/crates/cli/src/main.rs	birth_look	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	destroyed_keeper_store	shell	parses the arguments and passes the statement to record_destroyed_keeper_store; open callees: required (cli/src/arguments.rs), parse (cli/src/arguments.rs), register_store (deploy/src/providers.rs), record_destroyed_keeper_store (cell-registers/src/records/keeper_release.rs)
 rust/crates/cli/src/main.rs	driver_result	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
@@ -7894,9 +7899,12 @@ rust/crates/cli/src/main.rs	run_storage_command	shell	thin CLI orchestration/IO 
 rust/crates/cli/src/main.rs	run_store_admission_subcommand	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	text	shell	writes an optional address as JSON
 rust/crates/cli/src/members.rs	read	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/members.rs	settlement	shell	Translates members_settlement into the response flag or an operator anomaly.
+rust/crates/cli/src/members.rs	matching_population	shell	Checks the reply shape and delegates pool validation to members_pool_matches.
 rust/crates/cli/src/members.rs	unexpected	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/provenance.rs	compiled_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/store_admission.rs	new	shell	Formats the optional Control record for release tooling, using the default empty tuple when the record is absent.
+rust/crates/cli/src/store_admission.rs	admission_request	shell	Builds the read or set request chosen by admission_action.
 rust/crates/cli/src/store_admission.rs	store_admission	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/client-api/src/analytics.rs	accept_page	shell	Checks the requested cut and cursor progress before storing the continuation.
 rust/crates/client-api/src/analytics.rs	broken	shell	Constructs the typed analytical read fault.
