@@ -8,7 +8,7 @@ use rtdb_query_scan::{PointPages, PointSettling};
 use rtdb_format::entity_history::{self, HistoryPage, HistoryRange, HistoryRoot};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_format_keys::table_keys::TableSlug;
-use rtdb_fold_persisted::live::{LiveTable, RowSource};
+use rtdb_fold_persisted::live::RowSource;
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::{
     cache::{BufferPool, CacheLease},
@@ -193,27 +193,32 @@ async fn read_history(
 }
 
 /// Gathers the live versions. False where the entity history cannot answer.
+#[allow(clippy::indexing_slicing, reason = "Each span from batch_iid_rows lies inside both vectors of its located leaf.")]
 fn gather_live(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, settling: &mut PointSettling, gathered: &mut Gathered,
 ) -> Result<bool> {
+    let keys: Vec<_> = keys.iter().copied().collect();
     for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
-        for &iid in keys {
+        if request.cancellation.is_cancelled() { return Err(cancelled()); }
+        let positions = segment.batch_iid_rows(&keys, request.memory)?;
+        // Each span belongs to a different IID. Settle the segment once, then open only
+        // the surviving versions, using the same leaf positions for both passes.
+        for (rows, range) in &positions {
             if request.cancellation.is_cancelled() { return Err(cancelled()); }
-            if !gather_key(segment, iid, request.memory, settling, gathered)? { return Ok(false); }
+            let Some(rows) = rows else { continue; };
+            for index in range.clone() { settling.offer(rows.headers[index]); }
         }
-    }
-    Ok(true)
-}
-
-/// Settles the versions of one key in one segment, then holds those that the answer may still depend on.
-fn gather_key(
-    segment: &LiveTable, iid: Iid, memory: &Arc<MemoryBudget>, settling: &mut PointSettling, gathered: &mut Gathered,
-) -> Result<bool> {
-    for located in segment.iid_sources(iid, memory)? { settling.offer(located?.0); }
-    settling.settle()?;
-    for located in segment.iid_sources(iid, memory)? {
-        let (header, source) = located?;
-        if settling.keeps(header) && !gathered.take_live(header, source)? { return Ok(false); }
+        settling.settle()?;
+        for (rows, range) in positions {
+            if request.cancellation.is_cancelled() { return Err(cancelled()); }
+            let Some(rows) = rows else { continue; };
+            for index in range {
+                let header = rows.headers[index];
+                if settling.keeps(header) && !gathered.take_live(header, segment.row_at(rows.located[index])?)? {
+                    return Ok(false);
+                }
+            }
+        }
     }
     Ok(true)
 }
@@ -223,8 +228,9 @@ async fn gather_files(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&PointPages>,
     settling: &mut PointSettling, gathered: &mut Gathered,
 ) -> Result<bool> {
-    let slug = request.snapshot.table_entry(&request.scan.table.name.table).map(|entry| &entry.slug);
     let mut sources = last_written_first(request)?.into_iter();
+    if sources.len() == 0 { return Ok(true); }
+    let slug = request.snapshot.table_entry(&request.scan.table.name.table).map(|entry| &entry.slug);
     let mut reads = futures::stream::FuturesOrdered::new();
     loop {
         if !open_files(request, slug, keys, settling, &mut sources, read_ahead, pages, &mut reads) { return Ok(false); }

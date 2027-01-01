@@ -78,6 +78,7 @@ impl PointGatherer<'_> {
     ) -> Result<Vec<Vec<LoadedPage>>> {
         let inputs = selected_pages(rows);
         if let Some(point_pages) = point_pages { point_pages.keep_selected(&inputs); }
+        if inputs.is_empty() { return Ok(Vec::new()); }
         let put_columns = visibility.put_columns(scan);
         let put_columns = put_columns.as_slice();
         futures::stream::iter(inputs)
@@ -167,8 +168,11 @@ impl RowSources {
                 Ok((self.located.get(&(trie.clone(), *page)).copied().ok_or_else(unread)?, *row))
             }
             PointRowLocation::Live(source) => {
-                let batch = self.batches.len() as u32;
-                self.batches.push(Arc::clone(&source.batch));
+                // Consecutive live hits in the same batch share one projection source.
+                if !self.batches.last().is_some_and(|last| Arc::ptr_eq(last, &source.batch)) {
+                    self.batches.push(Arc::clone(&source.batch));
+                }
+                let batch = (self.batches.len() - 1) as u32;
                 Ok((batch, u32::try_from(source.row).map_err(|error| invalid(crate::errors::POINT_ROW, error.to_string()))?))
             }
         }

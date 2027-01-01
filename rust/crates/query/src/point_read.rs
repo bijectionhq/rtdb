@@ -218,7 +218,7 @@ fn resolve_located_point<W: Copy>(
 }
 
 fn resolve_located_point_in<W: Copy>(
-    mut history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>,
+    history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>,
     bounds: TemporalBounds,
     clamp_valid_time: bool,
     basis: Option<rtdb_fold_core::temporal::basis::Basis>,
@@ -226,17 +226,17 @@ fn resolve_located_point_in<W: Copy>(
     let Some(mut resolver) = rtdb_query_scan::point_resolver(bounds, clamp_valid_time, basis)? else {
         return Ok(None);
     };
-    let mut visible = Vec::new();
-    for events in history.values_mut() {
+    let mut visible = Vec::with_capacity(history.len());
+    for mut events in history.into_values() {
         events.sort_unstable_by_key(|event| resolution_order(event.header));
-        if is_ambiguous(events) { return Ok(None); }
+        if is_ambiguous(&events) { return Ok(None); }
         for event in events {
             let ControlFlow::Break(winner) = resolver.resolve(event.header)? else { continue; };
             if let Some(visibility) = winner {
                 visible.push((ResolvedPointRow {
                     version: event.header.version(),
                     origin: event.origin,
-                    location: event.location.clone(),
+                    location: event.location,
                     visibility,
                 }, event.witness));
             }

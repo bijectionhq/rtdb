@@ -331,6 +331,7 @@ Version admission precedes time admission for tied instants.
 `positioned_delivery_before_deadline` still requires a fresh keeper judgment for a missed touching erase.
 A missing manifest key under live coverage is a fault, while release of the last session root, session termination and a replacement database incarnation have distinct refusal paths.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
+For an exact set of entity IDs, the point reader locates live rows once per segment and settles each ID independently before opening the surviving row sources.
 History selects the applied Home version and supplies its recorded data time as an option.
 RTDB captures the answering head’s order time for expiry when it opens a read.
 An in-place restore can lower the recorded data time while the head retains the later expiry floor.

@@ -118,6 +118,21 @@ use tokio_util::sync::CancellationToken;
 
 
 #[tokio::test]
+async fn live_point_batch_reads_each_requested_winner_once_across_leaves() {
+    let (state, table, events) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+    scan.access.restrict([events[0].iid, events[2].iid, Iid::MAX].into());
+    (scan.valid_time, scan.system_time) = (TemporalFilter::Default, TemporalFilter::Default);
+    let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+    let mut values = Vec::new();
+    while let Some(page) = cursor.next_page().await.unwrap() {
+        values.extend(page.rows().iter().map(|row| row.values[0].clone()));
+    }
+    assert_eq!(values, [Value::I64(1), Value::I64(3)]);
+}
+
+#[tokio::test]
 async fn a_proven_empty_point_scope_has_no_rows() {
     let (state, table, _) = live_table();
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
