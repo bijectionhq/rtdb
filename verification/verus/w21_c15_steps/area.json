@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::readings_step::repeat_round": "rust/crates/reclaim/src/readings_step.rs",
     "proof::decimal_text_step::layout": "rust/crates/storage-encoding/src/decimal_text_step.rs",
     "proof::laws::a_long_padding_run_is_always_scientific": "verification/verus/w21_c15_steps/laws.rs",
     "proof::decimal_text_step::digit_at": "rust/crates/storage-encoding/src/decimal_text_step.rs",
@@ -75,6 +76,23 @@
     "proof::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs"
   },
   "controls": {
+    "repeat_keeps_budget": {
+      "defect": "The family walk repeats without spending a round.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/readings_step.rs",
+          "find": "None => Ok(next_round_count(rounds)),",
+          "replace": "None => Ok(rounds),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/readings_step.rs",
+          "function": "repeat_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_child_below_the_deepest_leaf": {
       "defect": "Descend past the deepest legal leaf.",
       "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "if depth_allowed(child) { Some(child) } else { None }", "replace": "Some(child)"}],

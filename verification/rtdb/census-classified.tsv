@@ -9462,7 +9462,7 @@ rust/crates/database/src/replica.rs	keep	shell	thin orchestration/IO shell deleg
 rust/crates/database/src/replica.rs	let_go	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	new	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	of	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/replica.rs	progress	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	progress	shell	Reads the head and writer status, renews last_seen only on progress_read Fresh and projects the committed prefix.
 rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
 rust/crates/database/src/replica.rs	publish	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	publish_claimed_head	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
@@ -26158,7 +26158,7 @@ rust/crates/reclaim/src/reach.rs	visit_member	shell	checks the counted roots and
 rust/crates/reclaim/src/reach.rs	word	shell	projects the member sets into the reading order vocabulary
 rust/crates/reclaim/src/readings.rs	again	shell	projects onward results back to unique member names in index order
 rust/crates/reclaim/src/readings.rs	contains	shell	asks visited about the stored reading
-rust/crates/reclaim/src/readings.rs	next_round	shell	applies unsettled to repeated list and read work and advances the round counter
+rust/crates/reclaim/src/readings.rs	next_round	shell	Passes repeated list or read work to repeat_round and stores the returned count or reports the named database.
 rust/crates/reclaim/src/readings.rs	of	shell	inserts each starting database through place
 rust/crates/reclaim/src/readings.rs	place	shell	allocates parallel member and reading slots and queues each new map entry once
 rust/crates/reclaim/src/readings.rs	reading	shell	looks up the member index and passes the optional slot to lookup
@@ -29731,7 +29731,7 @@ rust/crates/store/src/register.rs	new	shell	constructs scope component, Register
 rust/crates/store/src/register.rs	numbered_result	shell	maps Exchanged ending to NumberedEdit result
 rust/crates/store/src/register.rs	observe	shell	reads register value and binds it to its key as Observed
 rust/crates/store/src/register.rs	of	shell	encodes a verified Proposal into an Offer with fresh WriteId
-rust/crates/store/src/register.rs	offer	shell	sends one conditional Offer and classifies reply via verified answer_step::told
+rust/crates/store/src/register.rs	offer	shell	Sends one conditional write and reads back only the Unknown landing from offer_reply.
 rust/crates/store/src/register.rs	or_contended	shell	returns the applied or unchanged reading and maps UpdateOutcome::Contended to the typed contention error
 rust/crates/store/src/register.rs	other_family	shell	constructs wrong-family KEY Anomaly
 rust/crates/store/src/register.rs	prepare_create	shell	checks family, mints fresh WriteId, and encodes PreparedWrite

@@ -113,10 +113,8 @@ impl Readings {
     pub fn next_round(&mut self) -> Result<Again<Uuid>, StillChanging> {
         let again = self.again();
         if let Again::List(due) | Again::Read(due) = &again {
-            if let Some(database) = readings_step::unsettled(self.rounds, MAX_ROUNDS, due.first().copied()) {
-                return Err(StillChanging { database });
-            }
-            self.rounds = readings_step::next_round_count(self.rounds);
+            self.rounds = readings_step::repeat_round(self.rounds, MAX_ROUNDS, due.first().copied())
+                .map_err(|database| StillChanging { database })?;
         }
         Ok(again)
     }

@@ -612,10 +612,13 @@ impl Replica {
     }
 
     async fn turn(&mut self) -> Turn {
-        let following = replica_step::replica_following(self.follower.regressed().is_some(), self.ended);
         let applied = self.follower.position();
         let (looker, look_at) = (Arc::clone(&self.monotonic), self.next_look.at());
         let (clock, ask_at) = (Arc::clone(&self.monotonic), self.held_back.map(|held| held.ask_at));
+        let wake = replica_step::wakeups(
+            self.follower.regressed().is_some(), self.ended, matches!(self.next_look, NextLook::Tail { .. }),
+            self.push.is_some(), ask_at.is_some(),
+        );
         let masks_due = async move {
             match ask_at {
                 Some(at) => clock.sleep_until(at).await,
@@ -645,14 +648,14 @@ impl Replica {
                     return Turn::Again;
                 }
             },
-            changed = self.certified.changed(), if following && matches!(self.next_look, NextLook::Tail { .. }) => {
+            changed = self.certified.changed(), if wake.certified => {
                 if changed.is_err() { return Turn::Closed; }
                 let position = *self.certified.borrow_and_update();
                 // A read index is a basis, not a position of the log.
                 if self.applied.borrow().admits(position) { return Turn::Again; }
                 None
             }
-            push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
+            push_event = recv_push(&mut self.push), if wake.push => {
                 match push_event {
                     PushRecv::Batch(batch) => match batch.verdict(self.follower.codec().database_id(), applied) {
                         PushVerdict::TargetFetch { lsn } => Some(lsn),
@@ -672,11 +675,11 @@ impl Replica {
                     }
                 }
             }
-            () = masks_due, if following && ask_at.is_some() => {
+            () = masks_due, if wake.masks => {
                 self.publish().await;
                 return Turn::Again;
             }
-            () = looker.sleep_until(look_at), if following => None,
+            () = looker.sleep_until(look_at), if wake.look => None,
         };
         let read = self.catch_up(target).await;
         // A read up to a pushed position says nothing of the end of the log.
@@ -720,11 +723,9 @@ impl Replica {
         let started = HeldSince::now(self.monotonic.as_ref());
         let read = self.follower.catch_up_head().await.map(drop);
         let ended = self.ended || !is_written(&self.follower).await;
-        match read {
-            Ok(()) => self.last_seen.saw(started),
-            // The prefix keeps the age it had.
-            Err(_) if replica_step::prefix_answers(ended, self.follower.regressed().is_some(), self.follower.committed().is_some()) => {}
-            Err(error) => return Err(error),
+        match replica_step::progress_read(read, ended, self.follower.regressed().is_some(), self.follower.committed().is_some())? {
+            replica_step::ProgressRead::Fresh => self.last_seen.saw(started),
+            replica_step::ProgressRead::Retained => {}
         }
         let committed = self.follower.committed().ok_or_else(replica_closed)?;
         let cut = committed.transactions.head().cut();

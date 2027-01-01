@@ -91,6 +91,26 @@ pub fn replica_following(has_regressed: bool, ended: bool) -> bool {
     !has_regressed && !ended
 }
 
+/// Log wakeups for one turn. Commands and the unread deadline remain independent.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) struct Wakeups {
+    pub(super) certified: bool,
+    pub(super) push: bool,
+    pub(super) masks: bool,
+    pub(super) look: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.look <==> (!regressed && !ended),
+    out.certified <==> (out.look && tail),
+    out.push <==> (out.look && subscribed),
+    out.masks <==> (out.look && held_back),
+))]
+pub(super) fn wakeups(regressed: bool, ended: bool, tail: bool, subscribed: bool, held_back: bool) -> Wakeups {
+    let look = replica_following(regressed, ended);
+    Wakeups { certified: look && tail, push: look && subscribed, masks: look && held_back, look }
+}
+
 /// Whether mask-refresh backoff just reached `ceiling` for the first time (triggering a warning).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -142,6 +162,23 @@ pub fn prefix_answers(ended: bool, has_regressed: bool, has_committed: bool) -> 
     ended && !has_regressed && has_committed
 }
 
+/// Only a successful head read renews the age of the prefix.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ProgressRead { Fresh, Retained }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match read {
+    Ok(()) => out == Ok(ProgressRead::Fresh),
+    Err(error) => out == if ended && !regressed && committed { Ok(ProgressRead::Retained) } else { Err(error) },
+}))]
+pub(super) fn progress_read<E>(read: Result<(), E>, ended: bool, regressed: bool, committed: bool) -> Result<ProgressRead, E> {
+    match read {
+        Ok(()) => Ok(ProgressRead::Fresh),
+        Err(_) if prefix_answers(ended, regressed, committed) => Ok(ProgressRead::Retained),
+        Err(error) => Err(error),
+    }
+}
+
 /// Only a failed push without a regression may fall through to a fresh head read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match read {
@@ -159,7 +196,26 @@ pub(super) fn pushed_step<E>(read: Result<(), E>, regressed: bool) -> Result<boo
 
 #[cfg(test)]
 mod push_tests {
-    use super::{burst_lag, pushed_step, refresh_masks_due};
+    use super::{ProgressRead, burst_lag, progress_read, pushed_step, refresh_masks_due, wakeups};
+
+    #[test]
+    fn retry_suppresses_certification_but_stopping_suppresses_every_log_wakeup() {
+        let retry = wakeups(false, false, false, true, true);
+        assert!(!retry.certified && retry.push && retry.masks && retry.look);
+        for (regressed, ended) in [(true, false), (false, true)] {
+            let stopped = wakeups(regressed, ended, true, true, true);
+            assert!(!stopped.certified && !stopped.push && !stopped.masks && !stopped.look);
+        }
+    }
+
+    #[test]
+    fn only_a_sound_ended_prefix_survives_a_failed_progress_read_without_renewal() {
+        assert_eq!(progress_read(Ok::<_, u8>(()), false, false, true), Ok(ProgressRead::Fresh));
+        assert_eq!(progress_read(Err(7), true, false, true), Ok(ProgressRead::Retained));
+        assert_eq!(progress_read(Err(7), true, true, true), Err(7));
+        assert_eq!(progress_read(Err(7), false, false, true), Err(7));
+        assert_eq!(progress_read(Err(7), true, false, false), Err(7));
+    }
 
     #[test]
     fn a_lag_preserves_even_a_saturated_count() {

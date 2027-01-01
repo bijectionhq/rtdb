@@ -14,6 +14,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::answer_step::offer_reply": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::Answer::is_missing": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::Answer::send_kind": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
@@ -42,6 +43,23 @@
     "proof::laws::a_refusal_decides_only_a_write_without_doubt": "verification/verus/register_answer/laws.rs"
   },
   "controls": {
+    "missing_offer_reply_allows_retry": {
+      "defect": "A missing answer permits another offer without reading back the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Told::Unknown => Ok(SettledLanding::Unknown),",
+          "replace": "Told::Unknown => Ok(SettledLanding::NotLanded),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "offer_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_answer_is_told_without_the_doubt": {
       "defect": "The caller is told the last answer as if no earlier send was in doubt.",
       "mutate": [

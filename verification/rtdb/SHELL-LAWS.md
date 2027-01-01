@@ -4427,3 +4427,19 @@ The accounting rules follow the helper calls into the byte calculations for answ
 An index entry from another version, a repair of an uncovered section or an event that fails the lineage retention check forces exact measurement.
 The exact path measures the captured snapshot and keeps the stream layouts from that capture.
 These checks do not prove that the byte bound covers every serialized image.
+
+## Replica wakeups, single offers and repeated family readings
+
+The replica turn samples follower state, subscriptions and deadlines before selecting a wakeup.
+`replica_step::wakeups` disables all four log wakeups after regression or end and suppresses certified hints during retry.
+Commands and the unread deadline remain independent.
+`progress_read` renews the age of a prefix only after a successful head read.
+On failure it preserves the error unless the replica holds an unregressed committed prefix of an ended log.
+
+The register exchange sends each offer once.
+`answer_step::offer_reply` preserves the returned tag or failure and distinguishes a definite refusal from a lost reply.
+Only the lost reply asks the shell to read back the write before the exchange can decide whether to retry.
+
+A family walk spends a round on repeated list or read work.
+`readings_step::repeat_round` returns the next count or refuses with the first database still due at exhaustion.
+The shell stores a count only on success.

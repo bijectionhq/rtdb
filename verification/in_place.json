@@ -48232,6 +48232,8 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::replica::replica_step::progress_read": "rust/crates/database/src/replica/replica_step.rs",
+        "rtdb_database::replica::replica_step::wakeups": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::audit_reporter": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::collection_due": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -48351,6 +48353,20 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "failed_read_renews_prefix": {
+          "function": "rtdb_database::replica::replica_step::progress_read",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "=> Ok(ProgressRead::Retained),",
+          "replace": "=> Ok(ProgressRead::Fresh),",
+          "defect": "A failed read renews the age of an ended prefix."
+        },
+        "retry_accepts_certification": {
+          "function": "rtdb_database::replica::replica_step::wakeups",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "certified: look && tail,",
+          "replace": "certified: look,",
+          "defect": "A certified hint interrupts the retry pause."
+        },
         "a_small_memory_places_two_opens": {
           "function": "rtdb_database::attached::open_limit::placed_opens_for",
           "file": "rust/crates/database/src/attached/open_limit.rs",
@@ -149583,6 +149599,7 @@
     },
     "rust/crates/reclaim": {
       "required": {
+        "rtdb_reclaim::readings::readings_step::repeat_round": "rust/crates/reclaim/src/readings_step.rs",
         "rtdb_reclaim::admission::admission_step::admit_close": "rust/crates/reclaim/src/admission_step.rs",
         "rtdb_reclaim::admission::admission_step::admit_unread": "rust/crates/reclaim/src/admission_step.rs",
         "rtdb_reclaim::admission::admission_step::can_close": "rust/crates/reclaim/src/admission_step.rs",
@@ -149731,6 +149748,13 @@
         "rtdb_reclaim::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs"
       },
       "controls": {
+        "repeat_keeps_budget": {
+          "function": "rtdb_reclaim::readings::readings_step::repeat_round",
+          "file": "rust/crates/reclaim/src/readings_step.rs",
+          "find": "None => Ok(next_round_count(rounds)),",
+          "replace": "None => Ok(rounds),",
+          "defect": "The family walk repeats without spending a round."
+        },
         "a_claimed_root_is_not_named": {
           "function": "rtdb_reclaim::kernel_step::rank_root",
           "file": "rust/crates/reclaim/src/kernel_step.rs",
@@ -204029,6 +204053,7 @@
     },
     "rust/crates/store": {
       "required": {
+        "rtdb_store::register::answer_step::offer_reply": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::Answer::is_missing": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::Answer::send_kind": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::cas_reply_answer": "rust/crates/store/src/register/answer_step.rs",
@@ -204055,6 +204080,13 @@
         "rtdb_store::register::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs"
       },
       "controls": {
+        "missing_offer_reply_allows_retry": {
+          "function": "rtdb_store::register::answer_step::offer_reply",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Told::Unknown => Ok(SettledLanding::Unknown),",
+          "replace": "Told::Unknown => Ok(SettledLanding::NotLanded),",
+          "defect": "A missing answer permits another offer without reading back the first."
+        },
         "proposal_changes_next": {
           "function": "rtdb_store::register::exchange::Proposal::next",
           "file": "rust/crates/store/src/register/exchange.rs",

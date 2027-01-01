@@ -172,6 +172,22 @@ pub(super) fn told<D, E>(answer: Answer<D, E>, doubt: bool) -> Told<D, E> {
     }
 }
 
+/// An exchange sends its offer once. Only a missing answer calls for read-back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match answer {
+    Answer::Done(tag) => out == Ok(SettledLanding::Landed(tag)),
+    Answer::Refused => out == Ok(SettledLanding::NotLanded),
+    Answer::Unanswered => out == Ok(SettledLanding::Unknown),
+    Answer::Failed(error) => out == Err(error),
+}))]
+pub(super) fn offer_reply<D, E>(answer: Answer<D, E>) -> Result<SettledLanding<D>, E> {
+    match told(answer, false) {
+        Told::Done(tag) => Ok(SettledLanding::Landed(tag)),
+        Told::NotDone => Ok(SettledLanding::NotLanded),
+        Told::Unknown => Ok(SettledLanding::Unknown),
+        Told::Failed(error) => Err(error),
+    }
+}
+
 /// Compare the entire UUID both when drawing a replacement and when settling it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
 pub(super) fn same_write_id(left: u128, right: u128) -> bool { left == right }
@@ -342,6 +358,14 @@ pub(super) fn is_non_nil_bytes(bytes: &[u8; 16]) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_offer_reply_requires_settlement() {
+        assert_eq!(offer_reply::<_, u8>(Answer::Done(7)), Ok(SettledLanding::Landed(7)));
+        assert_eq!(offer_reply::<u8, u8>(Answer::Refused), Ok(SettledLanding::NotLanded));
+        assert_eq!(offer_reply::<u8, u8>(Answer::Unanswered), Ok(SettledLanding::Unknown));
+        assert_eq!(offer_reply::<u8, _>(Answer::Failed(9)), Err(9));
+    }
 
     #[test]
     fn a_refusal_behind_a_lost_answer_is_unknown() {

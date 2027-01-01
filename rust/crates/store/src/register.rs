@@ -866,12 +866,10 @@ impl RegisterStore {
         if rtdb_buggify::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;
         }
-        // An offer is sent once, so no earlier send is in doubt.
-        match told(written(reply), false) {
-            Told::Done(tag) => Ok(Landing::Landed(tag)),
-            Told::NotDone => Ok(Landing::NotLanded),
-            Told::Unknown => Ok(self.settle_unknown_offer::<T>(place, &precondition, write).await),
-            Told::Failed(error) => Err(error),
+        match answer_step::offer_reply(written(reply))? {
+            SettledLanding::Landed(tag) => Ok(Landing::Landed(tag)),
+            SettledLanding::NotLanded => Ok(Landing::NotLanded),
+            SettledLanding::Unknown => Ok(self.settle_unknown_offer::<T>(place, &precondition, write).await),
         }
     }
 

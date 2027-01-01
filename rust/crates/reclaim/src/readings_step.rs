@@ -90,3 +90,26 @@ pub(crate) fn unsettled<T>(rounds: usize, limit: usize, first: Option<T>) -> Opt
 pub(crate) fn next_round_count(rounds: usize) -> usize {
     rounds + 1
 }
+
+/// Spend a round only if the walk can continue. A refusal names the first database still due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rounds < usize::MAX,
+    ensures
+        out is Err <==> (rounds >= limit && first is Some),
+        out matches Err(database) ==> first == Some(database),
+        out matches Ok(next) ==> next as int == rounds as int + 1,
+))]
+pub(crate) fn repeat_round<T>(rounds: usize, limit: usize, first: Option<T>) -> Result<usize, T> {
+    match unsettled(rounds, limit, first) {
+        Some(database) => Err(database),
+        None => Ok(next_round_count(rounds)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_last_round_is_spent_before_refusing_the_first_database_still_due() {
+    assert_eq!(repeat_round(2, 3, Some(7)), Ok(3));
+    assert_eq!(repeat_round(3, 3, Some(7)), Err(7));
+    assert_eq!(repeat_round::<u8>(3, 3, None), Ok(4));
+}

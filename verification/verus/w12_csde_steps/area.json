@@ -24,6 +24,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::replica_step::progress_read": "rust/crates/database/src/replica/replica_step.rs",
+    "proof::replica_step::wakeups": "rust/crates/database/src/replica/replica_step.rs",
     "proof::statement_read_step::require_guard": "rust/crates/session/src/statement_read_step.rs",
     "proof::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read_step.rs",
     "proof::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read_step.rs",
@@ -163,6 +165,40 @@
     "proof::observed_line_step::frame_position": "rust/crates/cell/src/observed_line/observed_line_step.rs"
   },
   "controls": {
+    "failed_read_renews_prefix": {
+      "defect": "A failed read renews the age of an ended prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "=> Ok(ProgressRead::Retained),",
+          "replace": "=> Ok(ProgressRead::Fresh),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "function": "progress_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_accepts_certification": {
+      "defect": "A certified hint interrupts the retry pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "certified: look && tail,",
+          "replace": "certified: look,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "function": "wakeups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "arrow_collection_reads_tracking": {
       "defect": "Use the tracking verdict for an Arrow collection check.",
       "mutate": [{"file": "verification/verus/w12_csde_steps/laws.rs", "find": "ColumnCheck::Collection) && collection", "replace": "ColumnCheck::Collection) && is_tracked"}],
