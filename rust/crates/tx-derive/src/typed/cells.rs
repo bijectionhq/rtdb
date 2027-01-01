@@ -9,7 +9,7 @@
 //! Definitions are rows of the registry table [`definitions`], keyed by `schema.name`, whose `def` cell holds a versioned typed definition.
 //! A declared table name never starts with `_`, so the registry cannot collide with a typed table.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::live::{CompactBinaryList, CompactCellRef, IndexBatch};
@@ -134,8 +134,7 @@ fn decode_each<T>(mut items: impl ExactSizeIterator<Item = Result<T>>) -> Result
 }
 
 /// A packed scalar list lends its payload through an owned cell. Transfer that allocation to the row.
-fn list_item(ty: &ColumnType, cell: std::borrow::Cow<'_, Stored>) -> Result<Value> {
-    use std::borrow::Cow;
+fn list_item(ty: &ColumnType, cell: Cow<'_, Stored>) -> Result<Value> {
     match (ty, cell) {
         (ColumnType::Utf8, Cow::Owned(Stored::Utf8(s))) => Ok(Value::Utf8(s)),
         (ColumnType::Binary, Cow::Owned(Stored::Binary(bytes))) => Ok(Value::Binary(bytes)),
@@ -460,8 +459,13 @@ impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
 /// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
 /// newer versions cover, a delete covering without showing, and nothing before the newest erase. A table without valid time
 /// shows its newest version alone, and no row where that is a delete.
-pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
-    Ok(visible_versions(defined, id, events, |_| true)?.into_iter().map(|(_, row)| row).collect())
+pub fn visible_rows<'e>(defined: &Defined, id: &[u8], mut events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<Row>> {
+    if defined.def.valid_time() {
+        return Ok(visible_versions(defined, id, events, |_| true)?.into_iter().map(|(_, row)| row).collect());
+    }
+    let Some(event) = events.next() else { return Ok(Vec::new()); };
+    let newest = newest_visible(event, |_| true, |_, valid, stored| row(defined, id, valid, stored))?;
+    Ok(newest.map(|(_, row)| row).into_iter().collect())
 }
 
 /// Visible slices and the versions that supplied them, omitting puts outside the caller's admission.
@@ -526,6 +530,29 @@ pub fn visible_versions_as<'e>(
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
     if defined.def.valid_time() { return timeline_versions(defined, events, admits, read); }
     Ok(events.next().map(|event| newest_visible(event, admits, read)).transpose()?.flatten().into_iter().collect())
+}
+
+/// Append the visible rows of a masked history directly to the caller's result.
+/// Only a temporal history needs to hold on to synthesized tombstones while decoding older slices.
+pub fn append_visible<'e, T>(
+    defined: &Defined, mut events: impl Iterator<Item = Cow<'e, StoredEvent>>,
+    read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
+    rows: &mut Vec<T>, mut map: impl FnMut(&StoredEvent, Row) -> Result<T>,
+) -> Result<()> {
+    if !defined.def.valid_time() {
+        let Some(event) = events.next() else { return Ok(()); };
+        if let Some((event, row)) = newest_visible(&event, |_| true, read)? {
+            let value = map(event, row)?;
+            if rows.is_empty() { rows.reserve_exact(1); }
+            rows.push(value);
+        }
+        return Ok(());
+    }
+    let history: Vec<_> = events.collect();
+    let visible = timeline_versions(defined, history.iter().map(Cow::as_ref), |_| true, read)?;
+    rows.reserve(visible.len());
+    for (event, row) in visible { rows.push(map(event, row)?); }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -594,7 +621,6 @@ mod tests {
 
     #[test]
     fn packed_list_payloads_move_into_their_typed_cells() {
-        use std::borrow::Cow;
         let text = String::from("a packed value");
         let allocation = text.as_ptr();
         let Value::Utf8(decoded) = list_item(&ColumnType::Utf8, Cow::Owned(Stored::Utf8(text))).unwrap() else { panic!() };
@@ -858,9 +884,17 @@ mod tests {
         let since = |at: i64| Interval::from_micros(at, i64::MAX).unwrap();
         let shown = |newest_first: &[StoredEvent]| {
             let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");
-            visible_rows(&defined, &key, newest_first.iter()).unwrap().into_iter()
-                .map(|row| (row.valid, row.columns["count"].clone())).collect::<Vec<_>>()
+            let mut rows = Vec::new();
+            let events = newest_first.iter().enumerate().map(|(index, event)| {
+                assert_eq!(index, 0);
+                Cow::Borrowed(event)
+            });
+            append_visible(&defined, events, |_, valid, stored| row(&defined, &key, valid, stored),
+                &mut rows, |_, row| Ok(row)).unwrap();
+            assert_eq!(rows, visible_rows(&defined, &key, newest_first.iter()).unwrap());
+            rows.into_iter().map(|row| (row.valid, row.columns["count"].clone())).collect::<Vec<_>>()
         };
+        assert!(shown(&[]).is_empty());
         let whole = version(5, Interval::ALL, Some(1));
         let first = version(10, since(10), Some(2));
         let second = version(20, since(20), Some(3));
@@ -870,6 +904,30 @@ mod tests {
         assert!(shown(&[ended.clone(), second.clone(), first.clone(), whole]).is_empty(), "an ended row does not come back");
         let again = version(40, since(40), Some(4));
         assert_eq!(shown(&[again, ended, second, first]), [(ValidTime::ALWAYS, Value::Int64(4))]);
+    }
+
+    #[test]
+    fn a_synthesized_tombstone_masks_only_its_valid_slice() {
+        let defined = backfilled();
+        let key = rtdb_storage_encoding::row_key::row_key(b"p", b"k");
+        let put = StoredEvent {
+            origin: None, entity_key: None, iid: rtdb_storage_encoding::id::Iid::MIN, commit_position: 0, recency: None,
+            position: None, system_from: Timestamp(9), valid_time: Interval::from_micros(10, 40).unwrap(),
+            operation: StoredOperation::Put(written_at(9, BTreeMap::new())),
+        };
+        let delete = StoredEvent {
+            system_from: Timestamp(10), valid_time: Interval::from_micros(20, 30).unwrap(),
+            operation: StoredOperation::DELETE, ..put.clone()
+        };
+        let mut rows = Vec::new();
+        append_visible(&defined, [Cow::Owned(delete), Cow::Borrowed(&put)].into_iter(),
+            |_, valid, stored| row(&defined, &key, valid, stored), &mut rows,
+            |event, row| Ok((event.system_from, row.valid))).unwrap();
+        rows.sort_by_key(|(_, valid)| valid.from);
+        assert_eq!(rows, [
+            (Timestamp(9), ValidTime { from: 10, to: Some(20) }),
+            (Timestamp(9), ValidTime { from: 30, to: Some(40) }),
+        ]);
     }
 
     #[test]

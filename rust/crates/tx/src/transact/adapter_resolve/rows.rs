@@ -22,8 +22,14 @@ use rtdb_storage_encoding::walks;
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
 /// erase by unit named exactly read as a tombstone over its own valid-time slice.
 pub(super) fn unmasked<'e>(view: &View<'_>, table: &TableRef, events: &'e [StoredEvent]) -> Vec<Cow<'e, StoredEvent>> {
+    retained_events(view, table, events).collect()
+}
+
+fn retained_events<'e>(
+    view: &View<'_>, table: &TableRef, events: &'e [StoredEvent],
+) -> impl Iterator<Item = Cow<'e, StoredEvent>> {
     let generation = rows_step::table_generation(view.meta().table(table).map(|definition| definition.generation));
-    unmasked_generation(view, table, generation, events)
+    events.iter().filter_map(move |event| retained_event(view, table, generation, event))
 }
 
 fn retained_event<'e>(view: &View<'_>, table: &TableRef, generation: u64, event: &'e StoredEvent) -> Option<Cow<'e, StoredEvent>> {
@@ -66,7 +72,18 @@ fn tombstone(event: &StoredEvent) -> StoredEvent {
 pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.believed(&table, iid, view.cut.system_time)?).iter().map(Cow::as_ref))
+    let events = view.reads.believed(&table, iid, view.cut.system_time)?;
+    let mut rows = Vec::new();
+    append_rows(view, defined, &table, id, events, &mut rows, |_, row| Ok(row))?;
+    Ok(rows)
+}
+
+fn append_rows<T>(
+    view: &View<'_>, defined: &Defined, table: &TableRef, id: &[u8], events: &[StoredEvent],
+    rows: &mut Vec<T>, map: impl FnMut(&StoredEvent, typed::Row) -> Result<T>,
+) -> Result<()> {
+    cells::append_visible(defined, retained_events(view, table, events),
+        |_, valid, stored| cells::row(defined, id, valid, stored), rows, map)
 }
 
 /// The columns that `event`, a version of a row of the table of `defined`, does not tell ([`cells::untold_columns`]).
@@ -79,14 +96,15 @@ pub(super) fn untold(view: &View<'_>, defined: &Defined, table: &TableRef, event
 pub(super) fn erased_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<(Vec<typed::Row>, BTreeSet<String>)> {
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    let events = unmasked(view, &table, RowHistories::standing(view.reads, &table, iid, view.cut.system_time)?);
+    let events = RowHistories::standing(view.reads, &table, iid, view.cut.system_time)?;
     let mut lacks = BTreeSet::new();
-    let rows = cells::visible_versions_as(defined, events.iter().map(Cow::as_ref), |_| true, |event, valid, stored| {
+    let mut rows = Vec::new();
+    cells::append_visible(defined, retained_events(view, &table, events), |event, valid, stored| {
         let untold = untold(view, defined, &table, event);
         let row = cells::erased_row(defined, id, valid, stored, &untold)?;
         lacks.extend(untold);
         Ok(row)
-    })?.into_iter().map(|(_, row)| row).collect();
+    }, &mut rows, |_, row| Ok(row))?;
     Ok((rows, lacks))
 }
 
@@ -167,11 +185,7 @@ fn visible_points<R>(
 ) -> Result<Vec<(typed::Row, R)>> {
     let mut rows = Vec::new();
     walks::each(&mut rows, standing(view, table, keys)?.into_iter(), |rows: &mut Vec<_>, (id, events)| -> Result<()> {
-        let events = unmasked(view, table, events);
-        for (event, row) in cells::visible_versions(defined, &id, events.iter().map(Cow::as_ref), |_| true)? {
-            rows.push((row, origin(event)?));
-        }
-        Ok(())
+        append_rows(view, defined, table, &id, events, rows, |event, row| Ok((row, origin(event)?)))
     })?;
     Ok(rows)
 }
@@ -199,7 +213,7 @@ pub(super) fn sought_versions<R>(
                 .map(|key| expiry_address(key)).collect::<Result<_>>()?;
             visible_points(view, defined, &table, keys, origin)?
         }
-        GuardSeek::Places => place_versions(view, defined, predicate, origin)?,
+        GuardSeek::Places => place_versions(view, defined, &table, predicate, origin)?,
     };
     Ok(row_history::sought_rows(rows, Sought::Any, |(row, _)| (predicate.admits_place(&row.key.prefix), row.expires)))
 }
@@ -209,7 +223,7 @@ fn unit_keys(view: &View<'_>, defined: &Defined, predicate: &Predicate, unit: &[
     let mut keys = BTreeSet::new();
     for entry in keys_in_ranges(view, &Index::Units.of(&defined.def.table), [index::digest_entries(unit)])?.into_iter().flatten() {
         let key = index::unit_row(entry).ok_or_else(invalid_record)?;
-        let (place, _) = rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid_record)?;
+        let (place, _) = rtdb_storage_encoding::index_key::split_ordered_component_cow(&key).ok_or_else(invalid_record)?;
         if predicate.admits_place(&place) { keys.insert(key); }
     }
     Ok(keys)
@@ -472,15 +486,11 @@ fn row_erases(
 }
 
 fn place_versions<R>(
-    view: &View<'_>, defined: &Defined, predicate: &Predicate, origin: impl Fn(&StoredEvent) -> Result<R>,
+    view: &View<'_>, defined: &Defined, table: &TableRef, predicate: &Predicate, origin: impl Fn(&StoredEvent) -> Result<R>,
 ) -> Result<Vec<(typed::Row, R)>> {
-    let table = defined.def.table.table_ref();
     let mut rows = Vec::new();
-    for (id, events) in seeks(view, &table, selected_rows(view, &defined.def.table, predicate)?)?.into_iter().flatten() {
-        let events = unmasked(view, &table, events);
-        for (event, row) in cells::visible_versions(defined, id, events.iter().map(Cow::as_ref), |_| true)? {
-            rows.push((row, origin(event)?));
-        }
+    for (id, events) in seeks(view, table, selected_rows(view, &defined.def.table, predicate)?)?.into_iter().flatten() {
+        append_rows(view, defined, table, id, events, &mut rows, |event, row| Ok((row, origin(event)?)))?;
     }
     Ok(rows)
 }
@@ -546,7 +556,7 @@ fn rows_that_expired(
     let table = defined.def.table.table_ref();
     let mut rows = Vec::new();
     for (id, events) in standing(view, &table, keys)? {
-        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
+        append_rows(view, defined, &table, &id, events, &mut rows, |_, row| Ok(row))?;
     }
     Ok(row_history::sought_rows(rows, Sought::Ending { clock: clock.0 }, |row| (predicate.admits_place(&row.key.prefix), row.expires)))
 }
