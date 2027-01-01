@@ -26291,6 +26291,7 @@ rust/crates/plan/src/side_index.rs	update_claim	shell	Reuse the relation when it
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.
+rust/crates/pool-feed/src/commits.rs	selected_key	shell	Reads the feed key, projects a present key through FeedSelection::tells and maps a key_selected error to Unread.
 rust/crates/pool-feed/src/commits.rs	selected	shell	Looks up the selection only for a page that continues the cursor.
 rust/crates/pool-feed/src/commits.rs	poll_once	shell	Returns due on a due roster and otherwise polls its keepers.
 rust/crates/pool-feed/src/commits.rs	pace	shell	Sleeps one poll period where page_step::rests.
@@ -26346,6 +26347,7 @@ rust/crates/pool-feed/src/lib.rs	sleep_pause	shell	computes bounded backoff slee
 rust/crates/pool-feed/src/lib.rs	sources	shell	wires CancellationToken future into ExclusiveCore actor driver
 rust/crates/pool-feed/src/lib.rs	standing_tag	shell	Projects the standing with the change that it is told as for classify_head_step.
 rust/crates/pool-feed/src/lib.rs	take_in	shell	installs page position and delegates tells/caught_up to verified feed_step::page_disposition
+rust/crates/pool-feed/src/position.rs	deref_mut	shell	Delegates cursor snapshot copy-on-write to Arc::make_mut.
 rust/crates/pool-feed/src/position.rs	take_database	shell	Reads a database identifier only where the frame says that it is present.
 rust/crates/pool-feed/src/position.rs	decode	shell	Checks the position tag, decodes the body and asks cursor_step whether the entire input was consumed.
 rust/crates/pool-feed/src/position.rs	decode_body	shell	Reads the counted cursors, rejects repeated keeper identities and reads the trailing ring.

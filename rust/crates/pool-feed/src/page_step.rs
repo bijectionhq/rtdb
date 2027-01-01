@@ -159,6 +159,21 @@ pub(crate) fn rests(poll: Poll) -> bool {
     }
 }
 
+/// A missing key cannot select a database. A failed lookup must reach the caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match lookup {
+        Ok(selection) => out == Ok(selection == Some(true)),
+        Err(cause) => out == Err(cause),
+    },
+))]
+pub(crate) fn key_selected<E>(lookup: Result<Option<bool>, E>) -> Result<bool, E> {
+    match lookup {
+        Ok(Some(selected)) => Ok(selected),
+        Ok(None) => Ok(false),
+        Err(cause) => Err(cause),
+    }
+}
+
 /// A gap has no selection result. Only a continuous, unselected page may move
 /// its cursor, even when another keeper has already made the poll due.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

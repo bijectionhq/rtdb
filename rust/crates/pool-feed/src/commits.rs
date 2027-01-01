@@ -483,8 +483,8 @@ impl PoolFeed {
     }
 
     async fn selected_key(&self, selection: &FeedSelection, db: Uuid) -> std::result::Result<bool, FeedPollError> {
-        let feed_key = self.source.feed_key(db).await.map_err(FeedPollError::Unread)?;
-        Ok(feed_key.is_some_and(|feed_key| selection.tells(db, &feed_key)))
+        let lookup = self.source.feed_key(db).await.map(|key| key.map(|key| selection.tells(db, &key)));
+        page_step::key_selected(lookup).map_err(FeedPollError::Unread)
     }
 }
 

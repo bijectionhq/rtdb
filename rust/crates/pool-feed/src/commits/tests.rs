@@ -212,6 +212,15 @@ async fn a_feed_tells_only_the_databases_of_its_selection() {
     }
 }
 
+#[test]
+fn a_missing_feed_key_is_unselected_but_a_failed_lookup_stays_unread() {
+    assert_eq!(page_step::key_selected::<u8>(Ok(None)), Ok(false));
+    for selected in [false, true] {
+        assert_eq!(page_step::key_selected::<u8>(Ok(Some(selected))), Ok(selected));
+    }
+    assert_eq!(page_step::key_selected(Err(7)), Err(7));
+}
+
 #[tokio::test]
 async fn a_poll_reads_each_relevant_birth_once_in_database_order() {
     let pool = Pool::new(&[FIRST], &[(A, b"a"), (B, b"b"), (C, b"c")]);

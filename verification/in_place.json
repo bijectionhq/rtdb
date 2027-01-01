@@ -136590,7 +136590,8 @@
         "rtdb_pool_feed::position_step::presence_tag": "rust/crates/pool-feed/src/position_step.rs",
         "rtdb_pool_feed::ring_step::owe": "rust/crates/pool-feed/src/ring_step.rs",
         "rtdb_pool_feed::ring_step::taken": "rust/crates/pool-feed/src/ring_step.rs",
-        "rtdb_pool_feed::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs"
+        "rtdb_pool_feed::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs",
+        "rtdb_pool_feed::page_step::key_selected": "rust/crates/pool-feed/src/page_step.rs"
       },
       "controls": {
         "pool_feed_l2_one_store": {
@@ -136958,6 +136959,13 @@
           "find": "(_, StandingTag::Paused(told)) => Some(ClassifiedChange::Paused(told)),",
           "replace": "(_, StandingTag::Paused(_)) => Some(ClassifiedChange::Hot),",
           "defect": "Announce a paused database as hot."
+        },
+        "pool_feed_key_selected": {
+          "function": "rtdb_pool_feed::page_step::key_selected",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "Ok(None) => Ok(false),",
+          "replace": "Ok(None) => Ok(true),",
+          "defect": "Select a database whose feed key is absent."
         }
       },
       "left_out": {
