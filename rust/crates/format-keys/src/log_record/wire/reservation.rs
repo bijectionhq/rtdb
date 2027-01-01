@@ -3,12 +3,7 @@
 
 use rtdb_storage_encoding::proto_field::{FieldError, end, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed};
 
-use crate::log_record::{invalid, record_step::positive_turn_field, reservation::{ReservationEvent, ReservationRecord}};
-
-const RESERVED: u8 = 0x12;
-const ENDED: u8 = 0x1a;
-const LAPSED: u8 = 0x22;
-const REDEEMED: u8 = 0x2a;
+use crate::log_record::{invalid, record_step::{Turn, positive_turn_field, turn_tag, turn_kind}, reservation::{ReservationEvent, ReservationRecord}};
 
 fn stock(principal: &[u8; 32], lapse: i64, footprint: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -23,12 +18,17 @@ pub(in crate::log_record) fn encode(record: &ReservationRecord) -> rtdb_value::e
         .ok_or_else(|| invalid("A dedicated turn requires a sequence above zero"))?;
     let mut out = Vec::new();
     put_number(&mut out, 0x08, sequence);
-    match &record.event {
+    put_event(&mut out, &record.event)?;
+    Ok(out)
+}
+
+fn put_event(out: &mut Vec<u8>, event: &ReservationEvent) -> rtdb_value::error::Result<()> {
+    match event {
         ReservationEvent::Reserved { principal, lapse, footprint } => {
-            put_bytes(&mut out, RESERVED, &stock(principal, *lapse, footprint));
+            put_bytes(out, turn_tag(Turn::Reserved), &stock(principal, *lapse, footprint));
         }
-        ReservationEvent::Ended => put_bytes(&mut out, ENDED, &[]),
-        ReservationEvent::Lapsed => put_bytes(&mut out, LAPSED, &[]),
+        ReservationEvent::Ended => put_bytes(out, turn_tag(Turn::Ended), &[]),
+        ReservationEvent::Lapsed => put_bytes(out, turn_tag(Turn::Lapsed), &[]),
         ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
             let lease = positive_turn_field(Some(*lease_micros))
                 .ok_or_else(|| invalid("A redemption grants a positive lease"))?;
@@ -37,10 +37,10 @@ pub(in crate::log_record) fn encode(record: &ReservationRecord) -> rtdb_value::e
             put_number(&mut body, 0x10, *predecessor);
             put_bytes(&mut body, 0x1a, attempt);
             put_number(&mut body, 0x20, lease);
-            put_bytes(&mut out, REDEEMED, &body);
+            put_bytes(out, turn_tag(Turn::Redeemed), &body);
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn read_stock(body: &[u8]) -> Result<([u8; 32], i64, Vec<u8>), FieldError> {
@@ -57,31 +57,37 @@ pub(in crate::log_record) fn decode(bytes: &[u8]) -> Result<ReservationRecord, F
     let tag = rest.first().copied().ok_or(FieldError::Trailing)?;
     let (body, rest) = take_bytes(rest, tag)?;
     end(rest)?;
-    let event = match tag {
-        RESERVED => {
+    let kind = turn_kind(tag, body.is_empty()).ok_or(FieldError::Malformed(tag))?;
+    let event = match kind {
+        Turn::Reserved => {
             let (principal, lapse, footprint) = read_stock(body)?;
             ReservationEvent::Reserved { principal, lapse, footprint }
         }
-        ENDED if body.is_empty() => ReservationEvent::Ended,
-        LAPSED if body.is_empty() => ReservationEvent::Lapsed,
-        REDEEMED => {
-            let (turn, rest) = take_bytes(body, 0x0a)?;
-            let (predecessor, rest) = take_number(rest, 0x10)?;
-            let (attempt, rest) = take_fixed(rest, 0x1a)?;
-            let (lease, rest) = take_number(rest, 0x20)?;
-            end(rest)?;
-            let lease_micros = positive_turn_field(Some(lease)).ok_or(FieldError::Malformed(0x20))?;
-            let (principal, lapse, footprint) = read_stock(turn)?;
-            ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros }
-        }
-        _ => return Err(FieldError::Malformed(tag)),
+        Turn::Ended => ReservationEvent::Ended,
+        Turn::Lapsed => ReservationEvent::Lapsed,
+        Turn::Redeemed => read_redemption(body)?,
     };
     Ok(ReservationRecord { sequence, event })
+}
+
+fn read_redemption(body: &[u8]) -> Result<ReservationEvent, FieldError> {
+    let (turn, rest) = take_bytes(body, 0x0a)?;
+    let (predecessor, rest) = take_number(rest, 0x10)?;
+    let (attempt, rest) = take_fixed(rest, 0x1a)?;
+    let (lease, rest) = take_number(rest, 0x20)?;
+    end(rest)?;
+    let lease_micros = positive_turn_field(Some(lease)).ok_or(FieldError::Malformed(0x20))?;
+    let (principal, lapse, footprint) = read_stock(turn)?;
+    Ok(ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ENDED: u8 = 0x1a;
+    const LAPSED: u8 = 0x22;
+    const REDEEMED: u8 = 0x2a;
     use rtdb_storage_encoding::schema::Schema;
 
     #[test]

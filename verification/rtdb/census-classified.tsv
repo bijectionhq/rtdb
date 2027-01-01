@@ -18773,6 +18773,7 @@ rust/crates/format-keys/src/derived.rs	fmt	shell	writes the held text or number
 rust/crates/format-keys/src/derived.rs	from_metadata_overlay	shell	derived_step::patched_by decides
 rust/crates/format-keys/src/derived.rs	object_key	shell	passes the fields of the record to derived_object_key
 rust/crates/format-keys/src/derived.rs	serialize	shell	writes the text or number of the value through serde
+rust/crates/format-keys/src/derived_key.rs	from_str	shell	Wraps ordered_hex output or reports an invalid build identifier.
 rust/crates/format-keys/src/derived_key.rs	deserialize	shell	reads the text or number through serde and hands it to the checked constructor
 rust/crates/format-keys/src/derived_key.rs	fmt	shell	writes the held text or number
 rust/crates/format-keys/src/derived_key.rs	from_slice	shell	derived_step::build_bytes decides; words the refusal
@@ -19034,6 +19035,10 @@ rust/crates/format/src/ipc/projection.rs	view_overflow	shell	builds one fixed re
 rust/crates/format/src/ipc/projection.rs	walk	shell	Walks projected fields, reports descriptor faults before fallback and delegates acceptance to layout_step::projects.
 rust/crates/format/src/keyed_page.rs	memory_bytes	shell	page_bytes adds the sizes; reads the capacity of each key
 rust/crates/format/src/keyed_page.rs	only_row	shell	sole decides; compares the two bounds
+rust/crates/format-keys/src/log_record.rs	try_decode	shell	Copies the checked extension tag and operation bytes.
+rust/crates/format-keys/src/log_record.rs	refused	shell	Passes the refusal wording to invalid.
+rust/crates/format-keys/src/log_record.rs	invalid	shell	Constructs the typed log envelope anomaly.
+rust/crates/format-keys/src/log_record.rs	extension_tag	shell	Maps the operation codec refusal into invalid log envelope.
 rust/crates/format-keys/src/log_record.rs	encode	shell	writes the payload after the proved operation and agrees admit it
 rust/crates/format-keys/src/log_record.rs	extension_unsupported	shell	one typed refusal
 rust/crates/format-keys/src/log_record.rs	local_transaction	shell	lends the transaction that the proved local_of finds, or the copied one
@@ -19048,8 +19053,12 @@ rust/crates/format-keys/src/log_record/scope.rs	cell_bounds	shell	Reads the big-
 rust/crates/format-keys/src/log_record/scope.rs	of_cells	shell	Serializes the endpoints selected by recorded_end and whole_places in big-endian order.
 rust/crates/format-keys/src/log_record/scope.rs	part	shell	last_cell, path_levels and shared_levels decide; then digit_at reads each shared digit
 rust/crates/format-keys/src/log_record/scope.rs	places_part	shell	cuts the path at shared_path of each next range
-rust/crates/format-keys/src/log_record/wire/reservation.rs	decode	shell	Unpacks required prost fields, forwarding sequence and lease to positive_turn_field and the attempt digest to fixed::<32>.
-rust/crates/format-keys/src/log_record/wire/reservation.rs	encode	shell	Projects each event into its prost variant after positive_turn_field admits the sequence and any redemption lease.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	stock	shell	Writes principal, lapse and footprint with the canonical field codec.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	read_stock	shell	Reads the three stock fields and checks the end marker.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	read_redemption	shell	Reads the redemption fields and passes the lease to positive_turn_field.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	put_event	shell	Writes each event payload with turn_tag and a checked lease.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	decode	shell	Reads canonical fields and dispatches the event admitted by turn_kind.
+rust/crates/format-keys/src/log_record/wire/reservation.rs	encode	shell	Writes a positive sequence followed by the tagged event.
 rust/crates/format/src/metadata.rs	adopt_node_children	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	align_statistics	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	any_field	shell	metadata_step decides
@@ -19208,11 +19217,14 @@ rust/crates/format/src/metadata.rs	corrupt	shell	names the place of a refusal th
 rust/crates/format/src/metadata.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
 rust/crates/format/src/metadata/iid_path.rs	path_range	shell	Wraps the bounds from path_bounds in Iid and maps failure to path_too_long.
 rust/crates/format/src/metadata/iid_path.rs	path_too_long	shell	Constructs the typed trie path length refusal.
+rust/crates/format-keys/src/ordered_index_key.rs	plain_order_key	shell	Copies each admitted plain payload to an owned comparison key.
+rust/crates/format-keys/src/ordered_index_key.rs	of_fixed	shell	Projects UUIDs and dates and passes timestamp eligibility to instant_atom.
+rust/crates/format-keys/src/ordered_index_key.rs	encode_atom	shell	Passes the atom's scalar to the shared encoder.
 rust/crates/format-keys/src/ordered_index_key.rs	decode_atom	shell	Routes the leading field from the shared or wide value reader to read_shared or read_wide and advances to the returned suffix only on success.
-rust/crates/format-keys/src/ordered_index_key.rs	family	shell	Forwards non-null scalar legs to declared::comparison and checks each result against its predecessors with step::agrees.
+rust/crates/format-keys/src/ordered_index_key.rs	family	shell	Walks logical legs and passes scalar comparisons to merge_family.
 rust/crates/format-keys/src/ordered_index_key.rs	format_error	shell	Wraps display text in an ordered-key anomaly.
-rust/crates/format-keys/src/ordered_index_key.rs	measure_order_key	shell	maps a number or a time to its order key
-rust/crates/format-keys/src/ordered_index_key.rs	of	shell	maps a plain value to its atom and hands any other to of_measure
+rust/crates/format-keys/src/ordered_index_key.rs	measure_order_key	shell	Converts the measure chosen by ordered to the storage comparison representation.
+rust/crates/format-keys/src/ordered_index_key.rs	of	shell	Borrows plain fields and delegates numeric and fixed values.
 rust/crates/format-keys/src/ordered_index_key.rs	of_decimal	shell	reads the coefficient; atom::decimal decides
 rust/crates/format-keys/src/ordered_index_key.rs	of_measure	shell	number_atom and declared::instant decide; hands any other value to of_signed
 rust/crates/format-keys/src/ordered_index_key.rs	of_signed	shell	widens a signed integer and hands any other value to of_unsigned
@@ -19540,10 +19552,12 @@ rust/crates/format/src/statistics.rs	visible_run_spans	shell	clips Arrow physica
 rust/crates/format/src/statistics.rs	with_parent_validity	shell	intersects the selected rows with parent validity
 rust/crates/format/src/statistics.rs	write_column	shell	Passes nesting and Bloom policy to statistics_step, folds the column and records its count and flavours at summary_place.
 rust/crates/format/src/statistics.rs	write_event_headers	shell	Looks up Arrow headers, skips only optional_summary roles and retrieves each written summary at summary_index for checking.
+rust/crates/format-keys/src/table_keys.rs	may_hold_at	shell	Passes date and floor to dated_file::may_hold.
+rust/crates/format-keys/src/table_keys.rs	date_micros	shell	Passes the optional civil epoch day to dated_file::date_end.
 rust/crates/format-keys/src/table_keys.rs	after_epoch	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	artefact_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format-keys/src/table_keys.rs	at_place	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	at_place	shell	Uses place_level for the signed level and epoch bounds before construction.
 rust/crates/format-keys/src/table_keys.rs	beside	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	compacted	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	current_until	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
@@ -19559,15 +19573,15 @@ rust/crates/format-keys/src/table_keys.rs	metadata_key	shell	thin table-keys wra
 rust/crates/format-keys/src/table_keys.rs	named	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	new	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	nonnegative	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format-keys/src/table_keys.rs	of_named	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	of_named	shell	Builds the named owner and passes pack order to canonical_pack.
 rust/crates/format-keys/src/table_keys.rs	owner_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	owner_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	parse	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format-keys/src/table_keys.rs	parse_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_artefact_key	shell	Projects parsed owner and path validity into artefact_parts.
 rust/crates/format-keys/src/table_keys.rs	parse_hex_digest	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	parse_object_id_numbers	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	parse_object_kind	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
-rust/crates/format-keys/src/table_keys.rs	parse_place_recency	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
+rust/crates/format-keys/src/table_keys.rs	parse_place_recency	shell	Passes calendar_year to the calendar constructor.
 rust/crates/format-keys/src/table_keys.rs	path_component	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	place	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	read	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file

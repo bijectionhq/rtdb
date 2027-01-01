@@ -24,6 +24,7 @@ fn format_error(error: impl std::fmt::Display) -> Anomaly {
 #[path = "ordered_atom_step.rs"]
 mod atom;
 pub use atom::{Atom, AtomRef, Scalar};
+use atom::{Measure, Ordered, Plain};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared;
@@ -54,30 +55,30 @@ impl Atom {
 
     /// The value's place in SQL order, or `None` for a value whose key says nothing about its order.
     pub fn to_order_key(&self) -> Option<OwnedOrderKey> {
-        Some(match self {
-            Self::Null => OrderKey::Null,
-            Self::Bool(v) => OrderKey::Bool(*v),
-            Self::Text(s) => OrderKey::Text(Cow::Owned(s.clone())),
-            Self::Binary(b) => OrderKey::Binary(Cow::Owned(b.clone())),
-            Self::Uuid(u) => OrderKey::Uuid(*u),
-            Self::Unordered | Self::Integer(_) | Self::FloatOrder(_) | Self::Decimal128(..) | Self::Day(_)
-            | Self::InstantMicros(_) => return self.measure_order_key(),
+        Some(match atom::ordered(self.borrowed())? {
+            Ordered::Plain(value) => plain_order_key(value),
+            Ordered::Measure(value) => measure_order_key(value),
         })
     }
+}
 
-    /// The place of a number or a time, and `None` for any other value.
-    fn measure_order_key(&self) -> Option<OwnedOrderKey> {
-        Some(match self {
-            Self::Integer(v) => OrderKey::Int(*v),
-            Self::FloatOrder(bits) => OrderKey::Float(TotalF64::new(float_from_order(*bits))),
-            Self::Decimal128(_, scale, coeff) => OrderKey::Decimal {
-                unscaled: DecimalCoeff::I128(*coeff),
-                scale: i32::from(*scale),
-            },
-            Self::Day(d) => OrderKey::Day(*d),
-            Self::InstantMicros(t) => OrderKey::Instant(Timestamp(*t).into()),
-            Self::Unordered | Self::Null | Self::Bool(_) | Self::Text(_) | Self::Binary(_) | Self::Uuid(_) => return None,
-        })
+fn plain_order_key(value: Plain<'_>) -> OwnedOrderKey {
+    match value {
+        Plain::Null => OrderKey::Null,
+        Plain::Bool(v) => OrderKey::Bool(v),
+        Plain::Text(s) => OrderKey::Text(Cow::Owned(s.to_owned())),
+        Plain::Binary(b) => OrderKey::Binary(Cow::Owned(b.to_vec())),
+        Plain::Uuid(u) => OrderKey::Uuid(u),
+    }
+}
+
+fn measure_order_key(value: Measure) -> OwnedOrderKey {
+    match value {
+        Measure::Integer(v) => OrderKey::Int(v),
+        Measure::Float(bits) => OrderKey::Float(TotalF64::new(float_from_order(bits))),
+        Measure::Decimal(s, n) => OrderKey::Decimal { unscaled: DecimalCoeff::I128(n), scale: i32::from(s) },
+        Measure::Day(d) => OrderKey::Day(d),
+        Measure::Instant(t) => OrderKey::Instant(Timestamp(t).into()),
     }
 }
 
@@ -88,7 +89,6 @@ impl<'a> AtomRef<'a> {
             Value::Bool(value) => Self::Bool(*value),
             Value::Utf8(value) => Self::Text(value),
             Value::Binary(value) => Self::Binary(value),
-            Value::Uuid(value) => Self::Uuid(*value),
             _ => return Self::of_measure(value),
         })
     }
@@ -98,13 +98,19 @@ impl<'a> AtomRef<'a> {
             Value::F32(value) => Self::FloatOrder(step::number_atom(f64::from(*value).to_bits())?),
             Value::F64(value) => Self::FloatOrder(step::number_atom(value.to_bits())?),
             Value::Decimal(value) => return Self::of_decimal(value),
-            Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => Self::Day(value.date_days()?),
-            Value::Timestamp { value, unit, timezone, .. } => {
-                if !declared::instant(*unit, timezone.is_some()) { return None; }
-                Self::InstantMicros(*value)
-            }
-            _ => return Self::of_signed(value),
+            _ => return Self::of_fixed(value),
         })
+    }
+
+    fn of_fixed(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::Uuid(value) => Some(Self::Uuid(*value)),
+            Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => value.date_days().map(Self::Day),
+            Value::Timestamp { value, unit, timezone, .. } => {
+                atom::instant_atom(*value, declared::instant(*unit, timezone.is_some()))
+            }
+            _ => Self::of_signed(value),
+        }
     }
 
     fn of_decimal(value: &DecimalValue) -> Option<Self> {
@@ -142,12 +148,10 @@ pub fn family(logical: &LogicalType) -> Option<Family> {
         let next = match leg {
             LogicalType::Null => continue,
             LogicalType::Scalar(scalar) => declared::comparison(&scalar)?,
-            _ => return None,
+            LogicalType::Nothing | LogicalType::List { .. } | LogicalType::Struct(_) | LogicalType::Maybe(_)
+            | LogicalType::Union(_) | LogicalType::RunEndEncoded { .. } => return None,
         };
-        if !step::agrees(family, next) {
-            return None;
-        }
-        family = Some(next);
+        family = Some(step::merge_family(family, next)?);
     }
     family
 }

@@ -95926,6 +95926,15 @@
     },
     "rust/crates/format-keys": {
       "required": {
+        "rtdb_format_keys::log_record::record_step::turn_tag": "rust/crates/format-keys/src/log_record/record_step.rs",
+        "rtdb_format_keys::log_record::record_step::turn_kind": "rust/crates/format-keys/src/log_record/record_step.rs",
+        "rtdb_format_keys::table_keys_step::calendar_year": "rust/crates/format-keys/src/table_keys_step.rs",
+        "rtdb_format_keys::table_keys_step::place_level": "rust/crates/format-keys/src/table_keys_step.rs",
+        "rtdb_format_keys::table_keys_step::canonical_pack": "rust/crates/format-keys/src/table_keys_step.rs",
+        "rtdb_format_keys::table_keys_step::artefact_parts": "rust/crates/format-keys/src/table_keys_step.rs",
+        "rtdb_format_keys::ordered_index_key::atom::ordered": "rust/crates/format-keys/src/ordered_atom_step.rs",
+        "rtdb_format_keys::ordered_index_key::atom::instant_atom": "rust/crates/format-keys/src/ordered_atom_step.rs",
+        "rtdb_format_keys::ordered_index_key::step::merge_family": "rust/crates/format-keys/src/ordered_index_key_step.rs",
         "rtdb_format_keys::table_name::artefact_assembled": "rust/crates/format-keys/src/table_name.rs",
         "rtdb_format_keys::table_name::read_members_done": "rust/crates/format-keys/src/table_name.rs",
         "rtdb_format_keys::trie::filter_step::marks_first_at": "rust/crates/format-keys/src/trie/filter_step.rs",
@@ -96090,6 +96099,69 @@
         "rtdb_format_keys::vector_index_spec::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs"
       },
       "controls": {
+        "l2_format_keys_turn_tag": {
+          "function": "rtdb_format_keys::log_record::record_step::turn_tag",
+          "file": "rust/crates/format-keys/src/log_record/record_step.rs",
+          "find": "Turn::Ended => 0x1a",
+          "replace": "Turn::Ended => 0x22",
+          "defect": "Encode an ended turn as lapsed."
+        },
+        "l2_format_keys_turn_kind": {
+          "function": "rtdb_format_keys::log_record::record_step::turn_kind",
+          "file": "rust/crates/format-keys/src/log_record/record_step.rs",
+          "find": "if !empty { return None; }",
+          "replace": "if empty { return None; }",
+          "defect": "Accept trailing bytes on terminal events."
+        },
+        "l2_format_keys_calendar_year": {
+          "function": "rtdb_format_keys::table_keys_step::calendar_year",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
+          "find": "year > i32::MAX as u32",
+          "replace": "year >= i32::MAX as u32",
+          "defect": "Exclude the largest representable year."
+        },
+        "l2_format_keys_place_level": {
+          "function": "rtdb_format_keys::table_keys_step::place_level",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
+          "find": "epoch > i64::MAX as u64",
+          "replace": "epoch >= i64::MAX as u64",
+          "defect": "Reject the largest legal epoch."
+        },
+        "l2_format_keys_canonical_pack": {
+          "function": "rtdb_format_keys::table_keys_step::canonical_pack",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
+          "find": "\n        Ok(pack) if canonical => Some(pack)",
+          "replace": "\n        Ok(pack) if !canonical => Some(pack)",
+          "defect": "Accept reordered packs."
+        },
+        "l2_format_keys_artefact_parts": {
+          "function": "rtdb_format_keys::table_keys_step::artefact_parts",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
+          "find": "artefact_packed_matches(packed, pack_owner) && kind_ok && encoding_ok",
+          "replace": "artefact_packed_matches(packed, pack_owner) && kind_ok",
+          "defect": "Ignore the encoding component."
+        },
+        "l2_format_keys_ordered": {
+          "function": "rtdb_format_keys::ordered_index_key::atom::ordered",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
+          "find": "Scalar::Unordered => return None,\n        Scalar::Null => Ordered",
+          "replace": "Scalar::Unordered => Ordered::Plain(Plain::Null),\n        Scalar::Null => Ordered",
+          "defect": "Order an unordered value as null."
+        },
+        "l2_format_keys_instant_atom": {
+          "function": "rtdb_format_keys::ordered_index_key::atom::instant_atom",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
+          "find": "\n    if instant { Some(Scalar::InstantMicros(value)) }",
+          "replace": "\n    if !instant { Some(Scalar::InstantMicros(value)) }",
+          "defect": "Use a local timestamp as an instant."
+        },
+        "l2_format_keys_merge_family": {
+          "function": "rtdb_format_keys::ordered_index_key::step::merge_family",
+          "file": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+          "find": "if agrees(prior, next) { Some(next) }",
+          "replace": "if !agrees(prior, next) { Some(next) }",
+          "defect": "Admit incompatible families."
+        },
         "dated_file_includes_valid_end": {
           "function": "rtdb_format_keys::dated_file::a_current_version_is_never_skipped",
           "file": "rust/crates/format-keys/src/dated_file.rs",

@@ -151,3 +151,36 @@ pub fn pack_members_len_valid(len: usize, max_members: usize) -> bool {
 pub fn artefact_record_names(record_ordinal: u32, id_ordinal: u32, encoding_eq: bool) -> bool {
     record_ordinal == id_ordinal && encoding_eq
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> level > i64::MAX || epoch > i64::MAX,
+    out matches Some(value) ==> value == level,
+))]
+pub fn place_level(level: u64, epoch: u64) -> Option<i64> {
+    if level > i64::MAX as u64 || epoch > i64::MAX as u64 { None } else { Some(level as i64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> year > i32::MAX,
+    out matches Some(value) ==> value == year,
+))]
+pub fn calendar_year(year: u32) -> Option<i32> {
+    if year > i32::MAX as u32 { None } else { Some(year as i32) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (packed == pack_owner && kind_ok && encoding_ok),
+))]
+pub fn artefact_parts(packed: bool, pack_owner: bool, kind_ok: bool, encoding_ok: bool) -> bool {
+    artefact_packed_matches(packed, pack_owner) && kind_ok && encoding_ok
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match built { Ok(pack) if canonical => Some(pack), _ => None },
+))]
+pub fn canonical_pack<P, E>(built: Result<P, E>, canonical: bool) -> Option<P> {
+    match built {
+        Ok(pack) if canonical => Some(pack),
+        Ok(_) | Err(_) => None,
+    }
+}

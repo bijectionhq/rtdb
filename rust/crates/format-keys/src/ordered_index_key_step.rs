@@ -127,3 +127,10 @@ pub(super) fn number_atom(bits: u64) -> Option<u64> {
     if bits == 0 || bits == 0x8000_0000_0000_0000 || float_bits::is_nan(bits) { return None; }
     Some(float_bits::key(bits))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prior is None || prior == Some(next) { Some(next) } else { None },
+))]
+pub(super) fn merge_family(prior: Option<Family>, next: Family) -> Option<Family> {
+    if agrees(prior, next) { Some(next) } else { None }
+}

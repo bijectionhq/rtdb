@@ -137,9 +137,9 @@ impl TableSlug {
         let (packed, name) = rest.strip_prefix("packs/").map_or((false, rest), |name| (true, name));
         let read = table_name::read_artefact(name.as_bytes())?;
         let owner = ArtefactOwner::of_named(read.owner)?;
-        if !table_keys_step::artefact_packed_matches(packed, matches!(owner, ArtefactOwner::Pack(_))) { return None; }
         let (kind, encoding) = (name.get(read.kind.0..read.kind.1)?, name.get(read.encoding.0..read.encoding.1)?);
-        if !path_component(kind) || !path_component(encoding) { return None; }
+        let pack = matches!(owner, ArtefactOwner::Pack(_));
+        if !table_keys_step::artefact_parts(packed, pack, path_component(kind), path_component(encoding)) { return None; }
         Some((owner, kind.to_owned(), ArtefactId::new(read.ordinal, encoding), read.version))
     }
 
@@ -242,7 +242,7 @@ impl TrieKey {
     fn parse_place_recency(date: Option<(u32, u32, u32)>) -> Option<Option<CivilDate>> {
         match date {
             Some((year, month, day)) => {
-                let year = i32::try_from(year).ok()?;
+                let year = table_keys_step::calendar_year(year)?;
                 Some(Some(CivilDate::from_ymd(year, month, day).ok()?))
             }
             None => Some(None),
@@ -252,8 +252,7 @@ impl TrieKey {
     /// The key at a place, `None` for a date that no calendar has and for a number that no key takes.
     fn at_place(place: Place) -> Option<Self> {
         let recency = Self::parse_place_recency(place.date)?;
-        let level = i64::try_from(place.level).ok()?;
-        let _epoch = i64::try_from(place.epoch).ok()?;
+        let level = table_keys_step::place_level(place.level, place.epoch)?;
         let key = Self::new(level, recency, place.part, Version(place.through)).ok()?;
         Some(Self { ordinal: place.ordinal, epoch: place.epoch, ..key })
     }
@@ -391,8 +390,9 @@ impl ArtefactOwner {
             Owner::Group(place) => TrieKey::at_place(place).and_then(PartGroup::under).map(Self::Group),
             Owner::Pack(places) => {
                 let members = places.into_iter().map(TrieKey::at_place).collect::<Option<Vec<_>>>()?;
-                let pack = ArtefactPack::new(members.clone()).ok()?;
-                (pack.members() == members).then_some(Self::Pack(pack))
+                let pack = ArtefactPack::new(members.clone());
+                let canonical = pack.as_ref().is_ok_and(|pack| pack.members() == members);
+                table_keys_step::canonical_pack(pack, canonical).map(Self::Pack)
             }
         }
     }

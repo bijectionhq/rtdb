@@ -157,3 +157,42 @@ pub(super) fn local_of<T>(held: &[T], local: Option<usize>) -> Result<Option<&T>
         Err(refusal) => Err(refusal),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Turn {
+    Reserved,
+    Ended,
+    Lapsed,
+    Redeemed,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match event {
+    Turn::Reserved => out == 0x12,
+    Turn::Ended => out == 0x1a,
+    Turn::Lapsed => out == 0x22,
+    Turn::Redeemed => out == 0x2a,
+}))]
+pub(super) fn turn_tag(event: Turn) -> u8 {
+    match event {
+        Turn::Reserved => 0x12,
+        Turn::Ended => 0x1a,
+        Turn::Lapsed => 0x22,
+        Turn::Redeemed => 0x2a,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(Turn::Reserved)) <==> tag == 0x12,
+    (out == Some(Turn::Ended)) <==> tag == 0x1a && empty,
+    (out == Some(Turn::Lapsed)) <==> tag == 0x22 && empty,
+    (out == Some(Turn::Redeemed)) <==> tag == 0x2a,
+    out is None <==> tag != 0x12 && tag != 0x2a && (!empty || (tag != 0x1a && tag != 0x22)),
+))]
+pub(super) fn turn_kind(tag: u8, empty: bool) -> Option<Turn> {
+    if tag == turn_tag(Turn::Reserved) { return Some(Turn::Reserved); }
+    if tag == turn_tag(Turn::Redeemed) { return Some(Turn::Redeemed); }
+    if !empty { return None; }
+    if tag == turn_tag(Turn::Ended) { return Some(Turn::Ended); }
+    if tag == turn_tag(Turn::Lapsed) { return Some(Turn::Lapsed); }
+    None
+}

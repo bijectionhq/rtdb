@@ -304,3 +304,63 @@ mod tests {
         assert_eq!(decimal(128, 2, 0, 100), None);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Measure {
+    Integer(i128),
+    Float(u64),
+    Decimal(i8, i128),
+    Day(i64),
+    Instant(i64),
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Plain<'a> {
+    Null,
+    Bool(bool),
+    Text(&'a str),
+    Binary(&'a [u8]),
+    Uuid([u8; 16]),
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Ordered<'a> {
+    Plain(Plain<'a>),
+    Measure(Measure),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match value {
+    Scalar::Unordered => out is None,
+    Scalar::Null => out == Some(Ordered::Plain(Plain::Null)),
+    Scalar::Bool(b) => out == Some(Ordered::Plain(Plain::Bool(b))),
+    Scalar::Text(s) => out == Some(Ordered::Plain(Plain::Text(s))),
+    Scalar::Binary(b) => out == Some(Ordered::Plain(Plain::Binary(b))),
+    Scalar::Uuid(u) => out == Some(Ordered::Plain(Plain::Uuid(u))),
+    Scalar::Integer(n) => out == Some(Ordered::Measure(Measure::Integer(n))),
+    Scalar::FloatOrder(n) => out == Some(Ordered::Measure(Measure::Float(n))),
+    Scalar::Decimal128(_, s, n) => out == Some(Ordered::Measure(Measure::Decimal(s, n))),
+    Scalar::Day(d) => out == Some(Ordered::Measure(Measure::Day(d))),
+    Scalar::InstantMicros(t) => out == Some(Ordered::Measure(Measure::Instant(t))),
+}))]
+pub(super) fn ordered(value: AtomRef<'_>) -> Option<Ordered<'_>> {
+    Some(match value {
+        Scalar::Unordered => return None,
+        Scalar::Null => Ordered::Plain(Plain::Null),
+        Scalar::Bool(b) => Ordered::Plain(Plain::Bool(b)),
+        Scalar::Text(s) => Ordered::Plain(Plain::Text(s)),
+        Scalar::Binary(b) => Ordered::Plain(Plain::Binary(b)),
+        Scalar::Uuid(u) => Ordered::Plain(Plain::Uuid(u)),
+        Scalar::Integer(n) => Ordered::Measure(Measure::Integer(n)),
+        Scalar::FloatOrder(n) => Ordered::Measure(Measure::Float(n)),
+        Scalar::Decimal128(_, s, n) => Ordered::Measure(Measure::Decimal(s, n)),
+        Scalar::Day(d) => Ordered::Measure(Measure::Day(d)),
+        Scalar::InstantMicros(t) => Ordered::Measure(Measure::Instant(t)),
+    })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if instant { Some(Scalar::InstantMicros(value)) } else { None },
+))]
+pub(super) fn instant_atom<'a>(value: i64, instant: bool) -> Option<AtomRef<'a>> {
+    if instant { Some(Scalar::InstantMicros(value)) } else { None }
+}
