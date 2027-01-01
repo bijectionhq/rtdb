@@ -345,17 +345,22 @@ struct ExpiryTimeline {
 impl ExpiryTimeline {
     fn empty() -> Self { Self { live: Some(OrdMap::new()), minima: OrdMap::new() } }
 
+    fn minimum(live: &OrdMap<i64, i128>) -> Option<i64> {
+        live.get_min().map(|(deadline, _)| *deadline)
+    }
+
     fn apply(mut self, at: Version, delta: BTreeMap<i64, i128>, floor: Version) -> Result<Self> {
         let live = self.live.as_mut().ok_or_else(invalid)?;
-        let before = live.keys().next().copied();
+        let before = Self::minimum(live);
         Self::count_deadlines(live, delta)?;
-        let after = live.keys().next().copied();
+        let after = Self::minimum(live);
         if admitted::minimum_moves(before, after) { self.minima.insert(at, after); }
         self.prune_minima(floor);
         Ok(self)
     }
 
     fn prune_minima(&mut self, floor: Version) {
+        if self.minima.get_min().is_none_or(|(first, _)| *first >= floor) { return; }
         if let Some(baseline) = self.minima.range(..=floor).next_back().map(|(at, _)| *at) {
             while let Some(oldest) = self.minima.get_min().map(|(at, _)| *at).filter(|at| epochs_step::before_baseline(at.0, baseline.0)) {
                 self.minima.remove(&oldest);
@@ -372,6 +377,8 @@ impl ExpiryTimeline {
     }
 
     fn earliest(&self, at: Version) -> Option<i64> {
+        let (last, expiry) = self.minima.get_max()?;
+        if *last <= at { return *expiry; }
         self.minima.range(..=at).next_back().and_then(|(_, expiry)| *expiry)
     }
 
@@ -943,7 +950,7 @@ impl PlaceEpochs {
         timeline.live.as_ref().is_none_or(|live| {
             epochs_step::timeline_consistent(
                 live.values().all(|count| *count > 0),
-                live.keys().next().copied() == timeline.earliest(through),
+                ExpiryTimeline::minimum(live) == timeline.earliest(through),
             )
         })
     }
@@ -1923,6 +1930,29 @@ mod tests {
         let rewound = visible_sweep.at_restore_cap(Version(11)).unwrap();
         rewound.validate(Version(11)).unwrap();
         assert_eq!(rewound.earliest_expiry(&pinned.epochs, Version(11)), Some(30));
+    }
+
+    #[test]
+    fn deadline_extrema_include_empty_minima_and_retain_the_historical_predecessor() -> Result<()> {
+        let mut history = ExpiryTimeline::empty();
+        assert_eq!(history.earliest(Version(u64::MAX)), None);
+        for i in 1..=64 {
+            let deadline = 100 - i;
+            history = history.apply(Version(i as u64 * 2), BTreeMap::from([(deadline, 1)]), Version(2))?;
+        }
+        assert_eq!(history.minima.len(), 64);
+        assert_eq!(history.earliest(Version(1)), None);
+        for at in 2..=129 {
+            assert_eq!(history.earliest(Version(at)), Some(100 - (at / 2) as i64));
+        }
+        let remove = (36..100).map(|deadline| (deadline, -1)).collect();
+        let empty = history.apply(Version(130), remove, Version(127))?;
+        assert_eq!(empty.earliest(Version(126)), Some(37));
+        assert_eq!(empty.earliest(Version(129)), Some(36));
+        assert_eq!(empty.earliest(Version(130)), None);
+        assert_eq!(empty.earliest(Version(u64::MAX)), None);
+        assert!(PlaceEpochs::histogram_agrees(&empty, Version(130)));
+        Ok(())
     }
 
     #[test]
