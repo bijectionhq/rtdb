@@ -124,7 +124,7 @@ impl BatchValue {
     fn fill_arguments(inputs: &[Self], args: &mut [Value], row: usize) -> Result<()> {
         debug_assert_eq!(inputs.len(), args.len());
         for (input, arg) in inputs.iter().zip(args) {
-            if row == 0 || matches!(input, Self::Array(_)) {
+            if column_step::refresh_argument(row, matches!(input, Self::Array(_))) {
                 *arg = input.read(row)?;
             }
         }

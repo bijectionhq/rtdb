@@ -66329,7 +66329,8 @@
         "rtdb_eval::run_step::reads_patch_member": "rust/crates/eval/src/run_step.rs",
         "rtdb_eval::run::arrays::array_step::checks_trim_source": "rust/crates/eval/src/run/arrays/array_step.rs",
         "rtdb_eval::run::column::text::text_step::null_regex": "rust/crates/eval/src/run/column/text/text_step.rs",
-        "rtdb_eval::run::column::selection::selection_step::only_piece": "rust/crates/eval/src/run/column/selection/selection_step.rs"
+        "rtdb_eval::run::column::selection::selection_step::only_piece": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+        "rtdb_eval::run::column::column_step::refresh_argument": "rust/crates/eval/src/run/column/column_step.rs"
       },
       "controls": {
         "either_bit_is_lowered_to_one_of_them": {
@@ -67329,6 +67330,12 @@
           "find": "    count == 1 && whole_page(positions, len)\n}",
           "replace": "    count == 1\n}",
           "defect": "Reject incorrect only piece"
+        },
+        "eval_refresh_argument_first_row_only": {
+          "function": "rtdb_eval::run::column::column_step::refresh_argument",
+          "file": "rust/crates/eval/src/run/column/column_step.rs",
+          "find": "    row == 0 || is_column\n}",
+          "replace": "    let _ = is_column; row == 0\n}"
         }
       }
     },

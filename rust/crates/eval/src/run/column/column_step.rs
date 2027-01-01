@@ -304,3 +304,11 @@ pub(crate) fn plain_metadata(same: bool, empty: bool) -> bool {
 pub(crate) fn unary_supported(bit_not: bool, polymorphic: bool) -> bool {
     unary_column_kernel_eligible(!bit_not, polymorphic)
 }
+
+/// Only broadcast arguments can reuse their slot after the first row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (row > 0 && !is_column),
+))]
+pub(crate) fn refresh_argument(row: usize, is_column: bool) -> bool {
+    row == 0 || is_column
+}

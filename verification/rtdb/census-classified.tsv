@@ -14666,6 +14666,7 @@ rust/crates/eval/src/run/column.rs	evaluate_boolean_rows	shell	thin columnar eva
 rust/crates/eval/src/run/column.rs	evaluate_chunked	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	evaluate_page	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	evaluate_truth_page	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
+rust/crates/eval/src/run/column.rs	fill_arguments	shell	Zips inputs with mutable slots and reads the rows selected by column_step::refresh_argument.
 rust/crates/eval/src/run/column.rs	finish_chunked_vectors	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	from_arrow	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	invoke_binary	shell	Uses binary_column_kernel_eligible to select column execution.
@@ -14695,6 +14696,7 @@ rust/crates/eval/src/run/column.rs	preserves_decimal	shell	thin columnar eval wr
 rust/crates/eval/src/run/column.rs	read	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	read_boolean_vector	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	read_column_values	shell	Reads selected values into the requested layout.
+rust/crates/eval/src/run/column.rs	read_ref	shell	Borrows the broadcast value or wraps the fallible Vector::read result as owned.
 rust/crates/eval/src/run/column.rs	read_vector	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	read_vector_values	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	run_numeric	shell	Reserves numeric scratch, invokes Arrow and charges the result.
@@ -14791,6 +14793,7 @@ rust/crates/eval/src/run/column/selection.rs	operand_truths	shell	Retains unknow
 rust/crates/eval/src/run/column/selection.rs	operator	shell	names the Arrow operator of a candidate test
 rust/crates/eval/src/run/column/selection.rs	packed_words	shell	Streams the complete words of a bitmap and the remainder word that has_partial_word admits.
 rust/crates/eval/src/run/column/selection.rs	passing	shell	joins the conjuncts of a predicate over the page
+rust/crates/eval/src/run/column/selection.rs	picked	shell	Reserves and records positions with SelectedPiece::new and gathers arrays through Vector::pick while retaining broadcast scalars.
 rust/crates/eval/src/run/column/selection.rs	places	shell	lists the set places of a bitmap
 rust/crates/eval/src/run/column/selection.rs	resolve_failure	shell	Uses connected to decide whether the right truth absorbs the left failure.
 rust/crates/eval/src/run/column/selection.rs	searched_case	shell	passes a CASE to its page path; the step says when it is read again by row
