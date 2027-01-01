@@ -118,6 +118,32 @@ impl WideSummary {
         }
     }
 
+    /// Missing measures are zero. Only a wider contribution needs more storage.
+    fn add_values(&mut self, rows: i128, length: i128, mut sums: impl ExactSizeIterator<Item = Coefficient>) {
+        self.rows += rows;
+        self.length += length;
+        for value in &mut self.sums {
+            let Some(next) = sums.next() else { return };
+            *value = coefficient::add(*value, next);
+        }
+        if sums.len() != 0 {
+            self.sums.reserve_exact(sums.len());
+            self.sums.extend(sums);
+        }
+    }
+
+    fn add_stored(&mut self, summary: &Summary, sign: Sign) {
+        let signed = |value: i64| match sign {
+            Sign::Plus => i128::from(value),
+            Sign::Minus => -i128::from(value),
+        };
+        let sums = summary.sums.iter().copied().map(coefficient::widen).map(|value| match sign {
+            Sign::Plus => value,
+            Sign::Minus => coefficient::negate(value),
+        });
+        self.add_values(signed(summary.rows), signed(summary.length), sums);
+    }
+
     pub fn add_expiry(&self, other: &Self) -> rtdb_value::error::Result<Self> {
         let invalid = || rtdb_value::error::Anomaly::from_code(crate::errors::CORRUPT_SECTION,
             "An expiry summary changes measure width or exceeds the admitted row count");
@@ -154,11 +180,9 @@ impl SignedEntry {
 
     /// The entry's contribution to a summary: its summary, negated for a retraction.
     pub fn signed_summary(&self) -> WideSummary {
-        let summary = self.summary.widen();
-        match self.sign {
-            Sign::Plus => summary,
-            Sign::Minus => summary.negate(),
-        }
+        let mut total = WideSummary::default();
+        total.add_stored(&self.summary, self.sign);
+        total
     }
 
     fn stamps(&self) -> EntryStamps {
@@ -269,13 +293,29 @@ struct SectionSummary {
     contributors: ContributorDigest,
 }
 
+/// Both prefix tables can borrow the same stored measures and share the occurrence digest.
+#[derive(Clone, Copy)]
+struct Contribution<'a> {
+    entry: &'a SignedEntry,
+    digest: ContributorDigest,
+}
+
+impl<'a> Contribution<'a> {
+    fn of(entry: &'a SignedEntry) -> Self {
+        Self { entry, digest: ContributorDigest::signed(entry) }
+    }
+}
+
 impl SectionSummary {
-    fn signed(entry: &SignedEntry) -> Self {
-        Self { values: entry.signed_summary(), contributors: ContributorDigest::signed(entry) }
+    fn add(&mut self, delta: Contribution<'_>) {
+        self.values.add_stored(&delta.entry.summary, delta.entry.sign);
+        self.contributors = self.contributors.combine(delta.digest);
     }
 
-    fn add(&self, other: &Self) -> Self {
-        Self { values: self.values.add(&other.values), contributors: self.contributors.combine(other.contributors) }
+    fn add_prefix(&mut self, prefix: &Self) {
+        let values = &prefix.values;
+        self.values.add_values(values.rows, values.length, values.sums.iter().copied());
+        self.contributors = self.contributors.combine(prefix.contributors);
     }
 }
 
@@ -830,23 +870,23 @@ fn merge_pair(kept: &mut Vec<SignedEntry>, first: SignedEntry, second: SignedEnt
 struct CutSummary(Vec<(u64, SectionSummary)>);
 
 impl CutSummary {
-    fn from_deltas(mut deltas: Vec<(u64, SectionSummary)>) -> Self {
+    fn from_deltas(mut deltas: Vec<(u64, Contribution<'_>)>) -> Self {
         deltas.sort_unstable_by_key(|(at, _)| *at);
         let ends = blocks::prefixes(&deltas);
         let mut total = SectionSummary::default();
         let mut taken = 0;
         let mut rest = deltas.iter();
         Self(ends.into_iter().map(|(at, end)| {
-            for (_, delta) in rest.by_ref().take(end - taken) { total = total.add(delta); }
+            for (_, delta) in rest.by_ref().take(end - taken) { total.add(*delta); }
             taken = end;
-            (at, total.clone())
+            (at, if end == deltas.len() { std::mem::take(&mut total) } else { total.clone() })
         }).collect())
     }
 
     fn add_at(&self, cut: u64, total: &mut SectionSummary) {
         let end = blocks::standing(&self.0, cut);
         if let Some((_, standing)) = end.checked_sub(1).and_then(|last| self.0.get(last)) {
-            *total = total.add(standing);
+            total.add_prefix(standing);
         }
     }
 }
@@ -886,11 +926,11 @@ impl SummaryBlock {
         let mut all = Vec::with_capacity(entries.len());
         let mut temporal: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for entry in entries {
-            let summary = SectionSummary::signed(entry);
+            let delta = (entry.at, Contribution::of(entry));
             if let Some(bounds) = temporal_bounds(entry) {
-                temporal.entry(bounds).or_default().push((entry.at, summary.clone()));
+                temporal.entry(bounds).or_default().push(delta);
             }
-            all.push((entry.at, summary));
+            all.push(delta);
         }
         Self {
             all: CutSummary::from_deltas(all),
@@ -1475,7 +1515,7 @@ impl<'a> IndexRead<'a> {
     fn add_selected(&self, selection: Selection, entries: &[SignedEntry], total: &mut SectionSummary) {
         for entry in entries {
             if weight(selection, self.cut, entry) > 0 && self.admits_version(entry) {
-                *total = total.add(&SectionSummary::signed(entry));
+                total.add(Contribution::of(entry));
             }
         }
     }
@@ -1636,7 +1676,9 @@ impl<'a> IndexRead<'a> {
         if section_w35_step::sums_answer(window.width()) {
             return self.summarize_sections(range, 0, Some((window, now))).values;
         }
-        self.scan_valid(range, window, now).fold(WideSummary::default(), |total, entry| total.add(&entry.summary.widen()))
+        let mut total = WideSummary::default();
+        for entry in self.scan_valid(range, window, now) { total.add_stored(&entry.summary, Sign::Plus); }
+        total
     }
 
     /// Totals whose retractions name the whole asserted slice.
@@ -1993,6 +2035,46 @@ mod tests {
         assert_eq!((wide.rows, wide.length), (ordinary + 1, ordinary + 1));
         let settled = read(&sections, 3, &mask).summary(&all, 0);
         assert_eq!((settled.rows, settled.length), (ordinary, ordinary));
+    }
+
+    #[test]
+    fn signed_prefixes_widen_before_negation_and_reuse_the_widest_measure_buffer() {
+        let mut first = entry(b"a", 1, 2, Sign::Plus, i128::MIN);
+        first.summary.rows = i64::MIN;
+        first.summary.length = i64::MAX;
+        let mut wide = entry(b"b", 2, 1, Sign::Plus, i128::MAX);
+        wide.summary.sums.extend([i128::MIN, 17]);
+        let mut narrow = entry(b"c", 3, 2, Sign::Minus, 0);
+        narrow.summary.sums.clear();
+        let entries = [first.clone(), wide, narrow, SignedEntry { sign: Sign::Minus, at: 3, ..first }];
+        let expected = |entry: &SignedEntry| match entry.sign {
+            Sign::Plus => entry.summary.widen(),
+            Sign::Minus => entry.summary.widen().negate(),
+        };
+        let mut total = WideSummary::zero(3);
+        let storage = total.sums.as_ptr();
+        let mut reference = WideSummary::zero(3);
+        for item in &entries {
+            let signed = expected(item);
+            assert_eq!(item.signed_summary(), signed);
+            reference = reference.add(&signed);
+            total.add_stored(&item.summary, item.sign);
+            assert_eq!(total, reference);
+            assert_eq!(total.sums.as_ptr(), storage);
+        }
+        let prefix = CutSummary::from_deltas(entries.iter().map(|item| (item.at, Contribution::of(item))).collect());
+        assert_eq!(prefix.0.len(), 3);
+        for cut in 0..=4 {
+            let mut answer = SectionSummary::default();
+            prefix.add_at(cut, &mut answer);
+            let mut sums = WideSummary::default();
+            let mut digest = ContributorDigest::default();
+            for item in entries.iter().filter(|item| item.at <= cut) {
+                sums = sums.add(&expected(item));
+                digest = digest.combine(ContributorDigest::signed(item));
+            }
+            assert_eq!((answer.values, answer.contributors), (sums, digest));
+        }
     }
 
     #[test]
