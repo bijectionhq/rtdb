@@ -29864,6 +29864,7 @@ rust/crates/register-schema/src/register.rs	check_key_bounds	shell	Maps key_step
 rust/crates/register-schema/src/register.rs	fmt	shell	writes the text of a scope name that scope_component! declares, or the simple hex of a database id
 rust/crates/register-schema/src/register.rs	invalid_key	shell	Formats the rejected key and attaches the fixed register key error code.
 rust/crates/register-schema/src/register.rs	key	shell	Wraps the assembled path as a RegisterKey after check_key_bounds.
+rust/crates/register-schema/src/register.rs	names	shell	Passes the key and the family's path_parts before and after the scope to key_step::lies_in_family.
 rust/crates/register-schema/src/register.rs	new	shell	wraps the given text as a scope name that scope_component! declares
 rust/crates/register-schema/src/register.rs	parse	shell	Forwards length, family membership and address syntax to key_step before wrapping the original key.
 rust/crates/register-schema/src/register.rs	path	shell	Checks scope, owner and family, bounds the namespace before appending each checked suffix in input order.
