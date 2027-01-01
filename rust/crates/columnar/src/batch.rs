@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, ops::Range, sync::Arc};
+use std::{borrow::Borrow, collections::{BTreeMap, btree_map::Entry}, ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, StructArray, UnionArray,
@@ -7,6 +7,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use arrow_select::filter::FilterBuilder;
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::paid::PaidHashSet;
 use crate::memory::{cover_built, sole_charge};
 use crate::picks::{NullFilled, by_first_use, by_page, place_of};
 use crate::row_runs::RowRuns;
@@ -1022,26 +1023,37 @@ fn admit_cell_read<'a>(field: &'a ArrowField, array: &dyn Array, logical: Option
     CellReadCheck::admit(field, array, logical, row, memory)
 }
 
-pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReservation>>, memory: &Arc<MemoryBudget>) -> Result<usize> {
-    fn count(lease: &Arc<MemoryReservation>, seen: &mut BTreeSet<*const MemoryReservation>, scratch: &mut MemoryReservation) -> Result<usize> {
-        let pointer = Arc::as_ptr(lease);
-        if seen.contains(&pointer) { return Ok(0); }
-        let bytes = seen.len().checked_add(1).and_then(|count| count.checked_mul(64)).ok_or_else(size_error)?;
-        scratch.cover(bytes)?;
-        seen.insert(pointer);
+struct SeenCharges {
+    inline: [usize; 16],
+    used: usize,
+    extra: PaidHashSet<usize>,
+}
+
+impl SeenCharges {
+    fn count(&mut self, lease: &Arc<MemoryReservation>) -> Result<usize> {
+        let address = Arc::as_ptr(lease) as usize;
+        let (seen, free) = self.inline.split_at_mut(self.used);
+        if !crate::charge_step::is_new(seen, address) { return Ok(0); }
+        if let Some(slot) = free.first_mut() {
+            *slot = address;
+            self.used += 1;
+        } else if !self.extra.insert(address)? {
+            return Ok(0);
+        }
         lease.backing().iter().try_fold(lease.bytes(), |bytes, source| {
-            bytes.checked_add(count(source, seen, scratch)?).ok_or_else(size_error)
+            bytes.checked_add(self.count(source)?).ok_or_else(size_error)
         })
     }
+}
 
+/// Count a page's reservations and all shared backing once, including zero-byte links.
+pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReservation>>, memory: &Arc<MemoryBudget>) -> Result<usize> {
     let mut leases = leases.into_iter().peekable();
     let Some(first) = leases.next() else { return Ok(0); };
     if first.backing().is_empty() && leases.peek().is_none() { return Ok(first.bytes()); }
-    let mut seen = BTreeSet::new();
-    let mut scratch = memory.reserve(0)?;
-    let scratch = sole_charge(&mut scratch)?;
-    let first = count(first, &mut seen, scratch)?;
-    leases.try_fold(first, |bytes, lease| bytes.checked_add(count(lease, &mut seen, scratch)?).ok_or_else(size_error))
+    let mut seen = SeenCharges { inline: [0; 16], used: 0, extra: PaidHashSet::new(memory, 1) };
+    let first = seen.count(first)?;
+    leases.try_fold(first, |bytes, lease| bytes.checked_add(seen.count(lease)?).ok_or_else(size_error))
 }
 
 fn row_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::COLUMN_ROW, "Column row is outside its page") }
@@ -2953,6 +2965,24 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn shared_backing_is_counted_once_before_and_after_the_inline_inventory_fills() {
+        let memory = MemoryBudget::new(1 << 20);
+        let sources = (1..=64).map(|bytes| memory.reserve(bytes).unwrap()).collect::<Vec<_>>();
+        let left = memory.reserve_with_backing(0, sources[..8].iter().cloned()).unwrap();
+        let right = memory.reserve_with_backing(32, sources[4..14].iter().cloned()).unwrap();
+        let inline = [&left, &right, &sources[5], &left];
+        let none = MemoryBudget::new(0);
+        let links = left.bytes() + right.bytes();
+        assert_eq!(distinct_charges(inline, &none).unwrap(), links + (1..=14).sum::<usize>());
+        let all = || inline.into_iter().chain(&sources).chain(sources.iter().rev());
+        assert!(distinct_charges(all(), &none).unwrap_err().is_memory_exhausted());
+        let scratch = MemoryBudget::new(1 << 16);
+        assert_eq!(distinct_charges(all(), &scratch).unwrap(), links + (1..=64).sum::<usize>());
+        assert!(scratch.peak_bytes() > 0);
+        assert_eq!(scratch.used_bytes(), 0);
+    }
 
     #[test]
     fn ordered_projection_moves_mixed_charges_with_only_the_output_inventory() {
