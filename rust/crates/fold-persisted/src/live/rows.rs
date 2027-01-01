@@ -1,6 +1,7 @@
 mod compact;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;
+use rows_step::BatchStorage;
 
 pub use compact::{CompactBinaryList, CompactCellRef};
 use compact::CompactPuts;
@@ -55,10 +56,9 @@ pub(super) enum Headers {
 
 impl Headers {
     fn from_vec(headers: Vec<EventHeader>) -> Self {
-        if headers.len() == 1 {
-            Self::One([headers[0]])
-        } else {
-            Self::Many(headers.into_boxed_slice())
+        match headers.as_slice() {
+            [one] => Self::One([*one]),
+            _ => Self::Many(headers.into_boxed_slice()),
         }
     }
 
@@ -71,14 +71,8 @@ impl Headers {
 }
 
 #[derive(Debug)]
-enum BatchStorage {
-    Arrow(Box<(FundedBatch, EventBatch)>),
-    Compact(CompactPuts),
-}
-
-#[derive(Debug)]
 pub struct IndexBatch {
-    storage: BatchStorage,
+    storage: BatchStorage<Box<(FundedBatch, EventBatch)>, CompactPuts>,
     put_types: Arc<StructFields<LogicalType>>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
     put_field_types: Arc<[LogicalType]>,
@@ -637,16 +631,11 @@ impl IndexBatch {
                 declared.len(),
                 same,
             ) {
-                rows_step::TemplateMatch::Refused => {
-                    !captured
-                        && direct
-                        && !declared.is_empty()
-                        && declared.len() < prev.put_types.len()
-                        && same
-                        && Self::puts_match_declared(events, &prev.put_types)
-                }
+                rows_step::TemplateMatch::Refused => false,
                 rows_step::TemplateMatch::Exact => Self::puts_match_exact_types(events, &prev.put_types),
-                rows_step::TemplateMatch::Absorbed => Self::puts_match_declared(events, &prev.put_types),
+                rows_step::TemplateMatch::Absorbed | rows_step::TemplateMatch::Subset => {
+                    Self::puts_match_declared(events, &prev.put_types)
+                }
             };
             if matched {
                 if let Some(event_schema) = prev.schema.as_ref()
@@ -829,7 +818,7 @@ impl IndexBatch {
     }
 
     pub fn is_compact(&self) -> bool {
-        matches!(self.storage, BatchStorage::Compact(_))
+        rows_step::is_compact(&self.storage)
     }
 
     pub fn has_entity_keys(&self) -> bool {

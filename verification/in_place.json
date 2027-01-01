@@ -68265,7 +68265,8 @@
         "rtdb_fold_persisted::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::inherited_bound": "rust/crates/fold-persisted/src/witness.rs",
-        "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs"
+        "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::is_compact": "rust/crates/fold-persisted/src/live/rows/rows_step.rs"
       },
       "controls": {
         "column_absorption_nothing": {
@@ -82686,6 +82687,20 @@
           "find": "None => Writing::New,",
           "replace": "None => Writing::Other,",
           "defect": "Read the first publication of a root as a conflict."
+        },
+        "fold_persisted_is_compact": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::is_compact",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "BatchStorage::Compact(_) => true,",
+          "replace": "BatchStorage::Compact(_) => false,",
+          "defect": "Report a compact batch as Arrow."
+        },
+        "fold_persisted_template_match": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "} else if declared < template && same {",
+          "replace": "} else if declared < template {",
+          "defect": "Reuse a larger template despite a conflicting declaration."
         }
       }
     },

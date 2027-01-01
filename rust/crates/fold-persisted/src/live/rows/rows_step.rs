@@ -149,6 +149,8 @@ pub(crate) enum TemplateMatch {
     Exact,
     /// The declared types are those of the template, so each value must fit its declared type.
     Absorbed,
+    /// The template also carries undeclared columns, so check the puts against its full schema.
+    Subset,
 }
 
 /// A captured schema is written as it was declared. Any other batch may take the `template` put types of an earlier one
@@ -156,6 +158,7 @@ pub(crate) enum TemplateMatch {
 /// `same` says that the template has each of the `declared` types, so equal counts leave it no further one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Exact <==> !captured && direct && template > 0 && declared == 0,
+    out is Subset <==> !captured && direct && 0 < declared && declared < template && same,
     out is Absorbed <==> !captured && direct && template > 0 && declared == template && same,
 ))]
 pub(crate) fn template_match(captured: bool, direct: bool, template: usize, declared: usize, same: bool) -> TemplateMatch {
@@ -165,6 +168,8 @@ pub(crate) fn template_match(captured: bool, direct: bool, template: usize, decl
         TemplateMatch::Exact
     } else if declared == template && same {
         TemplateMatch::Absorbed
+    } else if declared < template && same {
+        TemplateMatch::Subset
     } else {
         TemplateMatch::Refused
     }
@@ -186,4 +191,21 @@ pub(crate) fn writes_put_columns(include: bool, fields: usize, any_put: bool) ->
 ))]
 pub(crate) fn exact_items(items: usize, nothing: bool, binary: bool) -> bool {
     if items == 0 { nothing } else { binary }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
+pub(super) enum BatchStorage<A, C> {
+    Arrow(A),
+    Compact(C),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (*storage) is Compact,
+))]
+pub(super) fn is_compact<A, C>(storage: &BatchStorage<A, C>) -> bool {
+    match storage {
+        BatchStorage::Arrow(_) => false,
+        BatchStorage::Compact(_) => true,
+    }
 }

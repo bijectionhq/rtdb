@@ -1547,6 +1547,37 @@ rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensi
 rust/crates/adapter-server/src/lib.rs	register	shell	Registers the admitted RTDB, peer directory and admin services on the shared router.
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
+rust/crates/fold-persisted/src/live/rows.rs	approx_array_memory_size	shell	Dispatches to Arrow array accounting or compact size estimation.
+rust/crates/fold-persisted/src/live/rows.rs	as_slice	shell	Borrows the same header sequence from the inline array or heap allocation.
+rust/crates/fold-persisted/src/live/rows.rs	build_events_with_template_and_time	shell	Applies rows_step::template_match to schema comparisons and coordinates compact encoding, budget reservations and Arrow construction.
+rust/crates/fold-persisted/src/live/rows.rs	compact_binary_id	shell	Borrows the compact ID bytes only when the backing provides compact cells.
+rust/crates/fold-persisted/src/live/rows.rs	compact_cell	shell	Looks up the named cell through the compact schema and backing buffers.
+rust/crates/fold-persisted/src/live/rows.rs	compact_cell_at	shell	Borrows the field type and decodes the ordinal only for compact storage.
+rust/crates/fold-persisted/src/live/rows.rs	compact_read_put_document	shell	Exposes the compact document decoder only on compact batches.
+rust/crates/fold-persisted/src/live/rows.rs	copy_events_with_template_and_time	shell	Forwards the shared time column and template to the inferred copy builder.
+rust/crates/fold-persisted/src/live/rows.rs	from_vec	shell	Stores a singleton header inline and transfers other vectors into boxed slices.
+rust/crates/fold-persisted/src/live/rows.rs	funded	shell	Borrows the funded Arrow owner, materializing compact storage on first access.
+rust/crates/fold-persisted/src/live/rows.rs	has_commit_positions	shell	Queries Arrow metadata when available since compact puts have zero commit position.
+rust/crates/fold-persisted/src/live/rows.rs	has_entity_keys	shell	Queries Arrow metadata when available since compact admission excludes entity keys.
+rust/crates/fold-persisted/src/live/rows.rs	has_origin_column	shell	Queries Arrow metadata when available since compact admission excludes origins.
+rust/crates/fold-persisted/src/live/rows.rs	has_position_column	shell	Reads the Arrow layout or the positioned put invariant of compact storage.
+rust/crates/fold-persisted/src/live/rows.rs	has_redacted_leg	shell	Queries Arrow metadata when available since compact storage accepts only puts.
+rust/crates/fold-persisted/src/live/rows.rs	headers	shell	Borrows the stored headers through the inline or boxed slice accessor.
+rust/crates/fold-persisted/src/live/rows.rs	put_binary_cell	shell	Borrows binary payloads through the compact ID or cell accessor or Arrow binary reader.
+rust/crates/fold-persisted/src/live/rows.rs	read_event	shell	Dispatches a full event read to the owning compact or Arrow decoder.
+rust/crates/fold-persisted/src/live/rows.rs	read_event_with_put_columns	shell	Passes the requested column projection to the backing event decoder.
+rust/crates/fold-persisted/src/live/rows.rs	read_put_cell	shell	Supplies the batch field types to the backing named cell reader.
+rust/crates/fold-persisted/src/live/rows.rs	reserve_event_read	shell	Routes the projection and caller budget to the storage specific reservation.
+rust/crates/fold-persisted/src/live/rows.rs	schema_ref	shell	Borrows the schema from the funded batch or shared compact event schema.
+rust/crates/fold-persisted/src/live/rows.rs	schema_reservation	shell	Borrows the reservation held by the Arrow or compact schema owner.
+rust/crates/fold-persisted/src/live/rows.rs	view	shell	Borrows the Arrow event view after lazy materialization for compact storage.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	as_event_batch	shell	Borrows the page batch directly or requests the live Arrow view.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	header	shell	Forwards a row number to the live or page header accessor.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	is_compact	shell	Reads the live storage tag for live sources while persisted pages already hold Arrow batches.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	put_binary_cell	shell	Borrows a named binary cell from its live or page owner.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_event	shell	Delegates decoding of one row to its live batch or page.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_event_with_put_columns	shell	Passes the requested projection and row to the live or page decoder.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	reserve_event_read	shell	Delegates the row projection charge to the source with the caller budget.
 rust/crates/lang/src/functions/mod.rs	builtins	shell	Builds the catalog from the fixed built-in definitions.
 rust/crates/lang/src/functions/mod.rs	shared_builtins	shell	Shares the immutable catalog through OnceLock.
 rust/crates/lang/src/functions/mod.rs	with_builtins	shell	Collects scalar, aggregate, window and table definitions for the catalog builder.
