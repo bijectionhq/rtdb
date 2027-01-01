@@ -701,23 +701,40 @@ pub async fn resume(
     }
 }
 
+/// A replacement catalog belongs to the turn that introduced it. Its ordinal survives vector growth.
+enum TurnCatalog {
+    Opened(Vec<TableDef>),
+    Replacement(usize),
+}
+
+impl TurnCatalog {
+    fn current<'a>(&'a self, turns: &'a [Turn]) -> Result<&'a [TableDef], Refusal> {
+        match self {
+            Self::Opened(schema) => Ok(schema),
+            Self::Replacement(slot) => turns.get(*slot).and_then(|turn| turn.schema.as_deref()).ok_or(Refusal::InvalidHistory),
+        }
+    }
+}
+
 /// Reads each turn after the predecessor up to `through`, as far as the budget goes.
 async fn replay(
     db: &impl Capture, prior: SourceTip, schema: Vec<TableDef>, through: u64, budget: usize,
 ) -> Result<Advancement, Refusal> {
     let SourceTip { relations, dependencies, position: start, .. } = prior;
-    let mut replay = Replay { db, relations: &relations, budget, remaining: budget, dependencies, schema };
+    let mut replay = Replay { db, relations: &relations, budget, remaining: budget, dependencies };
+    let mut catalog = TurnCatalog::Opened(schema);
     let mut turns = Vec::new();
     for position in start + 1..=through {
-        let Some(turn) = replay.turn(position).await? else {
+        let Some(turn) = replay.turn(position, catalog.current(&turns)?).await? else {
             return Ok(Continuation::BudgetExceeded { through: position - 1 });
         };
+        if turn.schema.is_some() { catalog = TurnCatalog::Replacement(turns.len()); }
         turns.push(turn);
     }
-    let Replay { dependencies, schema, .. } = replay;
+    let Replay { dependencies, .. } = replay;
     let closed = db.closed(&dependencies)?;
     if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
-    let tip = tip(db, relations, through, &schema, dependencies).await?;
+    let tip = tip(db, relations, through, catalog.current(&turns)?, dependencies).await?;
     Ok(Continuation::Changes((tip, turns)))
 }
 
@@ -736,22 +753,19 @@ struct Replay<'a, C> {
     budget: usize,
     remaining: usize,
     dependencies: BTreeSet<Digest>,
-    schema: Vec<TableDef>,
 }
 
 impl<C: Capture> Replay<'_, C> {
     /// The turn at `position`, or None where it does not fit in the budget.
-    async fn turn(&mut self, position: u64) -> Result<Option<Turn>, Refusal> {
+    async fn turn(&mut self, position: u64, previous: &[TableDef]) -> Result<Option<Turn>, Refusal> {
         let cut = self.db.stamp(position).await?;
         let timestamp_us = u64::try_from(cut.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
         let Some(next) = within_budget(catalog(self.db, self.relations, position, self.budget).await)? else { return Ok(None) };
+        let schema = (next.as_slice() != previous).then_some(next);
         let Some(edits) = within_budget(self.edits(position).await)? else { return Ok(None) };
-        let mut schema = None;
-        if next != self.schema {
-            let size = encoded_size(&next)?;
+        if let Some(replacement) = &schema {
+            let size = encoded_size(replacement)?;
             if charge(&mut self.remaining, size).is_err() { return Ok(None); }
-            schema = Some(next.clone());
-            self.schema = next;
         }
         self.observe(&edits)?;
         Ok(Some(Turn { position, timestamp_us, schema, edits }))
@@ -894,6 +908,7 @@ mod tests {
         head: u64,
         rows: BTreeMap<u64, Vec<TypedRow>>,
         closed: BTreeSet<Digest>,
+        additions: BTreeMap<u64, String>,
     }
 
     impl Capture for Pages {
@@ -919,9 +934,13 @@ mod tests {
             Ok(TimedCut { basis: Cut::new(self.frontier().database, position), system_time: Timestamp(position as i64) })
         }
 
-        async fn describe(&self, table: &TableName, _: u64) -> Result<TableDef, Refusal> {
+        async fn describe(&self, table: &TableName, position: u64) -> Result<TableDef, Refusal> {
+            use rtdb_schema::model::{ColumnDef, ColumnType};
+            let columns = self.additions.range(..=position).map(|(_, name)| ColumnDef {
+                name: name.clone(), ty: ColumnType::Int64, nullable: true, backfill: None,
+            }).collect();
             Ok(TableDef {
-                table: table.clone(), primary_key: vec!["_id".into()], columns: vec![], indexes: vec![],
+                table: table.clone(), primary_key: vec!["_id".into()], columns, indexes: vec![],
                 valid_mode: ValidMode::Period, expires: false, partition_by: None,
             })
         }
@@ -1134,6 +1153,32 @@ mod tests {
         assert_eq!(turns.iter().map(|turn| turn.position).collect::<Vec<_>>(), [6, 7]);
         assert!(turns.iter().all(|turn| turn.edits.is_empty() && turn.schema.is_none()));
         assert_eq!(next, ready(baseline_tracking(&db, expected.relations, expected.dependencies, MAX_BYTES)).unwrap().0);
+    }
+
+    #[test]
+    fn a_replacement_catalog_is_charged_once_and_remains_current_after_quiet_turns() {
+        let table = TableName::new("app", "orders").unwrap();
+        let mut db = Pages {
+            head: 4, additions: [(6, "cost".into()), (30, "quantity".into())].into(), ..Pages::default()
+        };
+        let baseline = |db: &Pages| {
+            ready(baseline_tracking(db, vec![relation(&table, &[5])], BTreeSet::new(), MAX_BYTES)).unwrap().0
+        };
+        let prior = baseline(&db);
+        db.head = 64;
+        let first = vec![ready(db.describe(&table, 6)).unwrap()];
+        let second = vec![ready(db.describe(&table, 30)).unwrap()];
+        let budget = encoded_size(&first).unwrap() + encoded_size(&second).unwrap();
+        assert!(matches!(ready(resume(&db, prior.clone(), 64, budget - 1, 60)),
+            Ok(Continuation::BudgetExceeded { through: 29 })));
+        let Continuation::Changes((tip, turns)) = ready(resume(&db, prior, 64, budget, 60)).unwrap() else { panic!() };
+        assert_eq!(tip, baseline(&db));
+        assert_eq!(turns.len(), 60);
+        let catalogs = turns.iter().filter_map(|turn| turn.schema.as_ref().map(|schema| (turn.position, schema))).collect::<Vec<_>>();
+        assert_eq!(catalogs, [(6, &first), (30, &second)]);
+        let current = TurnCatalog::Replacement(25);
+        assert_eq!(current.current(&turns).unwrap().as_ptr(), catalogs[1].1.as_ptr());
+        assert_eq!(TurnCatalog::Replacement(26).current(&turns), Err(Refusal::InvalidHistory));
     }
 
     #[test]
