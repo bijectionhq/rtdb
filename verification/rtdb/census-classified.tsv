@@ -35161,6 +35161,7 @@ rust/crates/tx/src/transact.rs	set_time	shell	Writes a valid time where there is
 rust/crates/tx/src/transact/adapter_resolve.rs	adapter_receipt_retention	shell	shortest decides; hands back the bound that it names
 rust/crates/tx/src/transact/adapter_resolve.rs	all_read	shell	asks every read, and note_miss says which miss the round refuses with
 rust/crates/tx/src/transact/adapter_resolve.rs	note_miss	shell	missed decides; keeps, passes over or returns the error
+rust/crates/tx/src/transact/adapter_resolve.rs	read_round	shell	Calls the reader for each key and forwards errors to note_miss, where adapter_resolve_w35_step::missed decides whether to keep, skip or return the error. Returns the accumulated miss after iteration.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carrying_keys	shell	Requires inherited index rows before a nonempty seek and groups the returned posting keys by range.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	dropped_typed_tables	shell	Filters dropped names through the definition and unit index rule
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	ended_row	shell	Decodes the row of the ended put, and gives none for any other event.
@@ -35505,6 +35506,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	recorded_fold	shell	Borrow
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	requested_fold	shell	Borrows the fold image when records_fold requires it.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	rows_owed	shell	Recognizes deferred row effects.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	add_row	shell	Use first_after and first_of to record the earliest selected erase, then pass the version history and gap_covered result to row_images.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	append_rows	shell	Passes retained_events, the cells::row decoder, destination and caller mapping to cells::append_visible, which selects visible versions and appends the mapped rows.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address_after	shell	Splits the place, position and id of a changes key; rows_step::change_valid refuses it and rows_step::in_suffix selects it before the row key is built.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_basis_time	shell	retired_floor, retired_basis and window_micros decide; the exact cut of the basis gives its time
@@ -35568,6 +35570,7 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	put_version	shell	Checks sta
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	read_image	shell	Combines a retained version and its edit position into one history image.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	record_erases	shell	Combines first_after with the first recorded redaction.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	retained_event	shell	Dispatches stored operations to generation and erasure checks.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	retained_events	shell	Projects the optional table generation from view metadata for rows_step::table_generation and streams events through retained_event in input order.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	stored_position	shell	Extracts the written position from a stored put.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	unplaced_error	shell	Distinguishes unavailable erases from missing positions using erase_known.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnessed_keys	shell	Checks each selected change entry against its events before collecting keys.
