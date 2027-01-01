@@ -122,13 +122,27 @@ impl ConflictWindow {
         self.footprint_index.record(&footprint, &write);
         self.written_bytes = self.written_bytes.saturating_add(bytes);
         self.written.push_back(WrittenDecision { footprint, write, bytes });
+        self.evict_oldest();
+        if let Some(oldest) = self.written.front() {
+            self.footprint_index.prune_before(oldest.footprint.position());
+        }
+    }
+
+    /// Drops the oldest decisions until the rest fits the bounds.
+    fn evict_oldest(&mut self) {
         while kept_run::evict(self.written.len(), self.written_bytes, self.max_decisions, self.max_bytes)
             && let Some(removed) = self.written.pop_front()
         {
             self.written_bytes = self.written_bytes.saturating_sub(removed.bytes);
         }
-        if let Some(oldest) = self.written.front() {
-            self.footprint_index.prune_before(oldest.footprint.position());
+    }
+
+    /// How many of the kept decisions stand at or below `through`.
+    fn written_through(&self, through: u64) -> usize {
+        match self.written.back() {
+            Some(newest) if newest.footprint.position() > through =>
+                self.written.partition_point(|entry| entry.footprint.position() <= through),
+            Some(_) | None => self.written.len(),
         }
     }
 
@@ -141,11 +155,7 @@ impl ConflictWindow {
         through: u64,
     ) -> Option<std::collections::vec_deque::Iter<'_, WrittenDecision>> {
         let count = kept_run::required_count(mark.generation == self.generation, mark.position, through)?;
-        let end = if self.written.back().is_some_and(|entry| entry.footprint.position() > through) {
-            self.written.partition_point(|entry| entry.footprint.position() <= through)
-        } else {
-            self.written.len()
-        };
+        let end = self.written_through(through);
         let start = kept_run::suffix_start(end, count)?;
         let history = self.written.range(start..end);
         let run = history.clone().fold(KeptRun::from(mark.position), |run, entry| run.then(entry.footprint.position()));

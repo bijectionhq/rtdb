@@ -79,14 +79,8 @@ impl RevocationPoll {
     }
 
     async fn read_once(&mut self, database: &WriterCore, clock: &dyn Monotonic) -> Observation {
-        let read = match &mut self.read {
-            Some(read) => read,
-            None => {
-                clock.sleep_until(self.due).await;
-                self.read.insert(database.observe_principal_revocations())
-            }
-        };
-        let result = read.await;
+        if self.read.is_none() { clock.sleep_until(self.due).await; }
+        let result = self.read.get_or_insert_with(|| database.observe_principal_revocations()).await;
         self.read = None;
         self.due = clock.now() + POLL_INTERVAL;
         result

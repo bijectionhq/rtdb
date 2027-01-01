@@ -95,15 +95,20 @@ impl WriterHandle {
         let (mut trained, mut flushes) = (0, 0);
         for scope in untrained {
             if !router_pass_step::may_train(trained, TRAININGS) || self.is_over(pass, PASS_TIME) { break; }
-            let mut step = self.train_place(pass, &scope).await;
-            if router_pass_step::flushes_now(matches!(step, Ok(TrainingStep::AwaitingFlush)), flushes, FLUSHES) {
-                self.flush().await?;
-                flushes += 1;
-                step = self.train_place(pass, &scope).await;
-            }
-            trained += self.note_training(pass, &scope, step)?;
+            trained += self.train_flushed(pass, &scope, &mut flushes).await?;
         }
         Ok(())
+    }
+
+    /// Trains one place, again behind a flush where its rows wait for one. Answers how many places it trained.
+    async fn train_flushed(&self, pass: &mut RouterPass<'_>, scope: &RouterScope, flushes: &mut usize) -> Result<usize> {
+        let mut step = self.train_place(pass, scope).await;
+        if router_pass_step::flushes_now(matches!(step, Ok(TrainingStep::AwaitingFlush)), *flushes, FLUSHES) {
+            self.flush().await?;
+            *flushes += 1;
+            step = self.train_place(pass, scope).await;
+        }
+        self.note_training(pass, scope, step)
     }
 
     /// Answers how many places the step trained.
@@ -138,11 +143,19 @@ impl WriterHandle {
             let ids = outlived_models(&head, &self.buffers, &self.memory, &failed).await?;
             if ids.is_empty() { break; }
             if router_pass_step::takes_together(ids.len()) && self.take_models(pass, ids.clone()).await.is_ok() { continue; }
-            for id in ids {
-                if let Err(error) = self.take_models(pass, BTreeSet::from([id.clone()])).await {
-                    self.note_failure(pass, &id.scope, error)?;
-                    failed.insert(id);
-                }
+            self.take_each_model(pass, ids, &mut failed).await?;
+        }
+        Ok(())
+    }
+
+    /// Takes each model by itself, and adds the ones that it could not take to `failed`.
+    async fn take_each_model(
+        &self, pass: &mut RouterPass<'_>, ids: BTreeSet<RouterGenerationId>, failed: &mut BTreeSet<RouterGenerationId>,
+    ) -> Result<()> {
+        for id in ids {
+            if let Err(error) = self.take_models(pass, BTreeSet::from([id.clone()])).await {
+                self.note_failure(pass, &id.scope, error)?;
+                failed.insert(id);
             }
         }
         Ok(())
@@ -160,31 +173,39 @@ impl WriterHandle {
     async fn advance_generation(&self, pass: &mut RouterPass<'_>, id: &RouterGenerationId) -> Result<()> {
         // It keeps the activation cut readable until the calibration has read it.
         let mut activation_pin = None;
-        loop {
-            let (head, publisher) = self.planned_head().await?;
-            match generation_step(&head, &self.buffers, &self.memory, id).await? {
-                GenerationStep::Commit(request) => {
-                    if activation_pin.is_some() { return Ok(()); }
-                    activation_pin = Some(self.pin_read(head.cut().basis.version()).await?.0);
-                    self.commit_router(pass.epoch, publisher.planned, request).await?;
-                    pass.worked = true;
-                }
-                GenerationStep::Calibrate(target) => return self.calibrate_generation(pass, id, publisher.planned, target).await,
-                GenerationStep::AwaitingFlush => {
-                    pass.awaiting_flush = true;
-                    return Ok(());
-                }
-                GenerationStep::Finished => {
-                    self.router_progress().record(id.clone(), true);
-                    return Ok(());
-                }
-                GenerationStep::Spent => {
-                    self.router_progress().record(id.clone(), false);
-                    return Ok(());
-                }
-                GenerationStep::Waits => return Ok(()),
-            }
+        while self.advance_once(pass, id, &mut activation_pin).await? {}
+        Ok(())
+    }
+
+    /// Takes one step of the generation, and answers whether the pass goes on with it.
+    async fn advance_once(
+        &self, pass: &mut RouterPass<'_>, id: &RouterGenerationId, pin: &mut Option<super::super::read_pins::ReadPin>,
+    ) -> Result<bool> {
+        let (head, publisher) = self.planned_head().await?;
+        match generation_step(&head, &self.buffers, &self.memory, id).await? {
+            GenerationStep::Commit(request) => return self.activate_generation(pass, &head, publisher.planned, request, pin).await,
+            GenerationStep::Calibrate(target) => self.calibrate_generation(pass, id, publisher.planned, target).await?,
+            GenerationStep::AwaitingFlush => pass.awaiting_flush = true,
+            ended @ (GenerationStep::Finished | GenerationStep::Spent) => self.note_ended(id, &ended),
+            GenerationStep::Waits => {}
         }
+        Ok(false)
+    }
+
+    /// Records the generation with its activation cut pinned, once in a pass.
+    async fn activate_generation(
+        &self, pass: &mut RouterPass<'_>, head: &HeadState, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
+        pin: &mut Option<super::super::read_pins::ReadPin>,
+    ) -> Result<bool> {
+        if pin.is_some() { return Ok(false); }
+        *pin = Some(self.pin_read(head.cut().basis.version()).await?.0);
+        self.commit_router(pass.epoch, planned, request).await?;
+        pass.worked = true;
+        Ok(true)
+    }
+
+    fn note_ended(&self, id: &RouterGenerationId, ended: &GenerationStep) {
+        self.router_progress().record(id.clone(), matches!(ended, GenerationStep::Finished));
     }
 
     /// Measures the model at its activation cut, and commits what it measured unless the pass is cancelled.

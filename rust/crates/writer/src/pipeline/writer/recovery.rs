@@ -54,6 +54,16 @@ struct Watched {
 }
 
 impl Watched {
+    /// Judges `attempt` at `now`. Where an operator has to be told, it answers what stops the recovery and how long it lasts.
+    fn judge_at(&mut self, now: bijection_effects::Tick, attempt: Attempt, refused: Option<&Anomaly>) -> Option<(Anomaly, u64)> {
+        let at = self.at(now);
+        let after = lasting::after(self.failing, attempt, at);
+        self.failing = after.failing;
+        if let Some(refused) = refused { self.refused = Some(refused.clone()); }
+        let failing = after.failing.filter(|_| after.tell)?;
+        Some((self.refused.clone().unwrap_or_else(unanswered), step::lasted(at, failing.since)))
+    }
+
     fn at(&mut self, now: bijection_effects::Tick) -> u64 {
         let origin = *self.origin.get_or_insert(now);
         step::clock_nanos(now.saturating_duration_since(origin).as_nanos())
@@ -184,35 +194,36 @@ impl RecoveryWatcher {
     }
 
     fn judge(&self, attempt: Attempt, refused: Option<&Anomaly>) {
-        let now = self.clock.now();
-        let (lasted, stopped) = {
-            let mut watched = self.watch.watched();
-            let at = watched.at(now);
-            let after = lasting::after(watched.failing, attempt, at);
-            watched.failing = after.failing;
-            if let Some(refused) = refused { watched.refused = Some(refused.clone()); }
-            let Some(failing) = after.failing.filter(|_| after.tell) else { return };
-            (step::lasted(at, failing.since), watched.refused.clone().unwrap_or_else(unanswered))
-        };
-        self.tell(&stopped, lasted);
+        let told = self.watch.watched().judge_at(self.clock.now(), attempt, refused);
+        if let Some((stopped, lasted)) = told { self.tell(&stopped, lasted); }
     }
 
     /// Ends once a recovery or an act that frees log space has to be judged although nothing was heard of it.
     async fn due(&self) {
         loop {
-            let due = {
-                let mut watched = self.watch.watched();
-                let origin = *watched.origin.get_or_insert(self.clock.now());
-                let recovery = watched.failing.filter(|failing| step::still_fails(failing.serves)).map(lasting::judged_next);
-                step::next_judgement(recovery, self.space.judged_next())
-                    .map(|due| origin.saturating_add(std::time::Duration::from_nanos(due)))
-            };
+            let due = self.next_due();
             let began = self.watch.0.began.notified();
-            let Some(due) = due else { began.await; continue };
             tokio::select! {
-                () = self.clock.sleep_until(due) => return,
+                () = self.reached(due) => return,
                 () = began => {}
             }
+        }
+    }
+
+    /// When the next judgement is due that nothing else brings about.
+    fn next_due(&self) -> Option<bijection_effects::Tick> {
+        let mut watched = self.watch.watched();
+        let origin = *watched.origin.get_or_insert(self.clock.now());
+        let recovery = watched.failing.filter(|failing| step::still_fails(failing.serves)).map(lasting::judged_next);
+        step::next_judgement(recovery, self.space.judged_next())
+            .map(|due| origin.saturating_add(std::time::Duration::from_nanos(due)))
+    }
+
+    /// Ends at `due`, and never where nothing is due.
+    async fn reached(&self, due: Option<bijection_effects::Tick>) {
+        match due {
+            Some(due) => self.clock.sleep_until(due).await,
+            None => std::future::pending().await,
         }
     }
 
@@ -286,26 +297,30 @@ impl Writes<'_> {
         let failure_kind = AttemptFailureKind::of(&error);
         let log_refusal = error.log_refusal_step().copied();
         let anomaly = error.into_anomaly();
-        match log_refusal {
-            Some(StorageRefusal::IntegrityFault) => {
-                return told_as(failure_kind.write_state().effect(), self.log_corrupted(anomaly));
-            }
-            Some(refused) if ends_writer(refused) => self.withdraw_writer(),
-            _ => {}
+        if matches!(log_refusal, Some(StorageRefusal::IntegrityFault)) {
+            return told_as(failure_kind.write_state().effect(), self.log_corrupted(anomaly));
         }
+        self.withdraw_ended(log_refusal);
         let disposition = failure_kind.disposition(RefusalKind::of(anomaly.code.detail), self.reset_context());
-        if disposition.note_flush_pressure {
-            self.note_flush_pressure();
-        }
-        if self.database.seat.phase.writer().is_some() {
-            let resumed = self.resume_in_place(disposition.kind == RecoveryDispositionKind::LocalReset, &anomaly);
-            if resumed.is_none() {
-                self.database.seat.phase.recover();
-                self.database.note_recovery_began(Some(&anomaly));
-            }
-            self.discard_carried_above(resumed);
-        }
+        if disposition.note_flush_pressure { self.note_flush_pressure(); }
+        self.reset_or_recover(disposition.kind == RecoveryDispositionKind::LocalReset, &anomaly);
         told_as(disposition.write.effect(), anomaly)
+    }
+
+    /// Withdraws the writer where `refused` says that another one took the log.
+    fn withdraw_ended(&mut self, refused: Option<StorageRefusal>) {
+        if refused.is_some_and(ends_writer) { self.withdraw_writer(); }
+    }
+
+    /// Resets the seated writer in place where that is enough, and else lets it recover from the log.
+    fn reset_or_recover(&mut self, local_reset: bool, anomaly: &Anomaly) {
+        if self.database.seat.phase.writer().is_none() { return; }
+        let resumed = self.resume_in_place(local_reset, anomaly);
+        if resumed.is_none() {
+            self.database.seat.phase.recover();
+            self.database.note_recovery_began(Some(anomaly));
+        }
+        self.discard_carried_above(resumed);
     }
 
     /// The log contradicts its own evidence. No retry repairs that, so the writer is withdrawn for good, its status keeps the

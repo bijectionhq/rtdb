@@ -20,6 +20,41 @@ use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionScope, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
+/// Whether the payload key may go: its writer is through and no staging root holds it. Refuses a key of another lineage.
+fn goes(
+    payload: &rtdb_reclaim_ledger::collection::StagedPayloadKey, epoch: u64, lineage: &rtdb_keys::names::LineageId,
+    held: Option<&BTreeSet<PhysicalObjectName>>,
+) -> Result<bool> {
+    if !lets_payload_go(payload.epoch, epoch, held.is_none_or(|held| held.contains(&payload.address))) { return Ok(false); }
+    if payload.seal.lineage == *lineage { return Ok(true); }
+    Err(rtdb_value::error::Anomaly::from_code(
+        rtdb_reclaim_ledger::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"))
+}
+
+/// Retires the payload keys of one page that may go.
+async fn retire_page(
+    records: &CollectionRecords<'_>, database: Uuid, page: Vec<rtdb_reclaim_ledger::collection::StagedPayloadKey>, epoch: u64,
+    lineage: &rtdb_keys::names::LineageId, held: Option<&BTreeSet<PhysicalObjectName>>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>,
+) -> Result<()> {
+    for payload in page {
+        if goes(&payload, epoch, lineage, held)? { records.retire_staged_payload(database, payload, time).await?; }
+    }
+    Ok(())
+}
+
+/// The staging root behind `tx`, which is `predecessor` unless the transaction settles staging itself.
+fn settled_root<'r>(tx: &'r rtdb_tx::transact::ResolvedTransact, predecessor: &'r StagingRoot) -> &'r StagingRoot {
+    tx.staging_settlement().map_or(predecessor, |edit| &edit.next)
+}
+
+/// `edit`, or the one that leaves `root` as it is.
+fn edit_over(edit: Option<StagingRootEdit>, root: StagingRoot) -> StagingRootEdit {
+    match edit {
+        Some(edit) => edit,
+        None => StagingRootEdit::new(root.clone(), root),
+    }
+}
+
 /// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
 /// The collection ledger brackets each settled payload with witnessed lease writes before removing it.
 pub(super) async fn retire_unheld_payloads(
@@ -34,16 +69,7 @@ pub(super) async fn retire_unheld_payloads(
             let reader = StagingPageReader::new(store);
             held = Some(root.protected_payloads(&reader).await?);
         }
-        for payload in page {
-            if !lets_payload_go(payload.epoch, epoch, held.as_ref().is_none_or(|held| held.contains(&payload.address))) {
-                continue;
-            }
-            if payload.seal.lineage != lineage {
-                return Err(rtdb_value::error::Anomaly::from_code(
-                    rtdb_reclaim_ledger::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
-            }
-            records.retire_staged_payload(database, payload, time).await?;
-        }
+        retire_page(&records, database, page, epoch, &lineage, held.as_ref(), time).await?;
     }
     Ok(())
 }
@@ -94,7 +120,7 @@ impl WriterCore {
             return Ok(());
         }
         let predecessor = self.durable_transactions()?.head().meta.staging_root();
-        let root = tx.staging_settlement().map_or(predecessor, |edit| &edit.next);
+        let root = settled_root(tx, predecessor);
         let pages = self.publication_pages_under(authority, write.at).await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let Some(edit) = directory.settle_erased_units(predecessor, root, &units, write.version.0, tx.census_moment()).await? else {
@@ -129,6 +155,8 @@ struct PublishCall<'a> {
     within: Option<rtdb_submit::submit::HistoryWindow>,
     require_turn_support: bool,
 }
+
+type Decision = (GuardedWrite, TransactionOrder<'static>);
 
 /// Passive: what goes into the decision of one Publish.
 struct PublishTerms {
@@ -197,11 +225,15 @@ impl WriterCore {
         pages.finish().await?;
         let edit = edit.at_stage_decision(at, None)?;
         self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await?;
-        if let Err(error) = self.retire_staged_payload_keys().await {
-            tracing::warn!(database = %self.options.database, code = error.code.name,
-                "The payload keys of discarded parts stay in custody until a later retirement");
-        }
+        self.retire_keys_or_tell("The payload keys of discarded parts stay in custody until a later retirement").await;
         Ok(released)
+    }
+
+    /// Retires the payload keys that no root holds. `kept` says to an operator what stays where that fails.
+    async fn retire_keys_or_tell(&mut self, kept: &'static str) {
+        if let Err(error) = self.retire_staged_payload_keys().await {
+            tracing::warn!(database = %self.options.database, code = error.code.name, "{kept}");
+        }
     }
 
     async fn admit_stage_lease(
@@ -289,7 +321,7 @@ impl WriterCore {
         let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, until).await?;
         let prepared = self.prepare_stage_body(body, &staged_units)?.with_unchanged_prefix(unchanged_prefix);
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
-        let edit = edit.unwrap_or_else(|| StagingRootEdit::new(predecessor.clone(), predecessor));
+        let edit = edit_over(edit, predecessor);
         let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until: until, lease_cutoff };
         self.install_stage(admission, id, &pages, &staged_units, edit, install).await?;
         if expected.is_some() {
@@ -336,11 +368,8 @@ impl WriterCore {
         }.await;
         // A closed unit refuses before the append, so the installed root is known not to hold these payloads.
         let is_erased = installed.as_ref().is_err_and(|error| error.erased_unit().is_some());
-        if publication_flow_step::install_stage_retire_on_erased(is_erased)
-            && let Err(error) = self.retire_staged_payload_keys().await
-        {
-            tracing::warn!(database = %self.options.database, code = error.code.name,
-                "A refused Stage's payload keys stay in custody until a later retirement");
+        if publication_flow_step::install_stage_retire_on_erased(is_erased) {
+            self.retire_keys_or_tell("A refused Stage's payload keys stay in custody until a later retirement").await;
         }
         installed
     }
@@ -349,17 +378,24 @@ impl WriterCore {
     pub(super) async fn abandon_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
-        use abandon_run::{Ask, Told};
         let Ok((end, _)) = drive(lent(abandon_run::begin(), self), |(ask, db)| async move {
-            let told = match ask {
-                Ask::Prior => db.prior_abandon(admission, id, manifest).await.map(Told::Prior),
-                Ask::Unused => db.require_unused_publication(id).await.map(|()| Told::Done),
-                Ask::Release => Ok(Told::Released(heard(db.release_parts(admission, id, manifest).await))),
-                Ask::Retire => db.retire_staged_payload_keys().await.map(|()| Told::Done),
-            };
-            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), db))
+            let told = db.answer_abandon(admission, id, manifest, ask).await.unwrap_or_else(abandon_run::Told::Failed);
+            Ok::<_, Infallible>((told, db))
         }).await;
         end.map_err(Self::abandon_refused)
+    }
+
+    async fn answer_abandon(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32], ask: abandon_run::Ask,
+    ) -> Result<abandon_run::Told<Anomaly>> {
+        use abandon_run::{Ask, Told};
+
+        match ask {
+            Ask::Prior => self.prior_abandon(admission, id, manifest).await.map(Told::Prior),
+            Ask::Unused => self.require_unused_publication(id).await.map(|()| Told::Done),
+            Ask::Release => Ok(Told::Released(heard(self.release_parts(admission, id, manifest).await))),
+            Ask::Retire => self.retire_staged_payload_keys().await.map(|()| Told::Done),
+        }
     }
 
     /// What the caller of an Abandon hears of one that did not end well.
@@ -510,20 +546,19 @@ impl WriterCore {
         let terms = PublishTerms { visibility, turn, looked_up };
         let first = lent(publish_run::begin::<_, Receipt, _, Anomaly>(terms), self);
         let Ok((end, _)) = drive(first, |(ask, db)| async move {
-            let told = match ask {
-                Ask::Lookup => Told::Found(heard(db.earlier_decision(call).await)),
-                Ask::Settle => Told::Settled(heard(db.settle_earlier_decision().await)),
-                Ask::Prepare(terms) => Told::Prepared(heard(db.prepare_decision(call, terms).await)),
-                Ask::Decide(decision) => Told::Decided(heard(db.send_decision(decision).await)),
-                Ask::Retire => Told::Settled(heard(db.retire_staged_payload_keys().await)),
-            };
-            Ok::<_, Infallible>((told, db))
+            Ok::<_, Infallible>((db.answer_publish(call, ask).await, db))
         }).await;
-        end.map_err(|refusal| match refusal {
-            Refusal::NotSent(error) | Refusal::TurnedDown(error) | Refusal::Open(error) => error,
-            Refusal::Unsettled(error) => error.with_prior_use_unknown(),
-            Refusal::Stray => super::order_error("A step of the publication answered another one").with_prior_use_unknown(),
-        })
+        end.map_err(unpublished)
+    }
+
+    async fn answer_publish(&mut self, call: &PublishCall<'_>, ask: Ask<PublishTerms, Decision>) -> Told<Receipt, Decision, Anomaly> {
+        match ask {
+            Ask::Lookup => Told::Found(heard(self.earlier_decision(call).await)),
+            Ask::Settle => Told::Settled(heard(self.settle_earlier_decision().await)),
+            Ask::Prepare(terms) => Told::Prepared(heard(self.prepare_decision(call, terms).await)),
+            Ask::Decide(decision) => Told::Decided(heard(self.send_decision(decision).await)),
+            Ask::Retire => Told::Settled(heard(self.retire_staged_payload_keys().await)),
+        }
     }
 
     /// The receipt of an earlier send, on evidence that no newer end of the log exists.
@@ -573,14 +608,7 @@ impl WriterCore {
         let read = self.erasure_reader.require_reading().map_err(Anomaly::with_prior_use_unknown)?;
         let current = self.require_prefix().map_err(Anomaly::with_prior_use_unknown)?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
         let current = looked_up.as_ref().map_or_else(|| current.clone(), |own| current.asking(own));
-        // A successor of a declared loss starts with no staged part. A publication it holds neither a receipt nor a part of
-        // may have been published in the history that was lost, so its absence does not say that nothing applied.
-        if current.meta.succeeds_loss().is_some()
-            && !directory.holds(current.meta.staging_root(), id).await.map_err(Anomaly::with_prior_use_unknown)?
-        {
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
-                "The database continues a lost history and holds no part or receipt of this publication").with_prior_use_unknown());
-        }
+        require_kept_history(&directory, &current, id).await?;
         let terms = PublishTerms { visibility, turn, looked_up };
         let request = self.build_publish_request(&directory, &current, call, terms).await?;
         pages.finish().await?;
@@ -670,6 +698,18 @@ impl WriterCore {
         }
     }
 
+    /// The bytes that the staging stock may hold behind `install`. Refuses a Stage whose units, key or grant ended.
+    async fn admit_install(
+        &mut self, id: &rtdb_tx::publication::PublicationId, order: &TransactionOrder<'_>, install: &StagingRootInstall<'_>,
+    ) -> Result<u64> {
+        let &StagingRootInstall::Stage { units, staging_limit, manifest, .. } = install else { return Ok(0) };
+        self.require_staging_units_open(units).await?;
+        self.require_open_publication(id).await?;
+        self.require_unreleased_publication(id, manifest).await?;
+        if let &TransactionOrder::Granted { expiry: expires_at, .. } = order { self.require_grant_unexpired(expires_at)?; }
+        Ok(staging_limit)
+    }
+
     /// Commits the directory built by one Stage or Abandon over the current staging stock.
     /// The caller stores the immutable directory before requesting this installation.
     pub(super) async fn commit_staging_root(
@@ -677,18 +717,7 @@ impl WriterCore {
         edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
     ) -> Result<()> {
         let order = self.begin_publication(admission, id).await?;
-        let staging_limit = match install {
-            StagingRootInstall::Stage { units, staging_limit, manifest, .. } => {
-                self.require_staging_units_open(units).await?;
-                self.require_open_publication(id).await?;
-                self.require_unreleased_publication(id, manifest).await?;
-                if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
-                    self.require_grant_unexpired(expires_at)?;
-                }
-                staging_limit
-            }
-            StagingRootInstall::Abandon => 0,
-        };
+        let staging_limit = self.admit_install(id, &order, &install).await?;
         let epoch = self.authority()?;
         let current = self.require_prefix()?.transactions.head().meta.staging_root();
         if current != &edit.predecessor {
@@ -721,6 +750,29 @@ impl WriterCore {
         }
         Err(Anomaly::publication_moved(PublicationMoveCause::Lease, "The staged lease is not live at the ordered cut"))
     }
+}
+
+/// What the caller of a publication hears where it gets no receipt.
+fn unpublished(refusal: Refusal<Anomaly>) -> Anomaly {
+    match refusal {
+        Refusal::NotSent(error) | Refusal::TurnedDown(error) | Refusal::Open(error) => error,
+        Refusal::Unsettled(error) => error.with_prior_use_unknown(),
+        Refusal::Stray => super::order_error("A step of the publication answered another one").with_prior_use_unknown(),
+    }
+}
+
+/// Refuses a publication that a successor of a declared loss holds no part of. It starts with no staged part, and the
+/// publication may have been made in the history that was lost, so its absence does not say that nothing applied.
+async fn require_kept_history(
+    directory: &Directory<'_>, current: &rtdb_tx::transact::HeadState, id: &rtdb_tx::publication::PublicationId,
+) -> Result<()> {
+    if current.meta.succeeds_loss().is_none()
+        || directory.holds(current.meta.staging_root(), id).await.map_err(Anomaly::with_prior_use_unknown)?
+    {
+        return Ok(());
+    }
+    Err(Anomaly::from_code(Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
+        "The database continues a lost history and holds no part or receipt of this publication").with_prior_use_unknown())
 }
 
 /// The effect that an error has says whether it excludes every send of the publication.

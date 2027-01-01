@@ -39192,11 +39192,16 @@ rust/crates/writer/src/pipeline/flush.rs	upload_lease_expires	shell	thin async I
 rust/crates/writer/src/pipeline/flush.rs	withheld_from_park	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	write	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	written	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush/cut_root.rs	covered_through	shell	Takes the cover that live::coverage proves complete.
 rust/crates/writer/src/pipeline/flush/cut_root.rs	cut_root	shell	runs the ordered reads and writes of one root; coverage, told marks, floors and the lease margin are answered by the calls it names
+rust/crates/writer/src/pipeline/flush/cut_root.rs	delta_catalog	shell	Reads the catalog of the last root.
+rust/crates/writer/src/pipeline/flush/cut_root.rs	require_claim_left	shell	Asks for the time left of the upload claim.
 rust/crates/writer/src/pipeline/flush/cut_root.rs	store	shell	writes the object, reads it back and hands the proof to ParkedRoot::cut, which decides
 rust/crates/writer/src/pipeline/flush/root_size.rs	beyond_node	shell	Formats the memory warning selected by the saturated root byte count.
 rust/crates/writer/src/pipeline/flush/root_size.rs	growing	shell	Formats each selected page and its largest section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats the history floor guidance with the permanent erase qualification.
+rust/crates/writer/src/pipeline/flush/root_size.rs	lasting_remedy	shell	Words the remedy for what nothing makes smaller.
+rust/crates/writer/src/pipeline/flush/root_size.rs	release_remedy	shell	Words the remedy for what an operator can release.
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
 rust/crates/writer/src/pipeline/fork.rs	basis_request	shell	fork_step::bitemporal_cut decides; one arm for each form of the request
@@ -39829,13 +39834,16 @@ rust/crates/writer/src/pipeline/writer/append.rs	acknowledge	shell	forwards the 
 rust/crates/writer/src/pipeline/writer/append.rs	acknowledge_publication	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	admit_frames	shell	Checks the sealed tail, packs frames and records in order, then runs suspension and timely admission against the latest witnessed lower bound.
 rust/crates/writer/src/pipeline/writer/append.rs	announce	shell	Arms the collected work and reports text and count observations after installation.
+rust/crates/writer/src/pipeline/writer/append.rs	answer_commit	shell	Runs the act that commit_run asks for and hands its answer back.
 rust/crates/writer/src/pipeline/writer/append.rs	append	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	append_batch	shell	Supplies the first position and cloned frames to AppendBatch::new and maps an empty group to Invalid.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frame	shell	Executes frame_work and tail_frame, collecting replay receipts, binding exact frame digests and advancing the acknowledged packet chain.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frames	shell	Drives promotion or replay for the group and requires the consumed prefix to name an acknowledged packet.
+rust/crates/writer/src/pipeline/writer/append.rs	arm_due_indexes	shell	Arms index dues where append_w33_step::arms_index allows it.
 rust/crates/writer/src/pipeline/writer/append.rs	arm_member_indexes	shell	Projects the record and forwards the transaction's submit frame to arm_index_stages when present.
 rust/crates/writer/src/pipeline/writer/append.rs	begin	shell	asks the keepers for the time; claim_holds decides
 rust/crates/writer/src/pipeline/writer/append.rs	capture_continuing	shell	Passes the entry and witnessed samples to the log codec and releases the carrier when capture folded no sample.
+rust/crates/writer/src/pipeline/writer/append.rs	capture_member	shell	Captures or seals the record as append_w33_step::encoding says.
 rust/crates/writer/src/pipeline/writer/append.rs	charge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	check_member_order	shell	Propagates the acknowledged entry and stream version checks as local order errors.
 rust/crates/writer/src/pipeline/writer/append.rs	client_append	shell	reads the group while is_erasure_work of the verified append_w33_step holds and names the class
@@ -39843,12 +39851,17 @@ rust/crates/writer/src/pipeline/writer/append.rs	collect_effects	shell	Collects 
 rust/crates/writer/src/pipeline/writer/append.rs	commit_group	shell	passes the call on with its own arguments; open callees: land (this file)
 rust/crates/writer/src/pipeline/writer/append.rs	commit_one	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	confirm	shell	Passes the current ownership witness to confirmed and maps absence to no_writer.
+rust/crates/writer/src/pipeline/writer/append.rs	earliest_cutoff	shell	Takes the earliest admission end of a group.
+rust/crates/writer/src/pipeline/writer/append.rs	encode_chunk	shell	Encodes the captured frames of one task in order.
 rust/crates/writer/src/pipeline/writer/append.rs	encode_genesis_special	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	encode_group	shell	orchestrates frame encoding and checks the sealed positions and final digest
 rust/crates/writer/src/pipeline/writer/append.rs	encode_group_parallel	shell	Uses seal_capacity and seal_tasks to partition the frames and joins the encoding tasks in order.
 rust/crates/writer/src/pipeline/writer/append.rs	encode_one_captured	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	ends_late	shell	Reads whether a late group ends a reservation, for send_step::send_timing.
 rust/crates/writer/src/pipeline/writer/append.rs	epoch_of	shell	Projects the group epoch only when same_epoch confirms the serving tenure.
 rust/crates/writer/src/pipeline/writer/append.rs	finish_ticket	shell	Applies ticket_step to publish the sent extent on drop or cancel the exact unsent ticket.
+rust/crates/writer/src/pipeline/writer/append.rs	first_armed_expiry	shell	Takes the earliest armed expiry of a group.
+rust/crates/writer/src/pipeline/writer/append.rs	fold_write	shell	Folds one record into the replay state.
 rust/crates/writer/src/pipeline/writer/append.rs	gate_ticket	shell	Classifies the hold frames and checks the fence against the family reads and through position of this batch.
 rust/crates/writer/src/pipeline/writer/append.rs	group_anchors	shell	Catches up a missing prefix and collects witness and control anchors under the installed stream coordinates.
 rust/crates/writer/src/pipeline/writer/append.rs	group_charge	shell	Collects command presence and dispatches to client_append or owed_append using is_client_work.
@@ -39856,6 +39869,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	group_publication	shell	Materia
 rust/crates/writer/src/pipeline/writer/append.rs	holds	shell	gives the elapsed time to claim_holds
 rust/crates/writer/src/pipeline/writer/append.rs	inspect_member	shell	Reads transaction and trust evidence and arms index stages according to the append_w33_step decisions.
 rust/crates/writer/src/pipeline/writer/append.rs	install	shell	Installs the replay variant, acknowledges its receipts, then checks the position and retry witness with durable_publication.
+rust/crates/writer/src/pipeline/writer/append.rs	install_anchored	shell	Applies the anchors and installs the rows of the folded head.
 rust/crates/writer/src/pipeline/writer/append.rs	install_group	shell	Temporarily takes prefix and occupant and rechecks ownership before durable installation, reoccupation and epoch authorization.
 rust/crates/writer/src/pipeline/writer/append.rs	install_rows	shell	Rebases, keeps the acknowledged rows or raises the order anomaly as anchored_rows directs.
 rust/crates/writer/src/pipeline/writer/append.rs	into_error	shell	forwards the claim, settlement and failure to the sending seat or its waiter
@@ -39866,6 +39880,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	materialize_decision	shell	proj
 rust/crates/writer/src/pipeline/writer/append.rs	member_charge	shell	gives back the charge of one frame
 rust/crates/writer/src/pipeline/writer/append.rs	missed_deadline	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	new	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	only_witnesses	shell	Reads whether every anchor is a clock witness.
 rust/crates/writer/src/pipeline/writer/append.rs	owed_append	shell	gives the families of the first record to LogAppend::owed, which decides
 rust/crates/writer/src/pipeline/writer/append.rs	poll	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/append.rs	prepare	shell	coordinates writer authority, log preparation and expiry invitations
@@ -39876,16 +39891,24 @@ rust/crates/writer/src/pipeline/writer/append.rs	publish_staged	shell	hands the 
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_burst	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	records_client_command	shell	projects the recorded command, encoded sections and acknowledgement evidence
 rust/crates/writer/src/pipeline/writer/append.rs	records_erasure	shell	projects the recorded command, encoded sections and acknowledgement evidence
+rust/crates/writer/src/pipeline/writer/append.rs	recover_uncommitted	shell	Maps a refusal of commit_run to the recovery of the writer.
 rust/crates/writer/src/pipeline/writer/append.rs	refresh_published	shell	coordinates writer authority, log preparation and expiry invitations
+rust/crates/writer/src/pipeline/writer/append.rs	reloads_fold	shell	Reads whether a record of the group reloads the writer.
 rust/crates/writer/src/pipeline/writer/append.rs	require_group	shell	Rechecks ownership and maps belongs_to failure to the typed order anomaly.
 rust/crates/writer/src/pipeline/writer/append.rs	require_timely	shell	Reads reservation end evidence for a late group and translates send_timing into the typed append refusal.
 rust/crates/writer/src/pipeline/writer/append.rs	seal_again	shell	Reseals the prepared frames under the new generation and runs admit_frames before rebuilding the cut.
+rust/crates/writer/src/pipeline/writer/append.rs	seal_threads	shell	Reads the parallelism of the host for append_w29_step::seal_capacity.
 rust/crates/writer/src/pipeline/writer/append.rs	seal_under	shell	Uses encoding to route each epoch-stamped write to singleton genesis sealing or continuing capture and group encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	seal_writes	shell	Visits every write in order, gathers continuing captures for encode_group or returns the singleton encoding admitted by encoding.
+rust/crates/writer/src/pipeline/writer/append.rs	sealed_for	shell	Seals the batch again where send_step::needs_reseal asks for it.
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
 rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Boxes and awaits send_inner for the prepared batch.
+rust/crates/writer/src/pipeline/writer/append.rs	send_admitted	shell	Asks the cell fence and sends the batch.
 rust/crates/writer/src/pipeline/writer/append.rs	send_inner	shell	Reseals when needs_reseal requires it, obtains a fresh ticket, checks seat admission and finishes the ticket before observing the handoff.
+rust/crates/writer/src/pipeline/writer/append.rs	split_sealed	shell	Splits sealed frames into what is kept and what is sent.
 rust/crates/writer/src/pipeline/writer/append.rs	still_owned	shell	Obtains fresh settlement evidence, applies publish_order::owned and checks that the seat is still live.
+rust/crates/writer/src/pipeline/writer/append.rs	tell_long_fence	shell	Logs a fence that has stood for long.
+rust/crates/writer/src/pipeline/writer/append.rs	trace_publication	shell	Logs the times of a publication.
 rust/crates/writer/src/pipeline/writer/append.rs	try_promotion	shell	Forwards the live pipeline to apply_staged_group only when publish_order::promotes admits the prefix and witness evidence.
 rust/crates/writer/src/pipeline/writer/append.rs	withdraw_on_failure	shell	Withdraws the removed occupant once on failure while preserving the original refusal.
 rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Projects the hot cut and both stands into doubted and Asked::answers. Supplies the decided and applied versions to in_flight. A cold cut has no serving segment.
@@ -40121,14 +40144,19 @@ rust/crates/writer/src/pipeline/writer/ports.rs	uploads_held	shell	thin writer-p
 rust/crates/writer/src/pipeline/writer/ports.rs	withdraw	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/publication.rs	abandon_publication	shell	hands each request of abandon_run to the method that answers it
 rust/crates/writer/src/pipeline/writer/publication.rs	abandon_refused	shell	maps each refusal of abandon_run to the anomaly that the caller hears
+rust/crates/writer/src/pipeline/writer/publication.rs	admit_install	shell	Has the units, the key and the grant of a Stage checked before its append.
 rust/crates/writer/src/pipeline/writer/publication.rs	admit_stage_lease	shell	Validates interest and publication admission and supplies the keeper witness to may_lease before sealing the admitted deadline.
+rust/crates/writer/src/pipeline/writer/publication.rs	answer_abandon	shell	Runs the act that abandon_run asks for and hands its answer back.
+rust/crates/writer/src/pipeline/writer/publication.rs	answer_publish	shell	Runs the act that publish_run asks for and hands its answer back.
 rust/crates/writer/src/pipeline/writer/publication.rs	begin_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	build_publish_request	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	commit_staging_root	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	discard_lapsed_parts	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	discard_over_parts	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	earlier_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	edit_over	shell	Selects an edit, or the one that changes nothing.
 rust/crates/writer/src/pipeline/writer/publication.rs	finalize_staging_edit	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	goes	shell	Collects the facts of publication_step::lets_payload_go and refuses a key of another lineage.
 rust/crates/writer/src/pipeline/writer/publication.rs	heard	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	install_stage	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	prepare_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -40145,6 +40173,7 @@ rust/crates/writer/src/pipeline/writer/publication.rs	publish_publication	shell	
 rust/crates/writer/src/pipeline/writer/publication.rs	publish_publication_ordered	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	refresh_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	release_parts	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	require_kept_history	shell	Asks a loss successor for a part of the publication.
 rust/crates/writer/src/pipeline/writer/publication.rs	require_live_publication_time	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	require_open_key	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	require_open_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -40152,6 +40181,8 @@ rust/crates/writer/src/pipeline/writer/publication.rs	require_publication_order	
 rust/crates/writer/src/pipeline/writer/publication.rs	require_staging_units_open	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	require_unreleased_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	require_unused_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	retire_keys_or_tell	shell	Retires payload keys and logs a failure.
+rust/crates/writer/src/pipeline/writer/publication.rs	retire_page	shell	Retires the payload keys of a page that goes lets through.
 rust/crates/writer/src/pipeline/writer/publication.rs	retire_staged_payload_keys	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	retire_staged_payload_keys_below	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	retire_staging_releases	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -40159,10 +40190,12 @@ rust/crates/writer/src/pipeline/writer/publication.rs	retire_unheld_payloads	she
 rust/crates/writer/src/pipeline/writer/publication.rs	send_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	settle_earlier_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	settle_erased_staging	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	settled_root	shell	Selects the root that a transaction settles staging to.
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_guard_prefix	shell	Reads the durable prefix for guards that expose a predicate and forwards the staged guard verdict.
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_refusal	shell	Maps each PartError to the corresponding typed anomaly.
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_stored_part	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_within_room	shell	Validates the part under its lease, checks write access through check_stage_rights and installs the directory edit before retiring replaced payload keys.
+rust/crates/writer/src/pipeline/writer/publication.rs	unpublished	shell	Maps a refusal of publish_run to its error.
 rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
 rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	Forwards each file entry with the deadline returned by claimed
 rust/crates/writer/src/pipeline/writer/record_sections.rs	into_beacon	shell	Passes the epoch, Beacon and admitted sections to entry_step::fresh before frame placement.
@@ -40177,15 +40210,19 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	discard_carried_above	shell	p
 rust/crates/writer/src/pipeline/writer/recovery.rs	due	shell	Waits for a new recovery or the earlier recovery and space deadline chosen by next_judgement.
 rust/crates/writer/src/pipeline/writer/recovery.rs	elapsed	shell	reads the clock of the watch under its lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	ended	shell	passes the outcome of an attempt to judge, or marks that the writer serves
-rust/crates/writer/src/pipeline/writer/recovery.rs	judge	shell	lasting::after decides whether to tell and recovery_step::lasted how long; stores both under the lock
+rust/crates/writer/src/pipeline/writer/recovery.rs	judge	shell	Hands the clock to the watched state and tells what it answers.
+rust/crates/writer/src/pipeline/writer/recovery.rs	judge_at	shell	lasting::after decides whether to tell and recovery_step::lasted how long; stores both under the lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	log_corrupted	shell	Reports a log integrity incident, ends the watches and installs the sticky regression fault.
+rust/crates/writer/src/pipeline/writer/recovery.rs	next_due	shell	Reads the clocks that recovery_step::next_judgement compares.
 rust/crates/writer/src/pipeline/writer/recovery.rs	note_recovery_began	shell	starts the watch of a writer that has an epoch to recover
 rust/crates/writer/src/pipeline/writer/recovery.rs	of	shell	Projects typed log answers and anomaly kinds into Refused and RefusalKind. Only the definite segment diagnostic returned by answers::attempt selects a key wait or a reseal. The group-commit laws bind all three projections.
 rust/crates/writer/src/pipeline/writer/recovery.rs	over	shell	lasting::after decides; stores its answer under the lock
+rust/crates/writer/src/pipeline/writer/recovery.rs	reached	shell	Sleeps until the given time.
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_after_failure	shell	logs a recovery that did not finish
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_prefix	shell	SeatRecoveryStep decides each step; one call for each step asked, then keep_head, restore_prefix and serve_recovered in order
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_unsettled	shell	withdraws the pipeline and marks the seat as recovering
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_writer	shell	runs one recovery between two calls of the watcher, then cuts the owed boundary; open callees: recover_prefix (this file)
+rust/crates/writer/src/pipeline/writer/recovery.rs	reset_or_recover	shell	Resets the writer in place or moves the seat into recovery.
 rust/crates/writer/src/pipeline/writer/recovery.rs	recovering_epoch	shell	reads the epoch of a recovering seat
 rust/crates/writer/src/pipeline/writer/recovery.rs	require_current	shell	Rechecks the seat, withdraws on ends_writer and reports an integrity fault through log_corrupted.
 rust/crates/writer/src/pipeline/writer/recovery.rs	reset_context	shell	recovery_step::serves_at_prefix decides; reads the other facts of the seat and the prefix
@@ -40202,11 +40239,13 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	told	shell	recovery_step::ope
 rust/crates/writer/src/pipeline/writer/recovery.rs	told_as	shell	one arm for each effect of the outcome, which the disposition decided
 rust/crates/writer/src/pipeline/writer/recovery.rs	told_why	shell	recovery_step::hears decides over lasting::hears_why and lasting::hears_of_space; words the refusal
 rust/crates/writer/src/pipeline/writer/recovery.rs	unanswered	shell	builds one fixed refusal
+rust/crates/writer/src/pipeline/writer/recovery.rs	withdraw_ended	shell	Withdraws the writer where home_log::ends_writer says that it ended.
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	act_of	shell	maps relief variants to their corresponding space acts
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	ask_space	shell	snapshots timer_attempt results before judging each running act
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	begin_space	shell	starts an attempt and wakes the recovery watcher
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	cause	shell	returns the stored refusal or the unanswered incident
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	judge	shell	combines lasting::after with the previous and current refusal through space_step::activity and installs the resulting mark
+rust/crates/writer/src/pipeline/writer/recovery/space.rs	judge_running	shell	Has one running act judged and tells what the judgement answers.
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	judge_space	shell	passes writer epoch, place and refusal to the shared judgment
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	judged_next	shell	reduces act deadlines with next_due
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	note_space	shell	routes completion to success or refusal handling
@@ -40229,18 +40268,23 @@ rust/crates/writer/src/pipeline/writer/revocations.rs	record_read	shell	resets t
 rust/crates/writer/src/pipeline/writer/revocations.rs	revocation_head	shell	gives back what it holds; open callees: durable_transactions (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer/revocations.rs	tell	shell	samples elapsed time from warning_base and records the notice when warning_due permits
 rust/crates/writer/src/pipeline/writer/revocations.rs	unavailable	shell	Constructs the fixed unavailable refusal for a missing authenticated terminal observation
+rust/crates/writer/src/pipeline/writer/router_pass.rs	activate_generation	shell	Pins the activation cut and commits the generation.
 rust/crates/writer/src/pipeline/writer/router_pass.rs	advance_generation	shell	generation_step decides at each fresh head; then the step that it names
 rust/crates/writer/src/pipeline/writer/router_pass.rs	advance_generations	shell	is_over decides for each unread generation; then advance_generation, or note_failure
+rust/crates/writer/src/pipeline/writer/router_pass.rs	advance_once	shell	Runs the act that generation_step names.
 rust/crates/writer/src/pipeline/writer/router_pass.rs	calibrate_generation	shell	the target measures at its pinned cut; then one commit of what it measured
 rust/crates/writer/src/pipeline/writer/router_pass.rs	finish_pass	shell	router_pass_step::flushes_last, fails and follows_soon decide
 rust/crates/writer/src/pipeline/writer/router_pass.rs	in_turn	shell	router_pass_step::start decides
 rust/crates/writer/src/pipeline/writer/router_pass.rs	is_over	shell	router_pass_step::is_late, leaves_work and stops decide
+rust/crates/writer/src/pipeline/writer/router_pass.rs	note_ended	shell	Records how a generation ended.
 rust/crates/writer/src/pipeline/writer/router_pass.rs	note_failure	shell	router_pass_step::keeps_seat decides; then a warning, and the first failure stays
 rust/crates/writer/src/pipeline/writer/router_pass.rs	note_training	shell	tells the pass what each training step answered
 rust/crates/writer/src/pipeline/writer/router_pass.rs	router_pass	shell	runs the parts of one pass in order; each part decides by router_pass_step
 rust/crates/writer/src/pipeline/writer/router_pass.rs	routing_epoch	shell	reads the epoch out of the role of the writer
+rust/crates/writer/src/pipeline/writer/router_pass.rs	take_each_model	shell	Takes the outlived models one by one and keeps the failures.
 rust/crates/writer/src/pipeline/writer/router_pass.rs	take_models	shell	commits one taint record at a fresh head
 rust/crates/writer/src/pipeline/writer/router_pass.rs	take_outlived_models	shell	outlived_models names the models and router_pass_step::takes_together decides; then take_models
+rust/crates/writer/src/pipeline/writer/router_pass.rs	train_flushed	shell	Trains one place and repeats it behind the flush that router_pass_step::flushes_now allows.
 rust/crates/writer/src/pipeline/writer/router_pass.rs	train_place	shell	training_step decides at a fresh head; then one commit
 rust/crates/writer/src/pipeline/writer/router_pass.rs	train_places	shell	router_pass_step::may_train and router_pass_step::flushes_now decide for each place; then train_place
 rust/crates/writer/src/pipeline/writer/router_pass.rs	untrained	shell	untrained_places finds the places; then they stand in the turn of the pass
@@ -40326,6 +40370,7 @@ rust/crates/writer/src/pipeline/writer/submission_time.rs	report	shell	traces wh
 rust/crates/writer/src/pipeline/writer/submission_time.rs	sample	shell	projects the event and tail into log coordinates and forwards the checked positions from frontier_positions
 rust/crates/writer/src/pipeline/writer/submission_time.rs	settled	shell	adds the time between a send and its answer to the flight time
 rust/crates/writer/src/pipeline/writer/submission_time.rs	stage	shell	adds the time of one staging to the sum and to the longest; submission_time_step::counted counts the writes
+rust/crates/writer/src/pipeline/writer/submission_time.rs	trace	shell	Samples the frontiers of a serving writer and logs them.
 rust/crates/writer/src/pipeline/writer/submission_time.rs	within	shell	maps the cut into the log and keeps each position that is_covered allows
 rust/crates/writer/src/record_protection.rs	decode_payload	shell	Opens the addressed payload, enforces checked_opening and propagates restore_result for section records.
 rust/crates/writer/src/record_protection.rs	invalid_opening	shell	Constructs PLAIN_COMMITMENT for a metadata mismatch detected by the caller
@@ -40367,6 +40412,7 @@ rust/crates/writer/src/speculation.rs	acknowledge	shell	Speculative head orchest
 rust/crates/writer/src/speculation.rs	acknowledge_applied	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	admission_bytes	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation.rs	advance_receipts	shell	selects the durable cut and erasure masks for the conflict window
+rust/crates/writer/src/speculation.rs	answer_replays	shell	Opens the replay store of an adapter's write.
 rust/crates/writer/src/speculation.rs	apply_staged_group	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	build_preresolved	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	decide_append	shell	dispatches at the speculative head and carries the answer, or stages what was prepared
@@ -40378,6 +40424,7 @@ rust/crates/writer/src/speculation.rs	dispatch_prefetch_round	shell	Speculative 
 rust/crates/writer/src/speculation.rs	durable_read	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	end_generation_and_withdraw_from	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation.rs	finalize_parallel_rebound	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	first_reads	shell	Reads the keys of the first round, or those that an earlier preparation misses.
 rust/crates/writer/src/speculation.rs	fold_control	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	fold_witness	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	footprints_since	shell	reads the retained range and index and leaves to history_stands whether they carry the decision
@@ -40400,12 +40447,14 @@ rust/crates/writer/src/speculation.rs	pending_error	shell	Speculative head orche
 rust/crates/writer/src/speculation.rs	predecessor_meta	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	prefetch	shell	reads what the kernel asks for until a round decides or needs no more; each round is dispatched and answered elsewhere
 rust/crates/writer/src/speculation.rs	prefetch_write_context	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	prepared_or_answer	shell	Maps the variant of a dispatch to an append or an answer.
 rust/crates/writer/src/speculation.rs	preresolved_placement_ok	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	prune_speculative_prefixes	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	read_head	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	read_keys_for	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	read_replays	shell	awaits the pending reads of the replayed answers
 rust/crates/writer/src/speculation.rs	rebase_acknowledged	shell	passes the call on with its own arguments; open callees: invalidate_speculative_cache (this file)
+rust/crates/writer/src/speculation.rs	rebind_candidate	shell	Moves a candidate; speculation_step::checked_rebound_step decides whether it stands.
 rust/crates/writer/src/speculation.rs	receipt_reads	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	request_identity	shell	reads the key that each kind of request carries
 rust/crates/writer/src/speculation.rs	require_after_decided	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
@@ -40418,14 +40467,19 @@ rust/crates/writer/src/speculation.rs	settle_erased_staging	shell	Speculative he
 rust/crates/writer/src/speculation.rs	speculative	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	stage_decided	shell	Passes generation, predecessor identity, basis and receipt ownership to stage_decision_step and queues only the returned pending write.
 rust/crates/writer/src/speculation.rs	staged_erasure	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	staged_prefix	shell	Takes the longest cached prefix, or the durable root.
 rust/crates/writer/src/speculation.rs	staged_since	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	tx_basis	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	undisturbed	shell	Asks both footprint indexes whether they miss the reads.
 rust/crates/writer/src/speculation.rs	unpublished	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	unread_status	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	update_staged_meta	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	usable_repair	shell	keeps the prior reads where they cover the valid time of the request
 rust/crates/writer/src/speculation.rs	validate_preresolved_for_parallel	shell	Passes in-flight and wave membership to wave_identity_step before checking receipt and footprint conflicts.
+rust/crates/writer/src/speculation.rs	validates_only	shell	Reads whether a request asks for a verdict alone.
+rust/crates/writer/src/speculation.rs	window_admits	shell	Builds the premise that the conflict window judges.
 rust/crates/writer/src/speculation.rs	withdraw	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	witness_in_flight	shell	Folds the durable clock bound into the decisions in flight.
 rust/crates/writer/src/speculation/candidate.rs	encode	shell	awaits the encoder between parted and sealed, which keep the fence
 rust/crates/writer/src/speculation/candidate.rs	materialize	shell	encodes the deferred body between parted and rewritten, which keep the fence
 rust/crates/writer/src/speculation/candidate.rs	of	shell	builds a candidate from the batch, cut and metadata of one prepared decision
@@ -40433,6 +40487,7 @@ rust/crates/writer/src/speculation/candidate.rs	over	shell	reads the armed fence
 rust/crates/writer/src/speculation/candidate.rs	settle_erased_staging	shell	settles the batch between parted and rewritten, which keep the fence
 rust/crates/writer/src/speculation/conflict_window.rs	admit_conflict_window	shell	connects the judgment to allow_rebind with a lazy lookup on the candidate anchor, key and predecessor
 rust/crates/writer/src/speculation/conflict_window.rs	advance_receipts_through	shell	forwards the retained interval through the cut's erasure masks and gives the residual count or error to rebase_complete
+rust/crates/writer/src/speculation/conflict_window.rs	evict_oldest	shell	Pops the decisions that kept_run::evict asks for.
 rust/crates/writer/src/speculation/conflict_window.rs	has_non_home_write	shell	projects the placement of each candidate table in the retained decisions into non_home
 rust/crates/writer/src/speculation/conflict_window.rs	has_receipt_iid_conflict	shell	scans the receipts table headers for the iid and passes batch evidence to receipt_conflict
 rust/crates/writer/src/speculation/conflict_window.rs	has_retained_range	shell	reports whether retained_range returned an iterator
@@ -40441,6 +40496,7 @@ rust/crates/writer/src/speculation/conflict_window.rs	next_generation	shell	inst
 rust/crates/writer/src/speculation/conflict_window.rs	record_written	shell	updates the byte tally and footprint index while removing oldest entries as directed by evict
 rust/crates/writer/src/speculation/conflict_window.rs	retained_interval	shell	unzips the footprints and writes from the same retained_range iterator
 rust/crates/writer/src/speculation/conflict_window.rs	retained_range	shell	locates the deque end and folds its requested suffix through KeptRun, with required_count, suffix_start and finish deciding admission
+rust/crates/writer/src/speculation/conflict_window.rs	written_through	shell	Counts the kept decisions at or below a position.
 rust/crates/writer/src/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.
 rust/crates/writer/src/token_keys.rs	decode	shell	Decodes a stored key and refuses one that names another generation than the number asked for.
 rust/crates/writer/src/token_keys.rs	get	shell	Answers from the cache, or reads, decodes and caches a stored key; an absent key is never cached.

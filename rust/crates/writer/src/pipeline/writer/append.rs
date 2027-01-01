@@ -11,7 +11,7 @@ mod send_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stamped;
 
-use std::convert::Infallible;
+use std::{convert::Infallible, ops::ControlFlow};
 
 use self::send_step::{Timely, claim_holds, timely};
 use super::*;
@@ -211,19 +211,12 @@ async fn encode_group_parallel(
     runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
-    let available = append_w29_step::seal_capacity(std::thread::available_parallelism().ok().map(|n| n.get()));
-    let chunk_size = count.div_ceil(append_w29_step::seal_tasks(count, available));
+    let chunk_size = count.div_ceil(append_w29_step::seal_tasks(count, seal_threads()));
     let mut inputs = inputs.into_iter();
     let mut tasks = Vec::new();
     while !inputs.as_slice().is_empty() {
         let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
-        tasks.push(bijection_effects::spawn_joined(runtime, async move {
-            let mut sealed = Vec::with_capacity(chunk.len());
-            for (write, capture) in chunk {
-                sealed.push(encode_one_captured(write, capture, last).await?);
-            }
-            Ok::<_, Anomaly>(sealed)
-        }));
+        tasks.push(bijection_effects::spawn_joined(runtime, encode_chunk(chunk, last)));
     }
     let mut sealed = Vec::with_capacity(count);
     for chunk in bijection_effects::join_all(tasks).await {
@@ -231,6 +224,51 @@ async fn encode_group_parallel(
     }
     tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
     Ok(sealed)
+}
+
+type Opening = rtdb_frame_evidence::frame_header::RestoredRecordOpening;
+
+/// The frames that the writer keeps of a sealed group, the records that it sends, and the opening of a restore among them.
+fn split_sealed(sealed: Vec<Sealed>) -> (Vec<Frame<Append>>, Vec<SentRecord>, Option<Opening>) {
+    let (mut frames, mut records) = (Vec::with_capacity(sealed.len()), Vec::with_capacity(sealed.len()));
+    let mut restore_opening = None;
+    for frame in sealed {
+        restore_opening = frame.restore_opening.or(restore_opening);
+        let at = frame.write.at;
+        frames.push(Frame::new(frame.write, frame.charge, frame.digest));
+        records.push(SentRecord { at, digest: frame.digest, frame: frame.frame });
+    }
+    (frames, records, restore_opening)
+}
+
+/// The earliest time from which one of the records may not be sent any more.
+fn earliest_cutoff(frames: &[Frame<Append>]) -> Option<i64> {
+    frames.iter().filter_map(|frame| frame.write.admit_before.map(|end| end.0)).min()
+}
+
+/// Whether the group is late and ends a reservation.
+fn ends_late(sends: &Timely, frames: &[Frame<Append>]) -> bool {
+    matches!(sends, Timely::Late) && frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
+        event: ReservationEvent::Ended, ..
+    })))
+}
+
+/// How many threads may seal at once.
+fn seal_threads() -> usize {
+    append_w29_step::seal_capacity(std::thread::available_parallelism().ok().map(|n| n.get()))
+}
+
+async fn encode_chunk(chunk: Vec<(Append, CapturedFrame)>, last: Lsn) -> Result<Vec<Sealed>> {
+    let mut sealed = Vec::with_capacity(chunk.len());
+    for (write, capture) in chunk {
+        sealed.push(encode_one_captured(write, capture, last).await?);
+    }
+    Ok(sealed)
+}
+
+/// The earliest row expiry that the records of `frames` arm.
+fn first_armed_expiry(frames: &[Frame<Append>]) -> Option<i64> {
+    frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min()
 }
 
 impl Authority {
@@ -321,7 +359,7 @@ impl Authority {
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
         let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
-        if let Some(row) = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min() {
+        if let Some(row) = first_armed_expiry(&frames) {
             Box::pin(self.invite_row_expiry(row)).await;
         }
         let cut = acknowledged::Cut {
@@ -358,26 +396,35 @@ impl Authority {
     async fn seal_under(
         &self, writes: Vec<Append>, expected: Lsn, generation: Generation,
     ) -> std::result::Result<Vec<Sealed>, AttemptError> {
-        use append_w33_step::Encoding;
         let group_size = writes.len();
         let codec = Arc::new(self.db_log.codec().clone());
         let mut captures = Vec::with_capacity(group_size);
-        for mut write in writes {
-            write.entry.epoch = generation.epoch();
-            let outstanding = self.seat.witnessed.unfolded(write.at);
-            match append_w33_step::encoding(group_size, write.genesis.is_some()) {
-                Encoding::InvalidGenesis => return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch"))),
-                Encoding::Genesis => {
-                    let sealed = Box::pin(self.encode_genesis_special(&codec, write, expected, generation, outstanding)).await?;
-                    return Ok(vec![sealed]);
-                }
-                Encoding::Continuing => {
-                    let capture = self.capture_continuing(&codec, &write, generation, &outstanding)?;
-                    captures.push((write, capture));
-                }
+        for write in writes {
+            match self.capture_member(&codec, write, group_size, expected, generation).await? {
+                ControlFlow::Break(genesis) => return Ok(vec![genesis]),
+                ControlFlow::Continue(member) => captures.push(member),
             }
         }
         Box::pin(encode_group(self.runtime.as_ref(), captures, expected)).await.map_err(AttemptError::Local)
+    }
+
+    /// Captures one record for the generation that its group is sealed under. A genesis is sealed at once, and stands alone.
+    async fn capture_member(
+        &self, codec: &Arc<RecordCodec>, mut write: Append, group_size: usize, expected: Lsn, generation: Generation,
+    ) -> std::result::Result<ControlFlow<Sealed, (Append, CapturedFrame)>, AttemptError> {
+        use append_w33_step::Encoding;
+
+        write.entry.epoch = generation.epoch();
+        let outstanding = self.seat.witnessed.unfolded(write.at);
+        match append_w33_step::encoding(group_size, write.genesis.is_some()) {
+            Encoding::InvalidGenesis => Err(AttemptError::Local(order_error("Genesis occupies a singleton batch"))),
+            Encoding::Genesis =>
+                Box::pin(self.encode_genesis_special(codec, write, expected, generation, outstanding)).await.map(ControlFlow::Break),
+            Encoding::Continuing => {
+                let capture = self.capture_continuing(codec, &write, generation, &outstanding)?;
+                Ok(ControlFlow::Continue((write, capture)))
+            }
+        }
     }
 
     fn capture_continuing(
@@ -426,12 +473,18 @@ impl Authority {
         let has_tx_batch = append_w33_step::carries_batch(decided, write.entry.sections.section(TxBatch::NAME).is_some());
         let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, false)
             && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
+        self.arm_due_indexes(write, is_deferred, has_tx_batch).await?;
+        Ok(append_w33_step::is_application(has_tx_batch, trust_only))
+    }
+
+    /// Arms the index dues of the record where a reporter listens and the record can begin one.
+    async fn arm_due_indexes(&self, write: &Append, is_deferred: bool, has_tx_batch: bool) -> std::result::Result<(), AttemptError> {
         if let Some(reporter) = &self.due_reporter
             && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
         {
             Box::pin(self.arm_member_indexes(write, reporter.as_ref())).await.map_err(AttemptError::Local)?;
         }
-        Ok(append_w33_step::is_application(has_tx_batch, trust_only))
+        Ok(())
     }
 
     async fn arm_member_indexes(
@@ -451,24 +504,14 @@ impl Authority {
 
     fn admit_frames(&self, first: Lsn, group_size: usize, sealed: Vec<Sealed>) -> std::result::Result<SealedGroup, AttemptError> {
         let tail = sealed_tail(first, group_size, &sealed).map_err(AttemptError::Local)?;
-        let mut frames = Vec::with_capacity(group_size);
-        let mut records = Vec::with_capacity(group_size);
-        let mut restore_opening = None;
-        for frame in sealed {
-            if let Some(opening) = frame.restore_opening {
-                restore_opening = Some(opening);
-            }
-            let at = frame.write.at;
-            frames.push(Frame::new(frame.write, frame.charge, frame.digest));
-            records.push(SentRecord { at, digest: frame.digest, frame: frame.frame });
-        }
+        let (frames, records, restore_opening) = split_sealed(sealed);
         // Read here, because the sections of a decided record are empty until its frame is sealed.
         for Frame { write, .. } in &frames {
             crate::pipeline::suspension::require_append_admitted(self.admission, &self.place, self.db_log.codec(), &write.entry.record, write.sections())
                 .map_err(AttemptError::BeforeAppend)?;
         }
         let lower = self.witnessed_lower();
-        let cutoff = frames.iter().filter_map(|frame| frame.write.admit_before.map(|end| end.0)).min();
+        let cutoff = earliest_cutoff(&frames);
         // A replay folds the witnesses of a frame before its record, so a decision must not follow a witness that settled its
         // key. `lower` was read after every frame took its witnesses, so it is at or above each of them, and at or above those
         // of every earlier frame. The other writes of the group are withdrawn with it, and each may be asked again.
@@ -479,9 +522,7 @@ impl Authority {
     }
 
     fn require_timely(sends: Timely, frames: &[Frame<Append>]) -> std::result::Result<(), AttemptError> {
-        let ending = matches!(sends, Timely::Late) && frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
-            event: ReservationEvent::Ended, ..
-        })));
+        let ending = ends_late(&sends, frames);
         match send_step::send_timing(sends, ending) {
             send_step::SendTiming::Ready => Ok(()),
             send_step::SendTiming::ExpiredReservation => Err(AttemptError::BeforeAppend(
@@ -551,20 +592,44 @@ impl Authority {
         Box::pin(self.send_inner(batch)).await
     }
 
-    async fn send_inner(&self, mut batch: Prepared) -> Sending {
+    async fn send_inner(&self, batch: Prepared) -> Sending {
         let generation = self.seat.generation();
-        if send_step::needs_reseal(batch.generation.epoch().0, generation.epoch().0, batch.generation.bytes() == generation.bytes()) {
-            batch = match Box::pin(self.seal_again(batch, generation)).await {
-                Ok(batch) => batch,
-                Err(error) => return Sending::Refused(error, None),
-            };
-        }
+        let mut batch = match self.sealed_for(batch, generation).await {
+            Ok(batch) => batch,
+            Err(error) => return Sending::Refused(error, None),
+        };
         let ticket = match self.prepare_send(&mut batch).await {
             Ok(ready) => ready,
             Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), Some(Box::new(batch))),
         };
-        // The last question before the send, since every earlier step can take a while.
-        let sent = match self.seat.admits().await {
+        let sent = self.send_admitted(generation, &batch).await;
+        Self::finish_ticket(ticket, &sent);
+        match sent {
+            Ok(flight) => self.observe(flight, batch),
+            Err(error) => Sending::Refused(error, Some(Box::new(batch))),
+        }
+    }
+
+    /// Tells an operator of a fence of an ancestor that refused a write and has stood for long.
+    async fn tell_long_fence(&self, gate: &FenceGate, error: &Anomaly) {
+        if let Some((issuer, stood)) = gate.long_standing().await {
+            tracing::warn!(database = %self.db_log.database(), %issuer, seconds = stood.as_secs(), code = error.code.name,
+                "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once RTDB has settled the end of the ancestor's log");
+        }
+    }
+
+    /// `batch`, sealed again where the generation of the seat moved on since.
+    async fn sealed_for(&self, batch: Prepared, generation: Generation) -> std::result::Result<Prepared, AttemptError> {
+        if send_step::needs_reseal(batch.generation.epoch().0, generation.epoch().0, batch.generation.bytes() == generation.bytes()) {
+            return Box::pin(self.seal_again(batch, generation)).await;
+        }
+        Ok(batch)
+    }
+
+    /// Asks the cell whether the writer may still write, and sends. It is the last question before the send, since every
+    /// earlier step can take a while.
+    async fn send_admitted(&self, generation: Generation, batch: &Prepared) -> std::result::Result<InFlight, AttemptError> {
+        match self.seat.admits().await {
             Ok(()) => {
                 #[cfg(test)]
                 self.seat.note_group(batch.frames.len());
@@ -572,11 +637,6 @@ impl Authority {
             }
             Err(WriteRefusal::Fenced) => Err(AttemptError::Log(StorageRefusal::Fenced)),
             Err(why @ WriteRefusal::Unwitnessed) => Err(AttemptError::BeforeAppend(cell_fence::refused(why))),
-        };
-        Self::finish_ticket(ticket, &sent);
-        match sent {
-            Ok(flight) => self.observe(flight, batch),
-            Err(error) => Sending::Refused(error, Some(Box::new(batch))),
         }
     }
 
@@ -620,10 +680,7 @@ impl Authority {
             Ok(GateCheck::Exempt) => Ok(None),
             Ok(GateCheck::Admitted(ticket)) => Ok(Some(ticket)),
             Err(error) => {
-                if let Some((issuer, stood)) = gate.long_standing().await {
-                    tracing::warn!(database = %self.db_log.database(), %issuer, seconds = stood.as_secs(), code = error.code.name,
-                        "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once RTDB has settled the end of the ancestor's log");
-                }
+                self.tell_long_fence(gate, &error).await;
                 Err(error)
             }
         }
@@ -798,19 +855,9 @@ impl Publication {
                 *pipeline = replacement;
                 Vec::new()
             }
-            Self::Applied { transactions, receipts } => {
-                pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime)?
-            }
-            Self::Anchored { anchors, folded } => {
-                let version = stream.version(through)?;
-                for anchor in anchors { anchor.apply(pipeline)?; }
-                let holds_rows = pipeline.holds_rows_through(version.0);
-                let receipts = pipeline.acknowledge(version.0)?;
-                // The folded head holds the rows replay staged from the entries. A decision whose receipt was settled after
-                // its rows were staged has no others, so it is never served without that head.
-                Self::install_rows(pipeline, folded, holds_rows)?;
-                receipts
-            }
+            Self::Applied { transactions, receipts } =>
+                pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime)?,
+            Self::Anchored { anchors, folded } => Self::install_anchored(pipeline, stream.version(through)?.0, anchors, folded)?,
         };
         // The writer withdraws on this refusal, so a serving pipeline's durable state never lies below the prefix it was
         // captured at, and it refuses every retry key the replaced state refused as expired.
@@ -820,6 +867,16 @@ impl Publication {
         ) {
             return Err(order_error("A publication must not move the durable state back"));
         }
+        Ok(receipts)
+    }
+
+    fn install_anchored(pipeline: &mut SpeculativeHead, version: u64, anchors: Vec<Anchor>, folded: HeadState) -> Result<Vec<Receipt>> {
+        for anchor in anchors { anchor.apply(pipeline)?; }
+        let holds_rows = pipeline.holds_rows_through(version);
+        let receipts = pipeline.acknowledge(version)?;
+        // The folded head holds the rows replay staged from the entries. A decision whose receipt was settled after
+        // its rows were staged has no others, so it is never served without that head.
+        Self::install_rows(pipeline, folded, holds_rows)?;
         Ok(receipts)
     }
 
@@ -851,13 +908,12 @@ struct PublicationEffects {
 
 impl PublicationEffects {
     fn collect_effects(frames: &[Frame<Append>]) -> Self {
-        let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
-        let ends_bound = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
-        let begins_seed = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_seed::begins_seed));
-        let text_places = frames.iter().filter_map(|frame| frame.write.transaction()).flat_map(rtdb_tx::text_room::counted_places).collect();
-        let left: Vec<_> = frames.iter().filter_map(|frame| frame.write.transaction())
-            .filter_map(|tx| Some((tx.receipt().basis, tx.left_counts()?))).collect();
-        Self { armed_expiry, ends_bound, begins_seed, text_places, left }
+        let written: Vec<_> = frames.iter().filter_map(|frame| frame.write.transaction()).collect();
+        let ends_bound = written.iter().copied().any(crate::pipeline::bound_reclaim::ends_bound);
+        let begins_seed = written.iter().copied().any(crate::pipeline::bound_seed::begins_seed);
+        let left = written.iter().filter_map(|tx| Some((tx.receipt().basis, tx.left_counts()?))).collect();
+        let text_places = written.into_iter().flat_map(rtdb_tx::text_room::counted_places).collect();
+        Self { armed_expiry: first_armed_expiry(frames), ends_bound, begins_seed, text_places, left }
     }
 
     fn announce(self, database: &mut WriterCore) {
@@ -870,6 +926,12 @@ impl PublicationEffects {
         database.report_outgrown_text(&text_places);
         for (basis, left) in left { left.tell(basis); }
     }
+}
+
+fn only_witnesses(anchors: &[Anchor]) -> bool { anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_))) }
+
+fn reloads_fold(frames: &[Frame<Append>]) -> bool {
+    frames.iter().any(|frame| reload_writer_fold(&frame.write.entry.sections))
 }
 
 struct AppliedFrames {
@@ -927,17 +989,18 @@ impl PublicationClaim {
         &self, database: &mut WriterCore, state: &mut rtdb_tx::replay::Committed,
         occupant: Option<&super::super::seat::Occupant>, mut frames: Vec<Frame<Append>>, anchors: &[Anchor],
     ) -> Result<AppliedFrames> {
-        let group_size = frames.len();
-        let witnessed_only = anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_)));
+        let witnessed_only = only_witnesses(anchors);
         let promoted = self.try_promotion(database, state, occupant, witnessed_only, &mut frames)?;
-        let fast = promoted.is_some();
+        let (fast, mut receipts) = match promoted {
+            Some(receipts) => (true, receipts),
+            None => (false, Vec::with_capacity(frames.len())),
+        };
         // The exact staged application excludes every reload carrier, including trust-only batches.
         // Classifying trust on the fallback path opens the batch.
-        let reload = !fast && frames.iter().any(|frame| reload_writer_fold(&frame.write.entry.sections));
-        let mut receipts = promoted.unwrap_or_default();
+        let reload = !fast && reloads_fold(&frames);
         // Each admission drops here, once its batch is in the live index.
         for frame in frames {
-            self.apply_frame(database, state, frame, group_size, fast, &mut receipts).await?;
+            self.apply_frame(database, state, frame, fast, &mut receipts).await?;
         }
         // A prefix that a read brought past these frames also names the append that the log acknowledged for them.
         state.stand_on_acknowledged(std::slice::from_ref(&self.verified))?;
@@ -948,22 +1011,15 @@ impl PublicationClaim {
 
     async fn apply_frame(
         &self, database: &mut WriterCore, state: &mut rtdb_tx::replay::Committed, frame: Frame<Append>,
-        group_size: usize, fast: bool, receipts: &mut Vec<Receipt>,
+        fast: bool, receipts: &mut Vec<Receipt>,
     ) -> Result<()> {
         use append_step::FrameWork;
-        let Frame { write: Append { at, entry, .. }, charge, digest: exact } = frame;
+        let Frame { write, charge, digest: exact } = frame;
+        let at = write.at;
         match append_step::frame_work(fast, at.0, state.head.0) {
             FrameWork::Consumed => return Ok(()),
             FrameWork::Promoted => {}
-            FrameWork::Apply => {
-                let applied = Box::pin(state.apply_log(database.db_log.log().as_ref(), database.db_log.codec(), at, entry, charge)).await;
-                #[cfg(test)]
-                let applied = match database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
-                if let Some(receipt) = applied? {
-                    if receipts.is_empty() { receipts.reserve_exact(group_size); }
-                    receipts.push(receipt);
-                }
-            }
+            FrameWork::Apply => receipts.extend(Self::fold_write(database, state, write, charge).await?),
         }
         if append_step::tail_frame(at.0, self.group.through().0) {
             state.read_back(self.tail, exact)?;
@@ -971,6 +1027,17 @@ impl PublicationClaim {
             state.index_frame(at, exact)?;
         }
         Ok(())
+    }
+
+    /// Folds the record of `write` into `state`, as a replay of the log would.
+    async fn fold_write(
+        database: &mut WriterCore, state: &mut rtdb_tx::replay::Committed, write: Append, charge: u64,
+    ) -> Result<Option<Receipt>> {
+        let Append { at, entry, .. } = write;
+        let receipt = Box::pin(state.apply_log(database.db_log.log().as_ref(), database.db_log.codec(), at, entry, charge)).await?;
+        #[cfg(test)]
+        if let Some(fault) = database.apply_fault.take() { return Err(fault); }
+        Ok(receipt)
     }
 
     fn confirm(&self, database: &WriterCore, authorized: publish_order::AuthorizedNow) -> Result<publish_order::ConfirmedNow> {
@@ -1030,9 +1097,16 @@ impl Writes<'_> {
         let fast = applied.fast;
         let publication = self.group_publication(through, group_size, applied, anchors)?;
         let receipts = self.acknowledge_publication(&claim, confirmed, publication)?;
-        if let (Some(start), Some(apply), Some(install), Some(ack), Some(end)) =
-            (started, applying, installing, acknowledging, now())
-        {
+        self.trace_publication(writer_epoch, through, group_size, fast, (started, applying, installing, acknowledging, now()));
+        Ok(receipts)
+    }
+
+    /// Logs how long each part of a publication took. `times` are its starts and its end, where they were read.
+    fn trace_publication(
+        &self, writer_epoch: AppendAuthority, through: Lsn, group_size: usize, fast: bool,
+        times: (Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>),
+    ) {
+        if let (Some(start), Some(apply), Some(install), Some(ack), Some(end)) = times {
             if fast {
                 tracing::debug!(target: "rtdb::writer::burst", database = %self.database.options.database,
                     writer_epoch = writer_epoch.epoch.0, through = through.0, publish_fast_groups = 1u64);
@@ -1044,7 +1118,6 @@ impl Writes<'_> {
                 publish_install_us = micros(ack - install),
                 publish_ack_us = micros(end - ack));
         }
-        Ok(receipts)
     }
 
     async fn group_anchors(&mut self, through: Lsn, frames: &[Frame<Append>]) -> Result<Vec<Anchor>> {
@@ -1147,21 +1220,30 @@ impl Writes<'_> {
         write.materialize_decision()?;
         let erases = write.records_erasure();
         let Ok((end, writes)) = drive(lent(commit_run::begin(write, erases), self), |(ask, writes)| async move {
-            let told = match ask {
-                Ask::Arm => writes.database.erasure().arm_unfinished_erase().await.map(|()| Told::Armed),
-                Ask::Stage(mut write) =>
-                    writes.database.settle_erased_staging(writer_epoch, &mut write).await.map(|()| Told::Staged(write)),
-                Ask::Append(write) => writes.land(writer_epoch, vec![write]).await.map(|(published, _)| Told::Appended(published)),
-            };
-            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), writes))
+            let told = writes.answer_commit(writer_epoch, ask).await.unwrap_or_else(Told::Failed);
+            Ok::<_, Infallible>((told, writes))
         }).await;
-        end.map_err(|refusal| match refusal {
-            Refusal::Append(error) => error,
-            Refusal::Unsent(error) => writes.begin_write_recovery(AttemptError::BeforeAppend(error)),
-            Refusal::Stray => writes.begin_write_recovery(AttemptError::Unresolved(
-                order_error("A step of a record's commit answered another one"))),
-        })
+        end.map_err(|refusal| writes.recover_uncommitted(refusal))
         }).await
+    }
+
+    async fn answer_commit(&mut self, writer_epoch: AppendAuthority, ask: Ask<Append>) -> Result<Told<Append, Published, Anomaly>> {
+        match ask {
+            Ask::Arm => self.database.erasure().arm_unfinished_erase().await.map(|()| Told::Armed),
+            Ask::Stage(mut write) =>
+                self.database.settle_erased_staging(writer_epoch, &mut write).await.map(|()| Told::Staged(write)),
+            Ask::Append(write) => self.land(writer_epoch, vec![write]).await.map(|(published, _)| Told::Appended(published)),
+        }
+    }
+
+    /// Recovers the writer from a commit that ended without an append that did so itself.
+    fn recover_uncommitted(&mut self, refusal: Refusal<Anomaly>) -> Anomaly {
+        match refusal {
+            Refusal::Append(error) => error,
+            Refusal::Unsent(error) => self.begin_write_recovery(AttemptError::BeforeAppend(error)),
+            Refusal::Stray => self.begin_write_recovery(AttemptError::Unresolved(
+                order_error("A step of a record's commit answered another one"))),
+        }
     }
 
     /// Appends one ordered group of control records and applies it on read-back.

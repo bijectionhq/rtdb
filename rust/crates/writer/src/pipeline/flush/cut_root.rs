@@ -54,17 +54,12 @@ impl FlushWriter<'_> {
         let state = self.database.require_prefix()?;
         let through = state.stream.version(end)?;
         let head = state.transactions.head();
-        let unflushed = || Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds");
-        let Cover::Complete(covered) = head.coverage(through)?.root else { return Err(unflushed()) };
-        if !head.live().last_writes().is_empty() { return Err(unflushed()); }
+        let covered = covered_through(head, through)?;
         let told = self.database.erasure().told_through(through).await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta, lane).await?;
         let meta = Arc::clone(&head.meta);
         let catalog = self.database.catalogs().checkpoint(head.catalog(), meta.as_ref())?;
-        let since = match state.delta_base() {
-            Some(since) => Arc::clone(since),
-            None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
-        };
+        let since = self.delta_catalog(state);
         let previous = RootBasis::predecessor(state).map(|(_, root)| root);
         let (now, upload_expires) = self.database.flush_read().upload_lease().await?;
         self.database.tell_time_ahead(now)?;
@@ -80,9 +75,28 @@ impl FlushWriter<'_> {
         let prepared = retirement.prepare(self.database.options.database)?;
         self.database.flush_read().register_pending(writer_epoch, &root_publish, prepared).await?;
         // The register holds the pages from here on. Asked after it, a claim with time left shows that they were held before.
-        if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
-            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim of a parked root's pages ended while they were written"));
-        }
+        self.require_claim_left(upload_expires).await?;
         Ok(CutRoot(RootRef { history: self.database.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed }))
     }
+    /// The catalog that the root names its changes against: the one of the last root, or else an empty one.
+    fn delta_catalog(&self, state: &rtdb_tx::replay::Committed) -> Arc<rtdb_fold_persisted::catalog::BoundedCatalog> {
+        match state.delta_base() {
+            Some(since) => Arc::clone(since),
+            None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
+        }
+    }
+
+    /// Refuses a root whose claim on its pages ended before the register held them.
+    async fn require_claim_left(&self, expires: u64) -> Result<()> {
+        if self.database.flush_read().has_upload_lease_margin(expires).await? { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim of a parked root's pages ended while they were written"))
+    }
+}
+
+/// What a root of `head` covers at `through`. Refuses a head with a row that no file holds.
+fn covered_through(
+    head: &rtdb_fold_persisted::head::HeadState, through: rtdb_storage_encoding::coord::Version,
+) -> Result<rtdb_fold_persisted::live::coverage::Covered> {
+    if let Cover::Complete(covered) = head.coverage(through)?.root && head.live().last_writes().is_empty() { return Ok(covered); }
+    Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds"))
 }

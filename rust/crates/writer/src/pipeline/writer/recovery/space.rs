@@ -156,9 +156,14 @@ impl RecoveryWatcher {
             space_step::timer_attempt(space_step::running(&mark.activity), mark.failing.epoch).map(|attempt| (*act, attempt))
         }).collect();
         for (act, (epoch, passes)) in running {
-            if let Some((cause, lasted_ns)) = self.space.judge(act, Attempt::Unfinished { epoch, passes }, at, None, None) {
-                self.tell_space(act, &cause, lasted_ns);
-            }
+            self.judge_running(act, epoch, passes, at);
+        }
+    }
+
+    /// Judges an act that runs at `at`, and tells an operator where that is due.
+    fn judge_running(&self, act: SpaceAct, epoch: u64, passes: bool, at: u64) {
+        if let Some((cause, lasted_ns)) = self.space.judge(act, Attempt::Unfinished { epoch, passes }, at, None, None) {
+            self.tell_space(act, &cause, lasted_ns);
         }
     }
 

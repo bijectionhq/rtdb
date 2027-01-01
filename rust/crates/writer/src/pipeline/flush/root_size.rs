@@ -85,12 +85,21 @@ fn remedy(section: RootSection) -> &'static str {
     match section {
         RootSection::RowAddresses | RootSection::OwnerCounters | RootSection::Erases => history_remedy(section == RootSection::Erases),
         RootSection::TextCounts => "Drop the text indexes of the tables whose rows change most. A raise of the history floor does not help.",
-        RootSection::InstantSeries => "Erase units whose samples may go. Nothing else frees a sample, also not its removal or a raise of the history floor.",
-        RootSection::Globals => "Nothing makes it smaller. Set globals less often.",
         RootSection::Definitions | RootSection::Tables | RootSection::Statistics => "Drop tables that nobody needs.",
-        RootSection::Retention => "Release pins, holds and forks that nobody needs.",
-        RootSection::Other => "Nothing that an operator does makes it smaller. Report it to the developers of RTDB.",
+        RootSection::InstantSeries | RootSection::Retention => release_remedy(section == RootSection::Retention),
+        RootSection::Globals | RootSection::Other => lasting_remedy(section == RootSection::Globals),
     }
+}
+
+fn release_remedy(retention: bool) -> &'static str {
+    if retention { "Release pins, holds and forks that nobody needs." }
+    else { "Erase units whose samples may go. Nothing else frees a sample, also not its removal or a raise of the history floor." }
+}
+
+/// What is said of a section that nothing makes smaller.
+fn lasting_remedy(globals: bool) -> &'static str {
+    if globals { "Nothing makes it smaller. Set globals less often." }
+    else { "Nothing that an operator does makes it smaller. Report it to the developers of RTDB." }
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
@@ -214,47 +215,75 @@ impl DecisionSnapshot {
         epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
-        if request.key.expired(self.durable.meta.effective_retry_floor()) {
-            return Ok((ReadSet::empty(self.head.cut()), None));
-        }
-        let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
+        if request.key.expired(self.durable.meta.effective_retry_floor()) { return Ok((ReadSet::empty(cut), None)); }
+        let kernel = Request::Write(Box::new(request.clone()));
         let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);
         let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
-        let repair = usable_repair(repair, valid_from);
-        let mut reads = match repair {
-            Some((prior, mut missing)) => {
-                missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
-                let fresh = prefetch_from(&self.head, buffers, &missing, cut, valid_from, admission).await?;
-                tracing::debug!(target: "rtdb::writer::commit", repaired_preparations = 1u64);
-                prior.rebase(cut, fresh)?
-            }
-            None => {
-                tracing::debug!(target: "rtdb::writer::commit", full_preparations = 1u64);
-                prefetch_from(&self.head, buffers, &keys, cut, valid_from, admission).await?
-            }
-        };
-        let mut replay_admission = Admission::read(&self.memory)?;
-        let replays = request.adapter.as_ref().map(|_| rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory));
-        loop {
+        let mut reads = self.first_reads(&keys, usable_repair(repair, valid_from), valid_from, buffers, admission).await?;
+        let (mut replay_admission, replays) = (Admission::read(&self.memory)?, self.answer_replays(request));
+        let prepared = loop {
             let more = match self.dispatch_prefetch_round(&kernel, &reads, cut, features, claims, authority, visibility, epoch, replays.as_ref())? {
                 Some(Dispatched::NeedReads(more)) => more,
-                Some(Dispatched::Decided(prepared)) => {
-                    let resolved = self.build_preresolved(prepared, request, &reads, keys, features, authority, visibility, epoch)?;
-                    return Ok((reads, resolved));
-                }
+                Some(Dispatched::Decided(prepared)) => break prepared,
                 None | Some(Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_)) => return Ok((reads, None)),
             };
             keys.extend(more.iter().cloned());
             read_replays(replays.as_ref(), buffers, &mut replay_admission).await?;
             reads = prefetch_from(&self.head, buffers, &more, reads, valid_from, admission).await?;
-        }
+        };
+        let resolved = self.build_preresolved(prepared, request, &reads, keys, features, authority, visibility, epoch)?;
+        Ok((reads, resolved))
+    }
+
+    /// Where the answers that the decision replays are kept. Only an adapter's write replays any.
+    fn answer_replays(&self, request: &GuardedWrite) -> Option<rtdb_tx::transact::answer_replay::AnswerReplays> {
+        request.adapter.as_ref().map(|_| rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory))
+    }
+
+    /// Reads the first round of `keys`. An earlier preparation leaves only the keys that it misses, or that changed since.
+    async fn first_reads(
+        &self, keys: &BTreeSet<ReadKey>, repair: Option<(ReadSet, BTreeSet<ReadKey>)>, valid_from: Timestamp,
+        buffers: &Arc<BufferPool>, admission: &mut Admission,
+    ) -> Result<ReadSet> {
+        let cut = self.head.cut();
+        let Some((prior, mut missing)) = repair else {
+            tracing::debug!(target: "rtdb::writer::commit", full_preparations = 1u64);
+            return prefetch_from(&self.head, buffers, keys, cut, valid_from, admission).await;
+        };
+        missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
+        let fresh = prefetch_from(&self.head, buffers, &missing, cut, valid_from, admission).await?;
+        tracing::debug!(target: "rtdb::writer::commit", repaired_preparations = 1u64);
+        prior.rebase(cut, fresh)
     }
 }
 
 /// The prior reads and the keys that they miss, where they reach as far back in valid time as the request does.
 fn usable_repair(repair: Option<(ReadSet, BTreeSet<ReadKey>)>, valid_from: Timestamp) -> Option<(ReadSet, BTreeSet<ReadKey>)> {
     repair.filter(|(prior, _)| prior.covers_valid_from(valid_from))
+}
+
+/// Whether nothing that was decided after `from`, and nothing in the wave, wrote what `reads` read, except the own receipt.
+fn undisturbed(
+    reads: &ReadSet, decided: &FootprintIndex, from: u64, wave: &FootprintIndex, receipt: rtdb_storage_encoding::id::Iid,
+) -> bool {
+    decided.reads_disjoint_after(reads, from, Some(receipt)) && wave.reads_disjoint_after(reads, 0, Some(receipt))
+}
+
+/// Whether `request` is a write that asks for a verdict alone.
+fn validates_only(request: &Request) -> bool {
+    matches!(request, Request::Write(write) if write.validates_only())
+}
+
+/// The append that a transaction's dispatch prepared, or the answer that stands without one.
+fn prepared_or_answer(dispatched: Dispatched) -> Result<ControlFlow<SpeculationDecision, PreparedAppend>> {
+    Ok(match dispatched {
+        Dispatched::Decided(prepared) => ControlFlow::Continue(prepared),
+        Dispatched::Answered(receipt) => ControlFlow::Break(SpeculationDecision::Answer(receipt)),
+        Dispatched::NotYet { retry_after } => ControlFlow::Break(SpeculationDecision::NotYet { retry_after }),
+        Dispatched::NeedReads(keys) => ControlFlow::Break(SpeculationDecision::NeedReads(keys)),
+        Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
+    })
 }
 
 /// Reads what the replayed answers of a round still miss.
@@ -464,16 +493,21 @@ impl SpeculativeHead {
         }
     }
 
+    /// The longest prefix of the staged writes whose head is known, and that head.
+    fn staged_prefix(&self, prefixes: &[(usize, HeadState)]) -> (usize, HeadState) {
+        match prefixes.last() {
+            Some((length, head)) => (*length, head.clone()),
+            None => (0, self.root()),
+        }
+    }
+
     fn speculative(&self) -> Result<HeadState> {
         let Some(last) = self.in_flight.entries().back() else { return self.durable_read() };
         let len = self.in_flight();
-        let mut prefixes = self.speculative_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut prefixes = self.speculative_cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         Self::prune_speculative_prefixes(&mut prefixes, len);
-        let (start, root) = match prefixes.last() {
-            Some((p, head)) if *p == len => return Ok(head.clone()),
-            Some((p, head)) => (*p, head.clone()),
-            None => (0, self.root()),
-        };
+        let (start, root) = self.staged_prefix(&prefixes);
+        if start == len { return Ok(root); }
         let staged = self.in_flight.entries().range(start..).map(|decision| Arc::clone(decision.write())).collect::<Vec<_>>();
         let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &last.meta };
         let head = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
@@ -584,17 +618,8 @@ impl SpeculativeHead {
             self.is_deciding(&identity), wave_identities.contains(&identity), identity,
         )?;
         let receipt_iid = Self::parallel_receipt_iid(resolved)?;
-        match reads.receipts_match_only(request.anchor, namespace, request.key.as_bytes()) {
-            true => {}
-            false => return None,
-        }
-        if !index.reads_disjoint_after(reads, resolved.mark.position, Some(receipt_iid)) {
-            return None;
-        }
-        if !wave_footprints.reads_disjoint_after(reads, 0, Some(receipt_iid)) {
-            return None;
-        }
-        Some((identity, receipt_iid))
+        if !reads.receipts_match_only(request.anchor, namespace, request.key.as_bytes()) { return None; }
+        undisturbed(reads, index, resolved.mark.position, wave_footprints, receipt_iid).then_some((identity, receipt_iid))
     }
 
     /// Sequentially folds census and advances `DbHead` for one payload produced by
@@ -636,28 +661,36 @@ impl SpeculativeHead {
         if !self.serial_preresolved_eligible(&resolved, reads, request, context.write, epoch, staging_room) {
             return Ok(None);
         }
-        let PreResolved { mark, append, .. } = resolved;
-        let predecessor = self.predecessor();
-        let meta = self.meta();
         let namespace = context.write.authority.map(|scope| scope.receipt_namespace);
         let identity = TxKey { namespace, key: request.key.clone() };
-        let premise = WindowPremise {
-            mark,
-            predecessor,
-            identity: &identity,
-            anchor: request.anchor,
-            candidate_tables: append.write().tables(),
-        };
-        if self.is_deciding(&identity) || !self.conflicts.admit_conflict_window(&premise, reads)? {
-            return Ok(None);
-        }
+        if !self.window_admits(&resolved, &identity, request, reads)? { return Ok(None); }
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
+        self.rebind_candidate(*resolved.append, identity, reads, request, request_matched, context, staging_room)
+    }
+
+    /// Whether no write in flight has the key and nothing decided since the snapshot touches what the candidate read.
+    fn window_admits(&self, resolved: &PreResolved, identity: &TxKey, request: &GuardedWrite, reads: &mut ReadSet) -> Result<bool> {
+        let premise = WindowPremise {
+            mark: resolved.mark,
+            predecessor: self.predecessor(),
+            identity,
+            anchor: request.anchor,
+            candidate_tables: resolved.append.write().tables(),
+        };
+        Ok(!self.is_deciding(identity) && self.conflicts.admit_conflict_window(&premise, reads)?)
+    }
+
+    /// Moves the candidate behind the current predecessor. `None` where the request has to be decided afresh.
+    #[allow(clippy::too_many_arguments)]
+    fn rebind_candidate(
+        &self, append: rtdb_tx::transact::RebindableAppend, identity: TxKey, reads: &ReadSet, request: &GuardedWrite,
+        request_matched: bool, context: DecisionContext<'_>, staging_room: u64,
+    ) -> Result<Option<UnpublishedDecision>> {
         let Some(moved) = append.rebind_order(
-            request, request_matched, reads, context.frame, context.now, predecessor, meta, self.tx_basis(),
+            request, request_matched, reads, context.frame, context.now, self.predecessor(), self.meta(), self.tx_basis(),
             context.write.claims, self.durable.memory(),
-        )?
-            else { return Ok(None) };
+        )? else { return Ok(None) };
         // The check reports the incident. The request is decided afresh where its moved record may not be appended.
         let checked = moved.checked_after(&self.moved_over()).map(|pair| (pair.0.write().retained_batch_bytes(), pair));
         let Some((prepared, footprint)) = speculation_step::checked_rebound_step(checked, staging_room) else { return Ok(None) };
@@ -690,11 +723,7 @@ impl SpeculativeHead {
         if self.is_deciding(&identity) {
             return Err(pending_error());
         }
-        if let Request::Write(write) = request
-            && write.validates_only()
-        {
-            return self.decide_validation(request, reads, context);
-        }
+        if validates_only(request) { return self.decide_validation(request, reads, context); }
         self.decide_append(identity, request, reads, context, resident, staging_room)
     }
 
@@ -742,12 +771,9 @@ impl SpeculativeHead {
             Some(resident) => resident.clone(),
             None => self.speculative()?,
         };
-        let prepared = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
-            Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
-            Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),
-            Dispatched::NeedReads(keys) => return Ok(SpeculationDecision::NeedReads(keys)),
-            Dispatched::Decided(prepared) => prepared,
-            Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
+        let prepared = match prepared_or_answer(dispatch_request(&head, self.durable.memory(), reads, request, context)?)? {
+            ControlFlow::Continue(prepared) => prepared,
+            ControlFlow::Break(answer) => return Ok(answer),
         };
         staging_room.require(prepared.write().retained_batch_bytes())?;
         let caller = match request { Request::Write(write) => Some(&**write), _ => None };
@@ -858,17 +884,19 @@ impl SpeculativeHead {
         if drained.len() >= 16 {
             bijection_effects::release(runtime, drained);
         }
-        // The applied fold already includes every keeper witness. Only later decisions still need its bound.
-        if let Some(lo) = self.durable.head().meta.witnessed_lo() {
-            for i in 0..self.in_flight() {
-                let (_, meta) = self.in_flight.edit(i);
-                if meta.witnessed_lo() < Some(lo) {
-                    *meta = Arc::new(meta.witnessed(lo));
-                }
-            }
-        }
+        self.witness_in_flight();
         self.invalidate_speculative_cache();
         Ok(receipts)
+    }
+
+    /// Raises the clock bound of the decisions in flight to the durable one. The applied fold already includes every keeper
+    /// witness, so only later decisions still need its bound.
+    fn witness_in_flight(&mut self) {
+        let Some(lo) = self.durable.head().meta.witnessed_lo() else { return };
+        for i in 0..self.in_flight() {
+            let (_, meta) = self.in_flight.edit(i);
+            if meta.witnessed_lo() < Some(lo) { *meta = Arc::new(meta.witnessed(lo)); }
+        }
     }
 
     /// Folds every acknowledged decision through `through` into the durable state and returns
