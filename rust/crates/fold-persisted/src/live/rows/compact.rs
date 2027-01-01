@@ -24,6 +24,7 @@ pub enum CompactCellRef<'a> {
     Null,
     Bool(bool),
     I64(i64),
+    U64(u64),
     F64(f64),
     Timestamp { value: i64, timezone: Option<&'a str> },
     Binary(&'a [u8]),
@@ -54,6 +55,7 @@ enum CompactCell {
     Null,
     Bool(bool),
     I64(i64),
+    U64(u64),
     F64(f64),
     Timestamp(i64),
     Bytes(u32, u32),
@@ -219,6 +221,7 @@ impl CompactPuts {
                 match (val, inner) {
                     (Value::Bool(_), LogicalType::Scalar(ScalarType::Bool))
                     | (Value::I64(_), LogicalType::Scalar(ScalarType::I64))
+                    | (Value::U64(_), LogicalType::Scalar(ScalarType::U64))
                     | (Value::F64(_), LogicalType::Scalar(ScalarType::F64)) => {}
                     (
                         Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. },
@@ -322,6 +325,7 @@ impl CompactPuts {
                     (Value::Null, _) => CompactCell::Null,
                     (Value::Bool(b), _) => CompactCell::Bool(*b),
                     (Value::I64(v), _) => CompactCell::I64(*v),
+                    (Value::U64(v), _) => CompactCell::U64(*v),
                     (Value::F64(v), _) => CompactCell::F64(*v),
                     (Value::Timestamp { value, .. }, _) => CompactCell::Timestamp(*value),
                     (Value::Binary(b), _) | (Value::FixedSizeBinary(b), _) => {
@@ -486,7 +490,7 @@ impl CompactPuts {
                     CompactCell::Bytes(start, len) => CompactCell::Bytes(start + byte_off, len),
                     CompactCell::BinaryList(start, len) => CompactCell::BinaryList(start + span_off, len),
                     CompactCell::BinarySet(start, len) => CompactCell::BinarySet(start + span_off, len),
-                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_)
+                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_) | CompactCell::U64(_)
                     | CompactCell::F64(_) | CompactCell::Timestamp(_) => cell,
                 };
                 all_cells.push(shifted);
@@ -594,7 +598,7 @@ impl CompactPuts {
                             total_bytes = total_bytes.saturating_add(blen as usize);
                         }
                     }
-                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_)
+                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_) | CompactCell::U64(_)
                     | CompactCell::F64(_) | CompactCell::Timestamp(_) => {}
                 }
             }
@@ -650,7 +654,7 @@ impl CompactPuts {
                             CompactCell::BinaryList(dst_span, len)
                         }
                     }
-                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_)
+                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_) | CompactCell::U64(_)
                     | CompactCell::F64(_) | CompactCell::Timestamp(_) => cell,
                 };
                 out_cells.push(remapped);
@@ -722,7 +726,7 @@ impl CompactPuts {
             let col_bytes = match inner {
                 LogicalType::Null => 0usize,
                 LogicalType::Scalar(ScalarType::Bool) => 2,
-                LogicalType::Scalar(ScalarType::I64 | ScalarType::F64 | ScalarType::Timestamp { .. }) => 9,
+                LogicalType::Scalar(ScalarType::I64 | ScalarType::U64 | ScalarType::F64 | ScalarType::Timestamp { .. }) => 9,
                 LogicalType::Scalar(ScalarType::FixedSizeBinary(width)) => {
                     1usize.checked_add(usize::try_from(*width).ok()?)?
                 }
@@ -790,6 +794,7 @@ impl CompactPuts {
             CompactCell::Null => CompactCellRef::Null,
             CompactCell::Bool(b) => CompactCellRef::Bool(b),
             CompactCell::I64(v) => CompactCellRef::I64(v),
+            CompactCell::U64(v) => CompactCellRef::U64(v),
             CompactCell::F64(v) => CompactCellRef::F64(v),
             CompactCell::Timestamp(value) => {
                 let timezone = match inner {
@@ -837,6 +842,7 @@ impl CompactPuts {
             CompactCellRef::Null => Value::Null,
             CompactCellRef::Bool(b) => Value::Bool(b),
             CompactCellRef::I64(v) => Value::I64(v),
+            CompactCellRef::U64(v) => Value::U64(v),
             CompactCellRef::F64(v) => Value::F64(v),
             CompactCellRef::Timestamp { value, timezone } => {
                 Value::timestamp(value, TimeUnit::Microsecond, timezone.map(str::to_owned))?

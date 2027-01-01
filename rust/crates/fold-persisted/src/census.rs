@@ -409,7 +409,7 @@ pub fn measure_compact_batch_put(
         let cell_size = match cell {
             CompactCellRef::Null => None,
             CompactCellRef::Bool(_) => Some(byte_scalar_size()),
-            CompactCellRef::I64(_) | CompactCellRef::F64(_) => Some(long_scalar_size(0)?),
+            CompactCellRef::I64(_) | CompactCellRef::U64(_) | CompactCellRef::F64(_) => Some(long_scalar_size(0)?),
             CompactCellRef::Timestamp { timezone, .. } => {
                 Some(long_scalar_size(timezone.map_or(0, str::len))?)
             }

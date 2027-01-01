@@ -463,8 +463,46 @@ impl IndexBatch {
     }
     /// Copies the rows of pages as they lie, with their admissions, delete units and retry horizons. No cell is decoded.
     pub fn copy_page_events(events: &[PageEvent], put_fields: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let funded = owned_event_batch(events, Some(put_fields.clone()), true, budget)?;
-        Self::from_written_headers(funded, events.iter().map(EncodedEvent::header).collect(), budget)
+        let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
+            events, Some(put_fields), true, None, None, budget,
+        )?;
+        Self::from_written_headers_with_known_types(funded, headers, Some(put_fields.clone()), budget)
+    }
+
+    /// As [`Self::copy_page_events`], reusing `template`'s Arrow schema and `put_fields` when compatible.
+    pub(crate) fn copy_page_events_with_template(
+        events: &[PageEvent],
+        put_fields: &Arc<StructFields<LogicalType>>,
+        template: Option<&arrow_schema::SchemaRef>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
+            events, Some(put_fields.as_ref()), true, None, template, budget,
+        )?;
+        if put_fields.values().all(Self::is_direct_roundtrip_type) && !put_fields.is_empty() {
+            if !rows_step::headers_match(headers.len(), funded.num_rows()) {
+                return Err(invalid("Event headers and rows disagree"));
+            }
+            let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
+            let batch_events = EventBatch::new(funded.as_record_batch().clone())?;
+            let put_field_types: Arc<[LogicalType]> = put_fields.values().cloned().collect();
+            batch_events.seed_put_types(put_fields, &put_field_types);
+            let system_times = header_times(&headers);
+            let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
+            return Ok(Arc::new(Self {
+                storage: BatchStorage::Arrow(Box::new((funded, batch_events))),
+                schema: None,
+                put_types: Arc::clone(put_fields),
+                put_field_types,
+                system_times,
+                retained_bytes,
+                canonical_iids: OnceLock::new(),
+                text: OnceLock::new(),
+                packing_level: 0,
+                headers: (Headers::from_vec(headers), header_reservation),
+            }));
+        }
+        Self::from_written_headers(funded, headers, budget)
     }
     /// Attaches bounded retry horizons to this batch when any row carries one or the column is already present.
     pub fn with_retry_horizons(self: &Arc<Self>, horizons: &[Option<Timestamp>], budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -508,6 +546,7 @@ impl IndexBatch {
                     | ScalarType::Utf8
                     | ScalarType::Bool
                     | ScalarType::I64
+                    | ScalarType::U64
                     | ScalarType::F64
                     | ScalarType::FixedSizeBinary(_)
                     | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }
@@ -579,6 +618,7 @@ impl IndexBatch {
             | (Value::Utf8(_), LogicalType::Scalar(ScalarType::Utf8))
             | (Value::Bool(_), LogicalType::Scalar(ScalarType::Bool))
             | (Value::I64(_), LogicalType::Scalar(ScalarType::I64))
+            | (Value::U64(_), LogicalType::Scalar(ScalarType::U64))
             | (Value::F64(_), LogicalType::Scalar(ScalarType::F64)) => true,
             (Value::FixedSizeBinary(bytes), LogicalType::Scalar(ScalarType::FixedSizeBinary(w))) => {
                 rows_step::has_width(*w, bytes.len())
@@ -628,6 +668,7 @@ impl IndexBatch {
             | (Value::Utf8(_), LogicalType::Scalar(ScalarType::Utf8))
             | (Value::Bool(_), LogicalType::Scalar(ScalarType::Bool))
             | (Value::I64(_), LogicalType::Scalar(ScalarType::I64))
+            | (Value::U64(_), LogicalType::Scalar(ScalarType::U64))
             | (Value::F64(_), LogicalType::Scalar(ScalarType::F64)) => true,
             (Value::FixedSizeBinary(bytes), LogicalType::Scalar(ScalarType::FixedSizeBinary(w))) => {
                 rows_step::has_width(*w, bytes.len())
@@ -895,7 +936,7 @@ impl IndexBatch {
                 let (id, bytes) = match compact.cell_at(row, index, ty)? {
                     CompactCellRef::I64(value) => (rtdb_columnar::EntityIdRef::Integer(value), size_of::<i64>()),
                     CompactCellRef::Utf8(text) => (rtdb_columnar::EntityIdRef::String(text), text.len()),
-                    CompactCellRef::Null | CompactCellRef::Bool(_) | CompactCellRef::F64(_) | CompactCellRef::Timestamp { .. }
+                    CompactCellRef::Null | CompactCellRef::Bool(_) | CompactCellRef::U64(_) | CompactCellRef::F64(_) | CompactCellRef::Timestamp { .. }
                     | CompactCellRef::Binary(_) | CompactCellRef::FixedSizeBinary(_)
                     | CompactCellRef::BinaryList(_) | CompactCellRef::BinarySet(_) => return None,
                 };
@@ -1696,6 +1737,47 @@ mod tests {
         let expected_events: Vec<StoredEvent> = (1..=(relation::FAN_IN as u8)).map(|i| event(i, 32)).collect();
         let expected_arrow = IndexBatch::copy_events_with_put_schema(&expected_events, &declared, &budget).unwrap();
         assert!(!expected_arrow.is_compact());
+        assert_eq!(joined.arrow(), expected_arrow.arrow());
+    }
+
+    #[test]
+    fn batches_table_u64_set_row_stays_compact_and_matches_arrow() {
+        use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batches_columns};
+        use rtdb_storage_encoding::logical::TimeUnit;
+
+        let budget = MemoryBudget::new(4 << 20);
+        let declared = batches_columns();
+        let make = |pos: u64| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(pos as i64), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            commit_position: 0,
+            iid: Iid([pos as u8; 16]),
+            system_from: Timestamp(pos as i64 * 10),
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(pos.to_be_bytes().to_vec())),
+                (BATCH_POS.into(), Value::U64(pos)),
+                (BATCH_T.into(), Value::timestamp(pos as i64 * 10, TimeUnit::Microsecond, Some("UTC".into())).unwrap()),
+                (BATCH_LABELS.into(), Value::Set(vec![Value::Binary(vec![pos as u8; 32])])),
+            ])),
+        };
+        let mut batches = Vec::new();
+        for pos in 1..=(relation::FAN_IN as u64) {
+            let events = [make(pos)];
+            let prev = batches.last().map(Arc::as_ref);
+            let batch = IndexBatch::copy_events_with_hint(&events, &declared, prev, &budget).unwrap();
+            assert!(batch.is_compact(), "rtdb$batches write {pos} must stay compact");
+            assert!(batch.resident_view().is_none());
+            batches.push(batch);
+        }
+        let refs: Vec<&IndexBatch> = batches.iter().map(Arc::as_ref).collect();
+        let joined = IndexBatch::try_join_live_run(&refs).expect("rtdb$batches compact join");
+        assert!(joined.is_compact());
+        assert!(joined.resident_view().is_none());
+        let expected_events: Vec<StoredEvent> = (1..=(relation::FAN_IN as u64)).map(make).collect();
+        let expected_arrow = IndexBatch::copy_events_with_put_schema(&expected_events, &joined.put_types(), &budget).unwrap();
         assert_eq!(joined.arrow(), expected_arrow.arrow());
     }
 }

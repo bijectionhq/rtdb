@@ -19,6 +19,7 @@ const TLS_CACHE_CAP: usize = 16;
 
 thread_local! {
     static TLS_DEFINITIONS: RefCell<Vec<(Arc<[u8]>, Arc<Defined>)>> = const { RefCell::new(Vec::new()) };
+    static TLS_ENCODED_DEFINITIONS: RefCell<Vec<(Defined, Arc<[u8]>)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn definition_cache() -> &'static RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)>> {
@@ -57,9 +58,30 @@ pub fn definition_id(table: &TableName) -> Vec<u8> {
 }
 
 pub fn encode_definition(defined: &Defined) -> Result<Value> {
+    if let Some(hit) = TLS_ENCODED_DEFINITIONS.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let pos = cache.iter().position(|(cached, _)| cached == defined)?;
+        let encoded = Arc::clone(&cache.get(pos)?.1);
+        if pos != 0 {
+            let entry = cache.remove(pos);
+            cache.insert(0, entry);
+        }
+        Some(encoded)
+    }) {
+        return Ok(Value::Binary(hit.to_vec()));
+    }
     let mut body = envelope::begin();
     body.reserve(512);
     serde_json::to_writer(&mut body, defined).map_err(|error| invalid(error.to_string()))?;
+    let cached: Arc<[u8]> = Arc::from(body.as_slice());
+    TLS_ENCODED_DEFINITIONS.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let existing = cache.iter().position(|(item, _)| item == defined);
+        if let Some(pos) = envelope::displaced_slot(existing, cache.len(), TLS_CACHE_CAP) {
+            cache.remove(pos);
+        }
+        cache.insert(0, (defined.clone(), cached));
+    });
     Ok(Value::Binary(body))
 }
 

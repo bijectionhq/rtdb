@@ -1123,24 +1123,31 @@ impl LiveTable {
             MaskSlot::Keep(_) => false,
             MaskSlot::Rebuilt(events) => events.iter().any(PageEvent::is_keyed_only),
         });
-        let types = match self.column_types.get("_id") {
+        let types = Arc::new(match self.column_types.get("_id") {
             Some(id) if any_keyed_only =>
                 merge_column_types(&self.column_types, &StructFields::from([("_id".into(), id.clone())])),
             _ => (*self.column_types).clone(),
-        };
+        });
         let mut new_batches = Vec::with_capacity(slots.len());
+        let mut rebuilt_schema: Option<arrow_schema::SchemaRef> = None;
         for slot in slots {
             match slot {
                 MaskSlot::Keep(batch) => new_batches.push(batch),
                 MaskSlot::Rebuilt(events) => {
                     if !events.is_empty() {
-                        new_batches.push(IndexBatch::copy_page_events(&events, &types, memory)?);
+                        let batch = IndexBatch::copy_page_events_with_template(
+                            &events, &types, rebuilt_schema.as_ref(), memory,
+                        )?;
+                        if rebuilt_schema.is_none() {
+                            rebuilt_schema = Some(Arc::clone(batch.schema_ref()));
+                        }
+                        new_batches.push(batch);
                     }
                 }
             }
         }
         let mut rebuilt = Self::new_shared(Arc::clone(&self.table), self.trie.config());
-        rebuilt.column_types = Arc::new(types);
+        rebuilt.column_types = types;
         rebuilt.declared_columns = Arc::clone(&self.declared_columns);
         rebuilt.last_system_time = self.last_system_time;
         let rebuilt = rebuilt.append_batches(&new_batches, |batch| Some((batch.len(), Arc::clone(batch))), false)?;

@@ -3109,9 +3109,15 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
     static UNITS_MAYBE_SET_BIN: OnceLock<FieldRef> = OnceLock::new();
     static RECEIPT_KEY_BIN: OnceLock<FieldRef> = OnceLock::new();
     static RECEIPT_BODY_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_RECEIPT_BIN: OnceLock<FieldRef> = OnceLock::new();
     static RECEIPT_DECISION_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_DECISION_MAYBE_F64: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_NAMESPACE_MAYBE_F32: OnceLock<FieldRef> = OnceLock::new();
     static RECEIPT_UNITS_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
     static RECEIPT_UNITS_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static BATCH_POS_U64: OnceLock<FieldRef> = OnceLock::new();
+    static BATCH_T_UTC: OnceLock<FieldRef> = OnceLock::new();
+    static BATCH_LABELS_SET_BIN: OnceLock<FieldRef> = OnceLock::new();
 
     match (name, ty) {
         ("_id", LogicalType::Scalar(ScalarType::Binary)) => {
@@ -3177,8 +3183,43 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
         ("body", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(RECEIPT_BODY_BIN.get_or_init(|| Arc::new(Field::new("body", DataType::Binary, false)))));
         }
+        ("receipt", LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(RECEIPT_RECEIPT_BIN.get_or_init(|| Arc::new(Field::new("receipt", DataType::Binary, false)))));
+        }
         ("decision", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(RECEIPT_DECISION_BIN.get_or_init(|| Arc::new(Field::new("decision", DataType::Binary, false)))));
+        }
+        ("decision", LogicalType::Maybe(inner))
+            if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::FixedSizeBinary(64))) =>
+        {
+            return Ok(Arc::clone(RECEIPT_DECISION_MAYBE_F64.get_or_init(|| {
+                Arc::new(Field::new("decision", DataType::FixedSizeBinary(64), true))
+            })));
+        }
+        ("namespace", LogicalType::Maybe(inner))
+            if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::FixedSizeBinary(32))) =>
+        {
+            return Ok(Arc::clone(RECEIPT_NAMESPACE_MAYBE_F32.get_or_init(|| {
+                Arc::new(Field::new("namespace", DataType::FixedSizeBinary(32), true))
+            })));
+        }
+        ("pos", LogicalType::Scalar(ScalarType::U64)) => {
+            return Ok(Arc::clone(BATCH_POS_U64.get_or_init(|| Arc::new(Field::new("pos", DataType::UInt64, false)))));
+        }
+        ("t", LogicalType::Scalar(ScalarType::Timestamp {
+            unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond,
+            timezone: Some(tz),
+        })) if tz == "UTC" => {
+            return Ok(Arc::clone(BATCH_T_UTC.get_or_init(|| Arc::new(Field::new("t", event_time_type(), false)))));
+        }
+        ("labels", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::Set, element })
+            if matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary)) =>
+        {
+            if let Some(cached) = BATCH_LABELS_SET_BIN.get() {
+                return Ok(Arc::clone(cached));
+            }
+            let built = Arc::new(to_field(name, ty)?);
+            return Ok(Arc::clone(BATCH_LABELS_SET_BIN.get_or_init(|| built)));
         }
         ("units", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element })
             if matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary)) =>

@@ -7,7 +7,8 @@ use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{
     Cells, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
     FundedFixedSizeBinaryBuilder, FundedFloat64Builder, FundedInt64Builder,
-    FundedList32Builder, FundedStringBuilder, FundedTimestampMicrosecondBuilder, Raw,
+    FundedList32Builder, FundedStringBuilder, FundedTimestampMicrosecondBuilder,
+    FundedUInt64Builder, Raw,
 };
 use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch};
 use rtdb_storage_encoding::logical::LogicalType;
@@ -65,6 +66,7 @@ impl<'a> Input<'a> {
                 None => CompactCellRef::Null,
                 Some(Raw::Bool(x)) => CompactCellRef::Bool(x),
                 Some(Raw::I64(x)) => CompactCellRef::I64(x),
+                Some(Raw::U64(x)) => CompactCellRef::U64(x),
                 Some(Raw::F64(x)) => CompactCellRef::F64(x),
                 Some(Raw::Count64(value)) => CompactCellRef::Timestamp { value, timezone: *timezone },
                 Some(Raw::Text(x)) => CompactCellRef::Utf8(x),
@@ -98,6 +100,7 @@ pub(crate) fn build<'a>(
     match field.data_type() {
         DataType::Boolean => scalar!(FundedBooleanBuilder::with_capacity(&credit, rows)?, CompactCellRef::Bool(x) => x),
         DataType::Int64 => scalar!(FundedInt64Builder::with_capacity(&credit, rows)?, CompactCellRef::I64(x) => x),
+        DataType::UInt64 => scalar!(FundedUInt64Builder::with_capacity(&credit, rows)?, CompactCellRef::U64(x) => x),
         DataType::Float64 => scalar!(FundedFloat64Builder::with_capacity(&credit, rows)?, CompactCellRef::F64(x) => x),
         DataType::Timestamp(TimeUnit::Microsecond, _) => scalar!(
             FundedTimestampMicrosecondBuilder::with_capacity(&credit, rows)?.with_data_type(field.data_type().clone()),
