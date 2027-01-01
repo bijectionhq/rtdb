@@ -259,7 +259,7 @@ impl PolicyCache {
         let remaining = cache_step::remaining(role.expires_at.0, upper.as_micros()).ok_or_else(invalid_grant)?;
         let deadline = start.checked_add(Duration::from_micros(remaining)).ok_or_else(invalid_grant)?;
         let session = DatabaseSession::authenticated(
-            self.clone(), policy.pool().clone(), role, Arc::from(token.encode_cbor()), until.min(deadline), deadline,
+            self.clone(), policy.pool().clone(), role, Arc::from(token.as_cbor()), until.min(deadline), deadline,
         );
         session.check(now)?;
         Ok(session)

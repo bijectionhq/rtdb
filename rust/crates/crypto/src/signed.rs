@@ -61,7 +61,8 @@ impl<T: Signable> Signed<T> {
     pub fn sign(value: &T, signer: &dyn Signer) -> Result<Self> {
         let prepared = Self::prepare(value, signer.algorithm())?;
         let signature = signer.sign_cose(prepared.signing_bytes())?;
-        prepared.attach(&signature)
+        drop(prepared.signing_bytes);
+        Self::from_envelope(&prepared.header, &prepared.payload, &signature)
     }
 
     pub fn prepare(value: &T, algorithm: SignatureAlgorithm) -> Result<Prepared<T>> {
@@ -79,10 +80,14 @@ impl<T: Signable> Signed<T> {
         Ok(Self { bytes: bytes.to_vec(), payload: PhantomData })
     }
 
-    fn from_envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Result<Self> {
-        let bytes = envelope(header, Some(payload), signature);
+    /// Takes ownership of an encoded envelope, checking only its size until verification.
+    pub fn from_vec(bytes: Vec<u8>) -> Result<Self> {
         Self::check_size(bytes.len())?;
         Ok(Self { bytes, payload: PhantomData })
+    }
+
+    fn from_envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Result<Self> {
+        Self::from_vec(envelope(header, Some(payload), signature))
     }
 
     fn check_size(len: usize) -> Result<()> {
@@ -227,6 +232,26 @@ mod tests {
 
         fn encode_cbor(&self) -> Vec<u8> { vec![1] }
         fn decode_cbor(_: &[u8]) -> Option<Self> { panic!("domain check precedes payload decoding") }
+    }
+
+    #[test]
+    fn owned_envelopes_keep_the_buffer_and_the_same_size_and_signature_checks() {
+        let signer = TestSigner::from_seed([7; 32]);
+        let value = Statement(23);
+        let bytes = Signed::sign(&value, &signer).unwrap().into_bytes();
+        let start = bytes.as_ptr();
+        let signed = Signed::<Statement>::from_vec(bytes).unwrap();
+        assert_eq!(signed.as_bytes().as_ptr(), start);
+        assert_eq!(signed.verify(signer.public_key()).unwrap(), value);
+        let mut bytes = signed.into_bytes();
+        *bytes.last_mut().unwrap() ^= 1;
+        assert!(Signed::<Statement>::from_vec(bytes).unwrap().verify(signer.public_key()).is_err());
+        let limit = Statement::MAX_PAYLOAD_BYTES + MAX_ENVELOPE_OVERHEAD;
+        for len in [limit, limit + 1] {
+            let bytes = vec![0; len];
+            assert_eq!(Signed::<Statement>::from_bytes(&bytes).is_ok(), len == limit);
+            assert_eq!(Signed::<Statement>::from_vec(bytes).is_ok(), len == limit);
+        }
     }
 
     #[test]

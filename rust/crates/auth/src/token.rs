@@ -1,5 +1,5 @@
 //! One non-delegable bearer. Only the cell's provisioned issuer authenticates a role.
-use std::collections::BTreeSet;
+use std::borrow::Cow;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_crypto::{KeyDigest, Signer, cbor::{Reader, Writer}, signed::{Signable, Signed, SigningDomain}};
 use rtdb_domain::names::{CellName, PoolName};
@@ -60,34 +60,41 @@ impl Signable for DatabaseClaims {
 #[derive(Clone)]
 pub struct DatabaseToken {
     signed: Signed<DatabaseClaims>,
-    claims: DatabaseClaims,
+    // Keep only the routing fields across the policy lookup. Admission reads verified claims.
+    cell: CellName,
+    subject: KeyDigest,
 }
 
 impl DatabaseToken {
     pub fn sign(claims: &DatabaseClaims, issuer: &dyn Signer) -> Result<Self> {
-        Self::decode_cbor(Signed::sign(claims, issuer)?.as_bytes())
+        Self::from_signed(Signed::sign(claims, issuer)?)
     }
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
+        Self::decode(Cow::Borrowed(bytes))
+    }
+
+    fn decode(bytes: Cow<'_, [u8]>) -> Result<Self> {
         if !token_step::envelope_size(bytes.len(), MAX_TOKEN_BYTES) { return Err(invalid()); }
-        Self::from_signed(Signed::<DatabaseClaims>::from_bytes(bytes)?)
+        Self::from_signed(Signed::from_vec(bytes.into_owned())?)
     }
 
     pub fn from_signed(signed: Signed<DatabaseClaims>) -> Result<Self> {
         if !token_step::within_limit(signed.as_bytes().len(), MAX_TOKEN_BYTES) { return Err(invalid()); }
-        let claims = signed.unverified_payload()?;
-        Ok(Self { signed, claims })
+        let DatabaseClaims { cell, subject_key: subject, .. } = signed.unverified_payload()?;
+        Ok(Self { signed, cell, subject })
     }
 
     pub fn decode_base64url(text: &[u8]) -> Result<Self> {
         if !token_step::within_limit(text.len(), MAX_TOKEN_BYTES * 4 / 3 + 2) { return Err(invalid()); }
-        Self::decode_cbor(&URL_SAFE_NO_PAD.decode(text).map_err(|_| invalid())?)
+        Self::decode(Cow::Owned(URL_SAFE_NO_PAD.decode(text).map_err(|_| invalid())?))
     }
 
-    pub fn cell(&self) -> &CellName { &self.claims.cell }
-    pub fn subject(&self) -> KeyDigest { self.claims.subject_key }
-    pub fn encode_cbor(&self) -> Vec<u8> { self.signed.as_bytes().to_vec() }
-    pub fn encode_base64url(&self) -> String { URL_SAFE_NO_PAD.encode(self.signed.as_bytes()) }
+    pub fn cell(&self) -> &CellName { &self.cell }
+    pub fn subject(&self) -> KeyDigest { self.subject }
+    pub(crate) fn as_cbor(&self) -> &[u8] { self.signed.as_bytes() }
+    pub fn encode_cbor(&self) -> Vec<u8> { self.as_cbor().to_vec() }
+    pub fn encode_base64url(&self) -> String { URL_SAFE_NO_PAD.encode(self.as_cbor()) }
 
     pub fn verify(&self, policy: &PoolPolicy, subject: KeyDigest, now: Timestamp) -> Result<DatabaseRole> {
         let issuer = policy.roots().issuer().ok_or_else(invalid)?;
@@ -239,6 +246,48 @@ mod tests {
             let mut list = Writer::new();
             list.array(2).u8(1).array(2).str("pool").str(second);
             assert!(decode_pool_ceiling(&mut Reader::new(&list.finish())).is_none());
+        }
+    }
+
+    #[test]
+    fn decoded_bearers_retain_the_original_envelope_and_only_route_before_verification() {
+        let issuer = PoolSigner::new(1, &[1; 32]);
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let pool = PoolName::try_from("pool".to_owned()).unwrap();
+        let policy = CellPolicySnapshot::genesis().with_issuer(&AssignmentRoot::new(issuer.slot().key().clone())).unwrap();
+        let here = PoolPolicy::new(cell.clone(), pool.clone(), policy, None);
+        let claims = DatabaseClaims {
+            cell: cell.clone(), issued_at: Timestamp(10), expires_at: Timestamp(20), subject_key: [3; 32],
+            pool_ceiling: PoolCeiling::only(pool), rights: RightSet::only(Right::Read), access: Some(Access::READ),
+            coverage: Coverage::Database {
+                id: [4; 16], birth_key: vec![1; rtdb_storage_encoding::key_range::MAX_KEY_RANGE_BYTES],
+            },
+        };
+        let issued = DatabaseToken::sign(&claims, &issuer).unwrap();
+        let bytes = issued.encode_cbor();
+        let start = bytes.as_ptr();
+        let token = DatabaseToken::decode(Cow::Owned(bytes)).unwrap();
+        assert_eq!(token.as_cbor().as_ptr(), start);
+        assert_eq!(token.cell(), &cell);
+        assert_eq!(token.subject(), claims.subject_key);
+        let encoded = issued.encode_base64url();
+        for token in [
+            token,
+            DatabaseToken::decode_cbor(issued.as_cbor()).unwrap(),
+            DatabaseToken::decode_base64url(encoded.as_bytes()).unwrap(),
+        ] {
+            assert_eq!(token.as_cbor(), issued.as_cbor());
+            let role = token.verify(&here, token.subject(), Timestamp(10)).unwrap();
+            assert_eq!(role.coverage, claims.coverage);
+            assert_eq!(role.access, claims.access);
+        }
+        let mut bad = issued.encode_cbor();
+        *bad.last_mut().unwrap() ^= 1;
+        let tampered = DatabaseToken::decode_base64url(URL_SAFE_NO_PAD.encode(bad).as_bytes()).unwrap();
+        assert!(tampered.verify(&here, tampered.subject(), Timestamp(10)).is_err());
+        for bytes in [vec![], vec![0; MAX_TOKEN_BYTES + 1]] {
+            assert!(DatabaseToken::decode_cbor(&bytes).is_err());
+            assert!(DatabaseToken::decode_base64url(URL_SAFE_NO_PAD.encode(bytes).as_bytes()).is_err());
         }
     }
 
