@@ -1,5 +1,5 @@
 {
-  "summary": "The shape of a census tree, by which its two writers cut a page and its two readers admit one. A page is a leaf of at most 64 rows or a branch, a branch cuts by the next byte of the row key, a row lies under exactly one child, and the whole key names one row.",
+  "summary": "The shape of a census tree, by which its two writers cut a page and its two readers admit one. A leaf holds one indivisible row or at most 512 rows and scheduled changes in total, a branch cuts by the next hexadecimal digit of the row key, a row lies under exactly one child, and the whole key names one row.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs"
   ],
@@ -10,6 +10,7 @@
     "proof::census_shape::splits": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
     "proof::census_shape::is_leaf": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
     "proof::census_shape::is_branch": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
+    "proof::census_shape::is_label": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
     "proof::census_shape::byte_at": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
     "proof::census_shape::is_under": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
     "proof::laws::a_whole_key_names_one_row": "verification/verus/census_tree/laws.rs",
@@ -51,12 +52,12 @@
       ]
     },
     "a_full_leaf_is_cut": {
-      "defect": "A writer cuts a page of 64 rows, which every stored tree keeps as one leaf.",
+      "defect": "A writer splits a leaf with exactly 512 slots in use.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "bool { rows > 64 }",
-          "replace": "bool { rows >= 64 }"
+          "find": "changes > 512 - rows",
+          "replace": "changes >= 512 - rows"
         }
       ],
       "expect": [
@@ -72,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "{ rows > 0 && !splits(rows) }",
-          "replace": "{ !splits(rows) }"
+          "find": "{ rows > 0 && !splits(rows, changes) }",
+          "replace": "{ !splits(rows, changes) }"
         }
       ],
       "expect": [
@@ -89,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "{ children > 0 && depth < KEY_BYTES as usize }",
-          "replace": "{ children > 0 && depth <= KEY_BYTES as usize }"
+          "find": "{ children > 0 && children <= 16 && depth < KEY_BYTES as usize }",
+          "replace": "{ children > 0 && children <= 16 && depth <= KEY_BYTES as usize }"
         }
       ],
       "expect": [
@@ -101,13 +102,30 @@
         }
       ]
     },
+    "a_branch_accepts_a_seventeenth_label": {
+      "defect": "A directory can direct a reader to a child no key digit can select.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
+          "find": "bool { label < 16 }",
+          "replace": "bool { label <= 16 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
+          "function": "is_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_table_leads_the_key": {
       "defect": "A row is cut by its table first, so every row of a table goes to one child.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "if depth < 16 { iid[depth] } else { table[depth - 16] }",
-          "replace": "if depth < 16 { table[depth] } else { iid[depth - 16] }"
+          "find": "if at < 16 { iid[at] } else { table[at - 16] }",
+          "replace": "if at < 16 { table[at] } else { iid[at - 16] }"
         }
       ],
       "expect": [

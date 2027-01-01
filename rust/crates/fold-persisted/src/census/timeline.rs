@@ -48,6 +48,9 @@ impl RowTimeline {
 
     pub(super) fn contribution(&self) -> Option<Contribution> { self.current }
 
+    /// The number of future changes stored with this row on a census page.
+    pub(crate) fn scheduled_changes(&self) -> usize { self.changes.len() }
+
     pub fn next_change(&self) -> Option<Timestamp> { self.changes.first_key_value().map(|(time, _)| *time) }
 
     fn value_at(&self, time: Timestamp) -> Option<Contribution> {

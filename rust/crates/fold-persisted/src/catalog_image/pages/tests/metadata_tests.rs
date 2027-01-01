@@ -39,7 +39,8 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
         meta.census_fold_mut().put(row_id(n), at, valid, size)?;
     }
     let first = empty.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
-    assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
+    let pages = first.write_delta(&empty, Lsn(1))?.pages.len();
+    assert!((17..32).contains(&pages), "the first digit should split 4096 rows across 16 leaves, got {pages} pages");
     let root = written(&first, &empty, &store).await;
     let reopened = BoundedCatalog::install(root, store.clone(), keys, cache, &crate::BaseHead).await?;
     assert!(first.section_sizes().on(RootPage::Registers) > 0);
@@ -50,10 +51,10 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     meta.census_fold_mut().erase(row_id(4))?;
     let next = reopened.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
     let delta = next.write_delta(&reopened, Lsn(2))?;
-    assert!(delta.pages.len() < 32);
+    assert!(delta.pages.len() < 8);
     assert_eq!(delta.life_edges()?.len(), delta.pages.len());
     let changes = reopened.changes_to(&next).await?;
-    assert!(changes.retired_pages.len() < 32);
+    assert!(changes.retired_pages.len() < 8);
     assert_eq!(next.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap().census_aggregate().table(Iid::MIN).live_keys, 4095);
     Ok(())
 }
@@ -110,6 +111,39 @@ async fn a_census_batch_allocates_only_the_pages_in_its_delta() -> Result<()> {
 }
 
 #[tokio::test]
+async fn scheduled_census_changes_split_a_page_even_at_the_last_table_digit() -> Result<()> {
+    use crate::census::{CensusFold, RowSize};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
+
+    let unit_store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let raw_store: Arc<UnitStore> = Arc::clone(&unit_store);
+    let keys = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let db = uuid::Uuid::from_u128(19);
+    let catalog = BoundedCatalog::empty(super::super::database_id(db), registry(), raw_store.clone(), keys.clone(), cache);
+
+    let mut census = CensusFold::empty();
+    let at = Timestamp(10);
+    let size = RowSize { key_bytes: 8, value_bytes: 13, index_bytes: 0 };
+    for suffix in [1, 2] {
+        let mut table = [0; 16];
+        table[15] = suffix;
+        for n in 0..130 {
+            let from = 20 + 2 * n;
+            let valid = Interval::new(Timestamp(from), Timestamp(from + 1))?;
+            census.put((Iid(table), Iid::MIN), at, valid, size)?;
+        }
+    }
+    assert!(census.rows().values().all(|row| row.scheduled_changes() == 260));
+    let (digest, written) = write_census_snapshot(db, &census, &keys, &unit_store).await?;
+    // One root, 64 branch labels and two distinct leaves.
+    assert_eq!(written.len(), 67);
+    assert_eq!(catalog.read_census_snapshot(db, digest).await?.rows(), census.rows());
+    Ok(())
+}
+
+#[tokio::test]
 async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats() -> Result<()> {
     use crate::census::{CensusFold, RowSize};
     use rtdb_storage_encoding::id::Iid;
@@ -127,7 +161,7 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     let valid = Interval::new(at, Timestamp::MAX)?;
     let size = RowSize { key_bytes: 9, value_bytes: 17, index_bytes: 0 };
     census.advance(at)?;
-    for n in 0..200u32 {
+    for n in 0..2048u32 {
         let mut iid = [0; 16];
         iid[..4].copy_from_slice(&n.to_le_bytes());
         census.put((Iid::MIN, Iid(iid)), at, valid, size)?;
@@ -141,7 +175,7 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
 
     let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&digest))))?;
     let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
-    wrong[4] = 2;
+    wrong[4] = 5;
     let wrong_digest = sha256(&wrong);
     let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
     put_unit(&raw_store, &wrong_key, Bytes::from(wrong)).await;

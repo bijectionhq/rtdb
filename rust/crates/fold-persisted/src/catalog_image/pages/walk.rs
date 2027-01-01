@@ -16,9 +16,9 @@ pub(super) struct TopDependencies<P> {
     pub(super) tables: Vec<P>,
 }
 
-/// One branch byte for each byte of a census row key.
+/// One branch label byte per four bits of the two 128-bit IIDs of a census row.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const KEY_BYTES: u8 = 32;
+pub(super) const KEY_BYTES: u8 = 64;
 
 #[derive(Clone, Copy)]
 pub(super) enum Task {

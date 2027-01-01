@@ -1603,6 +1603,8 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A cap without an entry has no valid-time limit.
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
     -- A census revision applies every change to a page before naming it. Unchanged paths keep their pages and removed subtrees need no new name.
+    -- Catalog images and census snapshots share a 16-way tree over the row IID followed by the table IID, high nibble first.
+    -- Each leaf holds at most 512 rows and scheduled changes in total, except that a single timeline always stays intact.
     -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
     -- A protected part's directory leaf names every sealed payload page in order.
     -- Exactly the protected alternative owns a nonempty set of unit digests.

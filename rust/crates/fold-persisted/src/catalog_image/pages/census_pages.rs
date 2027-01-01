@@ -26,7 +26,7 @@ use super::{delta_page, walk};
 mod census_pages_step;
 use census_pages_step::{LeafEdit, Renaming, Revision};
 
-const SNAPSHOT_FORMAT: u32 = 5;
+const SNAPSHOT_FORMAT: u32 = 6;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {
@@ -52,7 +52,7 @@ pub(super) enum CensusPage {
 impl CensusPage {
     fn checked(self, parent: PageRef) -> Result<Self> {
         if let Self::Branch(rows) = &self {
-            if rows.is_empty() { return Err(corrupt("A census branch has no children")); }
+            if !valid_labels(rows) { return Err(corrupt("A census branch has missing or invalid labels")); }
             parent.require_directory(rows)?;
         }
         Ok(self)
@@ -153,7 +153,7 @@ impl Node {
     }
 
     fn pack(names: &mut impl PageNames, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Arc<Self>> {
-        if !census_shape::splits(rows.len()) {
+        if fits_leaf(&rows) {
             return Self::record(names, CensusPage::Leaf(rows), BTreeMap::new());
         }
         let children = cut(rows, depth).into_iter().map(|(key, rows)| Ok((key, Self::pack(names, depth + 1, rows)?)))
@@ -298,6 +298,17 @@ impl Node {
     }
 }
 
+/// Skip reading timelines entirely if the rows alone already exceed a leaf.
+fn fits_leaf(rows: &[(RowId, Row)]) -> bool {
+    if !census_shape::is_leaf(rows.len(), 0) { return false; }
+    let changes = rows.iter().fold(0usize, |total, (_, row)| total.saturating_add(row.scheduled_changes()));
+    census_shape::is_leaf(rows.len(), changes)
+}
+
+fn valid_labels<T>(branch: &[(u8, T)]) -> bool {
+    !branch.is_empty() && branch.iter().all(|&(key, _)| census_shape::is_label(key))
+}
+
 fn key_at((table, iid): RowId, depth: usize) -> u8 { census_shape::byte_at(iid.0, table.0, depth) }
 
 /// The rows of each child of a branch at `depth`, by the byte that leads to the child.
@@ -312,7 +323,7 @@ fn cut<T>(rows: Vec<(RowId, T)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, T)>> 
 /// Moves the rows of the stored leaf at `path` into `rows`.
 fn take_leaf(leaf: Vec<(RowId, Row)>, path: &[u8], rows: &mut OrdMap<RowId, Row>) -> Result<()> {
     let ascending = leaf.is_sorted_by(|(left, _), (right, _)| left < right);
-    if !census_pages_step::admits_page(census_shape::is_leaf(leaf.len()), ascending) {
+    if !census_pages_step::admits_page(fits_leaf(&leaf), ascending) {
         return Err(corrupt("A census leaf has invalid row bounds or order"));
     }
     for (id, row) in leaf {
@@ -346,7 +357,7 @@ fn snapshot_key(catalog_id: SpaceId, names: &ObjectNameKey, digest: &Digest) -> 
 fn pack_snapshot(
     emit: &mut impl FnMut(Digest, Bytes), depth: usize, rows: Vec<(RowId, Row)>,
 ) -> Result<Digest> {
-    let page = if !census_shape::splits(rows.len()) {
+    let page = if fits_leaf(&rows) {
         SnapshotPage::Leaf(rows)
     } else {
         let children = cut(rows, depth).into_iter()
@@ -406,8 +417,8 @@ fn read_snapshot_rows<'a>(
             SnapshotPage::Leaf(leaf) => take_leaf(leaf, path, rows)?,
             SnapshotPage::Branch(branch) => {
                 let ascending = branch.is_sorted_by(|(left, _), (right, _)| left < right);
-                if !census_pages_step::admits_page(census_shape::is_branch(branch.len(), path.len()), ascending) {
-                    return Err(corrupt("A census branch has invalid depth or order"));
+                if !valid_labels(&branch) || !census_pages_step::admits_page(census_shape::is_branch(branch.len(), path.len()), ascending) {
+                    return Err(corrupt("A census branch has invalid labels, depth or order"));
                 }
                 for (key, child) in branch {
                     path.push(key);

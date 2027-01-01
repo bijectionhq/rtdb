@@ -887,10 +887,10 @@ fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
     for page in [9, 8, 7, 16, 6, 4, 3] {
         assert!(matches!(full.pop(), Some((Task::Page, p)) if p == page));
     }
-    assert!(matches!(full.pop(), Some((Task::Census(32), 5))));
-    assert!(descend(&mut full, &[(0, 10), (1, 11)], Task::Census(32)));
-    assert!(matches!(full.pop(), Some((Task::Census(31), 11))));
-    assert!(matches!(full.pop(), Some((Task::Census(31), 10))));
+    assert!(matches!(full.pop(), Some((Task::Census(64), 5))));
+    assert!(descend(&mut full, &[(0, 10), (1, 11)], Task::Census(64)));
+    assert!(matches!(full.pop(), Some((Task::Census(63), 11))));
+    assert!(matches!(full.pop(), Some((Task::Census(63), 10))));
     assert!(matches!(full.pop(), Some((Task::Table, 1))));
     assert!(descend(&mut full, &[(vec![0], 12)], Task::Table));
     assert!(matches!(full.pop(), Some((Task::Page, 12))));
@@ -905,15 +905,15 @@ fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
 fn the_last_census_key_byte_admits_only_terminal_pages_and_preserves_siblings() {
     use super::super::walk::{Task, descend};
 
-    let mut pending = vec![(Task::Table, 1u8), (Task::Census(32), 2)];
-    for left in (1..=32).rev() {
+    let mut pending = vec![(Task::Table, 1u8), (Task::Census(64), 2)];
+    for left in (1..=64).rev() {
         let (task, page) = pending.pop().unwrap();
         assert!(matches!(task, Task::Census(n) if n == left));
         assert!(descend(&mut pending, &[(0u8, page + 1)], task));
     }
     let (task, page) = pending.pop().unwrap();
     assert!(matches!(task, Task::Census(0)));
-    assert_eq!(page, 34);
+    assert_eq!(page, 66);
     assert!(descend::<u8, _>(&mut pending, &[], task));
     assert!(!descend(&mut pending, &[(0u8, page + 1)], task));
     assert!(matches!(pending.as_slice(), [(Task::Table, 1)]));
@@ -932,10 +932,10 @@ async fn inherited_census_branches_cannot_restart_the_depth_budget() -> Result<(
     let mut top = decode_top(&bytes)?;
 
     // Every edge crosses a space and every digest agrees. The child under
-    // branch 33 is absent, so the walk must refuse before fetching it.
+    // branch 65 is absent, so the walk must refuse before fetching it.
     let name = |byte| ObjectName { space: SpaceId([byte; 32]).into(), seq: LEAF_PAGE_SEQ };
     let mut child = PageRef { name: name(4), digest: [0; 32] };
-    for byte in 5..=37 {
+    for byte in 5..=69 {
         let bytes = encode(&census_pages::CensusPage::Branch(vec![(0, child)]))?;
         child = PageRef { name: name(byte), digest: sha256(&bytes) };
         delta.pages.push((child.name, bytes));

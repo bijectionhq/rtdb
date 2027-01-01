@@ -3452,7 +3452,7 @@ A full walk schedules every direct child and no other reference, preserving the 
 The index walk drops only sketch slots, so a page also needed by a register remains protected.
 No child task reopens a top page.
 Census descendants retain their recursive role and table children terminate.
-The worklist gives the census one level per row key byte across all spaces.
+The worklist gives the census one level per hexadecimal digit of the row and table IIDs across all spaces.
 Every successful expansion with children strictly decreases the role rank.
 An exhausted census accepts a leaf but refuses another branch without changing the stack.
 `descendants` proves that expansion keeps every prior task and adds exactly the directory's children in order.

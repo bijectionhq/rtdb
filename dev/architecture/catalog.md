@@ -167,12 +167,19 @@ The resident fold reports `PageSpaceExhausted`, which loaded replay propagates a
 The [catalog page walk](../../rust/crates/fold-persisted/src/catalog_image/pages/walk.rs) holds one stack of pending references with their traversal roles.
 The root is emitted first, followed by terminal references, the census subtree and tables in registry order.
 Each table contributes its own reference before any leaves.
-A census task carries the number of row key bytes left, starting at 32.
-Every branch consumes one byte, even when it points into an inherited space.
-A branch at depth 32 fails publication, installation and streaming before the child is visited.
+A census key consists of the row IID followed by the table IID.
+The tree uses the high four bits of each byte first and the low four bits second.
+Every branch consumes one of these 64 digits, even when it points into an inherited space.
+A branch at depth 64 fails publication, installation and streaming before the child is visited.
+
+A leaf has a budget of 512 slots. Each row and each scheduled change use one slot.
+One timeline always stays together, even when it exceeds this budget.
+Splitting into at most 16 children keeps a set of small timelines from producing a separate object per row.
+A revision groups changes by branch and names each changed page once after its children.
+The census snapshot writer uses the same split rule.
 The full walk schedules every direct child slot in the publication graph.
 The file-index walk skips sketch slots while retaining every other reference, including a page that appears in both roles.
-Readers refuse every format but 30, and a format 30 page that names retired placed references, before using its graph.
+Readers require catalog format 40 and census snapshot format 6. They reject retired placed references before traversing the graph.
 
 ## Hierarchical cold manifests
 

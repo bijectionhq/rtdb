@@ -110,6 +110,8 @@ fn directories_accept_only_earlier_local_pages_and_well_formed_inherited_pages()
     let repeated = census_pages::CensusPage::Branch(vec![(0, leaf), (0, leaf)]);
     assert!(repeated.children(parent).is_err());
     assert!(census_pages::CensusPage::Branch(Vec::new()).children(parent).is_err());
+    let bad_label = census_pages::CensusPage::Branch(vec![(16, leaf)]);
+    assert_eq!(bad_label.children(parent).unwrap_err().code, crate::errors::CORRUPT_PAGE);
     Ok(())
 }
 
@@ -183,6 +185,11 @@ fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let anchor = PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] };
     bincode::serialize_into(&mut bytes, &anchor).unwrap();
     assert_eq!(decode_top(&bytes).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
+}
+
+#[test]
+fn catalog_refuses_the_page_format_with_full_byte_census_branches() {
+    refuses_retired_page_format(39);
 }
 
 #[test]
