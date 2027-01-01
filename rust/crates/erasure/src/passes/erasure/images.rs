@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self}, history::DbHead};
 use rtdb_reclaim::CatalogRoot;
-use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement, fold_inventory_names, inventory_names};
+use rtdb_reclaim_ledger::collection::{DisposalSettled, FinalRetirement, fold_inventory_names, inventory_names};
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_unit_contract::unit_name::KeyFamily;
 use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, Version};
@@ -144,12 +144,11 @@ pub(super) fn resolved(
 /// Whether an object's `claims` prove that it holds nothing the erase covers.
 /// A writer's claim names the version its content was taken from. A log record's position proves nothing: a fenced writer
 /// can have stored an object for a position another record took, and the next root past that position settles it. The job
-/// of `issuer` writes a strictly later erase's patches after it swapped in those of the earlier ones, so only an earlier
+/// of the same issuer writes a strictly later erase's patches after it swapped in those of the earlier ones, so only an earlier
 /// erase's upload—or an unaudited stopped upload of this erase itself (`at == position`)—holds the review; and if an audit
 /// of this erase ever failed (`audit_failed`), a later erase's stopped upload holds it too.
-pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
-    let holders: Vec<_> = claims.iter().map(|claim| holder(claim.claimant, issuer)).collect();
-    upload_claim::one_proves(&holders, reflected_at, position, audit_failed)
+fn clean(claims: &ClaimHolders, reflected_at: u64, position: u64, audit_failed: bool) -> bool {
+    upload_claim::one_proves(claims.as_slice(), reflected_at, position, audit_failed)
 }
 
 /// The claimant as it stands to an erase of `issuer`.
@@ -197,15 +196,60 @@ struct ImageReview<'a> {
 /// The history that a member still answers from, the places that the erase reached in it and the entries that name them.
 type AnsweredHistory = ErasedPlaces;
 
-type ClaimsByObject = BTreeMap<ObjectKey, Vec<Claim>>;
+/// Each claimed object has at least one holder. Preserve the order of every further claim on the same bytes.
+enum ClaimHolders {
+    One(Holder),
+    Several(Vec<Holder>),
+}
+
+impl ClaimHolders {
+    fn push(&mut self, next: Holder) {
+        match self {
+            Self::One(first) => *self = Self::Several(vec![*first, next]),
+            Self::Several(holders) => holders.push(next),
+        }
+    }
+
+    fn as_slice(&self) -> &[Holder] {
+        match self {
+            Self::One(first) => std::slice::from_ref(first),
+            Self::Several(holders) => holders,
+        }
+    }
+}
+
+/// One database's part of an image review. The inventory commits to every exact claim key.
+/// Only the holder and object take part in the later review, once the roots and audits have answered.
+#[derive(Default)]
+struct ImageClaims {
+    objects: BTreeMap<ObjectKey, ClaimHolders>,
+    names: Vec<[u8; 32]>,
+}
+
+impl ImageClaims {
+    async fn read(records: &CollectionRecords<'_>, database: Uuid, issuer: Uuid) -> Result<Self> {
+        Ok(records.fold_claim_names(database, Self::default(), |claims, claim, key| {
+            claims.names.push(Sha256::digest(key.as_str().as_bytes()).into());
+            let who = holder(claim.claimant, issuer);
+            claims.objects.entry(claim.object).and_modify(|held| held.push(who)).or_insert(ClaimHolders::One(who));
+        }).await?.into_value())
+    }
+
+    /// An ancestor's job can patch this member's files. Keep every holder of such an object, even a writer
+    /// listed before the job, and keep the name commitments of the other uploads too.
+    fn inherited(mut self) -> Self {
+        self.objects.retain(|_, claims| by_erase_job(claims));
+        self
+    }
+}
 
 /// What a member stores. The pages were read first, then the claims, then the roots, which is the order an object moves in.
 struct StoredImages {
     pages: Vec<ObjectKey>,
-    claims: ClaimsByObject,
+    claims: ImageClaims,
     ancestors: BTreeSet<Uuid>,
     /// The claims of each ancestor.
-    inherited: Vec<ClaimsByObject>,
+    inherited: Vec<ImageClaims>,
     disposed: bool,
     /// Read before the roots.
     judged_before: EraseEvidence,
@@ -239,21 +283,18 @@ pub(in crate::passes) fn holds_rows(key: &ObjectKey) -> Result<bool> {
 }
 
 /// Whether an erase job claims the object.
-fn by_erase_job(claims: &[Claim]) -> bool {
-    claims.iter().any(|claim| matches!(claim.claimant, Claimant::EraseJob { .. }))
+fn by_erase_job(claims: &ClaimHolders) -> bool {
+    claims.as_slice().iter().any(|who| matches!(who, Holder::Job { .. }))
 }
 
 /// The objects that no record proves clean of the erase, each with what it holds where no kept root names it.
 fn unproven_objects(
     asked: Asked, reflected_at: u64, audit_failed: bool, stored: &StoredImages, superseded: &BTreeSet<ObjectKey>,
 ) -> Result<BTreeMap<ObjectKey, ImagesHeld>> {
-    let Asked { issuer, position, .. } = asked;
     let mut unproven = BTreeMap::new();
-    // An ancestor's job patches this member's files too, keeping the rows its own erase does not cover, and claims every
-    // patch under the ancestor. Its other uploads hold the ancestor's state, which this erase does not reach.
-    let by_jobs = stored.inherited.iter().flatten().filter(|(_, claims)| by_erase_job(claims));
-    for (key, claims) in stored.claims.iter().chain(by_jobs) {
-        let proven = clean(claims, reflected_at, issuer, position, audit_failed);
+    let by_jobs = stored.inherited.iter().flat_map(|claims| &claims.objects);
+    for (key, claims) in stored.claims.objects.iter().chain(by_jobs) {
+        let proven = clean(claims, reflected_at, asked.position, audit_failed);
         if images_w34_step::holds_upload(holds_rows(key)?, proven) { unproven.insert(key.clone(), ImagesHeld::Upload); }
     }
     add_unregistered(stored, superseded, &mut unproven);
@@ -262,7 +303,7 @@ fn unproven_objects(
 
 fn add_unregistered(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>, unproven: &mut BTreeMap<ObjectKey, ImagesHeld>) {
     for page in &stored.pages {
-        if step::unregistered(stored.claims.contains_key(page), superseded.contains(page)) {
+        if step::unregistered(stored.claims.objects.contains_key(page), superseded.contains(page)) {
             unproven.insert(page.clone(), ImagesHeld::Unregistered);
         }
     }
@@ -271,8 +312,8 @@ fn add_unregistered(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>, unp
 /// The names that a review commits to: of each claimed object, of each superseded one and of each stored page.
 fn stored_names(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>) -> BTreeSet<(u8, [u8; 32])> {
     let name = |kind: u8, key: &ObjectKey| (kind, <[u8; 32]>::from(Sha256::digest(key.as_str().as_bytes())));
-    let claims = stored.claims.values().chain(stored.inherited.iter().flat_map(|map| map.values())).flatten();
-    claims.map(|claim| name(0, claim.key()))
+    let claims = std::iter::once(&stored.claims).chain(&stored.inherited).flat_map(|claims| &claims.names);
+    claims.map(|&digest| (0, digest))
         .chain(superseded.iter().map(|key| name(1, key)))
         .chain(stored.pages.iter().map(|key| name(2, key)))
         .collect()
@@ -717,11 +758,11 @@ impl Collector {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
         let pages = inventory_names(store.as_ref(), &page_directory(database_id(member))?).await?;
-        let claims = records.claims(member).await?;
+        let claims = ImageClaims::read(&records, member, issuer).await?;
         let Some(ancestors) = undamaged(self.ancestors(member).await)? else { return Ok(None) };
-        let mut inherited = Vec::new();
+        let mut inherited = Vec::with_capacity(ancestors.len());
         for &ancestor in &ancestors {
-            inherited.push(records.claims(ancestor).await?);
+            inherited.push(ImageClaims::read(&records, ancestor, issuer).await?.inherited());
         }
         let disposed = self.storage.disposed(member).await?;
         // The claims pass by the roots that are read next, and what a pass judges later says nothing of them: its audit
@@ -1153,15 +1194,53 @@ mod tests {
         assert_eq!(oldest_version(&Retained::of(&[root(false, 3)]).unwrap(), &BTreeMap::new()), None, "an inherited root is not its own");
     }
 
-    fn claims(claimants: &[Claimant]) -> Vec<Claim> {
-        let object = ObjectKey::new("catalog/ab/page").unwrap();
-        claimants.iter().map(|&claimant| Claim::assumed(DATABASE, claimant, None, object.clone()).unwrap()).collect()
+    fn claims(claimants: &[Claimant]) -> ClaimHolders {
+        let mut holders = claimants.iter().map(|&claimant| holder(claimant, DATABASE));
+        let mut claims = ClaimHolders::One(holders.next().unwrap());
+        for who in holders { claims.push(who); }
+        claims
+    }
+
+    #[tokio::test]
+    async fn inherited_claims_keep_all_job_coholders_and_commit_every_listed_name() {
+        use rtdb_unit_store::publication::claims::ClaimName;
+
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let ancestor = Uuid::from_u128(2);
+        let [own, shared, other] = ["own", "shared", "other"].map(|file| ObjectKey::new(format!("~objects/ab/{file}")).unwrap());
+        let writer = Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(21), expires: 5 };
+        let job = |issuer, expires| Claimant::EraseJob { issuer, position: 31, expires };
+        for (object, claimant) in [
+            (&own, writer), (&shared, writer), (&shared, job(DATABASE, 1)), (&shared, job(DATABASE, 2)), (&other, job(ancestor, 3)),
+        ] {
+            let key = ClaimName::encode(ancestor, claimant, None, object).unwrap();
+            store.put(&key, bytes::Bytes::from_static(&[1])).await.unwrap();
+        }
+        let full = records.claims(ancestor).await.unwrap();
+        let projected = ImageClaims::read(&records, ancestor, DATABASE).await.unwrap();
+        assert_eq!(projected.objects.len(), full.len());
+        for (key, group) in &full {
+            let expected: Vec<_> = group.iter().map(|claim| holder(claim.claimant, DATABASE)).collect();
+            assert_eq!(projected.objects[key].as_slice(), expected.as_slice());
+        }
+        assert!(matches!(projected.objects[&own], ClaimHolders::One(_)));
+        let mut inherited = projected.inherited();
+        assert!(!inherited.objects.contains_key(&own));
+        assert!(clean(&inherited.objects[&shared], 20, 20, true));
+        assert!(!clean(&inherited.objects[&other], 20, 20, false));
+        let mut names: Vec<[u8; 32]> = full.values().flatten()
+            .map(|claim| Sha256::digest(claim.key().as_str().as_bytes()).into()).collect();
+        names.sort_unstable();
+        inherited.names.sort_unstable();
+        assert_eq!(inherited.names, names);
+        assert_eq!(names.len(), 5);
     }
 
     /// X08-2: the projection version tells a live writer's upload from before the erase from one after it.
     #[test]
     fn only_an_upload_projected_at_or_past_the_reflection_is_proven() {
-        let judge = |claimants: &[Claimant]| clean(&claims(claimants), 20, DATABASE, 20, false);
+        let judge = |claimants: &[Claimant]| clean(&claims(claimants), 20, 20, false);
         let writer = |projected| Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(projected), expires: 0 };
         assert!(!judge(&[writer(19)]));
         assert!(!judge(&[Claimant::WriterEpoch { epoch: WriterEpoch(0), projected: Version(21), expires: 0 }]));
@@ -1180,10 +1259,10 @@ mod tests {
     #[test]
     fn an_erase_waits_for_the_uploads_of_earlier_erases_only() {
         let job = |issuer, position| claims(&[Claimant::EraseJob { issuer, position, expires: 0 }]);
-        assert!(!clean(&job(DATABASE, 9), 20, DATABASE, 20, false));
-        assert!(!clean(&job(DATABASE, 20), 20, DATABASE, 20, false), "an erase's own stopped upload is unaudited");
-        assert!(clean(&job(DATABASE, 31), 20, DATABASE, 20, false));
-        assert!(!clean(&job(Uuid::from_u128(2), 31), 20, DATABASE, 20, false), "another issuer's position orders nothing here");
+        assert!(!clean(&job(DATABASE, 9), 20, 20, false));
+        assert!(!clean(&job(DATABASE, 20), 20, 20, false), "an erase's own stopped upload is unaudited");
+        assert!(clean(&job(DATABASE, 31), 20, 20, false));
+        assert!(!clean(&job(Uuid::from_u128(2), 31), 20, 20, false), "another issuer's position orders nothing here");
     }
 
     /// F13-3: the audit of 20 fails, the same pass uploads a patch for 31 and stops before its swap. Neither that upload nor
@@ -1192,8 +1271,8 @@ mod tests {
     fn no_job_upload_is_proven_once_an_audit_of_the_erase_failed() {
         for position in [20, 31] {
             let job = claims(&[Claimant::EraseJob { issuer: DATABASE, position, expires: 0 }]);
-            assert!(!clean(&job, 20, DATABASE, 20, true));
+            assert!(!clean(&job, 20, 20, true));
         }
-        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(20), expires: 0 }]), 20, DATABASE, 20, true));
+        assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(20), expires: 0 }]), 20, 20, true));
     }
 }
