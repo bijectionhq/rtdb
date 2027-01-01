@@ -725,7 +725,7 @@ impl LiveTable {
         for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
             let [first, ..] = group else { continue };
             let rows = IndexBatch::copy_page_events(group, &types, memory)?;
-            let write = TableWrite::new(types.clone(), Some(rows)).with_declarations(Arc::clone(&self.declared_columns));
+            let write = TableWrite::from_batch_with_types(rows, &types).with_declarations(Arc::clone(&self.declared_columns));
             rebuilt = rebuilt.append(&write, first.system_from)?;
         }
         Ok(rebuilt)

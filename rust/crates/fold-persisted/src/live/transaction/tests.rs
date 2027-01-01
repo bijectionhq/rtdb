@@ -570,6 +570,34 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
 }
 
 #[test]
+fn partial_declarations_share_batch_types_only_when_they_do_not_widen_a_field() {
+    use rtdb_storage_encoding::logical::ScalarType;
+    let memory = MemoryBudget::new(1 << 20);
+    let event = StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([3; 16]),
+        system_from: Timestamp(1), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".to_owned(), Value::I64(4)), ("body".to_owned(), Value::Utf8("ok".into())),
+        ])),
+    };
+    let batch = IndexBatch::from_events(&[event], &StructFields::new(), &memory).unwrap();
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let subset = StructFields::from([("body".to_owned(), text.clone())]);
+    let write = TableWrite::new(subset.clone(), Some(Arc::clone(&batch))).with_declarations(subset.clone());
+    assert!(std::ptr::eq(write.column_types(), batch.put_types()));
+    assert!(identical_types(write.declared_columns(), &subset));
+    for types in [
+        StructFields::from([("body".to_owned(), text.clone().maybe())]),
+        StructFields::from([("other".to_owned(), text.clone())]),
+        StructFields::from([("body".to_owned(), LogicalType::Scalar(ScalarType::I64))]),
+    ] {
+        let widened = TableWrite::from_batch_with_types(Arc::clone(&batch), &types);
+        assert!(identical_types(widened.column_types(), &declare_column_types(batch.put_types(), &types)));
+        assert!(!std::ptr::eq(widened.column_types(), batch.put_types()));
+    }
+}
+
+#[test]
 fn table_write_declarations_join_the_written_types_as_declare_column_types_does() {
     use rtdb_storage_encoding::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);

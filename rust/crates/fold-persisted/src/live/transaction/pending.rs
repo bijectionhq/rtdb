@@ -263,10 +263,13 @@ impl<P: PutDocument> PendingTable<P> {
         &self, written: WritePosition, segment: &LiveTable, system_time: Timestamp, budget: &Arc<MemoryBudget>,
     ) -> Result<LiveTable> {
         let now = self.position();
-        let batch = if pending_step::changed(now.events, now.batches, written.events, written.batches) {
-            Some(self.copy_since_with_base(written, segment.latest_batch().map(Arc::as_ref), None, None, budget)?)
-        } else { None };
-        segment.append(&TableWrite::new(self.declared().clone(), batch), system_time)
+        let write = if pending_step::changed(now.events, now.batches, written.events, written.batches) {
+            let batch = self.copy_since_with_base(written, segment.latest_batch().map(Arc::as_ref), None, None, budget)?;
+            TableWrite::from_batch_with_types(batch, self.declared())
+        } else {
+            TableWrite::new(self.declared().clone(), None)
+        };
+        segment.append(&write, system_time)
     }
 
     pub(super) fn assemble_since_with_base(

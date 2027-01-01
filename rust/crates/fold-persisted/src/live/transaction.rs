@@ -668,7 +668,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             };
             let write = match pending.extras {
                 Some(extras) => {
-                    let mut w = TableWrite::new(extras.declared, Some(batch)).with_placement(extras.placement);
+                    let mut w = TableWrite::from_batch_with_types(batch, &extras.declared).with_placement(extras.placement);
                     if let Some(sql_declarations) = extras.sql_declarations {
                         w = w.with_declarations_if_nonempty(sql_declarations);
                     }
@@ -705,7 +705,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             } else {
                 batch
             };
-            Ok((table.clone(), TableWrite::new(pending.declared().clone(), Some(batch))
+            Ok((table.clone(), TableWrite::from_batch_with_types(batch, pending.declared())
                 .with_declarations_if_nonempty(pending.sql_declarations().clone()).with_placement(pending.placement().clone())))
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?

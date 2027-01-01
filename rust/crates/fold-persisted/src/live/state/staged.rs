@@ -59,15 +59,30 @@ fn empty_declared_columns() -> Arc<StructFields<LogicalType>> {
 
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
-        let column_types = match &batch {
-            Some(batch) if column_types.is_empty() || absorbs_column_types(batch.put_types(), &column_types) => {
-                Arc::clone(batch.put_types_arc())
-            }
-            Some(batch) => Arc::new(declare_column_types(batch.put_types(), &column_types)),
-            None => Arc::new(column_types),
-        };
-        Self { column_types, declared_columns: empty_declared_columns(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
+        match batch {
+            Some(batch) => Self::from_batch_with_types(batch, &column_types),
+            None => Self {
+                column_types: Arc::new(column_types), declared_columns: empty_declared_columns(), batch: None,
+                placement: rtdb_storage_encoding::id::PlacementClass::Home,
+            },
+        }
     }
+
+    /// A declaration only widens fields it names. Fields omitted from it
+    /// (such as the receipt ID) remain unchanged, even if required.
+    fn apply_types(&mut self, declared: &StructFields<LogicalType>) {
+        if declared.iter().all(|(name, ty)| self.column_types.get(name).is_some_and(|held| type_absorbs(held, ty))) {
+            return;
+        }
+        self.column_types = Arc::new(declare_column_types(&self.column_types, declared));
+    }
+
+    pub(crate) fn from_batch_with_types(batch: Arc<IndexBatch>, types: &StructFields<LogicalType>) -> Self {
+        let mut write = Self::from_batch(batch);
+        write.apply_types(types);
+        write
+    }
+
     /// Fast constructor for a plain table write carrying only a staged batch (no extra declarations or placement).
     pub(crate) fn from_batch(batch: Arc<IndexBatch>) -> Self {
         let column_types = Arc::clone(batch.put_types_arc());
@@ -93,7 +108,7 @@ impl TableWrite {
     pub fn with_declarations(mut self, declared_columns: impl Into<Arc<StructFields<LogicalType>>>) -> Self {
         let declared_columns = declared_columns.into();
         if !declared_columns.is_empty() {
-            self.column_types = Arc::new(declare_column_types(&self.column_types, &declared_columns));
+            self.apply_types(&declared_columns);
             self.declared_columns = declared_columns;
         } else {
             self.declared_columns = empty_declared_columns();
