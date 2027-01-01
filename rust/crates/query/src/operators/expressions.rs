@@ -8,7 +8,7 @@ mod range_tests;
 #[cfg(test)]
 mod periods_tests;
 
-use std::{collections::VecDeque, marker::PhantomData, mem::size_of, sync::Arc};
+use std::{collections::VecDeque, mem::size_of, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, StructArray, make_array};
 use arrow_buffer::NullBuffer;
@@ -285,27 +285,28 @@ pub fn admitted_predicate_selection(
     execution.eval_program_selection(program, batch)
 }
 
-pub struct ArrowPredicate<'a> {
-    _marker: PhantomData<&'a ()>,
+/// The immutable binding and its charge.
+/// Parameters, outer rows and run constants belong to each invocation.
+pub struct ArrowPredicate {
     program: Program,
     _reservation: Arc<MemoryReservation>,
 }
 
 /// How a column-wise predicate was admitted.
-pub enum ArrowPredicateAdmission<'a> {
-    Bound(ArrowPredicate<'a>),
+pub enum ArrowPredicateAdmission {
+    Bound(ArrowPredicate),
     /// The query budget cannot hold the bound program now; the caller evaluates the predicate row by row.
     OverBudget,
 }
 
-impl<'a> ArrowPredicate<'a> {
+impl ArrowPredicate {
     /// Binds `expression` over `schema` under a reservation from `memory`.
     /// A bind error, or a program that outgrows its allocation bound, is an error; only a budget refusal declines.
     pub fn bind(
-        expression: &'a rtdb_plan::Expr,
-        schema: &'a rtdb_plan::Schema,
+        expression: &rtdb_plan::Expr,
+        schema: &rtdb_plan::Schema,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<ArrowPredicateAdmission<'a>> {
+    ) -> Result<ArrowPredicateAdmission> {
         let bytes = step::slot_bytes(rtdb_plan::expression_allocation_bound(expression)?, 4).ok_or_else(size_error)?;
         let Some(mut reservation) = memory.try_reserve(bytes) else {
             return Ok(ArrowPredicateAdmission::OverBudget);
@@ -313,12 +314,10 @@ impl<'a> ArrowPredicate<'a> {
         let program = Program::bind_builtin(expression, schema)?;
         let retained = step::slot_bytes(program.retained_bytes()?, 1).ok_or_else(size_error)?;
         super::sole(&mut reservation)?.settle_to(retained)?;
-        Ok(ArrowPredicateAdmission::Bound(Self {
-            _marker: PhantomData,
-            program,
-            _reservation: reservation,
-        }))
+        Ok(ArrowPredicateAdmission::Bound(Self { program, _reservation: reservation }))
     }
+
+    pub(super) fn program(&self) -> &Program { &self.program }
 
     /// Only true rows pass a WHERE or ON predicate.
     pub fn selection(&self, batch: &ColumnBatch, execution: &ExpressionExecution) -> Result<PredicateSelection> {

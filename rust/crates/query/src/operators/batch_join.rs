@@ -3,7 +3,7 @@
 use super::{BatchInput, BatchShape};
 use rtdb_columnar::gather::{GatherCustody, gather_column_rows, gather_rows, retain_join_spans};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
-use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering}};
+use std::{future::Future, pin::Pin, sync::{Arc, OnceLock}, sync::atomic::{AtomicU8, Ordering}};
 
 use rtdb_columnar::{BatchWork, JoinPositions, PredicateSelection, ProbeRuns};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
@@ -61,14 +61,29 @@ pub struct Residual {
     schema: rtdb_plan::Schema,
     expression: Expr,
     sides: Vec<(bool, usize)>,
+    cached: OnceLock<Box<ArrowPredicate>>,
     _reservation: Arc<MemoryReservation>,
 }
 
 struct PreparedResidual<'a> {
-    comparison: rtdb_eval::Program,
+    comparison: ResidualProgram<'a>,
     sides: &'a [(bool, usize)],
     period_point: Option<(usize, usize)>,
-    _metadata: rtdb_budget::allocation::AllocationScope,
+}
+
+enum ResidualProgram<'a> {
+    Admitted(&'a ArrowPredicate),
+    /// The join layout covers a transient row comparison when there is no room to retain a program.
+    Local(Box<rtdb_eval::Program>),
+}
+
+impl ResidualProgram<'_> {
+    fn program(&self) -> &rtdb_eval::Program {
+        match self {
+            Self::Admitted(bound) => bound.program(),
+            Self::Local(program) => program,
+        }
+    }
 }
 
 struct PeriodProbe {
@@ -185,13 +200,26 @@ impl Residual {
                 return Err(invalid(super::errors::JOIN_KEY, "A join predicate column is absent"));
             }
         }
-        Ok(Self { schema: rtdb_plan::Schema::new(fields)?, expression: expression.clone(), sides, _reservation: reservation })
+        Ok(Self {
+            schema: rtdb_plan::Schema::new(fields)?, expression: expression.clone(), sides,
+            cached: OnceLock::new(), _reservation: reservation,
+        })
     }
 
+    /// Binding waits for the first probe page, even a zero-row page.
     fn prepare(&self, execution: &ExpressionExecution) -> Result<PreparedResidual<'_>> {
-        let metadata = execution.scope()?;
-        let comparison = execution.prepare_expression(&self.expression, &self.schema, &metadata)?;
-        Ok(PreparedResidual { comparison, sides: &self.sides, period_point: self.period_point(), _metadata: metadata })
+        execution.context.check_cancelled()?;
+        let comparison = if let Some(bound) = self.cached.get() {
+            ResidualProgram::Admitted(bound)
+        } else {
+            match ArrowPredicate::bind(&self.expression, &self.schema, execution.context.memory())? {
+                ArrowPredicateAdmission::Bound(bound) => ResidualProgram::Admitted(self.cached.get_or_init(|| Box::new(bound))),
+                ArrowPredicateAdmission::OverBudget => {
+                    ResidualProgram::Local(Box::new(rtdb_eval::Program::bind_builtin(&self.expression, &self.schema)?))
+                }
+            }
+        };
+        Ok(PreparedResidual { comparison, sides: &self.sides, period_point: self.period_point() })
     }
 
     fn period_point(&self) -> Option<(usize, usize)> {
@@ -531,7 +559,9 @@ impl Spec {
     }
 
     fn init_beside_keys(&mut self, layout: &JoinLayout) -> Result<()> {
-        if batch_join_step::need_beside_keys_residual(layout.left.can_fail(), layout.right.can_fail(), layout.comparisons.len(), layout.left.key_count()) {
+        if self.residual.is_none()
+            && batch_join_step::need_beside_keys_residual(layout.left.can_fail(), layout.right.can_fail(), layout.comparisons.len(), layout.left.key_count())
+        {
             self.beside_keys = Some(Residual::new(layout, self.work.memory())?);
         }
         Ok(())
@@ -745,18 +775,16 @@ impl Spec {
 
     fn try_probe_arrow_residual(
         &self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>,
-        has_residual: bool, matches: &mut InnerMatches,
+        residual: Option<&PreparedResidual<'_>>, matches: &mut InnerMatches,
     ) -> Result<bool> {
         let Some(predicates) = self.residual.as_ref() else { return Ok(false); };
         let eligible = batch_join_step::can_use_arrow_residual(
-            has_residual, predicates.expression.is_volatile(), self.shape == [BatchShape::Native; 2],
+            residual.is_some(), predicates.expression.is_volatile(), self.shape == [BatchShape::Native; 2],
             predicates.schema.fields().iter().all(|field| date_free(&field.data_type)),
         );
         if !eligible { return Ok(false); }
-        let ArrowPredicateAdmission::Bound(kernel) = ArrowPredicate::bind(&predicates.expression, &predicates.schema, self.work.memory())? else {
-            return Ok(false);
-        };
-        Ok(self.probe_residual_columns(table, probe, hashed, predicates, &kernel, matches).is_ok())
+        let Some(ResidualProgram::Admitted(kernel)) = residual.map(|r| &r.comparison) else { return Ok(false); };
+        Ok(self.probe_residual_columns(table, probe, hashed, predicates, kernel, matches).is_ok())
     }
 
     async fn probe_inner_rows(
@@ -780,7 +808,7 @@ impl Spec {
         let mut matches = InnerMatches::new(self.count_only);
         if self.theta.is_empty() && residual.is_none() {
             self.probe_arrow_keys(table, probe, hashed.as_ref(), &mut matches)?;
-        } else if !self.try_probe_arrow_residual(table, probe, hashed.as_ref(), residual.is_some(), &mut matches)? {
+        } else if !self.try_probe_arrow_residual(table, probe, hashed.as_ref(), residual, &mut matches)? {
             matches = InnerMatches::new(self.count_only);
             self.probe_inner_rows(table, probe, hashed.as_ref(), residual, &mut matches).await?;
         }
@@ -826,7 +854,7 @@ impl Spec {
     /// takes the row path.
     fn probe_residual_columns(
         &self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>, residual: &Residual,
-        kernel: &ArrowPredicate<'_>, matches: &mut InnerMatches,
+        kernel: &ArrowPredicate, matches: &mut InnerMatches,
     ) -> Result<()> {
         let context = self.work.as_ref();
         let equality = self.execution.scope()?;
@@ -862,7 +890,7 @@ impl Spec {
         ColumnBatch::settled(columns, candidates.len(), reservation)
     }
 
-    fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate<'_>,
+    fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate,
         candidates: &[ResidualCandidate], matches: &mut InnerMatches) -> Result<()> {
         if candidates.is_empty() { return Ok(()); }
         let pairs = self.residual_batch(table, probe, residual, candidates)?;
@@ -1013,7 +1041,8 @@ impl Spec {
     /// Raises the failure of a row of `failed` if every conjunct of the condition that has a value is true for its pair with
     /// a row of `other`, which is of the other side. `other_failed` says which keys failed for the rows of `other`.
     async fn ask_failed(&self, failed: &FailedRows, on_build: bool, other: &ColumnBatch, other_failed: Option<&FailedRows>) -> Result<()> {
-        let beside = self.beside_keys.as_ref().map(|predicate| predicate.prepare(&self.execution)).transpose()?;
+        let beside = self.residual.as_ref().or(self.beside_keys.as_ref())
+            .map(|predicate| predicate.prepare(&self.execution)).transpose()?;
         let scratch = self.execution.scope()?;
         for (row, error) in failed.errors.iter().enumerate() {
             for other_row in 0..other.len {
@@ -1045,7 +1074,7 @@ impl Spec {
         {
             return Ok(matched);
         }
-        let passes = self.execution.passes_invocation_row(scratch, &residual.comparison, rtdb_eval::ExpressionRow::Borrowed(&input))?;
+        let passes = self.execution.passes_invocation_row(scratch, residual.comparison.program(), rtdb_eval::ExpressionRow::Borrowed(&input))?;
         scratch.reset()?;
         Ok(passes)
     }
@@ -1663,6 +1692,46 @@ mod inner_match_tests {
             }
         }
         assert_eq!(work.memory().used_bytes(), before);
+    }
+
+    #[test]
+    fn residual_bindings_retry_admission_and_reuse_only_the_program() {
+        use crate::operators::{expression_execution::OuterRows, expressions::fixtures::fixture_context};
+        use rtdb_eval::parameters::BoundParameters;
+        use rtdb_value::timestamp::Timestamp;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let execution = |value| ExpressionExecution {
+            context: fixture_context(Arc::clone(&memory), "UTC", Timestamp(0)),
+            parameters: Arc::new(BoundParameters::infer(vec![Value::Bool(value)], &memory).unwrap()),
+            outer: OuterRows::empty(&memory).unwrap(),
+        };
+        let yes = execution(true);
+        let no = execution(false);
+        let residual = Residual {
+            schema: rtdb_plan::Schema::default(),
+            expression: Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Bool) },
+            sides: Vec::new(), cached: OnceLock::new(), _reservation: memory.reserve(32 << 10).unwrap(),
+        };
+        let pairs = ColumnBatch::settled(Vec::new(), 129, memory.reserve(256).unwrap()).unwrap();
+        let held = memory.reserve(memory.available_bytes()).unwrap();
+        assert!(matches!(residual.prepare(&yes).unwrap().comparison, ResidualProgram::Local(_)));
+        assert!(residual.cached.get().is_none());
+        drop(held);
+        {
+            let first = residual.prepare(&yes).unwrap();
+            let after = memory.used_bytes();
+            let second = residual.prepare(&no).unwrap();
+            assert_eq!(memory.used_bytes(), after);
+            assert!(std::ptr::eq(first.comparison.program(), second.comparison.program()));
+            let ResidualProgram::Admitted(bound) = first.comparison else { panic!() };
+            assert!(bound.selection(&pairs, &yes).unwrap().is_all());
+            assert!(bound.selection(&pairs, &no).unwrap().is_empty());
+            yes.context.cancellation().cancel();
+            assert!(residual.prepare(&yes).is_err());
+        }
+        drop((pairs, residual, yes, no));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
