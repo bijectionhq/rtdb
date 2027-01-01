@@ -33,10 +33,17 @@ fn limit_cause(error: wire::refusal::LimitExceeded) -> Cause {
 fn selection_cause(reason: Reason) -> Cause {
     match reason {
         Reason::Gone(gone) => refusal_step::gone_step(gone.current_scope.as_ref()),
-        Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
-        Reason::Unsupported(error) => Cause::Unsupported(error.feature),
         Reason::LimitExceeded(error) => limit_cause(error),
         Reason::Busy(error) => Cause::Busy(error.code),
+        other => request_cause(other),
+    }
+}
+
+/// What a reason says of the request itself.
+fn request_cause(reason: Reason) -> Cause {
+    match reason {
+        Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
+        Reason::Unsupported(error) => Cause::Unsupported(error.feature),
         other => refusal_step::read_cause_step(other.cause_tag()),
     }
 }

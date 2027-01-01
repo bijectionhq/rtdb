@@ -218,28 +218,39 @@ fn frozen(
     use proto::suspension::Freeze;
     let expected = tables::ScopeRef { database_id: Bytes::copy_from_slice(&order.database.0), writer_epoch: epoch.0 };
     let (proof, key, outcome): (_, _, fn(FrozenWriter) -> FreezeOutcome) = match reply.freeze.take().ok_or_else(malformed)? {
-        Freeze::EpochEnded(scope) => {
-            if !admin_step::ended_epoch(scope == expected.encode_to_vec(), reply.fence.is_some(), reply.token.len(), reply.retry_key.len()) {
-                return Err(malformed());
-            }
-            return Ok(FreezeOutcome::EpochEnded);
-        }
+        Freeze::EpochEnded(scope) => return epoch_ended(&scope, &expected, &reply),
         Freeze::Frozen(proof) => (proof, order.key.clone(), FreezeOutcome::Frozen),
         Freeze::AlreadySuspended(proof) => {
             let key = OrderKey::from_bytes(reply.retry_key.clone()).map_err(|_| malformed())?;
             (proof, key, FreezeOutcome::AlreadySuspended)
         }
     };
-    let receipt = peer::SuspensionReceipt::decode(proof.as_slice()).map_err(|_| malformed())?;
-    let scope = receipt.scope.as_ref().ok_or_else(malformed)?;
-    if !admin_step::freeze_scope(
-        receipt.fence_head_version, scope.r#ref.as_ref() == Some(&expected), scope.cell == trust.cell().as_str(),
-        scope.pool.len(), reply.token == expected.encode_to_vec(), receipt.retry_key.as_ref() == key.as_bytes(),
-    ) { return Err(malformed()); }
+    let receipt = suspension_receipt(&proof, &expected, &reply, &key, trust)?;
     let suspension = messages::suspended(&SuspendDatabase { database: order.database, key }, reply)?;
     let fence_cut = suspension.fence();
     verify_fence(order.database, fence_cut, receipt, trust)?;
     Ok(outcome(FrozenWriter { epoch, fence_cut, suspension, proof }))
+}
+
+/// The epoch ended before the order, so the reply names only its scope.
+fn epoch_ended(scope: &[u8], expected: &tables::ScopeRef, reply: &proto::Suspension) -> Result<FreezeOutcome, Anomaly> {
+    if !admin_step::ended_epoch(scope == expected.encode_to_vec(), reply.fence.is_some(), reply.token.len(), reply.retry_key.len()) {
+        return Err(malformed());
+    }
+    Ok(FreezeOutcome::EpochEnded)
+}
+
+/// Decodes the receipt of a suspension, which has to name the scope, the cell and the key of the order.
+fn suspension_receipt(
+    proof: &[u8], expected: &tables::ScopeRef, reply: &proto::Suspension, key: &OrderKey, trust: &TrustBundle,
+) -> Result<peer::SuspensionReceipt, Anomaly> {
+    let receipt = peer::SuspensionReceipt::decode(proof).map_err(|_| malformed())?;
+    let scope = receipt.scope.as_ref().ok_or_else(malformed)?;
+    if !admin_step::freeze_scope(
+        receipt.fence_head_version, scope.r#ref.as_ref() == Some(expected), scope.cell == trust.cell().as_str(),
+        scope.pool.len(), reply.token == expected.encode_to_vec(), receipt.retry_key.as_ref() == key.as_bytes(),
+    ) { return Err(malformed()); }
+    Ok(receipt)
 }
 
 fn verify_fence(
@@ -253,42 +264,54 @@ fn verify_fence(
     ) { return Err(malformed()); }
     evidence.sealed = receipt.sealed;
     let page = tables::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() };
-    let record = match trust.replies(database).page_record(&page)? {
-        PageRecord::Empty => admin_step::FenceRecord::Empty,
-        PageRecord::Frame { .. } => admin_step::FenceRecord::Frame,
-        PageRecord::Birth { .. } => admin_step::FenceRecord::Birth,
-    };
+    let record = record_kind(&trust.replies(database).page_record(&page)?);
     if !admin_step::fence_record(record, fence_cut.time.is_some()) { return Err(malformed()); }
     Ok(())
 }
 
+fn record_kind(record: &PageRecord) -> admin_step::FenceRecord {
+    match record {
+        PageRecord::Empty => admin_step::FenceRecord::Empty,
+        PageRecord::Frame { .. } => admin_step::FenceRecord::Frame,
+        PageRecord::Birth { .. } => admin_step::FenceRecord::Birth,
+    }
+}
+
 fn terminal(database_id: DatabaseId, mut reply: proto::DatabaseStatus) -> Result<EvidenceSettlement<TerminalEvidence>, Anomaly> {
-    use admin_step::{TerminalAction, TerminalReply};
-    use proto::database_status::Terminal;
-    let answer = match reply.terminal.take() {
-        None => TerminalReply::Missing,
-        Some(Terminal::AwaitingEvidence(waiting)) => TerminalReply::Awaiting(waiting),
-        Some(Terminal::Sealed(seal)) => TerminalReply::Sealed(seal),
-    };
+    use admin_step::TerminalAction;
+    let answer = terminal_reply(reply.terminal.take());
     let head = messages::status(database_id, reply)?;
-    let seal = match admin_step::terminal_action(head.state == DatabaseStatus::Ended, answer) {
-        TerminalAction::Pending => return Ok(EvidenceSettlement::Pending),
-        TerminalAction::Ended => return Err(Anomaly::ended()),
-        TerminalAction::Malformed => return Err(malformed()),
-        TerminalAction::Check(seal) => seal,
-    };
+    match admin_step::terminal_action(head.state == DatabaseStatus::Ended, answer) {
+        TerminalAction::Pending => Ok(EvidenceSettlement::Pending),
+        TerminalAction::Ended => Err(Anomaly::ended()),
+        TerminalAction::Malformed => Err(malformed()),
+        TerminalAction::Check(seal) => sealed(database_id, head.head_version, seal).map(EvidenceSettlement::Settled),
+    }
+}
+
+fn terminal_reply(terminal: Option<proto::database_status::Terminal>) -> admin_step::TerminalReply<proto::TerminalSeal> {
+    use proto::database_status::Terminal;
+    match terminal {
+        None => admin_step::TerminalReply::Missing,
+        Some(Terminal::AwaitingEvidence(waiting)) => admin_step::TerminalReply::Awaiting(waiting),
+        Some(Terminal::Sealed(seal)) => admin_step::TerminalReply::Sealed(seal),
+    }
+}
+
+/// The record of a single-successor seal, once its shape is checked.
+fn sealed(database_id: DatabaseId, head_version: u64, seal: proto::TerminalSeal) -> Result<TerminalEvidence, Anomaly> {
     let successor = DatabaseId(seal.successor.try_into().map_err(|_| malformed())?);
     let final_cut = messages::standing(database_id, seal.final_cut)?;
     if !admin_step::terminal_seal(
         successor == database_id, successor.0 == [0; 16], seal.sealed_batch.as_ref().map(Vec::len),
         final_cut.version.0, final_cut.time.is_some(),
     ) { return Err(malformed()); }
-    Ok(EvidenceSettlement::Settled(TerminalEvidence {
-        database_id, head_version: head.head_version, successor, final_cut, sealed_batch: seal.sealed_batch,
+    Ok(TerminalEvidence {
+        database_id, head_version, successor, final_cut, sealed_batch: seal.sealed_batch,
         retain_for_seconds: seal.retain_for_seconds, retain_until_micros: seal.retain_until_micros,
         capture_digest: seal.capture_digest.try_into().map_err(|_| malformed())?,
         evidence_digest: seal.evidence_digest.try_into().map_err(|_| malformed())?,
-    }))
+    })
 }
 
 #[cfg(test)]

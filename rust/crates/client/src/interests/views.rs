@@ -150,12 +150,17 @@ pub struct HeadWatch {
 impl HeadWatch {
     pub async fn next(&mut self) -> Result<Cut, Anomaly> {
         loop {
-            let due = self.seen.map(|(at, _)| deadline(at, self.period)).transpose()?;
-            if let Some(due) = due { self.hub.0.effects.clock.sleep_until(due).await; }
-            let sample = self.sample(due).await?;
+            let sample = self.next_sample().await?;
             let earlier = self.seen.replace(sample);
             if earlier.is_none_or(|(_, cut)| cut != sample.1) { return Ok(sample.1); }
         }
+    }
+
+    /// The sample that is due one period after the one that was seen. The first one is due at once.
+    async fn next_sample(&self) -> Result<(Tick, Cut), Anomaly> {
+        let due = self.seen.map(|(at, _)| deadline(at, self.period)).transpose()?;
+        if let Some(due) = due { self.hub.0.effects.clock.sleep_until(due).await; }
+        self.sample(due).await
     }
 
     async fn sample(&self, due: Option<Tick>) -> Result<(Tick, Cut), Anomaly> {

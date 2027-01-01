@@ -29,7 +29,7 @@ use rtdb_trust::{actor::OwnerId};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 use rtdb_value::{error::{Anomaly, FaultKind, IncorrectKind, Kind}, timestamp::Timestamp};
 
-use evidence_w40_step::KeyStep;
+use evidence_w40_step::{Claim, KeyStep};
 pub use verifier::EvidenceVerifier;
 
 /// One replacement under a stable declaration of regional loss.
@@ -61,6 +61,8 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
 }
 
+fn unread_bundle() -> Anomaly { invalid("Invalid cell trust bundle") }
+
 /// Whom a caller believes about one cell. It comes from the installation, and never from a reply.
 ///
 /// The name of the cell is part of it, because one CA can certify the writers of several cells.
@@ -76,27 +78,32 @@ pub struct TrustBundle {
 impl TrustBundle {
     /// Load the installation's bundle for the expected cell. Historical signers never become TLS roots.
     pub fn from_bytes(cell: CellName, bytes: &[u8]) -> Result<Self, Anomaly> {
-        let malformed = || invalid("Invalid cell trust bundle");
         let mut input = Reader::new(bytes);
-        if !evidence_w40_step::has_fields(input.array(), 5)
-            || !evidence_w40_step::bundle_cell(input.str().map(str::as_bytes), cell.as_str().as_bytes())
-        {
-            return Err(malformed());
+        if !evidence_w40_step::bundle_head(input.array(), input.str().map(str::as_bytes), cell.as_str().as_bytes()) {
+            return Err(unread_bundle());
         }
-        let current = input.bytes().ok_or_else(malformed)?;
-        let history = input.bytes().ok_or_else(malformed)?;
-        let mut bundle = Self::authorities(cell, current, history)?;
-        for _ in 0..input.array().ok_or_else(malformed)? {
-            bundle = bundle.with_pool_key(PoolKey::from_bytes(input.bytes().ok_or_else(malformed)?)?)?;
+        let current = input.bytes().ok_or_else(unread_bundle)?;
+        let history = input.bytes().ok_or_else(unread_bundle)?;
+        let bundle = Self::authorities(cell, current, history)?.with_pool_keys(&mut input)?.with_control_keys(&mut input)?;
+        if !input.finished() { return Err(unread_bundle()); }
+        Ok(bundle)
+    }
+
+    fn with_pool_keys(mut self, input: &mut Reader<'_>) -> Result<Self, Anomaly> {
+        for _ in 0..input.array().ok_or_else(unread_bundle)? {
+            self = self.with_pool_key(PoolKey::from_bytes(input.bytes().ok_or_else(unread_bundle)?)?)?;
         }
-        for _ in 0..input.array().ok_or_else(malformed)? {
-            let key = PublicKey::from_spki(input.bytes().ok_or_else(malformed)?)?;
-            if let Some(key) = evidence_w40_step::new_control(bundle.control_keys.contains(&key), key) {
-                bundle.control_keys.push(key);
+        Ok(self)
+    }
+
+    fn with_control_keys(mut self, input: &mut Reader<'_>) -> Result<Self, Anomaly> {
+        for _ in 0..input.array().ok_or_else(unread_bundle)? {
+            let key = PublicKey::from_spki(input.bytes().ok_or_else(unread_bundle)?)?;
+            if let Some(key) = evidence_w40_step::new_control(self.control_keys.contains(&key), key) {
+                self.control_keys.push(key);
             }
         }
-        if !input.finished() { return Err(malformed()); }
-        Ok(bundle)
+        Ok(self)
     }
 
     fn authorities(cell: CellName, current: &[u8], history: &[u8]) -> Result<Self, Anomaly> {
@@ -215,19 +222,37 @@ impl HandleEvidence {
     fn commitment(
         &self, id: DatabaseId, request: &DecisionRequest, reply: &rtdb_adapter_api::v1::Receipt,
     ) -> Result<Option<Commitment>, Anomaly> {
+        match claim(reply.outcome.as_ref()) {
+            Claim::Nothing => Ok(None),
+            Claim::Erased => self.anchors.replies(id).erased(reply).map(|_| None).map_err(unproven),
+            Claim::Foreign => Err(unproven(malformed())),
+            Claim::Recorded => self.recorded(id, request, reply).map(Some).map_err(unproven),
+        }
+    }
+
+    /// Verifies the record that an outcome claims. One that claims none has none to verify.
+    fn recorded(
+        &self, id: DatabaseId, request: &DecisionRequest, reply: &rtdb_adapter_api::v1::Receipt,
+    ) -> Result<Commitment, Anomaly> {
         let (verifier, owner) = (self.anchors.replies(id), self.owner.into_bytes());
-        let verified = match &reply.outcome {
+        match &reply.outcome {
             Some(Outcome::Applied(applied)) => verifier.applied(applied, &owner, request),
             Some(Outcome::ErasedLate(late)) => verifier.erased_late(late, &owner, request),
-            Some(Outcome::Refusal(refusal)) if refusal.recorded_cut.is_some() => {
-                verifier.refused(reply, &owner, request).map(|(_, commitment)| commitment)
-            }
-            Some(Outcome::AnswerErased(_)) => return verifier.erased(reply).map(|_| None).map_err(unproven),
-            Some(Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_)) =>
-                return Err(unproven(malformed())),
-            Some(Outcome::Refusal(_) | Outcome::Validated(_)) | None => return Ok(None),
-        };
-        verified.map(Some).map_err(unproven)
+            Some(Outcome::Refusal(_)) => verifier.refused(reply, &owner, request).map(|(_, commitment)| commitment),
+            Some(Outcome::AnswerErased(_) | Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_) | Outcome::Validated(_))
+            | None => Err(malformed()),
+        }
+    }
+}
+
+/// What the outcome of a submission claims to have on record.
+fn claim(outcome: Option<&Outcome>) -> Claim {
+    match outcome {
+        Some(Outcome::Applied(_) | Outcome::ErasedLate(_)) => Claim::Recorded,
+        Some(Outcome::Refusal(refusal)) => evidence_w40_step::refusal_claim(refusal.recorded_cut.is_some()),
+        Some(Outcome::AnswerErased(_)) => Claim::Erased,
+        Some(Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_)) => Claim::Foreign,
+        Some(Outcome::Validated(_)) | None => Claim::Nothing,
     }
 }
 

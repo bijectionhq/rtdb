@@ -7,7 +7,7 @@ mod answers_w40_step;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::{
-    v1::tables::{self as proto, Reason},
+    v1::{receipt::Outcome, tables::{self as proto, Reason}},
     status,
     typed::{self, SealedSectionCursor, table_versions},
 };
@@ -22,16 +22,21 @@ use crate::evidence::HandleEvidence;
 pub(crate) use crate::evidence::{cut, from_database, invalid, malformed};
 
 use answers_step::{self as step, Asked, Fate, Ruling, Said};
-use answers_w40_step::Versions;
+use answers_w40_step::{Versions, Writer};
 
 fn unreadable(_: Status) -> Anomaly { malformed() }
 
 /// Reads the status that ended a call. Only a server that says so has applied nothing.
 pub(crate) fn failed(ended: Status) -> Anomaly {
     if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&ended) { return logical(anomaly); }
-    match status::decode_refusal(&ended) {
+    detailed(&ended)
+}
+
+/// Reads the refusal in the details of a status, which may have none.
+fn detailed(ended: &Status) -> Anomaly {
+    match status::decode_refusal(ended) {
         Ok(Some(refusal)) => rejection(&refusal),
-        Ok(None) => undetailed(&ended),
+        Ok(None) => undetailed(ended),
         Err(_) => malformed(),
     }
 }
@@ -47,20 +52,24 @@ pub(crate) fn logical(error: Anomaly) -> Anomaly {
     logical_refusal(error, false)
 }
 
-/// A change of seat says nothing about history or the outcome of a submitted key.
-fn logical_refusal(error: Anomaly, scoped_retirement: bool) -> Anomaly {
-    use answers_w40_step::Writer;
-    use rtdb_value::error::{BusyKind, Overload, RouteRefusal, public};
-    let writer = match &error.kind {
+/// What the kind of an anomaly says of the writer.
+fn writer_of(error: &Anomaly) -> Writer {
+    use rtdb_value::error::{BusyKind, Overload, RouteRefusal};
+    match &error.kind {
         Kind::Conflict(ConflictKind::Fenced) => Writer::Fenced,
         Kind::Route(RouteRefusal::Moved { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter
             | RouteRefusal::NotSeat | RouteRefusal::NotHere { .. }) => Writer::Redirected,
         Kind::Route(RouteRefusal::Gone) => Writer::Gone { held: error.held_scope().is_some() },
         Kind::Busy(BusyKind::Overloaded(Overload::AwakeState | Overload::WakesInFlight)) => Writer::WakePressure,
         _ => Writer::Other,
-    };
+    }
+}
+
+/// A change of seat says nothing about history or the outcome of a submitted key.
+fn logical_refusal(error: Anomaly, scoped_retirement: bool) -> Anomaly {
+    use rtdb_value::error::public;
     if answers_w40_step::retry_writer(
-        writer, scoped_retirement, error.has_detail(public::WRITER_EPOCH_STALE),
+        writer_of(&error), scoped_retirement, error.has_detail(public::WRITER_EPOCH_STALE),
         error.has_detail(public::PARK_UNSETTLED), error.busy_code() == Some(public::PARK_UNSETTLED.name()),
     ) {
         return retryable(error);
@@ -113,23 +122,26 @@ pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
 fn observed_versions(expected: Option<&VersionExpectation>, told: Option<&proto::TableVersions>) -> Result<Option<ObservedVersions>, Anomaly> {
     match answers_w40_step::versions(expected, expected.is_some_and(VersionExpectation::checks), told) {
         Versions::Unasked => Ok(None),
-        Versions::Compare(expected, told) => {
-            let observed = table_versions::observed_from_wire(expected, told).map_err(unreadable)?;
-            // A page answers only where every checked version is the expected one.
-            let changed = expected.changes(&observed).ok_or_else(malformed)?;
-            if !answers_w40_step::is_unchanged(changed.catalog, changed.erasure, changed.tables.len()) { return Err(malformed()); }
-            Ok(Some(observed))
-        }
+        Versions::Compare(expected, told) => unchanged_versions(expected, told).map(Some),
         Versions::Broken => Err(malformed()),
     }
+}
+
+/// A page answers only where every checked version is the expected one.
+fn unchanged_versions(expected: &VersionExpectation, told: &proto::TableVersions) -> Result<ObservedVersions, Anomaly> {
+    let observed = table_versions::observed_from_wire(expected, told).map_err(unreadable)?;
+    let changed = expected.changes(&observed).ok_or_else(malformed)?;
+    if !answers_w40_step::is_unchanged(changed.catalog, changed.erasure, changed.tables.len()) { return Err(malformed()); }
+    Ok(observed)
 }
 
 /// The refusal of a read. One for its versions says which differ, in the form of `VersionMismatch::of_anomaly`.
 pub(crate) fn unread(expected: Option<&VersionExpectation>, refusal: &proto::Refusal) -> Anomaly {
     let Some(Reason::VersionMismatch(told)) = &refusal.reason() else { return rejection(refusal) };
-    match table_versions::version_mismatch_from_wire(told) {
+    match table_versions::version_mismatch_from_wire(told).map_err(unreadable) {
         Ok(told) if expected == Some(&told.expected) => told.mismatch.into_anomaly(),
-        Ok(_) | Err(_) => malformed(),
+        Ok(_) => malformed(),
+        Err(anomaly) => anomaly,
     }
 }
 
@@ -155,9 +167,8 @@ pub(crate) fn selector(at: ReadAt) -> typed::ReadAt {
 pub(crate) fn page(
     id: DatabaseId, asked: &ReadRequest, sent: &rtdb_adapter_api::v1::QueryRequest, evidence: Option<&HandleEvidence>, page: &proto::ReadPage,
 ) -> Result<ReadPage, Anomaly> {
-    if !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
-        return Err(malformed());
-    }
+    let whole = step::is_whole(page.complete, page.answers.len(), asked.asks.len());
+    if !answers_w40_step::answers_request(whole, page.work.len(), sent.queries.len(), asked.asks.len()) { return Err(malformed()); }
     let versions = observed_versions(asked.expect_versions.as_ref(), page.versions.as_ref())?;
     let admitted = typed::read_admission::Page::admit(
         id, selector(asked.at), asked.asks.iter().map(|ask| &ask.query.predicate.table),
@@ -182,18 +193,28 @@ pub(crate) fn page(
 
 /// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
 pub(crate) fn decision(id: DatabaseId, reply: &rtdb_adapter_api::v1::Receipt) -> Result<Decision, SubmitError> {
-    use rtdb_adapter_api::v1::receipt::Outcome;
-    let unknown = SubmitError::Unknown;
-    from_database(id, &reply.database_id).map_err(unknown)?;
-    match reply.outcome.as_ref().ok_or_else(|| unknown(malformed()))? {
+    from_database(id, &reply.database_id).map_err(SubmitError::Unknown)?;
+    decided(id, reply.outcome.as_ref().ok_or_else(|| SubmitError::Unknown(malformed()))?)
+}
+
+fn decided(id: DatabaseId, outcome: &Outcome) -> Result<Decision, SubmitError> {
+    match outcome {
         Outcome::Applied(applied) => applied_at(id, applied, false),
-        Outcome::ErasedLate(late) => applied_at(id, late.applied.as_ref().ok_or_else(|| unknown(malformed()))?, true),
-        Outcome::Validated(validated) => validated_at(id, validated).map_err(unknown),
+        Outcome::ErasedLate(late) => applied_at(id, late.applied.as_ref().ok_or_else(|| SubmitError::Unknown(malformed()))?, true),
+        Outcome::Validated(validated) => validated_at(id, validated).map_err(SubmitError::Unknown),
         Outcome::Refusal(refusal) => refused(refusal),
-        Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_) => Err(unknown(malformed())),
-        Outcome::AnswerErased(_) => Err(SubmitError::Forgotten(Anomaly::from_code(
+        undecided => Err(without_decision(undecided)),
+    }
+}
+
+/// What an outcome that gives no decision leaves of the submission. [`decided`] reads the others.
+fn without_decision(outcome: &Outcome) -> SubmitError {
+    match outcome {
+        Outcome::AnswerErased(_) => SubmitError::Forgotten(Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(), "The submission was applied, and its answer was erased",
-        ))),
+        )),
+        Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_)
+        | Outcome::Applied(_) | Outcome::ErasedLate(_) | Outcome::Validated(_) | Outcome::Refusal(_) => SubmitError::Unknown(malformed()),
     }
 }
 

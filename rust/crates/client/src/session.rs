@@ -48,18 +48,30 @@ impl DatabaseSession {
         let mut sends = Sends::new();
         let mut effect = OutcomeEffect::NotApplied;
         loop {
-            let anomaly = match send().await {
+            match send().await {
                 Ok(answer) => return Ok(answer),
-                Err(anomaly) => retry::after(effect, anomaly),
-            };
-            self.learn(&anomaly);
-            if !may_repeat(&anomaly) { return Err(anomaly); }
-            effect = anomaly.effect();
-            let Some(pause) = sends.pause(&anomaly, Some(patience), &*effects.entropy) else { return Err(anomaly) };
-            if !pause.is_zero() {
-                effects.clock.sleep(pause).await;
+                Err(anomaly) => effect = self.before_next(effects, patience, &mut sends, retry::after(effect, anomaly)).await?,
             }
         }
+    }
+
+    /// Waits until the call may be sent again, and says what the sends so far may have done. The anomaly comes back if there is no
+    /// other send.
+    async fn before_next(
+        &self, effects: &Effects, patience: Duration, sends: &mut Sends, anomaly: Anomaly,
+    ) -> Result<OutcomeEffect, Anomaly> {
+        let Some(pause) = self.next_pause(sends, &anomaly, Some(patience), &*effects.entropy) else { return Err(anomaly) };
+        effects.wait_out(pause).await;
+        Ok(anomaly.effect())
+    }
+
+    /// Learns the route that an anomaly names, and gives the pause before the next send. None if there is no other send.
+    fn next_pause(
+        &self, sends: &mut Sends, anomaly: &Anomaly, budget: Option<Duration>, entropy: &dyn Entropy,
+    ) -> Option<Duration> {
+        self.learn(anomaly);
+        if !may_repeat(anomaly) { return None; }
+        sends.pause(anomaly, budget, entropy)
     }
 
     /// Repeat a read with no side effect. Each attempt can race two copies at
@@ -77,11 +89,9 @@ impl DatabaseSession {
         let mut sends = Sends::new();
         loop {
             let answer = send().await;
-            let Some(anomaly) = retry(&answer) else { return answer };
-            self.learn(&anomaly);
-            if !may_repeat(&anomaly) { return answer; }
-            let Some(pause) = sends.pause(&anomaly, budget, entropy).and_then(&wait) else { return answer };
-            pause.await;
+            let pause = retry(&answer).and_then(|anomaly| self.next_pause(&mut sends, &anomaly, budget, entropy));
+            let Some(wait) = pause.and_then(&wait) else { return answer };
+            wait.await;
         }
     }
 }

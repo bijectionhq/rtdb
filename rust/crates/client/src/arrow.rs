@@ -20,7 +20,7 @@ use rtdb_read::filter::Keyset;
 use rtdb_value::error::Anomaly;
 use tonic::metadata::MetadataValue;
 
-use crate::{HostedDatabase, answers::{self, malformed}, connections::Lane, hedge::Copied};
+use crate::{HostedDatabase, answers::{self, malformed}, connections::Lane};
 use admission::{Asked, Reply};
 use arrow_w39_step::Told;
 
@@ -65,13 +65,7 @@ impl AnalyticalReader for HostedDatabase {
         };
         let features = request_step::required_features(scan.include_system_from);
         let asked = Asked { database: self.id(), at: scan.at, after };
-        let effects = &self.access.connections.effects;
-        let reply = self.access.session.read(&*effects.entropy, Some(self.access.config.patience), |pause| Some(effects.clock.sleep(pause)), || async {
-            let lane = self.access.connections.turn();
-            self.access.connections.hedges.ask(&*effects.clock, |copy| {
-                self.arrow_once(&asked, &message, features, if copy == Copied::First { lane } else { lane.beside() })
-            }).await
-        }, |answer| answer.as_ref().err().cloned()).await?;
+        let reply = self.access.exact_read(|lane| self.arrow_once(&asked, &message, features, lane)).await?;
         match reply {
             Reply::Refused(refusal) => Ok(Fetched::TooLarge(answers::rejection(&refusal))),
             Reply::Page(page) => Ok(Fetched::Page {

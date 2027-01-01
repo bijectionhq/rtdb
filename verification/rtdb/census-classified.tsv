@@ -7998,14 +7998,19 @@ rust/crates/client/src/admin.rs	suspend_database_reply	shell	Passes the optional
 rust/crates/client/src/admin/custody.rs	create	shell	Routes the create RPC result to created or create_refusal with the requested trust anchors.
 rust/crates/client/src/admin/custody.rs	create_refusal	shell	Projects the spent detail and availability kind to admin_step::create_refusal and renders its outcome.
 rust/crates/client/src/admin/custody.rs	created	shell	Decodes creation or replay, checks the name and proof and passes database and statement agreement to birth_matches.
+rust/crates/client/src/admin/custody.rs	epoch_ended	shell	admin_step::ended_epoch decides whether the reply names only its scope
 rust/crates/client/src/admin/custody.rs	fork	shell	Decodes the fork arm and passes its name and proof through named, BirthReceipt::verify and forked or maps the refusal.
 rust/crates/client/src/admin/custody.rs	fork_refusal	shell	Projects the spent and retired details and cut loss kinds to admin_step::fork_refusal and renders its outcome.
 rust/crates/client/src/admin/custody.rs	forked	shell	Extracts the branch origin and passes child agreement and Cut::is_at to birth_matches.
 rust/crates/client/src/admin/custody.rs	freeze_writer	shell	Checks freeze_epoch before sending the epoch and marks failed receipt checks as prior use unknown.
-rust/crates/client/src/admin/custody.rs	frozen	shell	Decodes the freeze arm and original key, checks ended_epoch or freeze_scope and delegates the signed fence to verify_fence.
+rust/crates/client/src/admin/custody.rs	frozen	shell	Decodes the freeze arm and original key, and hands the evidence to epoch_ended, suspension_receipt and verify_fence.
 rust/crates/client/src/admin/custody.rs	observed	shell	Projects the birth and head to lineage_identity and lineage_bounds before assembling the verified observation.
+rust/crates/client/src/admin/custody.rs	record_kind	shell	projects the kind of a verified record for fence_record
 rust/crates/client/src/admin/custody.rs	seal_terminal	shell	Passes the status reply for the requested database to terminal.
-rust/crates/client/src/admin/custody.rs	terminal	shell	Decodes status and seal fields around terminal_action and terminal_seal, preserving both digests.
+rust/crates/client/src/admin/custody.rs	sealed	shell	Decodes the fields of a seal around terminal_seal, preserving both digests.
+rust/crates/client/src/admin/custody.rs	suspension_receipt	shell	decodes the receipt and projects its scope, cell and key to admin_step::freeze_scope
+rust/crates/client/src/admin/custody.rs	terminal	shell	Decodes the status around terminal_action and hands the seal to sealed.
+rust/crates/client/src/admin/custody.rs	terminal_reply	shell	projects the terminal field of a status for terminal_action
 rust/crates/client/src/admin/custody.rs	verify	shell	Decodes the birth, checks its database against the lineage verifier’s answer and retains the original proof.
 rust/crates/client/src/admin/custody.rs	verify_fence	shell	Checks freeze_cut, opens the page with the receipt seal and maps the verified record to fence_record.
 rust/crates/client/src/admin/messages.rs	certified_cut	shell	Decodes the certified cut arm and checks its lost cell with is_same.
@@ -8029,13 +8034,15 @@ rust/crates/client/src/admin/messages.rs	suspended	shell	Reads the nonempty toke
 rust/crates/client/src/admin/messages.rs	suspension	shell	projects a suspension as it was answered
 rust/crates/client/src/answers.rs	applied_at	shell	decodes the evidence and marks a late one
 rust/crates/client/src/answers.rs	asked_at	shell	maps each way to name a cut
-rust/crates/client/src/answers.rs	decision	shell	hands each outcome of a reply to its reader
+rust/crates/client/src/answers.rs	decided	shell	hands each outcome that decides to its reader
+rust/crates/client/src/answers.rs	decision	shell	checks the database of a reply and hands its outcome to decided
+rust/crates/client/src/answers.rs	detailed	shell	decodes the refusal of a status and hands one without details to undetailed
 rust/crates/client/src/answers.rs	expired	shell	reads where a feed ended and the last restore
-rust/crates/client/src/answers.rs	failed	shell	reads the details of a status and hands one without details to undetailed
+rust/crates/client/src/answers.rs	failed	shell	reads an anomaly of a status and hands one without an anomaly to detailed
 rust/crates/client/src/answers.rs	logical	shell	Passes a decoded status without a wire retirement to logical_refusal.
-rust/crates/client/src/answers.rs	logical_refusal	shell	Projects writer kinds and notices to retry_writer and renders the resulting anomaly.
-rust/crates/client/src/answers.rs	observed_versions	shell	answers_w40_step::{versions,is_unchanged} decide; decodes the versions
-rust/crates/client/src/answers.rs	page	shell	answers_step::fits and is_whole decide; decodes the definitions and each answer
+rust/crates/client/src/answers.rs	logical_refusal	shell	Passes the projection of writer_of and the notices to retry_writer and renders the resulting anomaly.
+rust/crates/client/src/answers.rs	observed_versions	shell	answers_w40_step::versions decides; unchanged_versions compares the two
+rust/crates/client/src/answers.rs	page	shell	answers_step::{is_whole,fits} and answers_w40_step::answers_request decide; decodes the definitions and each answer
 rust/crates/client/src/answers.rs	query	shell	refuses a query with a continuation of its own, and encodes the others
 rust/crates/client/src/answers.rs	refused	shell	answers_step::ruling decides; decodes the reason and the site
 rust/crates/client/src/answers.rs	rejection	shell	Passes the current scope of a Gone refusal with the decoded anomaly to logical_refusal.
@@ -8044,30 +8051,38 @@ rust/crates/client/src/answers.rs	retryable	shell	Copies the retry delay and com
 rust/crates/client/src/answers.rs	said	shell	maps each result to what it says
 rust/crates/client/src/answers.rs	selector	shell	maps each way to name a cut to its form on the wire
 rust/crates/client/src/answers.rs	unanswered	shell	gives the anomaly of a call that took too long
+rust/crates/client/src/answers.rs	unchanged_versions	shell	decodes the observed versions; answers_w40_step::is_unchanged decides
 rust/crates/client/src/answers.rs	undetailed	shell	wire foreign_anomaly gives the kind; one that settles nothing becomes Unavailable, and the message stays
 rust/crates/client/src/answers.rs	unjudged	shell	answers_step::fate decides; gives the anomaly to the error that it names
 rust/crates/client/src/answers.rs	unread	shell	compares the expected versions with those of the refusal and gives its anomaly
 rust/crates/client/src/answers.rs	unreadable	shell	gives the same anomaly for a part that does not decode
 rust/crates/client/src/answers.rs	unrecorded	shell	answers_step::stands decides
 rust/crates/client/src/answers.rs	validated_at	shell	copies the head and names the branch
+rust/crates/client/src/answers.rs	without_decision	shell	names an erased answer, and leaves every other outcome unknown
 rust/crates/client/src/answers.rs	witnessed	shell	takes the witnessed time of a page, or says that no round gave one
+rust/crates/client/src/answers.rs	writer_of	shell	projects the kind of an anomaly to what it says of the writer
 rust/crates/client/src/arrow.rs	arrow_once	shell	Calls admit and renders the page_step decision on the diagnosed refusal.
-rust/crates/client/src/arrow.rs	arrow_page	shell	builds the request, asks it through the session and its hedges, and unpacks the page
+rust/crates/client/src/arrow.rs	arrow_page	shell	builds the request, asks it through exact_read, and unpacks the page
 rust/crates/client/src/arrow.rs	batches	shell	decodes an Arrow stream and words its failure
-rust/crates/client/src/arrow/admission.rs	admit	shell	projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to an admitted page, a refusal or a protocol error
-rust/crates/client/src/arrow/admission.rs	admit_page	shell	Checks the witnessed row projection with answer and strictly_advances before returning IPC bytes.
+rust/crates/client/src/arrow/admission.rs	addressed	shell	maps the verdict of reply_step::envelope to the outcome or its error
+rust/crates/client/src/arrow/admission.rs	admit	shell	hands a page to admit_cut and a refusal on
+rust/crates/client/src/arrow/admission.rs	admit_cut	shell	checks the cut with page_position and the certificate with known_opening
+rust/crates/client/src/arrow/admission.rs	admit_page	shell	Checks the witnessed rows with usable_rows and strictly_advances before returning IPC bytes.
 rust/crates/client/src/arrow/admission.rs	non_key_scalar	shell	Preserves the tag of non-key values so cursor_position can refuse them.
 rust/crates/client/src/arrow/admission.rs	page_position	shell	Projects page shape and cut into one_page and select_cut before opening custody.
 rust/crates/client/src/arrow/admission.rs	position	shell	passes the exact arity and first two scalar projections to cursor_position
 rust/crates/client/src/arrow/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
 rust/crates/client/src/arrow/admission.rs	scalar	shell	passes binary and signed time payloads to write_term, borrows the remaining scalar arms and exposes the raw bits of doubles
+rust/crates/client/src/arrow/admission.rs	sent_rows	shell	projects the rows of an answer for reply_step::answer
 rust/crates/client/src/arrow/admission.rs	strictly_advances	shell	projects the optional predecessor and returned cursor to progress and maps malformed and stalled steps to their protocol errors
+rust/crates/client/src/arrow/admission.rs	usable_rows	shell	maps the verdict of reply_step::answer to the payload or its error
 rust/crates/client/src/arrow/refusal.rs	decode	shell	Checks status_detail_step and passes the logical kind, detail, Busy name and original message to read_status_step.
 rust/crates/client/src/arrow/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/client/src/arrow/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
 rust/crates/client/src/arrow/refusal.rs	from	shell	Passes the original cut and work to admit_refusal_step before projecting the reason for diagnose_step.
 rust/crates/client/src/arrow/refusal.rs	limit_cause	shell	Passes ordinary_step through read_limit with the original limit tag and preserves malformed evidence as an error.
-rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Passes the original scope to gone_step, projects other payloads and delegates bare tags to read_cause_step.
+rust/crates/client/src/arrow/refusal.rs	request_cause	shell	projects what a reason says of the request and delegates bare tags to read_cause_step
+rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Passes the original scope to gone_step, projects limits and pressure and hands the rest to request_cause.
 rust/crates/client/src/capabilities.rs	has	shell	looks a name up in the set
 rust/crates/client/src/capabilities.rs	is_name	shell	refuses an empty name; capabilities_step::is_name_byte decides each byte
 rust/crates/client/src/capabilities.rs	missing	shell	keeps the required names that has does not find
@@ -8080,26 +8095,32 @@ rust/crates/client/src/connections.rs	draw	shell	fills one draw from the entropy
 rust/crates/client/src/connections.rs	feed	shell	takes the next lane of the feeds
 rust/crates/client/src/connections.rs	loopback	shell	Delegates local address admission to GrpcOrigin::loopback and wraps the returned origin.
 rust/crates/client/src/connections.rs	new	shell	opens the two sets with their counts
+rust/crates/client/src/connections.rs	of	shell	names the connection of the first copy, or the one that step::beside gives the second
 rust/crates/client/src/connections.rs	open	shell	connects lazily; further counts the connections beside the first
 rust/crates/client/src/connections.rs	operator	shell	Builds the operator client on the next call lane of the shared pool.
 rust/crates/client/src/connections.rs	pause	shell	sleeps on the clock of the host
+rust/crates/client/src/connections.rs	refused	shell	constructs the invalid-argument refusal of an origin
 rust/crates/client/src/connections.rs	region_admin	shell	hands the lane to the calls of the region
 rust/crates/client/src/connections.rs	system	shell	Borrows the host clock and entropy source from the system effects.
 rust/crates/client/src/connections.rs	tls	shell	opens the endpoint and sets its TLS; is_https decides
 rust/crates/client/src/connections.rs	tls_at	shell	Forwards the network, address, server name, TLS settings and injected clock to GrpcOrigin::tls_at and wraps the returned origin.
 rust/crates/client/src/connections.rs	turn	shell	draws the next number
+rust/crates/client/src/connections.rs	wait_out	shell	sleeps through a pause that is not empty
 rust/crates/client/src/credentials.rs	admit	shell	Copies the optional bearer header into the outgoing request metadata.
 rust/crates/client/src/credentials.rs	new	shell	Checks the encoded bytes with token_shape and marks the constructed authorization header sensitive.
 rust/crates/client/src/database.rs	address	shell	routes a request and names the features that it requires
 rust/crates/client/src/database.rs	admitted	shell	attaches the credential chain and the address to a message
 rust/crates/client/src/database.rs	apply_schema	shell	passes the schema to schema::apply
+rust/crates/client/src/database.rs	before_reopen	shell	waits out the pause of FeedRecovery::broken
+rust/crates/client/src/database.rs	before_resubmit	shell	learns the route of an error and waits out the pause of Sends::pause
 rust/crates/client/src/database.rs	capabilities	shell	reads the features in the offer of a cell
-rust/crates/client/src/database.rs	changes	shell	follows once in each turn; FeedRecovery::broken decides whether and when to go on
+rust/crates/client/src/database.rs	changes	shell	follows once in each turn; before_reopen waits while a broken feed may go on
 rust/crates/client/src/database.rs	commit_proof	shell	wraps the certified page evidence and calls verify_commit before returning the proof
 rust/crates/client/src/database.rs	drop	shell	hands the feed of a wait that was given up back to the idle ones
+rust/crates/client/src/database.rs	exact_read	shell	repeats a hedged read through the session within the patience of the handle
 rust/crates/client/src/database.rs	fmt	shell	Formats the speculative position while leaving the private generation out of debug output.
 rust/crates/client/src/database.rs	follow_once	shell	opens a feed where none is idle and measures how long it stood
-rust/crates/client/src/database.rs	hear	shell	hears a feed until it tells something; keeps it after a page
+rust/crates/client/src/database.rs	hear	shell	hears a feed through until_told; keeps it after a page
 rust/crates/client/src/database.rs	history_pins	shell	Delegates pin store construction to pins::capture with the hosted database as its authority.
 rust/crates/client/src/database.rs	in_time	shell	races a call against the patience of the handle
 rust/crates/client/src/database.rs	keep	shell	makes_room decides whether the oldest feed goes; stores the new one last
@@ -8109,19 +8130,21 @@ rust/crates/client/src/database.rs	now	shell	reads the clock
 rust/crates/client/src/database.rs	offered	shell	one repeated call without a required feature
 rust/crates/client/src/database.rs	only	shell	reads one reply and the end of its stream
 rust/crates/client/src/database.rs	open	shell	assembles a shared feed over the connections of the database
-rust/crates/client/src/database.rs	open_feed	shell	hears a new feed until it is registered or ends
+rust/crates/client/src/database.rs	open_feed	shell	opens a feed in the time of the handle and hands it to until_registered
 rust/crates/client/src/database.rs	page_evidence	shell	judge decides; hands out the authority or names the refusal
 rust/crates/client/src/database.rs	raise_floor	shell	one repeated call; verify_raise and raised judge its floor
 rust/crates/client/src/database.rs	raised	shell	admit_raise judges the floor; converts its fields
 rust/crates/client/src/database.rs	read	shell	assembles the message of a read; answers::page judges its page
 rust/crates/client/src/database.rs	read_message	shell	assembles the fields that every read says
 rust/crates/client/src/database.rs	read_once	shell	one read call; answers names both refusals
-rust/crates/client/src/database.rs	read_page	shell	asks_twice decides whether a read is hedged; the session decides on every repeat
+rust/crates/client/src/database.rs	read_page	shell	asks_twice decides whether a read is hedged; exact_read or the session sends it
 rust/crates/client/src/database.rs	repeated	shell	passes a call to the session, which decides on every repeat
 rust/crates/client/src/database.rs	retained_floor	shell	one repeated call; admit_retained and verify_retained judge its floor
 rust/crates/client/src/database.rs	route	shell	writes the database target of the session to a request
-rust/crates/client/src/database.rs	send_submission	shell	encodes the admitted quorum flag and holds one session turn across retries decided by Told::hear and Sends::pause
+rust/crates/client/src/database.rs	send_submission	shell	holds one session turn across all sends of one encoded submission
+rust/crates/client/src/database.rs	send_until_told	shell	sends again while Told::hear and Sends::pause allow it
 rust/crates/client/src/database.rs	submission_attempt	shell	sends once on the selected lane or lets the hedge budget race a copy on the adjacent lane
+rust/crates/client/src/database.rs	submission_message	shell	encodes a submission with the quorum flag that keeper_quorum admits
 rust/crates/client/src/database.rs	submit	shell	submits without a basis or progress
 rust/crates/client/src/database.rs	submit_hedged	shell	requests a hedged submission without a basis or progress callback
 rust/crates/client/src/database.rs	submit_once	shell	one submission over its stream; told_decision and undecided read the end of it
@@ -8131,6 +8154,8 @@ rust/crates/client/src/database.rs	take	shell	finds and takes the idle feed that
 rust/crates/client/src/database.rs	told_decision	shell	has the evidence judge a reply and attaches its receipt to the decision
 rust/crates/client/src/database.rs	undecided	shell	reads the effect that the refusal states
 rust/crates/client/src/database.rs	unopened	shell	retry::may_repeat decides which end it is
+rust/crates/client/src/database.rs	until_registered	shell	hears a new feed until it is registered, and hands on what ended it before that
+rust/crates/client/src/database.rs	until_told	shell	hears a registered feed until it tells something or ends
 rust/crates/client/src/database.rs	verify_commit	shell	passes the certified handle anchors, database and version to EvidenceVerifier
 rust/crates/client/src/database.rs	witnessed_time	shell	one repeated read of the head; answers::witnessed reads its time
 rust/crates/client/src/database/evidenced.rs	anchors	shell	lends the trust anchors, or says that the client holds none
@@ -8151,18 +8176,28 @@ rust/crates/client/src/database/pins.rs	place	shell	Encodes each pin class as it
 rust/crates/client/src/database/pins.rs	release	shell	Sends the release action and decodes only the Released reply arm.
 rust/crates/client/src/database/pins.rs	release_on_drop	shell	Transfers the pin ID and the retained store to spawn_release on the runtime captured at placement.
 rust/crates/client/src/database/pins.rs	spawn_release	shell	starts the release on the captured runtime
+rust/crates/client/src/evidence.rs	account	shell	stores the anchors and the owner that OwnerId::account derives
 rust/crates/client/src/evidence.rs	authorities	shell	Passes both bundles to the writer authority and only current roots to the TLS anchors.
-rust/crates/client/src/evidence.rs	commitment	shell	passes each recorded outcome to the check of its own name
+rust/crates/client/src/evidence.rs	claim	shell	projects an outcome to its claim; refusal_claim decides over a refusal
+rust/crates/client/src/evidence.rs	commitment	shell	verifies what claim says that the outcome has on record
 rust/crates/client/src/evidence.rs	cut	shell	checks the database and decodes the cut
 rust/crates/client/src/evidence.rs	decision	shell	makes the receipt of a verified commitment
 rust/crates/client/src/evidence.rs	fmt	shell	Prints the type and cell name without key material.
-rust/crates/client/src/evidence.rs	from_bytes	shell	Decodes bundle and pool fields with has_fields, binds the bundle with bundle_cell and installs keys through joins and new_control.
+rust/crates/client/src/evidence.rs	from_bytes	shell	Decodes the bundle and pool fields, binds the bundle with bundle_head and hands the keys to with_pool_keys and with_control_keys.
 rust/crates/client/src/evidence.rs	from_database	shell	compares the ID with that of the database
+rust/crates/client/src/evidence.rs	invalid	shell	constructs the invalid-argument refusal
 rust/crates/client/src/evidence.rs	malformed	shell	gives the anomaly of a reply that breaks the contract
+rust/crates/client/src/evidence.rs	member	shell	stores the anchors and the owner that OwnerId::member derives
 rust/crates/client/src/evidence.rs	page	shell	verifies the record and the signature that is there; evidence_w40_step::shows_committed decides
 rust/crates/client/src/evidence.rs	receipt	shell	Builds the timed cut from the verified opening and wraps the encoded reply as a DECISION_V1 proof alongside the commitment evidence.
+rust/crates/client/src/evidence.rs	recorded	shell	passes each recorded outcome to the check of its own name
+rust/crates/client/src/evidence.rs	replies	shell	binds the verifier of replies to the cell, the database and its writers
 rust/crates/client/src/evidence.rs	simulated	shell	Installs the supplied simulation verifier over the authorities built from the test PEM.
+rust/crates/client/src/evidence.rs	unproven	shell	marks a reply that proves nothing as one that may have had an effect
+rust/crates/client/src/evidence.rs	unread_bundle	shell	constructs the refusal of a trust bundle
+rust/crates/client/src/evidence.rs	with_control_keys	shell	decodes each control key and installs it once through new_control
 rust/crates/client/src/evidence.rs	with_pool_key	shell	evidence_w40_step::joins decides; keeps the key
+rust/crates/client/src/evidence.rs	with_pool_keys	shell	decodes each pool key and hands it to with_pool_key
 rust/crates/client/src/evidence/verifier.rs	by_a_pool	shell	tries each pool key and keeps the last refusal
 rust/crates/client/src/evidence/verifier.rs	check_takeover	shell	Checks the certificate against anchored Control keys and translates the takeover verdict for the replacement cell.
 rust/crates/client/src/evidence/verifier.rs	commit_proof	shell	drops the page of verified_page, which judges the proof
@@ -8174,12 +8209,14 @@ rust/crates/client/src/evidence/verifier.rs	raised_floor	shell	asks each pool ke
 rust/crates/client/src/evidence/verifier.rs	read	shell	decodes a message and words the refusal
 rust/crates/client/src/evidence/verifier.rs	read_cut	shell	Checks the page record and optional signed cut under the database anchors and passes standing to shows_committed.
 rust/crates/client/src/evidence/verifier.rs	region_cut	shell	Tries verify_cut with each anchored control key, the fresh challenge and lost database until one verifies.
-rust/crates/client/src/evidence/verifier.rs	restored_cut	shell	Checks takeover and answers_request, then passes the served version to at_version or reports the spent identity.
+rust/crates/client/src/evidence/verifier.rs	replacement_cut	shell	passes the served version to at_version or reports the spent identity
+rust/crates/client/src/evidence/verifier.rs	restored_cut	shell	Checks takeover and answers_request, then hands the outcome to replacement_cut.
 rust/crates/client/src/evidence/verifier.rs	retained_floor	shell	asks each pool key for the seal of the floor and passes its scope to in_scope
 rust/crates/client/src/evidence/verifier.rs	verified_page	shell	opens and authenticates a page after canonical and at_version check the bytes and cut
 rust/crates/client/src/evidence/verifier.rs	verified_record	shell	Projects empty, birth and time-signed frame evidence into cut records and refuses a frame without signed time.
+rust/crates/client/src/feed.rs	advance	shell	moves the cursor to the end of a page and decodes its events
 rust/crates/client/src/feed.rs	apply	shell	carries out what act decided
-rust/crates/client/src/feed.rs	end	shell	reads an expiry first; goes_on decides over a refusal
+rust/crates/client/src/feed.rs	end	shell	reads an expiry first and hands any other refusal to turned_away
 rust/crates/client/src/feed.rs	ended	shell	words the end of a feed
 rust/crates/client/src/feed.rs	event	shell	names each change of a page for the caller
 rust/crates/client/src/feed.rs	gap	shell	words a missed page
@@ -8196,12 +8233,19 @@ rust/crates/client/src/feed.rs	reply_of	shell	names each outcome of the wire
 rust/crates/client/src/feed.rs	restored	shell	reads a restore
 rust/crates/client/src/feed.rs	send	shell	builds the opening commands and sends them with the credentials
 rust/crates/client/src/feed.rs	serves	shell	compares the two follows; step::serves decides
+rust/crates/client/src/feed.rs	standing_of	shell	names what an outcome says of the standing of the interest or its authority
+rust/crates/client/src/feed.rs	turned_away	shell	step::goes_on decides whether another feed can go on after a refusal
+rust/crates/client/src/feed.rs	unmoved	shell	renders the acts that neither move the cursor nor read a reply
 rust/crates/client/src/feed/shared.rs	authority	shell	maps each outcome about the authority of the feed to its notice
+rust/crates/client/src/feed/shared.rs	cursor_ended	shell	maps the end of a cursor to its notice
+rust/crates/client/src/feed/shared.rs	dropped	shell	takes one interest off the feed; may_repeat decides whether the feed breaks with it
+rust/crates/client/src/feed/shared.rs	ending	shell	dispatches a restore, the end of an interest and a refusal of the feed
 rust/crates/client/src/feed/shared.rs	hear	shell	tells an unreadable reply as a failure of the feed
 rust/crates/client/src/feed/shared.rs	heard	shell	maps a reply or a failure to its notice; is_awaiting decides whether another answer is due
-rust/crates/client/src/feed/shared.rs	interest_ended	shell	ended decides; takes the interest off where it alone ends
+rust/crates/client/src/feed/shared.rs	interest_ended	shell	shared_step::ended decides; dropped takes the interest off where it alone ends
 rust/crates/client/src/feed/shared.rs	new	shell	opens the feed over a channel with room for every unanswered command
 rust/crates/client/src/feed/shared.rs	next	shell	awaits the opening once and then the next reply or notice
+rust/crates/client/src/feed/shared.rs	overdue	shell	sleeps until an answer is due, and for ever while none is
 rust/crates/client/src/feed/shared.rs	page	shell	maps what read_page decided to a notice and moves the cursor
 rust/crates/client/src/feed/shared.rs	read	shell	dispatches each outcome about an interest or a page
 rust/crates/client/src/feed/shared.rs	refused	shell	takes a refused interest off the feed
@@ -8210,6 +8254,7 @@ rust/crates/client/src/feed/shared.rs	registered	shell	joined decides; maps its 
 rust/crates/client/src/feed/shared.rs	send	shell	closes the channel where a command finds no room
 rust/crates/client/src/feed/shared.rs	told	shell	maps each end of a feed to its notice
 rust/crates/client/src/feed/shared.rs	unregister	shell	sends the command that ends an interest
+rust/crates/client/src/feed/shared.rs	unregistered	shell	takes an interest off the feed once its end is acknowledged
 rust/crates/client/src/footprint.rs	barrier	shell	forgets the tables of a footprint, so that it takes a database-wide turn
 rust/crates/client/src/footprint.rs	guard	shell	reads the predicate of a guard, or takes a database-wide turn where it has none
 rust/crates/client/src/footprint.rs	meets	shell	submission_step::serial and reach_step::rows_meet decide; looks for a row that both name
@@ -8225,44 +8270,60 @@ rust/crates/client/src/footprint.rs	write	shell	builds the storage key of a row 
 rust/crates/client/src/hedge.rs	ask	shell	names what an answer says; classified decides
 rust/crates/client/src/hedge.rs	combine	shell	returns the original reply chosen by hedge_w45_step::take_late
 rust/crates/client/src/hedge.rs	default	shell	starts a new budget
-rust/crates/client/src/hedge.rs	exchange	shell	carries the race out; waits_for_copy, hedge_won and earns decide
+rust/crates/client/src/hedge.rs	exchange	shell	races the first copy against the delay and credits an answer that hedge_w38_step::earns
 rust/crates/client/src/hedge.rs	finished	shell	credit and is_due decide; keeps the latency of the read
 rust/crates/client/src/hedge.rs	left_to_the_other	shell	names the kinds that one copy can have alone
 rust/crates/client/src/hedge.rs	new	shell	starts with an empty window and no credit
+rust/crates/client/src/hedge.rs	race	shell	sends the second copy under a permit; waits_for_copy and hedge_won decide between the answers
 rust/crates/client/src/hedge.rs	refresh	shell	bounded decides the delay; opens the next window
 rust/crates/client/src/hedge.rs	settled	shell	waits for the copy that other_copy names; waits_for_copy decides whether
 rust/crates/client/src/hedge.rs	submission_reply	shell	projects each submit outcome and the decision’s key settlement into Reply
-rust/crates/client/src/hedge.rs	submit	shell	races the first send against the delay and credits a settlement judged by hedge_w45_step
+rust/crates/client/src/hedge.rs	submit	shell	races the first send against the delay and hands the answer to submitted
 rust/crates/client/src/hedge.rs	submit_copy	shell	holds the permit while racing both sends and asks settles whether to await the other
+rust/crates/client/src/hedge.rs	submitted	shell	credits a submission that hedge_w45_step::settles calls settled
 rust/crates/client/src/interests.rs	covered_through	shell	interests_step::known_through decides; reads the seat under the lock
 rust/crates/client/src/interests.rs	database_id	shell	Returns the database ID from the same interest source used for replay and live delivery.
 rust/crates/client/src/interests.rs	drop	shell	State::leave decides whether the stream ends; frees the turn if nobody holds it
 rust/crates/client/src/interests.rs	follow	shell	State::join decides the seat; tells the driver of the new order
-rust/crates/client/src/interests.rs	hear	shell	gives each notice to the method of the state that answers it
+rust/crates/client/src/interests.rs	hear	shell	gives each notice about the stream to the method that answers it
+rust/crates/client/src/interests.rs	hear_interest	shell	gives each notice about one interest to the method of the state that answers it
 rust/crates/client/src/interests.rs	lose	shell	empties the stream and tells the state why
 rust/crates/client/src/interests.rs	new	shell	puts its arguments in the fields of a hub
 rust/crates/client/src/interests.rs	next	shell	repeats advance until it tells something
-rust/crates/client/src/interests.rs	order	shell	interests_step::is_current decides whether a stream is opened; sends the orders that State::orders gives
+rust/crates/client/src/interests.rs	open_run	shell	interests_step::is_current decides whether a stream is opened at the cursor that State::open gives
+rust/crates/client/src/interests.rs	order	shell	has open_run open the stream of this run; sends the orders that State::orders gives
 rust/crates/client/src/interests.rs	pause	shell	interests_step::is_new_outage decides whether the sends start again; Sends::pause gives the pause
 rust/crates/client/src/interests.rs	ready	shell	calls State::page under the lock
 rust/crates/client/src/interests.rs	recover	shell	stores the pause that Hub::pause gives, or tells the state that there is none
+rust/crates/client/src/interests.rs	registered	shell	starts the standing time of a stream and hands the registration to the state
 rust/crates/client/src/interests.rs	resume	shell	calls State::resume under the lock
 rust/crates/client/src/interests.rs	subscribe	shell	follows each selection from one basis
 rust/crates/client/src/interests.rs	through	shell	calls advance with the version
 rust/crates/client/src/interests/rows.rs	append_rows	shell	Unpacks row and section answers, installs the cursor accepted by snapshot_resume and appends the rows.
-rust/crates/client/src/interests/rows.rs	drain_through	shell	Partitions each leg with complete_commit and groups its indexed events by version for coalesce.
+rust/crates/client/src/interests/rows.rs	ask_at	shell	reads at the head or the bound cut; step::snapshot_page decides
+rust/crates/client/src/interests/rows.rs	drain	shell	partitions the commits of a leg with complete_commit
+rust/crates/client/src/interests/rows.rs	drain_through	shell	Drains each leg and groups its keyed events by version for coalesce.
 rust/crates/client/src/interests/rows.rs	end	shell	Applies the restore marker to every leg and passes the original cursor end to the reader.
+rust/crates/client/src/interests/rows.rs	fill	shell	fills each leg without a page; step::earlier_page chooses the cut
 rust/crates/client/src/interests/rows.rs	first_pending	shell	Folds earlier_page over the cuts of the pending pages.
 rust/crates/client/src/interests/rows.rs	follow_many	shell	Builds one follower per selection and passes the count to selections_admitted.
-rust/crates/client/src/interests/rows.rs	next	shell	Fills missing legs to the cut chosen by earlier_page or delivers row updates and refreshes the snapshot on requires_snapshot or cursor end.
-rust/crates/client/src/interests/rows.rs	requires_snapshot	shell	Projects each change into its image kind and asks rebuild_rows whether the watch must refresh.
+rust/crates/client/src/interests/rows.rs	image_of	shell	projects an event to its image kind for rebuild_rows
+rust/crates/client/src/interests/rows.rs	keyed	shell	projects the key by which coalesce compares an event
+rust/crates/client/src/interests/rows.rs	next	shell	Fills missing legs to the cut chosen by earlier_page, or delivers row updates and rebuilds the snapshot on requires_snapshot or cursor end.
+rust/crates/client/src/interests/rows.rs	position	shell	pairs a cut with its version for earlier_page
+rust/crates/client/src/interests/rows.rs	rebuild	shell	reads every selection at one cut and follows them from there
+rust/crates/client/src/interests/rows.rs	requires_snapshot	shell	asks rebuild_rows about the image kind of each event
 rust/crates/client/src/interests/rows.rs	resume	shell	Resets the legs and their pending pages or reopens the row watch at the supplied cut through follow_many.
-rust/crates/client/src/interests/rows.rs	snapshot	shell	Reads the first page at the head and the rest at the bound cut, checking snapshot_page and snapshot_answer before append_rows.
+rust/crates/client/src/interests/rows.rs	resume_rows	shell	installs the cursor that snapshot_resume accepts
+rust/crates/client/src/interests/rows.rs	row_image	shell	projects the action of a row change to its image kind
+rust/crates/client/src/interests/rows.rs	snapshot	shell	Reads page after page through ask_at, checking snapshot_answer before append_rows.
 rust/crates/client/src/interests/rows.rs	watch_rows	shell	Projects non-full selections and the count to selections_admitted before constructing the watch.
+rust/crates/client/src/interests/state.rs	action_bytes	shell	measures the image or the edit of a change
 rust/crates/client/src/interests/state.rs	answered	shell	maps each answer of the database to a page or an end
 rust/crates/client/src/interests/state.rs	attend	shell	sets the outages that a seat knows of
 rust/crates/client/src/interests/state.rs	await_version	shell	replaces the version that a seat waits for in the ordered set
 rust/crates/client/src/interests/state.rs	begin_era	shell	counts the run up and clears what belonged to the last one
+rust/crates/client/src/interests/state.rs	by_interest	shell	groups the events of a commit by interest in their order
 rust/crates/client/src/interests/state.rs	catch_up	shell	stands chooses the seats and advanced gives each its cursor
 rust/crates/client/src/interests/state.rs	close_unanswered	shell	ends the kept commits of each interest whose registration is on its way
 rust/crates/client/src/interests/state.rs	covered	shell	stands decides and covered gives the version
@@ -8274,11 +8335,12 @@ rust/crates/client/src/interests/state.rs	gave_up	shell	counts and records an ou
 rust/crates/client/src/interests/state.rs	held_bytes	shell	adds up the lengths of the parts of one event
 rust/crates/client/src/interests/state.rs	join	shell	takes a seat at the interest that the key names, or registers a new one
 rust/crates/client/src/interests/state.rs	keep	shell	adds up what the events hold and appends the commit
-rust/crates/client/src/interests/state.rs	keep_page	shell	sorts the events of each commit by interest and keeps them where one is carried
+rust/crates/client/src/interests/state.rs	keep_page	shell	sorts the events of each commit by interest and names those that keep_part kept
+rust/crates/client/src/interests/state.rs	keep_part	shell	keeps a commit of an interest that the stream carries
 rust/crates/client/src/interests/state.rs	known_end	shell	hears_end decides whether the verdict is that of the seat
 rust/crates/client/src/interests/state.rs	later	shell	is_unread chooses the kept commits after the cursor
 rust/crates/client/src/interests/state.rs	leave	shell	gives the seat and its wait up; retire ends an interest without seats
-rust/crates/client/src/interests/state.rs	look	shell	is_reached and asks_apart decide; known_end gives the end of another run
+rust/crates/client/src/interests/state.rs	look	shell	carries out what state_step::stance decided
 rust/crates/client/src/interests/state.rs	look_on	shell	tells a page, then an outage, and otherwise records the wait
 rust/crates/client/src/interests/state.rs	lost	shell	catches every interest up, uncovers it and begins a run with the verdict
 rust/crates/client/src/interests/state.rs	make_room	shell	less gives what is over; takes the oldest commit of the largest interest until nothing is
@@ -8294,28 +8356,34 @@ rust/crates/client/src/interests/state.rs	retire	shell	removes an interest from 
 rust/crates/client/src/interests/state.rs	seat	shell	applies one change to a seat and trims its interest
 rust/crates/client/src/interests/state.rs	set_apart	shell	uncovers an interest, marks it and wakes its followers
 rust/crates/client/src/interests/state.rs	since	shell	names the start of an interest that the stream carries
+rust/crates/client/src/interests/state.rs	stance	shell	projects the seat, the run and the end of the last run to state_step::stance
 rust/crates/client/src/interests/state.rs	taken	shell	looks the interest and the seat of a place up
+rust/crates/client/src/interests/state.rs	tell_end	shell	ends a seat and tells the same end
 rust/crates/client/src/interests/state.rs	told	shell	drives one page: closes, keeps, wakes, trims and makes room in one order
 rust/crates/client/src/interests/state.rs	trim	shell	may_forget decides whether the oldest commit goes
+rust/crates/client/src/interests/state.rs	trim_each	shell	trims each interest that a page changed
 rust/crates/client/src/interests/state.rs	uncover	shell	clears the commits of an interest that is registered anew
 rust/crates/client/src/interests/state.rs	unheard_outage	shell	compares the count of outages and tells a new one once
 rust/crates/client/src/interests/state.rs	vacant	shell	constructs the refusal of a place without a seat
 rust/crates/client/src/interests/state.rs	wake_all	shell	wakes the followers of each interest
+rust/crates/client/src/interests/state.rs	wake_each	shell	wakes the followers of each interest that a page changed
 rust/crates/client/src/interests/state.rs	wake_reached	shell	is_reached chooses the waits that are over
 rust/crates/client/src/interests/state.rs	withdraw	shell	takes back an unsent registration; owes_end decides whether an end is ordered
 rust/crates/client/src/interests/subscription.rs	add	shell	move_to decides the cut; inserts one selection
 rust/crates/client/src/interests/subscription.rs	covered_through	shell	folds subscription_step::least_known over the followers
+rust/crates/client/src/interests/subscription.rs	gathered	shell	adds the pages that are ready to the first one
 rust/crates/client/src/interests/subscription.rs	merge	shell	move_to decides the cut; joins the selections
 rust/crates/client/src/interests/subscription.rs	move_to	shell	subscription_step::moves_cut decides; stores the cut
 rust/crates/client/src/interests/subscription.rs	rearm	shell	drops the held wake and resumes each follower
 rust/crates/client/src/interests/subscription.rs	through	shell	asks each follower in order and hands on the first that tells something
 rust/crates/client/src/interests/subscription.rs	wake	shell	Returns the held wake left by a cancelled coalescing wait or awaits the next selection through wait.
-rust/crates/client/src/interests/subscription.rs	woken	shell	takes the first page or end that was told and adds the pages that are ready
+rust/crates/client/src/interests/subscription.rs	woken	shell	rearms after a restore, or hands the first page to gathered
 rust/crates/client/src/interests/views.rs	current	shell	Reads the live view or its locked cache, clearing the copy when HeldSince::until reports expiry.
 rust/crates/client/src/interests/views.rs	deadline	shell	Checks live_interval and converts the clock’s checked addition failure into an invalid deadline.
 rust/crates/client/src/interests/views.rs	expired	shell	Rechecks HeldSince::until after each sleep and passes the expiry and watch ticks with their order to next_view_check.
 rust/crates/client/src/interests/views.rs	new	shell	Captures the timer, checks the deadline and arms eviction through a weak reference to the cached copy.
 rust/crates/client/src/interests/views.rs	next	shell	Reads and rearms a view after admits_view or waits for a changed head through sample at the requested cadence.
+rust/crates/client/src/interests/views.rs	next_sample	shell	waits one period after the sample that was seen and samples the head
 rust/crates/client/src/interests/views.rs	perishable	shell	Passes the shared clock, value and lifetime to Perishable::new.
 rust/crates/client/src/interests/views.rs	subscribe_view	shell	Checks the deadline and selection and binds the initial read to the requested cut.
 rust/crates/client/src/interests/views.rs	watch_head	shell	Checks the period with deadline before constructing an unsampled head watch.
@@ -8328,16 +8396,20 @@ rust/crates/client/src/pipeline.rs	start	shell	walks the entries in order and wa
 rust/crates/client/src/pipeline.rs	turn	shell	enters the queue under the lock, then waits for the wake of its own ticket with the lock released
 rust/crates/client/src/retry.rs	after	shell	marks an anomaly after an earlier effect
 rust/crates/client/src/retry.rs	decided	shell	replaces a decision that leaves_unsettled refuses
+rust/crates/client/src/retry.rs	drawn_share	shell	scales one random draw to a share of the pause and takes the whole pause without one
 rust/crates/client/src/retry.rs	failed	shell	words the error by stays_open and hands it on
 rust/crates/client/src/retry.rs	hear	shell	hands each answer to its ending and names the answers that a repeat cannot change
 rust/crates/client/src/retry.rs	may_repeat	shell	names what the anomaly says; repeats decides
+rust/crates/client/src/retry.rs	may_resubmit	shell	excludes the kinds whose answer a repeat cannot change
 rust/crates/client/src/retry.rs	new	shell	starts with no send
 rust/crates/client/src/retry.rs	pause	shell	doublings decides whether a send is left and affords whether its pause fits the budget; repeats at once where the kind says Retry::Now, and otherwise draws the share of the pause and keeps to retry_after
 rust/crates/client/src/retry.rs	unsettled	shell	names one refusal
+rust/crates/client/src/session.rs	before_next	shell	takes the pause of next_pause, waits it out and keeps the effect of the anomaly
 rust/crates/client/src/session.rs	learn	shell	reads the generation of a move; raised decides
 rust/crates/client/src/session.rs	new	shell	starts with no move
-rust/crates/client/src/session.rs	read	shell	sends again while may_repeat and pause allow it
-rust/crates/client/src/session.rs	repeated	shell	sends again while may_repeat and Sends::pause allow it; after keeps what an earlier send may have done
+rust/crates/client/src/session.rs	next_pause	shell	learns the route of an anomaly; may_repeat and Sends::pause decide whether another send follows
+rust/crates/client/src/session.rs	read	shell	hands what the host may discard to next_pause and waits as long as the host lets it
+rust/crates/client/src/session.rs	repeated	shell	returns the first answer and hands every anomaly to before_next
 rust/crates/client/src/session.rs	turn	shell	passes the footprint to the queue of the session
 rust/crates/client/src/sketch.rs	add	shell	slot and raised decide; reads the index of the latency from its logarithm
 rust/crates/client/src/sketch.rs	clear	shell	empties every bucket and the count

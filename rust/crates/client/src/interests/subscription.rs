@@ -126,10 +126,14 @@ impl Subscription {
                 return Ok(Wake::Ended(end));
             }
         };
+        Ok(Wake::Touched(self.gathered(first, &page)))
+    }
+
+    fn gathered(&mut self, first: usize, page: &FollowedPage) -> Touched {
         let mut touched = Touched { at: page.through, selections: BTreeSet::from([first]) };
         for (at, leg) in self.legs.iter_mut().enumerate() {
             if let Some(page) = leg.ready() { touched.add(at, &page); }
         }
-        Ok(Wake::Touched(touched))
+        touched
     }
 }

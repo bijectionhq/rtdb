@@ -1,6 +1,6 @@
 //! Admits one reply to a page of a scan before its Arrow bytes are read.
 use bytes::Bytes;
-use rtdb_adapter_api::{v1::tables as wire, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
+use rtdb_adapter_api::{v1::{query_frame::Outcome, tables as wire}, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
 use rtdb_read::filter::Keyset;
 use rtdb_schema::model::{F64, Value};
 use rtdb_storage_encoding::coord::{DatabaseId, TimedCut, Version};
@@ -53,15 +53,24 @@ impl Asked<'_> {
     }
 
     pub(super) fn admit(&self, reply: rtdb_adapter_api::v1::QueryFrame) -> Result<Reply, ReadError> {
-        use rtdb_adapter_api::v1::query_frame::Outcome;
-        let database = &self.database.0;
-        let page = match reply_step::envelope(reply.database_id.as_ref(), database, reply.outcome) {
-            Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
-            Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
-            Envelope::Addressed(Outcome::Lookup(_) | Outcome::ArrowIpc(_) | Outcome::Trailer(_)) => return Err(Protocol("unexpected query frame")),
-            Envelope::Addressed(Outcome::Page(page)) => page,
-            Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
-        };
+        match self.addressed(reply)? {
+            Outcome::Lookup(_) | Outcome::ArrowIpc(_) | Outcome::Trailer(_) => Err(Protocol("unexpected query frame")),
+            Outcome::Page(page) => self.admit_cut(page),
+            Outcome::Refusal(refusal) => Ok(Reply::Refused(refusal)),
+        }
+    }
+
+    /// The outcome of a reply about the requested database.
+    fn addressed(&self, reply: rtdb_adapter_api::v1::QueryFrame) -> Result<Outcome, ReadError> {
+        match reply_step::envelope(reply.database_id.as_ref(), &self.database.0, reply.outcome) {
+            Envelope::Foreign => Err(ReadError::SelectionUnavailable),
+            Envelope::Missing => Err(Protocol("ReadReply has no outcome")),
+            Envelope::Addressed(outcome) => Ok(outcome),
+        }
+    }
+
+    /// Admits a page at the selected cut, whose certificate opens a single log.
+    fn admit_cut(&self, page: wire::ReadPage) -> Result<Reply, ReadError> {
         self.page_position(&page)?;
         let certificate = page.evidence.as_ref().and_then(|e| e.certificate.as_ref());
         let opening = certificate.map(|c| matches!(&c.opening, Some(wire::cut_certificate::Opening::SingleLog(_))));
@@ -73,27 +82,38 @@ impl Asked<'_> {
         let named = page.cut.as_ref().ok_or(Protocol("missing cut"))?;
         let answer = page.answers.into_iter().next().ok_or(Protocol("missing PrimaryRows answer"))?;
         let witnessed = answer.agrees_on_witness(false);
-        let rows = match answer.answer {
-            Some(wire::answer::Answer::Rows(rows)) => Some(reply_step::Rows {
-                bytes: rows.arrow_ipc.len(),
-                ranked_resume: rows.ranked_resume.is_some(),
-                ranked_meta: rows.ranked_meta.is_some(),
-                payload: (rows.arrow_ipc, rows.resume),
-            }),
-            _ => None,
-        };
-        let (arrow_ipc, cursor) = match reply_step::answer(witnessed, rows) {
-            Answer::Unwitnessed => return Err(Protocol("PrimaryRows returned an unwitnessed footprint")),
-            Answer::WrongShape => return Err(Protocol("expected a Rows answer")),
-            Answer::Invalid => return Err(Protocol("invalid PrimaryRows answer")),
-            Answer::Usable(payload) => payload,
-        };
+        let (arrow_ipc, cursor) = usable_rows(witnessed, sent_rows(answer.answer))?;
         let resume = cursor.map(resume).transpose()?;
         if let Some(next) = &resume {
             strictly_advances(self.after, next)?;
         }
         let cut = cut_from_wire(named).map_err(|_| Protocol("a commit without its time"))?;
         Ok(Reply::Page(Admitted { cut, arrow_ipc, resume }))
+    }
+}
+
+/// The Arrow bytes of an answer and the cursor behind them.
+type Payload = (Bytes, Option<wire::Keyset>);
+
+/// The rows of an answer. None for an answer of another shape.
+fn sent_rows(answer: Option<wire::answer::Answer>) -> Option<reply_step::Rows<Payload>> {
+    match answer {
+        Some(wire::answer::Answer::Rows(rows)) => Some(reply_step::Rows {
+            bytes: rows.arrow_ipc.len(),
+            ranked_resume: rows.ranked_resume.is_some(),
+            ranked_meta: rows.ranked_meta.is_some(),
+            payload: (rows.arrow_ipc, rows.resume),
+        }),
+        _ => None,
+    }
+}
+
+fn usable_rows(witnessed: bool, rows: Option<reply_step::Rows<Payload>>) -> Result<Payload, ReadError> {
+    match reply_step::answer(witnessed, rows) {
+        Answer::Unwitnessed => Err(Protocol("PrimaryRows returned an unwitnessed footprint")),
+        Answer::WrongShape => Err(Protocol("expected a Rows answer")),
+        Answer::Invalid => Err(Protocol("invalid PrimaryRows answer")),
+        Answer::Usable(payload) => Ok(payload),
     }
 }
 
@@ -113,13 +133,13 @@ fn scalar(value: &Value) -> Option<Scalar<'_>> {
         Value::Binary(bytes) => write_term(CursorTerm::Key(bytes)),
         Value::Timestamp(time) => write_term(CursorTerm::Start(*time)),
         Value::Id(bytes) => Scalar::Id(bytes),
+        Value::Null => Scalar::Null,
         other => return non_key_scalar(other),
     })
 }
 
 fn non_key_scalar(value: &Value) -> Option<Scalar<'_>> {
     Some(match value {
-        Value::Null => Scalar::Null,
         Value::Bool(value) => Scalar::Bool(*value),
         Value::Int64(value) => Scalar::Int64(*value),
         Value::Float64(F64(value)) => Scalar::Float64(value.to_bits()),

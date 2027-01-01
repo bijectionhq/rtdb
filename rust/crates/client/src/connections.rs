@@ -10,7 +10,7 @@ use rtdb_outbound::{TransportSecurity, grpc::GrpcOrigin};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, UnavailableKind};
 use tonic::transport::{Channel, Uri};
 
-use crate::hedge::Hedges;
+use crate::hedge::{Copied, Hedges};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -34,6 +34,11 @@ impl Effects {
     pub fn system() -> Self {
         let effects = rtdb_effects::system::effects();
         Self { clock: effects.monotonic().clone(), entropy: effects.entropy().clone() }
+    }
+
+    /// Waits out the pause before another send. An empty one does not wait for the clock.
+    pub(crate) async fn wait_out(&self, pause: Duration) {
+        if !pause.is_zero() { self.clock.sleep(pause).await; }
     }
 }
 
@@ -96,6 +101,14 @@ pub(crate) struct Lane(usize);
 impl Lane {
     /// The connection beside this one, for a second copy.
     pub(crate) fn beside(self) -> Self { Self(step::beside(self.0)) }
+
+    /// The connection that carries `copy` of a call whose first copy goes over this one.
+    pub(crate) fn of(self, copy: Copied) -> Self {
+        match copy {
+            Copied::First => self,
+            Copied::Second => self.beside(),
+        }
+    }
 }
 
 impl Lanes {

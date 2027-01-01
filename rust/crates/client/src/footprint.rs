@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_read::filter::Predicate;
-use rtdb_submit::submit::{Guard, Mutation, Submit};
+use rtdb_submit::submit::{Guard, Mutation, PutRow, Submit};
 use {rtdb_storage_encoding::row_key::row_key, rtdb_storage_encoding::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::submission_step;
@@ -104,10 +104,8 @@ impl Footprint {
 
     fn op(&mut self, op: &Mutation) {
         match op {
-            Mutation::Put { table, row } => self.row(table.table_ref(), row.key.encoded()),
-            Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => {
-                self.row(table.table_ref(), key.encoded());
-            }
+            Mutation::Put { table, row: PutRow { key, .. } } | Mutation::Delete { table, key, .. }
+            | Mutation::Retract { table, key, .. } => self.row(table.table_ref(), key.encoded()),
             Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), delta.key.encoded()),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }

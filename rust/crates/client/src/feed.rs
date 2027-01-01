@@ -139,14 +139,22 @@ fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesResto
         Outcome::Page(page) => Reply::Page(page),
         Outcome::Restored(restored) => Reply::Restored(restored),
         Outcome::Refusal(refusal) => Reply::Ended(Some(refusal)),
+        standing => standing_of(standing),
+    }
+}
+
+/// Names what an outcome says of the standing of the interest or of its authority. [`reply_of`] takes every other one that a feed
+/// can be told.
+fn standing_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesRestored, proto::Refusal> {
+    match outcome {
         Outcome::InterestRefused(proto::InterestRefused { refusal, .. })
         | Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => Reply::Ended(refusal),
         // An authority that lapses ends its interest first and itself after that. A fresh one can go on.
         Outcome::Ended(proto::InterestEnded { refusal, .. }) | Outcome::AuthorityEnded(proto::AuthorityEnded { refusal, .. }) => {
             Reply::AuthorityEnded(refusal)
         }
-        Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_)
-        | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
+        Outcome::Registered(_) | Outcome::Page(_) | Outcome::Restored(_) | Outcome::Refusal(_)
+        | Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
         | Outcome::ArrowIpc(_) | Outcome::Trailer(_) => Reply::Unasked,
         Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
         | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => Reply::Quiet,
@@ -170,9 +178,7 @@ impl Cursor {
             Act::Read(page) => self.page(&page),
             Act::Restore(told) => restored(&told),
             Act::End(refusal) => end(self.id, refusal),
-            Act::Break(loss) => Heard::Broken(missing(loss)),
-            Act::Fail => Heard::Failed(malformed()),
-            Act::Wait => Heard::Nothing,
+            kept => unmoved(kept),
         }
     }
 
@@ -191,12 +197,24 @@ impl Cursor {
             Ok(Read::Gap) => Heard::Broken(gap()),
             Ok(Read::Loss(rebuild)) => Heard::Told(Feed::Expired(rebuild)),
             Ok(Read::Nothing) => Heard::Nothing,
-            Ok(Read::Page { through, commits }) => {
-                let after = std::mem::replace(&mut self.follow.after, through.basis.version());
-                let commits = commits.into_iter().map(|ChangeGroup { at, events }| ChangeGroup { at, events: events.into_iter().map(event).collect() });
-                Heard::Told(Feed::Page(ChangePage { after, through, commits: commits.collect() }))
-            }
+            Ok(Read::Page { through, commits }) => Heard::Told(Feed::Page(self.advance(through, commits))),
         }
+    }
+
+    /// Moves the cursor to the end of a page.
+    fn advance(&mut self, through: rtdb_client_api::Cut, commits: Vec<ChangeGroup<InterestChange>>) -> ChangePage {
+        let after = std::mem::replace(&mut self.follow.after, through.basis.version());
+        let commits = commits.into_iter().map(|ChangeGroup { at, events }| ChangeGroup { at, events: events.into_iter().map(event).collect() });
+        ChangePage { after, through, commits: commits.collect() }
+    }
+}
+
+/// What an act is that neither moves the cursor nor reads what the reply carries. [`Cursor::apply`] carries out the others.
+fn unmoved<P, R, F>(act: Act<P, R, F>) -> Heard {
+    match act {
+        Act::Wait => Heard::Nothing,
+        Act::Break(loss) => Heard::Broken(missing(loss)),
+        Act::Fail | Act::Register | Act::Read(_) | Act::Restore(_) | Act::End(_) => Heard::Failed(malformed()),
     }
 }
 
@@ -204,11 +222,15 @@ impl Cursor {
 fn end(id: DatabaseId, refusal: Option<proto::Refusal>) -> Heard {
     let Some(refusal) = refusal else { return Heard::Failed(malformed()) };
     match answers::expired(id, &refusal) {
-        Ok(Some(rebuild)) => return Heard::Told(Feed::Expired(rebuild)),
-        Ok(None) => {}
-        Err(unreadable) => return Heard::Failed(unreadable),
+        Ok(Some(rebuild)) => Heard::Told(Feed::Expired(rebuild)),
+        Ok(None) => turned_away(&refusal),
+        Err(unreadable) => Heard::Failed(unreadable),
     }
-    let anomaly = answers::rejection(&refusal);
+}
+
+/// What a refusal of the whole feed is that leaves its cursor good.
+fn turned_away(refusal: &proto::Refusal) -> Heard {
+    let anomaly = answers::rejection(refusal);
     // An erase of an ancestor passed the read of the feed.
     let overtaken = matches!(refusal.reason(), Some(Reason::ReadOvertaken(_)));
     let goes_on = step::goes_on(overtaken, may_repeat(&anomaly));

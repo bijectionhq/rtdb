@@ -741,6 +741,10 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/client/src/hedge.rs::only_a_late_read_is_copied_and_the_original_wins_both_ties"
     },
+    "rust/crates/client/src/hedge.rs::race": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/client/src/hedge.rs::only_a_late_read_is_copied_and_the_original_wins_both_ties"
+    },
     "rust/crates/client/src/hedge.rs::submit": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/client/src/hedge.rs::a_prompt_submission_needs_no_copy_and_a_refused_copy_waits_for_the_original"

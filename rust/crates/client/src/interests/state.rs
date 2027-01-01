@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
 use tokio::sync::Notify;
 
 use super::{Followed, FollowedPage};
-use state_step as step;
+use state_step::{self as step, Stance};
 
 /// The commits that are kept for a follower which does not read. One that is further behind reads the history itself.
 const KEPT_COMMITS: usize = 256;
@@ -170,13 +170,18 @@ impl Interest {
 fn held_bytes(event: &ChangeEvent) -> usize {
     size_of::<ChangeEvent>() + match event {
         ChangeEvent::Row { change, .. } => change.place.len() + change.id.len() + change.before.iter().map(Row::held_bytes).sum::<usize>()
-            + match &change.action {
-                ChangeAction::Put(image) => image.held_bytes(),
-                ChangeAction::InstantSeries(edit) => series_event_bytes(edit),
-                ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased | ChangeAction::ErasedAddress | ChangeAction::Schema => 0,
-            },
+            + action_bytes(&change.action),
         ChangeEvent::ErasedRange { place, id, end, .. } => place.len() + id.len() + end.as_ref().map_or(0, Vec::len),
         ChangeEvent::Unnamed { .. } => 0,
+    }
+}
+
+/// What the image or the edit of a change holds in memory.
+fn action_bytes(action: &ChangeAction) -> usize {
+    match action {
+        ChangeAction::Put(image) => image.held_bytes(),
+        ChangeAction::InstantSeries(edit) => series_event_bytes(edit),
+        ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased | ChangeAction::ErasedAddress | ChangeAction::Schema => 0,
     }
 }
 
@@ -261,15 +266,29 @@ impl State {
     /// What there is for a follower. A page that it is given counts as read.
     pub(super) fn look(&mut self, place: Place, until: Option<Version>) -> Look {
         let Some((interest, seat)) = self.taken(place) else { return Look::Broken(vacant()) };
-        if let Some(rebuild) = seat.expired { return Look::Told(Followed::Ended(CursorEnd::Expired(rebuild))); }
-        if until.is_some_and(|until| step::is_reached(until.0, self.covered(interest, seat).0)) { return Look::Reached; }
-        if seat.era != self.era {
-            let Some(end) = self.known_end(seat) else { return self.apart(interest, seat.cursor) };
-            self.end(place, self.era, end);
-            return Look::Told(Followed::Ended(end));
+        match self.stance(interest, seat, until) {
+            Stance::Ended(end) => self.tell_end(place, end),
+            Stance::Reached => Look::Reached,
+            Stance::Apart => self.apart(interest, seat.cursor),
+            Stance::Follows => self.look_on(place, until),
         }
-        if step::asks_apart(interest.cover == Cover::Alone, interest.cover.since(), seat.cursor.0) { return self.apart(interest, seat.cursor); }
-        self.look_on(place, until)
+    }
+
+    /// Where a follower stands to the stream, before any page of it is read.
+    fn stance(&self, interest: &Interest, seat: &Seat, until: Option<Version>) -> Stance<CursorEnd> {
+        step::stance(
+            seat.expired.map(CursorEnd::Expired),
+            until.is_some_and(|until| step::is_reached(until.0, self.covered(interest, seat).0)),
+            seat.era == self.era,
+            self.known_end(seat),
+            step::asks_apart(interest.cover == Cover::Alone, interest.cover.since(), seat.cursor.0),
+        )
+    }
+
+    /// Tells a follower why its cursor goes no further. An expired one hears it again until it resumes.
+    fn tell_end(&mut self, place: Place, end: CursorEnd) -> Look {
+        self.end(place, self.era, end);
+        Look::Told(Followed::Ended(end))
     }
 
     /// What the stream has for a follower that stands on it.
@@ -408,11 +427,19 @@ impl State {
         let touched = self.keep_page(page.commits);
         (self.position, self.cut) = (Some(page.through.basis.version()), Some(page.through));
         self.wake_reached(page.through.basis.version());
-        for id in &touched {
+        self.trim_each(&touched);
+        self.make_room();
+        self.wake_each(&touched);
+    }
+
+    fn trim_each(&mut self, touched: &BTreeSet<u64>) {
+        for id in touched {
             if let Some(interest) = self.interests.get_mut(id) { interest.trim(); }
         }
-        self.make_room();
-        for id in &touched {
+    }
+
+    fn wake_each(&self, touched: &BTreeSet<u64>) {
+        for id in touched {
             if let Some(interest) = self.interests.get(id) { interest.news.notify_waiters(); }
         }
     }
@@ -432,15 +459,18 @@ impl State {
     fn keep_page(&mut self, commits: Vec<ChangeGroup<InterestEvent>>) -> BTreeSet<u64> {
         let mut touched = BTreeSet::new();
         for ChangeGroup { at, events } in commits {
-            let mut parts: BTreeMap<u64, Vec<ChangeEvent>> = BTreeMap::new();
-            for event in events { parts.entry(event.interest).or_default().push(event.event); }
-            for (id, events) in parts {
-                let Some(interest) = self.interests.get_mut(&id).filter(|interest| matches!(interest.cover, Cover::From(_))) else { continue };
-                interest.keep(ChangeGroup { at, events });
-                touched.insert(id);
+            for (id, events) in by_interest(events) {
+                if self.keep_part(id, ChangeGroup { at, events }) { touched.insert(id); }
             }
         }
         touched
+    }
+
+    /// Keeps what a commit changes of one interest. False where the stream does not carry it.
+    fn keep_part(&mut self, id: u64, commit: ChangeGroup<ChangeEvent>) -> bool {
+        let Some(interest) = self.interests.get_mut(&id).filter(|interest| interest.cover.since().is_some()) else { return false };
+        interest.keep(commit);
+        true
     }
 
     /// Wakes each follower that waits for no later version than `position`.
@@ -494,6 +524,13 @@ impl State {
     fn wake_all(&self) {
         for interest in self.interests.values() { interest.news.notify_waiters(); }
     }
+}
+
+/// The events of each interest, in the order of the commit.
+fn by_interest(events: Vec<InterestEvent>) -> BTreeMap<u64, Vec<ChangeEvent>> {
+    let mut parts: BTreeMap<u64, Vec<ChangeEvent>> = BTreeMap::new();
+    for event in events { parts.entry(event.interest).or_default().push(event.event); }
+    parts
 }
 
 /// A follower holds its seat for as long as it lives, so none is asked for without one.

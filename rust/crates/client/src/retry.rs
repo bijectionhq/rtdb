@@ -27,11 +27,14 @@ impl Sends {
             return Some(Duration::ZERO);
         }
         let longest = FIRST_PAUSE.saturating_mul(1 << doublings).min(LONGEST_PAUSE);
-        // Without randomness the whole pause is waited for, which only costs time.
-        let share = entropy.draw_u64().map_or(1.0, |drawn| drawn as f64 / u64::MAX as f64);
-        let pause = longest.mul_f64(share).max(anomaly.retry_after().unwrap_or_default());
+        let pause = longest.mul_f64(drawn_share(entropy)).max(anomaly.retry_after().unwrap_or_default());
         retry_step::affords(pause.as_nanos(), budget.map(|most| most.as_nanos())).then_some(pause)
     }
+}
+
+/// The share of the longest pause that is waited for. Without randomness it is the whole one, which only costs time.
+fn drawn_share(entropy: &dyn Entropy) -> f64 {
+    entropy.draw_u64().map_or(1.0, |drawn| drawn as f64 / u64::MAX as f64)
 }
 
 /// Whether a call that changes nothing twice can be answered if it is sent again as it is. The doubt about an effect does not
@@ -62,15 +65,8 @@ impl Told {
         match answer {
             Ok(decision) => Next::Return(self.decided(decision)),
             Err(SubmitError::Forgotten(anomaly)) => Next::Return(Err(SubmitError::Forgotten(anomaly))),
-            Err(SubmitError::NotApplied(anomaly)) => {
-                let again = may_repeat(&anomaly);
-                self.failed(false, again, anomaly)
-            }
-            Err(SubmitError::Unknown(anomaly)) => {
-                // The key makes a repeat safe. An answer that cannot be read would only come again.
-                let again = !matches!(anomaly.kind, Kind::Fault(_) | Kind::Unsupported(_) | Kind::Forbidden(_) | Kind::Incorrect(_));
-                self.failed(true, again, anomaly)
-            }
+            Err(SubmitError::NotApplied(anomaly)) => self.failed(false, may_repeat(&anomaly), anomaly),
+            Err(SubmitError::Unknown(anomaly)) => self.failed(true, may_resubmit(&anomaly), anomaly),
         }
     }
 
@@ -85,6 +81,12 @@ impl Told {
         let error = if self.open { SubmitError::Unknown(anomaly.with_prior_use_unknown()) } else { SubmitError::NotApplied(anomaly) };
         if again { Next::SendAgain(error) } else { Next::Return(Err(error)) }
     }
+}
+
+/// Whether a submission without an answer is sent again. Its key makes that safe. An answer that cannot be read would only come
+/// again.
+fn may_resubmit(anomaly: &Anomaly) -> bool {
+    !matches!(anomaly.kind, Kind::Fault(_) | Kind::Unsupported(_) | Kind::Forbidden(_) | Kind::Incorrect(_))
 }
 
 /// Keeps for a call without a key that one of its sends may have had an effect.

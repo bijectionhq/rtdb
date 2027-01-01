@@ -22,8 +22,8 @@ use self::database_w40_step::Judge;
 use self::database_w45_step::Submission;
 use crate::{
     Capabilities, DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane},
-    credentials::{self, Credentials}, evidence::HandleEvidence, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
-    retry::{self, Next, Sends, Told},
+    credentials::{self, Credentials}, evidence::HandleEvidence, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint,
+    retry::{self, Next, Sends, Told}, window::FeedRecovery,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -165,6 +165,37 @@ impl DatabaseAccess {
     {
         self.session.repeated(&self.connections.effects, self.config.patience, send).await
     }
+
+    /// Sends a read at a fixed version that writes nothing until it is answered or refused. A late one goes out twice.
+    pub(crate) async fn exact_read<T, F>(&self, once: impl Fn(Lane) -> F) -> Result<T, Anomaly>
+    where
+        F: Future<Output = Result<T, Anomaly>>,
+    {
+        let effects = &self.connections.effects;
+        self.session.read(&*effects.entropy, Some(self.config.patience), |pause| Some(effects.clock.sleep(pause)), || async {
+            let lane = self.connections.turn();
+            self.connections.hedges.ask(&*effects.clock, |copy| once(lane.of(copy))).await
+        }, |answer| answer.as_ref().err().cloned()).await
+    }
+
+    /// Waits until a submission may be sent again. The error comes back if there is no other send.
+    async fn before_resubmit(&self, sends: &mut Sends, error: SubmitError) -> Result<(), SubmitError> {
+        self.session.learn(error.anomaly());
+        let effects = &self.connections.effects;
+        let Some(pause) = sends.pause(error.anomaly(), Some(self.config.patience), &*effects.entropy) else { return Err(error) };
+        effects.wait_out(pause).await;
+        Ok(())
+    }
+
+    /// Waits until another feed may be opened at the same cursor. The anomaly comes back if none may.
+    async fn before_reopen(
+        &self, recovery: &mut FeedRecovery<'_>, anomaly: Anomaly, standing: Duration,
+    ) -> Result<(), Anomaly> {
+        let effects = &self.connections.effects;
+        let Some(pause) = recovery.broken(&anomaly, standing, &*effects.entropy) else { return Err(anomaly) };
+        effects.wait_out(pause).await;
+        Ok(())
+    }
 }
 
 impl HostedDatabase {
@@ -218,18 +249,8 @@ impl HostedDatabase {
         // Only a read at a fixed version that writes nothing may be hedged.
         let twice = database_w40_step::asks_twice(matches!(at, ReadAt::Exact(_)), message.request_query_witnesses);
         let once = |lane| self.read_once(expected, message, lane, &admit);
-        let send = || async {
-            let lane = self.access.connections.turn();
-            if !twice { return once(lane).await; }
-            self.access.connections.hedges.ask(&*self.access.connections.effects.clock, |copy| {
-                once(if copy == Copied::First { lane } else { lane.beside() })
-            }).await
-        };
-        if !twice { return self.access.repeated(send).await; }
-        let effects = &self.access.connections.effects;
-        self.access.session.read(&*effects.entropy, Some(self.access.config.patience), |pause| Some(effects.clock.sleep(pause)), send, |answer| {
-            answer.as_ref().err().cloned()
-        }).await
+        if twice { return self.access.exact_read(once).await; }
+        self.access.repeated(|| once(self.access.connections.turn())).await
     }
 
     async fn read_once<T>(
@@ -314,9 +335,22 @@ impl HostedDatabase {
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
         submission: Submission,
     ) -> Result<Decision, SubmitError> {
+        let message = self.submission_message(request, basis, submission)?;
+        let hedge = database_w45_step::hedge(submission, request.ops.len());
+        // The digest is of the request as it is sent, so nothing of a reply enters it.
+        let verified_by = self.access.config.evidence.as_ref().map(|evidence| DecisionRequest::submit(&message).map(|request| (evidence, request)))
+            .transpose().map_err(SubmitError::NotApplied)?;
+        let sent = Sent { message: &message, floor: basis.map(|basis| basis.position.0), verified_by };
+        let _place = self.access.session.turn(Footprint::of(request)).await;
+        self.send_until_told(&sent, hedge, progress).await
+    }
+
+    /// The one message that every send of a submission carries.
+    fn submission_message(
+        &self, request: &Submit, basis: Option<SpeculativeCut>, submission: Submission,
+    ) -> Result<rtdb_adapter_api::v1::TransactRequest, SubmitError> {
         let require_keeper_quorum = database_w45_step::keeper_quorum(submission, self.access.config.evidence.is_some())
             .ok_or_else(|| SubmitError::NotApplied(answers::invalid("Quorum verification requires cell trust anchors")))?;
-        let hedge = database_w45_step::hedge(submission, request.ops.len());
         require_log(self.access.config.id, request)?;
         let mut message = typed::submit_to_wire(
             request, self.access.config.id, &self.access.config.name, None, basis.map(|basis| basis.generation),
@@ -324,23 +358,18 @@ impl HostedDatabase {
             SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
         })?;
         message.require_keeper_quorum = require_keeper_quorum;
-        // The digest is of the request as it is sent, so nothing of a reply enters it.
-        let verified_by = self.access.config.evidence.as_ref().map(|evidence| DecisionRequest::submit(&message).map(|request| (evidence, request)))
-            .transpose().map_err(SubmitError::NotApplied)?;
-        let sent = Sent { message: &message, floor: basis.map(|basis| basis.position.0), verified_by };
-        let _place = self.access.session.turn(Footprint::of(request)).await;
+        Ok(message)
+    }
+
+    /// Sends a submission until [`Told`] says that no other send can change its answer, or none is left.
+    async fn send_until_told(
+        &self, sent: &Sent<'_>, hedge: bool, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
+    ) -> Result<Decision, SubmitError> {
         let (mut sends, mut told) = (Sends::new(), Told::default());
         loop {
-            let answer = self.submission_attempt(&sent, hedge, progress).await;
-            let error = match told.hear(answer) {
+            match told.hear(self.submission_attempt(sent, hedge, progress).await) {
                 Next::Return(answer) => return answer,
-                Next::SendAgain(error) => error,
-            };
-            self.access.session.learn(error.anomaly());
-            let effects = &self.access.connections.effects;
-            let Some(pause) = sends.pause(error.anomaly(), Some(self.access.config.patience), &*effects.entropy) else { return Err(error) };
-            if !pause.is_zero() {
-                effects.clock.sleep(pause).await;
+                Next::SendAgain(error) => self.access.before_resubmit(&mut sends, error).await?,
             }
         }
     }
@@ -351,8 +380,7 @@ impl HostedDatabase {
         let lane = self.access.connections.turn();
         if !hedge { return self.submit_once(sent, lane, progress).await; }
         self.access.connections.submit_hedges.submit(&*self.access.connections.effects.clock, |copy| async move {
-            let lane = if copy == Copied::First { lane } else { lane.beside() };
-            self.submit_once(sent, lane, &mut |_| {}).await
+            self.submit_once(sent, lane.of(copy), &mut |_| {}).await
         }).await
     }
 
@@ -361,18 +389,10 @@ impl HostedDatabase {
         let opened = self.access.in_time(async {
             let token = self.access.config.credentials.bearer().await?;
             let client = self.access.connections.feed();
-            let mut feed = LiveFeed::open(
+            let feed = LiveFeed::open(
                 client, self.access.config.id, follow, token, |request| self.access.address(request), &self.access.config.name,
             ).await?;
-            loop {
-                match feed.hear().await {
-                    Heard::Registered => return Ok(Ok(feed)),
-                    Heard::Nothing => {}
-                    Heard::Told(told) => return Ok(Err(Ok(told))),
-                    Heard::Broken(anomaly) => return Ok(Err(Err(Ended::Broken(anomaly)))),
-                    Heard::Failed(anomaly) => return Ok(Err(Err(Ended::Failed(anomaly)))),
-                }
-            }
+            Ok(until_registered(feed).await)
         }).await;
         match opened {
             Ok(opened) => opened,
@@ -384,17 +404,9 @@ impl HostedDatabase {
     async fn hear(&self, feed: LiveFeed) -> Result<Feed, Ended> {
         let mut followed = Followed { idle: &self.idle, feed: None };
         let feed = followed.feed.insert(feed);
-        let last = loop {
-            match feed.hear().await {
-                Heard::Nothing | Heard::Registered => {}
-                Heard::Told(Feed::Page(page)) => return Ok(Feed::Page(page)),
-                Heard::Told(told) => break Ok(told),
-                Heard::Broken(anomaly) => break Err(Ended::Broken(anomaly)),
-                Heard::Failed(anomaly) => break Err(Ended::Failed(anomaly)),
-            }
-        };
-        followed.feed = None;
-        last
+        let told = until_told(feed).await;
+        if !matches!(told, Ok(Feed::Page(_))) { followed.feed = None; }
+        told
     }
 
     /// Hears one feed, the `idle` one or a new one, and says how long it stood. One that did not open never stood.
@@ -410,6 +422,31 @@ impl HostedDatabase {
                 (told, self.access.now().saturating_duration_since(started))
             }
             Err(told) => (told, Duration::ZERO),
+        }
+    }
+}
+
+/// Hears a new feed until it is registered at its cursor, or says what ended it before that.
+async fn until_registered(mut feed: LiveFeed) -> Result<LiveFeed, Result<Feed, Ended>> {
+    loop {
+        match feed.hear().await {
+            Heard::Registered => return Ok(feed),
+            Heard::Nothing => {}
+            Heard::Told(told) => return Err(Ok(told)),
+            Heard::Broken(anomaly) => return Err(Err(Ended::Broken(anomaly))),
+            Heard::Failed(anomaly) => return Err(Err(Ended::Failed(anomaly))),
+        }
+    }
+}
+
+/// Hears a registered feed until it tells something or ends.
+async fn until_told(feed: &mut LiveFeed) -> Result<Feed, Ended> {
+    loop {
+        match feed.hear().await {
+            Heard::Nothing | Heard::Registered => {}
+            Heard::Told(told) => return Ok(told),
+            Heard::Broken(anomaly) => return Err(Ended::Broken(anomaly)),
+            Heard::Failed(anomaly) => return Err(Ended::Failed(anomaly)),
         }
     }
 }
@@ -490,15 +527,10 @@ impl Database for HostedDatabase {
         let mut idle = self.idle.take(follow);
         loop {
             let (told, standing) = self.follow_once(idle.take(), follow).await;
-            let anomaly = match told {
+            match told {
                 Ok(feed) => return Ok(feed),
                 Err(Ended::Failed(anomaly)) => return Err(anomaly),
-                Err(Ended::Broken(anomaly)) => anomaly,
-            };
-            let effects = &self.access.connections.effects;
-            let Some(pause) = recovery.broken(&anomaly, standing, &*effects.entropy) else { return Err(anomaly) };
-            if !pause.is_zero() {
-                effects.clock.sleep(pause).await;
+                Err(Ended::Broken(anomaly)) => self.access.before_reopen(&mut recovery, anomaly, standing).await?,
             }
         }
     }

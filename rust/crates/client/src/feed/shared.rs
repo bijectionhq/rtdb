@@ -84,7 +84,7 @@ impl SharedFeed {
         let reply = tokio::select! {
             biased;
             reply = replies.next() => reply,
-            () = clock.sleep_until(due.unwrap_or_else(|| clock.now())), if due.is_some() => Err(answers::unanswered()),
+            () = overdue(&**clock, *due) => Err(answers::unanswered()),
         };
         self.heard(reply)
     }
@@ -124,15 +124,30 @@ impl InterestStream for SharedFeed {
     }
 }
 
+/// Waits until an answer is overdue. None is while nothing was asked.
+async fn overdue(clock: &dyn Monotonic, due: Option<Tick>) {
+    match due {
+        Some(due) => clock.sleep_until(due).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// What an end of the feed is to the interests on it.
 fn told(heard: Heard) -> Option<Notice> {
     match heard {
         Heard::Nothing | Heard::Registered => None,
-        Heard::Told(Feed::Restored(restore)) => Some(Notice::Ended(CursorEnd::Restored(restore))),
-        Heard::Told(Feed::Expired(rebuild)) => Some(Notice::Ended(CursorEnd::Expired(rebuild))),
-        Heard::Told(Feed::Page(_)) => Some(Notice::Failed(malformed())),
+        Heard::Told(feed) => Some(cursor_ended(feed)),
         Heard::Broken(anomaly) => Some(Notice::Broken(anomaly)),
         Heard::Failed(anomaly) => Some(Notice::Failed(anomaly)),
+    }
+}
+
+/// A refusal of the feed tells why its cursor goes no further, and never a page.
+fn cursor_ended(feed: Feed) -> Notice {
+    match feed {
+        Feed::Restored(restore) => Notice::Ended(CursorEnd::Restored(restore)),
+        Feed::Expired(rebuild) => Notice::Ended(CursorEnd::Expired(rebuild)),
+        Feed::Page(_) => Notice::Failed(malformed()),
     }
 }
 
@@ -146,15 +161,25 @@ impl SharedCursor {
         Ok(match reply.outcome.ok_or_else(malformed)? {
             Outcome::Registered(registered) => Some(self.registered(&registered)?),
             Outcome::InterestRefused(refused) => Some(self.refused(refused)?),
-            Outcome::Unregistered(id) => {
-                self.followed.remove(&id);
-                Some(Notice::Unregistered { id })
-            }
+            Outcome::Unregistered(id) => Some(self.unregistered(id)),
             Outcome::Page(page) => self.page(&page)?,
+            ending => self.ending(ending)?,
+        })
+    }
+
+    /// What an outcome ends. [`Self::read`] takes every answer to a command and every page.
+    fn ending(&mut self, outcome: Outcome) -> Result<Option<Notice>, Anomaly> {
+        Ok(match outcome {
             Outcome::Restored(restored) => Some(Notice::Ended(CursorEnd::Restored(answers::restore(&restored)?))),
             Outcome::Ended(over) => Some(self.interest_ended(over)?),
+            Outcome::Refusal(refusal) => told(end(self.id, Some(refusal))),
             authority => self.authority(authority)?,
         })
+    }
+
+    fn unregistered(&mut self, id: u64) -> Notice {
+        self.followed.remove(&id);
+        Notice::Unregistered { id }
     }
 
     fn registered(&mut self, registered: &proto::InterestRegistered) -> Result<Notice, Anomaly> {
@@ -182,26 +207,27 @@ impl SharedCursor {
         match shared_step::ended(lapsed, self.followed.contains_key(&id)) {
             Ends::Feed => Ok(Notice::Broken(ended())),
             Ends::Unknown => Err(malformed()),
-            Ends::Interest => {
-                self.followed.remove(&id);
-                let anomaly = answers::rejection(&refusal);
-                if may_repeat(&anomaly) { return Ok(Notice::Broken(anomaly)); }
-                Ok(Notice::Dropped { id, anomaly })
-            }
+            Ends::Interest => Ok(self.dropped(id, &refusal)),
         }
     }
 
-    /// What an outcome says of the authority of the feed. [`Self::read`] takes every outcome about an interest or a page.
+    /// Takes one interest off the feed. Another feed can carry it again where the refusal passes.
+    fn dropped(&mut self, id: u64, refusal: &proto::Refusal) -> Notice {
+        self.followed.remove(&id);
+        let anomaly = answers::rejection(refusal);
+        if may_repeat(&anomaly) { Notice::Broken(anomaly) } else { Notice::Dropped { id, anomaly } }
+    }
+
+    /// What an outcome says of the authority of the feed. [`Self::read`] and [`Self::ending`] take every other outcome.
     fn authority(&self, outcome: Outcome) -> Result<Option<Notice>, Anomaly> {
         Ok(match outcome {
-            Outcome::Refusal(refusal) => told(end(self.id, Some(refusal))),
             Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => told(end(self.id, refusal)),
             // The one authority of the feed lapsed. The next feed has a fresh one, and says so if that is refused too.
             Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
             Outcome::ArrowIpc(_) | Outcome::Trailer(_)
             | Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
             | Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
-            | Outcome::Page(_) | Outcome::Restored(_) => return Err(malformed()),
+            | Outcome::Page(_) | Outcome::Restored(_) | Outcome::Refusal(_) => return Err(malformed()),
             Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
             | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => None,
         })

@@ -198,11 +198,7 @@ impl Hub {
     /// the answers come.
     fn order(&self, stream: &mut Stream, place: Place) {
         let mut state = self.state.lock();
-        if !interests_step::is_current(stream.open.as_ref().map(|(era, _)| *era), state.era()) {
-            let Some(after) = state.open(place) else { return };
-            stream.stands_since = None;
-            stream.open = Some((state.era(), Arc::clone(&self.source).open(after)));
-        }
+        if !self.open_run(stream, &mut state, place) { return; }
         let Some((_, open)) = &mut stream.open else { return };
         for order in state.orders() {
             match order {
@@ -212,22 +208,42 @@ impl Hub {
         }
     }
 
+    /// Opens a stream where there is none for this run. False if the follower has no cursor to open it at.
+    fn open_run(&self, stream: &mut Stream, state: &mut State, place: Place) -> bool {
+        if interests_step::is_current(stream.open.as_ref().map(|(era, _)| *era), state.era()) { return true; }
+        let Some(after) = state.open(place) else { return false };
+        stream.stands_since = None;
+        stream.open = Some((state.era(), Arc::clone(&self.source).open(after)));
+        true
+    }
+
     fn hear(&self, stream: &mut Stream, notice: Notice) {
         let mut state = self.state.lock();
         match notice {
-            Notice::Registered { id, after } => {
-                stream.stands_since.get_or_insert_with(|| self.effects.clock.now());
-                state.registered(id, after);
-            }
-            Notice::Refused { id, .. } => state.refused(id),
-            Notice::Unregistered { .. } => state.answered_order(),
-            Notice::Dropped { id, .. } => state.dropped(id),
             Notice::Page(page) => state.told(page),
             Notice::Ended(end) => lose(stream, &mut state, Some(end)),
             // Each follower asks the database itself, which says what is wrong with its own cursor and selection.
             Notice::Failed(_) => lose(stream, &mut state, None),
             Notice::Broken(anomaly) => self.recover(stream, &mut state, anomaly),
+            interest => self.hear_interest(stream, &mut state, interest),
         }
+    }
+
+    /// Takes what the stream says of one interest. [`Self::hear`] takes every notice about the stream itself.
+    fn hear_interest(&self, stream: &mut Stream, state: &mut State, notice: Notice) {
+        match notice {
+            Notice::Registered { id, after } => self.registered(stream, state, id, after),
+            Notice::Refused { id, .. } => state.refused(id),
+            Notice::Unregistered { .. } => state.answered_order(),
+            Notice::Dropped { id, .. } => state.dropped(id),
+            Notice::Page(_) | Notice::Ended(_) | Notice::Failed(_) | Notice::Broken(_) => lose(stream, state, None),
+        }
+    }
+
+    /// A stream stands from its first registration on.
+    fn registered(&self, stream: &mut Stream, state: &mut State, id: u64, after: Version) {
+        stream.stands_since.get_or_insert_with(|| self.effects.clock.now());
+        state.registered(id, after);
     }
 
     /// Says when another stream may be opened at the same cursor, or tells the followers that none will be for now.

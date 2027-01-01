@@ -51,6 +51,12 @@ pub(super) fn is_unchanged(catalog: bool, erasure: bool, tables: usize) -> bool 
     !catalog && !erasure && tables == 0
 }
 
+/// Whether a `whole` page is a reply to the request as it was sent: it reports no work, and the request had one query for each ask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (whole && work == 0 && queries == asks)))]
+pub(super) fn answers_request(whole: bool, work: usize, queries: usize, asks: usize) -> bool {
+    whole && work == 0 && queries == asks
+}
+
 /// The part of an anomaly kind that identifies a change of writer.
 pub(super) enum Writer {
     Fenced,

@@ -150,17 +150,7 @@ impl EvidenceVerifier {
         ) {
             return Err(unproven(Invalid::Identity.anomaly()));
         }
-        match database.outcome.as_ref().ok_or_else(malformed)? {
-            TakenOver::Serves(serves) => {
-                if !verifier_w45_step::at_version(serves.covered_version, observed.0) {
-                    return Err(super::malformed().with_prior_use_unknown());
-                }
-                Ok(Cut::new(order.replacement.0, serves.covered_version))
-            }
-            TakenOver::IdSpent(_) => Err(Anomaly::from_code(
-                public::ID_TAKEN.code(), "The replacement identity was spent before birth. Choose a fresh identity",
-            ).with_prior_use_unknown()),
-        }
+        replacement_cut(order, database.outcome.as_ref().ok_or_else(malformed)?, observed)
     }
 
     /// What holds under one of the pool keys. A seal names its pool only inside, so each key is tried.
@@ -178,6 +168,21 @@ impl EvidenceVerifier {
     fn in_scope(&self, key: &PoolKey, cell: &str, pool: &str) -> Result<(), Anomaly> {
         let (cell, pool) = (cell == self.anchors.cell.as_str(), pool == key.pool.as_str());
         if verifier_w40_step::is_in_scope(cell, pool) { Ok(()) } else { Err(Invalid::Identity.anomaly()) }
+    }
+}
+
+/// The cut that the replacement serves, which has to be the observed one.
+fn replacement_cut(order: &FailoverRegion, outcome: &TakenOver, observed: Version) -> Result<Cut, Anomaly> {
+    match outcome {
+        TakenOver::Serves(serves) => {
+            if !verifier_w45_step::at_version(serves.covered_version, observed.0) {
+                return Err(super::malformed().with_prior_use_unknown());
+            }
+            Ok(Cut::new(order.replacement.0, serves.covered_version))
+        }
+        TakenOver::IdSpent(_) => Err(Anomaly::from_code(
+            public::ID_TAKEN.code(), "The replacement identity was spent before birth. Choose a fresh identity",
+        ).with_prior_use_unknown()),
     }
 }
 

@@ -8,8 +8,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Where a follower stands to the stream, before any page of it is read.
+pub(super) enum Stance<E> {
+    /// Its cursor goes no further.
+    Ended(E),
+    /// Everything up to the version that it waits for was told.
+    Reached,
+    /// The stream cannot tell what follows its cursor, so the database is asked.
+    Apart,
+    /// The pages of the stream tell what follows.
+    Follows,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// An expired cursor comes first. A wait that is over needs no stream. The end of a run is told only to a cursor of an earlier one.
+pub(super) open spec fn standing<E>(expired: Option<E>, reached: bool, current: bool, ended: Option<E>, apart: bool) -> Stance<E> {
+    match expired {
+        Some(end) => Stance::Ended(end),
+        None => if reached { Stance::Reached }
+            else if current { if apart { Stance::Apart } else { Stance::Follows } }
+            else { match ended { Some(end) => Stance::Ended(end), None => Stance::Apart } },
+    }
+}
 
 /// The kept commits are all that is selected after `from`. None where the stream carries nothing yet, or never will.
 pub(crate) open spec fn carried(from: Option<u64>, cursor: u64) -> bool {
@@ -46,6 +68,27 @@ pub(super) fn asks_apart(alone: bool, from: Option<u64>, cursor: u64) -> bool {
         Some(from) => alone || cursor < from,
         None => alone,
     }
+}
+
+/// What a follower is told next. Only a cursor of this run that the stream carries reads its pages.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == standing(expired, reached, current, ended, apart),
+        out is Follows ==> current && !apart && !reached && expired is None,
+))]
+pub(super) fn stance<E>(expired: Option<E>, reached: bool, current: bool, ended: Option<E>, apart: bool) -> Stance<E> {
+    if let Some(end) = expired {
+        return Stance::Ended(end);
+    }
+    if reached {
+        return Stance::Reached;
+    }
+    if !current {
+        return match ended {
+            Some(end) => Stance::Ended(end),
+            None => Stance::Apart,
+        };
+    }
+    if apart { Stance::Apart } else { Stance::Follows }
 }
 
 /// Whether a commit is still unread at the cursor.

@@ -41436,6 +41436,10 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::evidence::evidence_w40_step::bundle_head": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+        "rtdb_client::evidence::evidence_w40_step::refusal_claim": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+        "rtdb_client::answers::answers_w40_step::answers_request": "rust/crates/client/src/answers/answers_w40_step.rs",
+        "rtdb_client::interests::state::state_step::stance": "rust/crates/client/src/interests/state/state_step.rs",
         "rtdb_client::admin::admin_step::terminal_cut": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::admin_step::lineage_bounds": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::admin_step::create_refusal": "rust/crates/client/src/admin/admin_step.rs",
@@ -41602,6 +41606,34 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_bundle_head": {
+          "function": "rtdb_client::evidence::evidence_w40_step::bundle_head",
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "find": "    has_fields(fields, 5) && bundle_cell(name, expected)",
+          "replace": "    has_fields(fields, 5) || bundle_cell(name, expected)",
+          "defect": "Takes a bundle of another cell, or one with other fields."
+        },
+        "client_refusal_claim": {
+          "function": "rtdb_client::evidence::evidence_w40_step::refusal_claim",
+          "file": "rust/crates/client/src/evidence/evidence_w40_step.rs",
+          "find": "    if names_cut { Claim::Recorded } else { Claim::Nothing }",
+          "replace": "    if names_cut { Claim::Nothing } else { Claim::Nothing }",
+          "defect": "Passes over the record that a refusal claims."
+        },
+        "client_answers_request": {
+          "function": "rtdb_client::answers::answers_w40_step::answers_request",
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "    whole && work == 0 && queries == asks",
+          "replace": "    whole && queries == asks",
+          "defect": "Takes a page that reports work for a plain answer."
+        },
+        "client_state_stance": {
+          "function": "rtdb_client::interests::state::state_step::stance",
+          "file": "rust/crates/client/src/interests/state/state_step.rs",
+          "find": "            None => Stance::Apart,\n",
+          "replace": "            None => Stance::Follows,\n",
+          "defect": "Lets a cursor of an earlier run read the pages of this one."
+        },
         "client_terminal_cut": {
           "function": "rtdb_client::admin::admin_step::terminal_cut",
           "file": "rust/crates/client/src/admin/admin_step.rs",

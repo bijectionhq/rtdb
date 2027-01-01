@@ -114,11 +114,16 @@ impl Hedges {
             result = &mut first => result,
             () = clock.sleep(self.delay()) => self.submit_copy(first, &send).await,
         };
-        if hedge_w45_step::settles(submission_reply(&answer)) {
+        self.submitted(clock, start, &answer);
+        answer
+    }
+
+    /// Only a settled submission counts for the delay and earns a share of a copy.
+    fn submitted(&self, clock: &dyn Monotonic, start: Tick, answer: &Result<Decision, SubmitError>) {
+        if hedge_w45_step::settles(submission_reply(answer)) {
             let now = clock.now();
             self.finished(now, now.saturating_duration_since(start));
         }
-        answer
     }
 
     async fn submit_copy<F>(
@@ -157,32 +162,41 @@ impl Hedges {
     {
         let asked = clock.now();
         let mut first = pin!(send(Copied::First));
-        let answer = async {
-            tokio::select! {
-                biased;
-                answer = &mut first => return answer,
-                () = pause(self.delay()) => {}
-            }
-            let Some(_permit) = self.permit() else {
-                event(HedgeEvent::Denied);
-                return first.as_mut().await;
-            };
-            event(HedgeEvent::Fired);
-            let mut second = pin!(send(Copied::Second));
-            let (copy, answer) = tokio::select! {
-                biased;
-                answer = &mut first => (Copied::First, answer),
-                answer = &mut second => (Copied::Second, answer),
-            };
-            let waits = hedge_step::waits_for_copy(classify(&answer));
-            let (winner, answer) = settled(copy, answer, waits, first.as_mut(), second.as_mut(), &event).await;
-            if hedge_step::hedge_won(winner, classify(&answer)) { event(HedgeEvent::Won); }
-            answer
-        }.await;
+        let answer = tokio::select! {
+            biased;
+            answer = &mut first => answer,
+            () = pause(self.delay()) => self.race(first, &send, &classify, &event).await,
+        };
         if hedge_w38_step::earns(classify(&answer)) {
             let now = clock.now();
             self.finished(now, now.saturating_duration_since(asked));
         }
+        answer
+    }
+}
+
+impl Hedges {
+    /// Sends the second copy of a late read, if the budget allows it, and keeps one of the two answers.
+    async fn race<T, F>(
+        &self, mut first: Pin<&mut F>, send: &impl Fn(Copied) -> F, classify: &impl Fn(&T) -> Answer, event: &impl Fn(HedgeEvent),
+    ) -> T
+    where
+        F: Future<Output = T>,
+    {
+        let Some(_permit) = self.permit() else {
+            event(HedgeEvent::Denied);
+            return first.await;
+        };
+        event(HedgeEvent::Fired);
+        let mut second = pin!(send(Copied::Second));
+        let (copy, answer) = tokio::select! {
+            biased;
+            answer = &mut first => (Copied::First, answer),
+            answer = &mut second => (Copied::Second, answer),
+        };
+        let waits = hedge_step::waits_for_copy(classify(&answer));
+        let (winner, answer) = settled(copy, answer, waits, first.as_mut(), second.as_mut(), event).await;
+        if hedge_step::hedge_won(winner, classify(&answer)) { event(HedgeEvent::Won); }
         answer
     }
 }
