@@ -138554,6 +138554,7 @@
         "rtdb_query::operators::sort::top_k::top_k_step::incoming_columns": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
         "rtdb_query::operators::sort::top_k::top_k_step::incoming_slot": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
         "rtdb_query::operators::sort::top_k::top_k_step::is_full": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+        "rtdb_query::operators::sort::top_k::top_k_step::serial_contender": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
         "rtdb_query::operators::sort::top_k::top_k_step::may_compact": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
         "rtdb_query::operators::sort::top_k::top_k_step::next_arrival": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
         "rtdb_query::operators::sort::top_k::top_k_step::numbers_rows": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
