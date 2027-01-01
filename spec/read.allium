@@ -330,6 +330,9 @@
 -- A queued nomination keeps its decoded page reservation until consumption or drop.
 -- Within a decoded page a verified ascending IID column permits direct seeks over inclusive ranges and sorted probes.
 -- The reader visits each matching physical version once in page order, even for repeated probes.
+-- A bounded IID window nominates the least distinct admitted puts in its inclusive span.
+-- Nomination needs only a put header when no attachment column masks it, and still checks the exact erase slot.
+-- Within an ordered leaf or page the search can end once every remaining IID exceeds the largest of a full set.
 -- A pass learning route evidence must account for unselected identities too.
 -- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.
 -- A projected history read checks the exact erase slot before reading a version's attachments.

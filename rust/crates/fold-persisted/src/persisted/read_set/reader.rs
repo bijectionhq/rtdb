@@ -1033,31 +1033,62 @@ mod range_reads {
             let (first, last) = rtdb_format::metadata::iid_path::path_range(leaf.path()).map_err(Some)?;
             if first > hi || found.passes(number(first)) { return Err(None); }
             if last < lo { return Ok(()); }
-            let (rows, _charge) = leaf.sorted_rows_in(segment, &self.memory).map_err(Some)?;
-            for row in rows {
-                let source = segment.row(row).map_err(Some)?;
-                let header = source.header().map_err(Some)?;
-                if header.iid < lo { continue; }
+            let merged;
+            let rows = if leaf.pending().is_empty() {
+                leaf.data()
+            } else {
+                merged = leaf.sorted_rows_in(segment, &self.memory).map_err(Some)?;
+                merged.0.as_slice()
+            };
+            let start = if first < lo {
+                rtdb_storage_encoding::algebra::cut::try_partition_places(0, rows.len(), |index| {
+                    segment.header(*numbered(rows, index, miss)?).map(|header| header.iid < lo)
+                }).map_err(Some)?
+            } else { 0 };
+            for &row in rows.iter().skip(start) {
+                let position = segment.locate(row).map_err(Some)?;
+                let (batch, slot) = segment.batch_at(position).map_err(Some)?;
+                let header = batch.header(slot as usize).map_err(Some)?;
                 if header.iid > hi || found.passes(number(header.iid)) { return Err(None); }
-                let event = source.batch.read_event_with_put_columns(source.row, Some(columns)).map_err(Some)?;
-                self.consider_prefix_event(table, found, event);
+                self.consider_prefix_event(table, found, header, columns, || {
+                    batch.read_event_with_put_columns(slot as usize, Some(columns))
+                }).map_err(Some)?;
             }
             Ok(())
         }
 
-        fn consider_prefix_event(&self, table: &TableRef, found: &mut FirstIds, event: StoredEvent) {
+        fn consider_prefix_event(
+            &self, table: &TableRef, found: &mut FirstIds, header: EventHeader, columns: &[String],
+            read: impl FnOnce() -> Result<StoredEvent>,
+        ) -> Result<()> {
+            if header.op != EventOp::Put || !self.admits_header(header) { return Ok(()); }
             let erased = self.snapshot.lineage_erasures();
-            if self.admits(&event) && matches!(&event.operation, StoredOperation::Put(_)) && !hides_stored_event(erased, table, &event) {
-                found.take(number(event.iid));
-            }
+            let hidden = if columns.is_empty() {
+                crate::erasure::hides_put_header_when_unmasked(erased, table, header)
+            } else {
+                let event = StoredEvent { valid_time: header.valid_time, ..read()? };
+                hides_stored_event(erased, table, &event)
+            };
+            if !hidden { found.take(number(header.iid)); }
+            Ok(())
         }
 
-        fn scan_prefix_page(&self, table: &TableRef, (lo, hi): (Iid, Iid), source: &CatalogTrie, events: &EventBatch, found: &mut FirstIds) -> Result<()> {
-            for row in 0..events.len() {
-                let event = events.read_event(row)?;
-                if lo <= event.iid && event.iid <= hi && let Some(event) = source.clip_event(event) {
-                    self.consider_prefix_event(table, found, event);
+        fn scan_prefix_page(
+            &self, table: &TableRef, (lo, hi): (Iid, Iid), source: &CatalogTrie, (events, sorted): (&EventBatch, bool),
+            columns: &[String], found: &mut FirstIds,
+        ) -> Result<()> {
+            let headers = events.header_reader()?;
+            let keys = headers.plain_iids().filter(|keys| sorted && keys.len() == events.len());
+            let rows = keys.map_or(0..events.len(), |keys| crate::persisted::page_reader::ordered_span(keys, 0, lo, hi));
+            for row in rows {
+                let iid = headers.iid(row)?;
+                if found.passes(number(iid)) {
+                    if keys.is_some() { break; }
+                    continue;
                 }
+                if iid < lo || iid > hi { continue; }
+                let Some(header) = source.clip_header(headers.get(row)?) else { continue; };
+                self.consider_prefix_event(table, found, header, columns, || events.read_event_with_put_columns(row, Some(columns)))?;
             }
             Ok(())
         }
@@ -1076,8 +1107,8 @@ mod range_reads {
                 if found.passes(number(first)) { break; }
                 if row.is_some_and(|row| found.holds(number(row))) { continue; }
                 let source = numbered(tries, trie, miss)?;
-                let (events, _charge) = numbered_mut(keyed, trie)?.event_page(page, &self.memory, Some(&columns)).await?;
-                self.scan_prefix_page(table, (lo, hi), source, &events, &mut found)?;
+                let (events, sorted, _charge) = numbered_mut(keyed, trie)?.event_page_with_order(page, &self.memory, Some(&columns)).await?;
+                self.scan_prefix_page(table, (lo, hi), source, (&events, sorted), &columns, &mut found)?;
             }
             Ok(found.into_ids().into_iter().map(|id| Iid(id.to_be_bytes())).collect())
         }

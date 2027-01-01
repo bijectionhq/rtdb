@@ -113,6 +113,49 @@ fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() 
 }
 
 #[tokio::test]
+async fn iid_prefix_borrows_settled_leaf_rows_and_respects_exact_and_attachment_masks() {
+    use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_storage_encoding::{key_id::KeyId, position::{TransactionKey, TxId}, time::EventPosition};
+    use rtdb_value::time::Interval;
+
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let memory = MemoryBudget::new(1 << 24);
+    let table = TableRef::new("app", "prefix");
+    let iid = |id| Iid([id; 16]);
+    let events = [9, 4, 1, 7, 2, 6, 4, 5, 3].into_iter().enumerate().map(|(ordinal, id)| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(1), ordinal: ordinal as u64 }),
+        origin: None, entity_key: None, iid: iid(id), system_from: Timestamp(1), commit_position: 0,
+        valid_time: Interval::ALL, recency: None,
+        operation: if id == 3 { StoredOperation::DELETE } else {
+            StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![id])),
+                ("_units".into(), Value::list(vec![Value::Binary(vec![id])])),
+            ]))
+        },
+    }).collect::<Vec<_>>();
+    let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let write = TableWrite::new(StructFields::new(), Some(batch));
+    let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
+    let staged = StagedWrite::new(tx, None, BTreeMap::from([(table.clone(), write)])).unwrap();
+    for (log_limit, bytes) in [(1, 3 * 64), (64, 1 << 16)] {
+        let live = LiveIndex::new(None, TrieConfig::new(log_limit, 256).unwrap()).apply(&staged).unwrap();
+        let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+        let mut masks = LineageErasures::default();
+        masks.erase_through(&table, iid(2), EraseMark { time: Timestamp(2), version: 2, ordinal: 0 });
+        let first = snapshot.clone().with_lineage_erasures(Arc::new(masks.clone()));
+        let reader = Reader::whole(first, &storage, MemoryBudget::new(bytes));
+        let held = reader.iid_prefix(&table, (iid(2), iid(7)), &[], &mut [], 3).await.unwrap();
+        assert_eq!(held, [iid(4), iid(5), iid(6)]);
+        masks.close_units([KeyId::of(&[4]).0], Timestamp(3));
+        let reader = Reader::whole(snapshot.with_lineage_erasures(Arc::new(masks)), &storage, MemoryBudget::new(bytes));
+        let held = reader.iid_prefix(&table, (iid(2), iid(7)), &[], &mut [], 3).await.unwrap();
+        assert_eq!(held, [iid(5), iid(6), iid(7)]);
+    }
+}
+
+#[tokio::test]
 async fn reader_zone_map_pruning_skips_unreadable_and_out_of_window_pages() {
     use crate::live::LiveIndex;
     use rtdb_unit_contract::key::ObjectKey;
@@ -840,6 +883,17 @@ async fn seek_projecting_prunes_point_reads_by_iid_and_membership_and_scans_inte
     assert_eq!(result.err().unwrap().code, crate::errors::CORRUPT_PAGE);
 
     let snapshot = Snapshot::new(tries, Arc::new(tables), live, lineage);
+
+    {
+        let ids = buckets.iter().flatten().map(|event| event.iid).collect::<Vec<_>>();
+        let reader = Reader::whole(snapshot.clone(), &storage, Arc::clone(&memory));
+        let files = reader.history_files(&table).unwrap();
+        let mut keyed = reader.open_history_files(&table, &files).await.unwrap();
+        for (lo, hi, wanted) in [(17, 39, 7), (1199, 1299, 128), (2499, 2499, 1), (0, 2499, 0)] {
+            let held = reader.iid_prefix(&table, (ids[lo], ids[hi]), &files, &mut keyed, wanted).await.unwrap();
+            assert_eq!(held, &ids[lo..(lo + wanted).min(hi + 1)]);
+        }
+    }
 
     // Cold point reads across every IID bucket decode at most 1 leaf page.
     for (key, _) in all_keys.iter().step_by(61) {

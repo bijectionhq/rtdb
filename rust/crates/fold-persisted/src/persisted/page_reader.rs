@@ -2408,7 +2408,7 @@ pub async fn trie_events_in_with_zone_map_prefetch(
     visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, prefetch, visit).await
 }
 
-pub(super) use routed_visits::{visit_routed, visit_routed_pages, visit_routed_rows, visit_routed_with_zone_map_prefetch};
+pub(super) use routed_visits::{ordered_span, visit_routed, visit_routed_pages, visit_routed_rows, visit_routed_with_zone_map_prefetch};
 
 mod routed_visits {
     use super::*;
@@ -2499,7 +2499,7 @@ mod routed_visits {
         }
     }
 
-    fn ordered_span(keys: &[[u8; 16]], from: usize, lower: Iid, upper: Iid) -> std::ops::Range<usize> {
+    pub(in crate::persisted) fn ordered_span(keys: &[[u8; 16]], from: usize, lower: Iid, upper: Iid) -> std::ops::Range<usize> {
         let start = if keys.get(from).is_some_and(|key| *key < lower.0) {
             cut::partition_within(keys, from, keys.len(), |key| *key < lower.0)
         } else { from };
