@@ -343,6 +343,7 @@ pub(super) struct Visited {
 
 /// The files that [`Erased::unnamed_files`] finds, by table, each with the version that an unnamed version in it lies below.
 type UnnamedFiles = BTreeMap<TableRef, BTreeMap<ObjectName, u64>>;
+type NewestFiles<'a> = BTreeMap<&'a TableRef, BTreeMap<ObjectName, bool>>;
 
 /// One retained head and the earliest read it protects across all its tables.
 struct RootVisibility {
@@ -379,8 +380,9 @@ impl Erased<'_> {
     }
 
     async fn unnamed_for_member(&self, plan: &ErasePlan<'_>, member: &Member, head: &DbHead, unnamed: &mut UnnamedFiles) -> Result<()> {
-        let mut newest = BTreeMap::new();
-        for (root, catalog) in plan.retained_catalogs(member).await?.iter().enumerate() {
+        let catalogs = plan.retained_catalogs(member).await?;
+        let mut newest = NewestFiles::new();
+        for (root, catalog) in catalogs.iter().enumerate() {
             self.unnamed_in_root(head, root, catalog, &mut newest, unnamed).await?;
         }
         Ok(())
@@ -388,8 +390,8 @@ impl Erased<'_> {
 
     /// Adds the unnamed files of `catalog` to `unnamed`. It is the root at place `root` of a member whose newest root holds
     /// `head`. `newest` says of each file of that newest root whether a restore undid versions in it.
-    async fn unnamed_in_root(
-        &self, head: &DbHead, root: usize, catalog: &BoundedCatalog, newest: &mut BTreeMap<(TableRef, ObjectName), bool>,
+    async fn unnamed_in_root<'c>(
+        &self, head: &DbHead, root: usize, catalog: &'c BoundedCatalog, newest: &mut NewestFiles<'c>,
         unnamed: &mut UnnamedFiles,
     ) -> Result<()> {
         let restored = head.undid_versions();
@@ -401,47 +403,51 @@ impl Erased<'_> {
             let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));
             if !plan_step::search_hidden_versions(restored, shown_from) { continue; }
             let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
-            Self::note_unnamed(head, root, table, shown_from, &self.files_with_units(&tries, posting)?, newest, unnamed);
+            let mut first = BTreeMap::new();
+            let known = newest.get_mut(table).unwrap_or(&mut first);
+            self.note_unnamed(head, root, table, shown_from, &tries, posting, known, unnamed)?;
+            if !first.is_empty() { newest.insert(table, first); }
         }
         Ok(())
     }
 
-    /// The files of `tries` that can hold a closed unit. A posting file has no unit evidence, so each one is among them.
-    fn files_with_units<'t>(&self, tries: &'t TableTries, posting: bool) -> Result<Vec<&'t CatalogFile>> {
-        let mut files = Vec::new();
-        for file in tries.files() {
-            if posting || file.descriptor.may_contain_units(self.closed_units.iter().copied().map(KeyId))? { files.push(file); }
-        }
-        Ok(files)
+    /// A posting file has no unit evidence and must always be searched.
+    fn may_name_unit(&self, file: &publication::File, posting: bool) -> Result<bool> {
+        Ok(posting || file.may_contain_units(self.closed_units.iter().copied().map(KeyId))?)
     }
 
     fn file_undone(
-        head: &DbHead, root: usize, table: &TableRef, file: &CatalogFile, newest: &mut BTreeMap<(TableRef, ObjectName), bool>,
+        head: &DbHead, root: usize, table: &TableRef, file: &CatalogFile, newest: &mut BTreeMap<ObjectName, bool>,
     ) -> bool {
         let name = file.meta.object.name;
         if root == 0 {
             let capped = head.inherited_file_cap(table, file.capped_at).is_some_and(|cap| plan_step::cap_hides_suffix(cap.position, file.capped_at.0));
-            newest.insert((table.clone(), name), capped);
+            newest.insert(name, capped);
             capped
         } else {
-            newest.get(&(table.clone(), name)).copied()
+            newest.get(&name).copied()
                 .unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))
         }
     }
 
-    /// Adds those of `files`, of one table, that can hold a version that a restore undid or that lies below `shown_from`.
+    /// Adds the files of one table that can hold a version that a restore undid or that lies below `shown_from`.
     fn note_unnamed(
-        head: &DbHead, root: usize, table: &TableRef, shown_from: u64, files: &[&CatalogFile],
-        newest: &mut BTreeMap<(TableRef, ObjectName), bool>, unnamed: &mut UnnamedFiles,
-    ) {
+        &self, head: &DbHead, root: usize, table: &TableRef, shown_from: u64, tries: &TableTries, posting: bool,
+        newest: &mut BTreeMap<ObjectName, bool>, unnamed: &mut UnnamedFiles,
+    ) -> Result<()> {
         let restored = head.undid_versions();
-        for file in files {
+        let mut added = BTreeMap::new();
+        let searches = unnamed.get_mut(table).unwrap_or(&mut added);
+        for file in tries.files() {
+            if !self.may_name_unit(&file.descriptor, posting)? { continue; }
             let name = file.meta.object.name;
             let undone = restored && Self::file_undone(head, root, table, file, newest);
             let Some(below) = searched_below(undone, file.first.0, shown_from) else { continue };
-            let known = unnamed.entry(table.clone()).or_default().entry(name).or_insert(below);
+            let known = searches.entry(name).or_insert(below);
             *known = plan_step::widest_search(*known, below);
         }
+        if !added.is_empty() { unnamed.insert(table.clone(), added); }
+        Ok(())
     }
 
     /// What each retained root of `members` shows of each file with index sections, for every table of which some root hides
@@ -1579,6 +1585,21 @@ mod tests {
     use {rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::object::ObjectName};
 
     use super::*;
+
+    #[test]
+    fn only_a_non_posting_with_sound_negative_unit_evidence_can_be_skipped() {
+        let units = [KeyId::of(b"closed").0];
+        let subjects = ErasedSubjects { t_e: Timestamp(10), version: 6, tables: BTreeMap::new(), versions: BTreeMap::new() };
+        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &units, rows_owed: false, leaves_postings: false };
+        let empty = rtdb_catalog::SegmentUnits::default().finish().unwrap().filter;
+        let absent = publication::File { unit_filter: Some(empty), ..Default::default() };
+        let damaged = publication::File { unit_filter: Some(vec![1]), ..Default::default() };
+        assert!(erased.may_name_unit(&publication::File::default(), false).unwrap());
+        assert!(!erased.may_name_unit(&absent, false).unwrap());
+        assert!(erased.may_name_unit(&absent, true).unwrap());
+        assert!(erased.may_name_unit(&damaged, true).unwrap());
+        assert!(erased.may_name_unit(&damaged, false).is_err());
+    }
 
     #[test]
     fn every_table_of_a_root_keeps_the_earliest_read_floor_pin_or_scoped_hold() {
