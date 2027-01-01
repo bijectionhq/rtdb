@@ -23,7 +23,19 @@ pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<
 }
 
 pub fn from_event_batch(batch: &RecordBatch, rows: Range<usize>, seed: StatsSeed) -> Result<BTreeMap<String, Vec<u8>>> {
-    event_sketches([(batch, rows)], seed, |_| Ok(()))
+    event_sketches([(batch, rows)], seed, |_| Ok(Hll::default()))
+}
+
+/// Raise the file registers directly with this page's hashes.
+/// Only touched columns need private registers while the caller can still refuse the page.
+pub(crate) fn page_updates(
+    batch: &RecordBatch, seed: StatsSeed, previous: &BTreeMap<String, Hll>,
+) -> Result<impl Iterator<Item = (String, Hll)> + use<>> {
+    let mut updates = BTreeMap::new();
+    fold_event_batch(batch, 0..batch.num_rows(), seed, &mut updates, &mut |name| {
+        Ok(previous.get(name).cloned().unwrap_or_default())
+    })?;
+    Ok(updates.into_iter().map(|(name, (_, sketch))| (name, sketch)))
 }
 
 #[cfg(test)]
@@ -37,8 +49,9 @@ pub fn from_event_batches<'a>(
     })
 }
 
-fn admit_sketch(reservation: &mut MemoryReservation, name: &str) -> Result<()> {
-    reservation.extend(hll_step::sketch_charge(name.len(), DEFAULT_REGISTER_COUNT * 4 + 256))
+fn admit_sketch(reservation: &mut MemoryReservation, name: &str) -> Result<Hll> {
+    reservation.extend(hll_step::sketch_charge(name.len(), DEFAULT_REGISTER_COUNT * 4 + 256))?;
+    Ok(Hll::default())
 }
 
 /// A funded fold over event rows that can resume when its caller proves the physical prefix.
@@ -79,7 +92,7 @@ impl EventSketches {
 fn event_sketches<'a>(
     batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>,
     seed: StatsSeed,
-    mut admit_column: impl FnMut(&str) -> Result<()>,
+    mut admit_column: impl FnMut(&str) -> Result<Hll>,
 ) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut sketches = BTreeMap::<String, (usize, Hll)>::new();
     for (batch, rows) in batches {
@@ -93,7 +106,7 @@ fn fold_event_batch(
     rows: Range<usize>,
     seed: StatsSeed,
     sketches: &mut BTreeMap<String, (usize, Hll)>,
-    admit_column: &mut impl FnMut(&str) -> Result<()>,
+    admit_column: &mut impl FnMut(&str) -> Result<Hll>,
 ) -> Result<()> {
     if !hll_step::range_fits(rows.start, rows.end, batch.num_rows()) { return Err(invalid("HLL event range exceeds batch length")); }
     let op = event_operations(batch)?;
@@ -106,7 +119,7 @@ fn fold_event_batch(
 }
 
 fn event_operations(batch: &RecordBatch) -> Result<&UnionArray> {
-    let op_index = batch.schema().index_of("op").map_err(invalid)?;
+    let op_index = batch.schema_ref().index_of("op").map_err(invalid)?;
     batch.column(op_index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operations must be a union"))
 }
 
@@ -125,14 +138,14 @@ struct Puts<'a> {
 
 /// Gives each name a sketch, and notes the last child of that name.
 fn admit_fields(
-    fields: &Fields, sketches: &mut BTreeMap<String, (usize, Hll)>, admit_column: &mut impl FnMut(&str) -> Result<()>,
+    fields: &Fields, sketches: &mut BTreeMap<String, (usize, Hll)>, admit_column: &mut impl FnMut(&str) -> Result<Hll>,
 ) -> Result<()> {
     for (index, field) in fields.iter().enumerate() {
         if let Some((last, _)) = sketches.get_mut(field.name()) {
             *last = index;
         } else {
-            admit_column(field.name())?;
-            sketches.insert(field.name().clone(), (index, Hll::default()));
+            let sketch = admit_column(field.name())?;
+            sketches.insert(field.name().clone(), (index, sketch));
         }
     }
     Ok(())
@@ -224,9 +237,19 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
     assert_eq!(sketches, BTreeMap::from([
         ("bottom".to_owned(), Hll::default().into_bytes()),
         ("empty".to_owned(), Hll::default().into_bytes()),
-        ("v".to_owned(), expected.into_bytes()),
+        ("v".to_owned(), expected.clone().into_bytes()),
     ]));
     assert_eq!(from_event_batch(&first, 0..4, seed).unwrap_err().code.name, "rtdb.format/invalid-hll");
+    let mut previous = BTreeMap::new();
+    let updates = page_updates(&last, seed, &previous).unwrap();
+    previous.extend(updates);
+    let changes = page_updates(&first, seed, &previous).unwrap().collect::<BTreeMap<_, _>>();
+    let mut combined = expected;
+    combined.insert_hash(seed.hll_hash(rtdb_columnar::hash_value(&Value::I64(29), 0).unwrap()));
+    assert_eq!(changes["v"], combined);
+    assert_eq!(changes["bottom"], Hll::default());
+    assert_eq!(previous.len(), 1);
+    assert_eq!(previous["v"].as_bytes(), from_event_batch(&last, 0..3, seed).unwrap()["v"].as_slice());
     assert!(reservation.bytes() >= sketches.values().map(Vec::len).sum::<usize>());
     drop(sketches);
     drop(reservation);

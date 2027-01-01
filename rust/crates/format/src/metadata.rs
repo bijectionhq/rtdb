@@ -464,7 +464,7 @@ pub struct MetadataBuilder {
 /// Whether a builder folds its pages' column sketches into the file.
 enum SketchFold {
     Off,
-    Folding(BTreeMap<String, Vec<u8>>),
+    Folding(BTreeMap<String, rtdb_storage_encoding::hll::Hll>),
 }
 
 struct LeafMetadata {
@@ -499,7 +499,7 @@ fn page_metadata_reservation(page: &RecordBatch, sketched: bool) -> Result<usize
     Ok(bytes)
 }
 
-/// The page's own sketch of each put column, and the copy of the file's sketches the fold builds beside it.
+/// Allow two sets of registers for each put column while staging the page's updates.
 fn sketch_scratch(page: &RecordBatch) -> Result<usize> {
     let Ok(op) = page.schema_ref().field_with_name("op") else { return Ok(0) };
     let DataType::Union(legs, _) = op.data_type() else { return Ok(0) };
@@ -617,13 +617,12 @@ impl MetadataBuilder {
     fn write_event_leaf(&mut self, events: &EventBatch, base: i32) -> Result<usize> {
         let batch = events.arrow();
         let page = LeafMetadata::measure(events, self.recency_branches, self.blooms, base)?;
-        let sketched = match &self.sketches {
-            SketchFold::Folding(sketches) =>
-                Some(fold_sketches(sketches, crate::hll::from_event_batch(batch, 0..batch.num_rows(), self.blooms.seed)?)?),
-            SketchFold::Off => None,
+        let updates = match &self.sketches {
+            SketchFold::Folding(sketches) => crate::hll::page_updates(batch, self.blooms.seed, sketches)?,
+            SketchFold::Off => return self.append_leaf(page),
         };
         let index = self.append_leaf(page)?;
-        if let Some(sketches) = sketched { self.sketches = SketchFold::Folding(sketches); }
+        if let SketchFold::Folding(sketches) = &mut self.sketches { sketches.extend(updates); }
         Ok(index)
     }
 
@@ -679,7 +678,7 @@ impl MetadataBuilder {
     pub fn serialization_bound(&self) -> Result<usize> {
         let held = match &self.sketches { SketchFold::Folding(sketches) => Some(sketches), SketchFold::Off => None };
         let sketches = held.into_iter().flatten().try_fold(0usize, |bytes, (name, sketch)| {
-            let entry = metadata_step::serialization_sketch_bytes(name.len(), sketch.len()).ok_or_else(metadata_size)?;
+            let entry = metadata_step::serialization_sketch_bytes(name.len(), sketch.as_bytes().len()).ok_or_else(metadata_size)?;
             bytes.checked_add(entry).ok_or_else(metadata_size)
         })?;
         self.nodes.iter().try_fold(sketches.checked_add(65_536).ok_or_else(metadata_size)?, |bytes, node| {
@@ -723,7 +722,8 @@ impl MetadataBuilder {
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
         let file = match &self.sketches {
-            SketchFold::Folding(sketches) => file.with_column_sketches(sketches)?,
+            SketchFold::Folding(sketches) =>
+                file.with_sketch_bytes(sketches.iter().map(|(name, sketch)| (name.as_str(), sketch.as_bytes())))?,
             SketchFold::Off => file,
         };
         Ok((file, metadata))
@@ -766,18 +766,6 @@ impl LeafMetadata {
         let base_offset = usize::try_from(base).map_err(invalid)?;
         Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical), base_offset))), rows: batch.num_rows(), temporal, iids, latest_end })
     }
-}
-
-fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Vec<u8>>) -> Result<BTreeMap<String, Vec<u8>>> {
-    let mut folded = sketches.clone();
-    for (name, sketch) in page {
-        let joined = match folded.get(&name) {
-            Some(previous) => rtdb_storage_encoding::hll::combine_hll_registers(previous, &sketch)?,
-            None => sketch,
-        };
-        folded.insert(name, joined);
-    }
-    Ok(folded)
 }
 
 impl MetadataFile {
@@ -921,9 +909,13 @@ impl MetadataFile {
     }
 
     /// This file recording `sketches` as its column sketches, which a sealed run index carries in its statistics suffix.
-    pub fn with_column_sketches(mut self, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
+    pub fn with_column_sketches(self, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        self.with_sketch_bytes(sketches.iter().map(|(name, sketch)| (name.as_str(), sketch.as_slice())))
+    }
+
+    fn with_sketch_bytes<'a>(mut self, sketches: impl Iterator<Item = (&'a str, &'a [u8])>) -> Result<Self> {
         use base64::{Engine, engine::general_purpose::STANDARD};
-        let encoded: BTreeMap<&str, String> = sketches.iter().map(|(name, sketch)| (name.as_str(), STANDARD.encode(sketch))).collect();
+        let encoded: BTreeMap<&str, String> = sketches.map(|(name, sketch)| (name, STANDARD.encode(sketch))).collect();
         let mut metadata = self.schema.metadata().clone();
         metadata.insert(COLUMN_SKETCHES, serde_json::to_string(&encoded).map_err(invalid)?);
         self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
@@ -1879,6 +1871,50 @@ mod metadata_wave_tests {
         assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
         assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
         MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
+    }
+
+    #[test]
+    fn sketch_updates_cover_only_admitted_columns_and_match_the_page_union() {
+        fn sketches(builder: &MetadataBuilder) -> &BTreeMap<String, rtdb_storage_encoding::hll::Hll> {
+            let SketchFold::Folding(sketches) = &builder.sketches else { panic!("expected sketches") };
+            sketches
+        }
+        let page = |iid, name: &str, value| {
+            let row = StructFields::from([
+                ("both".to_owned(), Value::I64(value)),
+                (name.to_owned(), Value::Utf8(name.to_owned())),
+            ]);
+            let fields = row.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>();
+            let event = StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None, iid,
+                system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Put(row), recency: None,
+            };
+            crate::batch::build_event_batch(&[event], Some(fields), None).unwrap()
+        };
+        let seed = StatsSeed::from_subkey(&[4; 32]);
+        let (first, last) = (page(Iid::MIN, "a", 17), page(Iid::MAX, "z", 23));
+        let mut builder = MetadataBuilder::new(false, true, seed).sketching();
+        let left = builder.write_leaf(&first).unwrap();
+        let held = sketches(&builder)["a"].as_bytes().as_ptr();
+        let before = sketches(&builder).clone();
+        builder.row_count = i64::MAX;
+        assert!(builder.write_leaf(&last).is_err());
+        assert_eq!(sketches(&builder), &before);
+        assert_eq!(builder.nodes.len(), 1);
+        builder.row_count = 1;
+        let right = builder.write_leaf(&last).unwrap();
+        assert_eq!(sketches(&builder)["a"].as_bytes().as_ptr(), held);
+        builder.write_iid_branch([Some(left), None, None, Some(right)]).unwrap();
+        let mut expected = crate::hll::from_event_batch(&first, 0..1, seed).unwrap();
+        for (name, sketch) in crate::hll::from_event_batch(&last, 0..1, seed).unwrap() {
+            let combined = match expected.get(&name) {
+                Some(earlier) => rtdb_storage_encoding::hll::combine_hll_registers(earlier, &sketch).unwrap(),
+                None => sketch,
+            };
+            expected.insert(name, combined);
+        }
+        let file = builder.finish(1).unwrap().0;
+        assert_eq!(file.column_sketches().unwrap(), Some(expected));
     }
 
     #[test]
