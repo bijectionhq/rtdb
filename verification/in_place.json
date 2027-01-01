@@ -58719,7 +58719,15 @@
         "rtdb_embedded::storage_step::ends_fragment": "rust/crates/embedded/src/storage_step.rs",
         "rtdb_embedded::storage_step::has_checkpoint": "rust/crates/embedded/src/storage_step.rs",
         "rtdb_embedded::storage_step::publish_clock": "rust/crates/embedded/src/storage_step.rs",
-        "rtdb_embedded::storage_step::already_open": "rust/crates/embedded/src/storage_step.rs"
+        "rtdb_embedded::storage_step::already_open": "rust/crates/embedded/src/storage_step.rs",
+        "rtdb_embedded::turn_step::delivery": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::after_cut": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::empty_read": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::cut_only": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::borrow_query": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::group_count": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::in_window": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::usable_bound": "rust/crates/embedded/src/turn_step.rs"
       },
       "controls": {
         "volatile_rejects_exact_fit": {
@@ -58889,6 +58897,62 @@
           "find": "    blocked && standalone",
           "replace": "    blocked || standalone",
           "defect": "Treat any standalone lock error as contention."
+        },
+        "embedded_delivery": {
+          "function": "rtdb_embedded::turn_step::delivery",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "Ok(true) => Delivery::Recheck(None),",
+          "replace": "Ok(true) => Delivery::Current,",
+          "defect": "Deliver after a successful erase without checking the replacement writer."
+        },
+        "embedded_after_cut": {
+          "function": "rtdb_embedded::turn_step::after_cut",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "else { cut + 1 }",
+          "replace": "else { cut }",
+          "defect": "Reuse the previous erase timestamp."
+        },
+        "embedded_empty_read": {
+          "function": "rtdb_embedded::turn_step::empty_read",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "    queries == 0 && unasked && !historical",
+          "replace": "    queries == 0 && unasked",
+          "defect": "Skip a historical read."
+        },
+        "embedded_cut_only": {
+          "function": "rtdb_embedded::turn_step::cut_only",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "    asks == 0 && head && unchecked && !record && !versions",
+          "replace": "    asks == 0 && head && unchecked && !record",
+          "defect": "Skip requested version checks."
+        },
+        "embedded_borrow_query": {
+          "function": "rtdb_embedded::turn_step::borrow_query",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "    !continuation && !section",
+          "replace": "    !continuation || !section",
+          "defect": "Borrow a query with an unresolved cursor."
+        },
+        "embedded_group_count": {
+          "function": "rtdb_embedded::turn_step::group_count",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "if starts { prior.checked_add(1) }",
+          "replace": "if starts { Some(prior) }",
+          "defect": "Fail to count a new commit group."
+        },
+        "embedded_in_window": {
+          "function": "rtdb_embedded::turn_step::in_window",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "    expiry <= through && !matches!(beyond, Some(false))",
+          "replace": "    expiry < through && !matches!(beyond, Some(false))",
+          "defect": "Skip a deadline due at the end of the window."
+        },
+        "embedded_usable_bound": {
+          "function": "rtdb_embedded::turn_step::usable_bound",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "Some((size, bound)) if size <= limit => Some(bound)",
+          "replace": "Some((size, bound)) if size < limit => Some(bound)",
+          "defect": "Discard the bound at exact fit."
         }
       }
     },

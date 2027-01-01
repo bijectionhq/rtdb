@@ -218,22 +218,27 @@ impl EmbeddedDatabase {
         Decision::of(decided.outcome)
     }
 
-    /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
-    fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(Page, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
+    fn lookup_plan(request: &ReadRequest) -> Result<session_step::ReadPlan, Anomaly> {
         let check = match request.verify {
             Verify::No => CutCheck::No,
             Verify::Record => CutCheck::Record,
             Verify::Certified => CutCheck::Certified,
         };
-        let plan = session_step::read_plan(check, request.record).ok_or_else(uncertified)?;
-        let owned_queries;
-        let queries: &[Query] = match request.asks.as_slice() {
-            [ask] if ask.after.is_none() && ask.query.section_after.is_none() => std::slice::from_ref(&ask.query),
-            _ => {
-                owned_queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
-                &owned_queries
-            }
-        };
+        session_step::read_plan(check, request.record).ok_or_else(uncertified)
+    }
+
+    fn lookup_queries(asks: &[Ask]) -> Result<std::borrow::Cow<'_, [Query]>, Anomaly> {
+        use std::borrow::Cow;
+        if let [ask] = asks && crate::turn_step::borrow_query(ask.after.is_some(), ask.query.section_after.is_some()) {
+            return Ok(Cow::Borrowed(std::slice::from_ref(&ask.query)));
+        }
+        Ok(Cow::Owned(asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?))
+    }
+
+    /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
+    fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(Page, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
+        let plan = Self::lookup_plan(request)?;
+        let queries = Self::lookup_queries(&request.asks)?;
         let asked = asked(request.at);
         let read = |database: &mut Standalone, witness| {
             let options = ReadOptions { max_page_bytes: request.max_page_bytes, witness };
@@ -241,7 +246,7 @@ impl EmbeddedDatabase {
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
             let versions = versions(database, request.expect_versions.as_ref(), asked)?;
-            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.scope, budget, options, None))
+            let read = run_inline(database.read(queries.as_ref(), session_step::exact(asked), &self.scope, budget, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
@@ -256,12 +261,10 @@ impl EmbeddedDatabase {
 
     /// The same read as [`Database::read`] within the host's available allocation.
     pub fn read_bounded(&self, request: &ReadRequest, budget: usize) -> Result<ReadPage, Anomaly> {
-        if request.asks.is_empty()
-            && request.at == ReadAt::Head
-            && request.verify == Verify::No
-            && !request.record
-            && request.expect_versions.is_none()
-        {
+        if crate::turn_step::cut_only(
+            request.asks.len(), request.at == ReadAt::Head, request.verify == Verify::No,
+            request.record, request.expect_versions.is_some(),
+        ) {
             let cut = self.held(Standalone::cut).map_err(storage)?;
             return Ok(ReadPage { cut: cut.into(), versions: None, verified: None, answers: Vec::new() });
         }
@@ -344,16 +347,26 @@ fn require_reached(database: &Standalone, least: Option<u64>) -> Result<(), Anom
     Ok(())
 }
 
+type FeedPart = (TimedCut, ChangeCursor, Vec<ChangeGroup<ReceiptedChange>>);
+
+fn feed_part(changes: Changes) -> Result<FeedPart, Feed> {
+    match changes {
+        Changes::Page { through, cursor, groups, .. } => Ok((through, cursor, groups)),
+        Changes::Restored { cap, at, cap_time } => Err(Feed::Restored(LastRestore { cap, at, cap_time })),
+        Changes::Expired(expired) => Err(Feed::Expired(rebuild(expired))),
+    }
+}
+
 fn first_page(snapshot: &Engine, follow: &Follow, scope: &ScopeFilter) -> Result<Option<Feed>, Anomaly> {
     let mut after = ChangeCursor::Commit(follow.after);
     let mut limits = ChangeLimits { groups: follow.limit_commits, ..ChangeLimits::default() };
     let mut end = None;
     let mut commits = Vec::new();
     loop {
-        let (through, cursor, groups) = match snapshot.changes(after, end, limits, &follow.selection, scope)? {
-            Changes::Page { through, cursor, groups, .. } => (through, cursor, groups),
-            Changes::Restored { cap, at, cap_time } => return Ok(Some(Feed::Restored(LastRestore { cap, at, cap_time }))),
-            Changes::Expired(expired) => return Ok(Some(Feed::Expired(rebuild(expired)))),
+        let changes = snapshot.changes(after, end, limits, &follow.selection, scope)?;
+        let (through, cursor, groups) = match feed_part(changes) {
+            Ok(part) => part,
+            Err(end) => return Ok(Some(end)),
         };
         join(&mut commits, groups);
         match session_step::page_end(cut_commit(cursor), through.basis.version().0, follow.after.0) {
@@ -573,16 +586,20 @@ impl EmbeddedDatabase {
         self.held(|db| db.is_erase_pending(id)).map_err(storage)?
     }
 
+    fn sweep_report(result: Lifetime<Result<crate::local::Swept, crate::local::SweepFailure>>) -> Result<DriveReport, DriveError> {
+        use crate::local::SweepFailure;
+        match result {
+            Lifetime::Done(Ok(swept)) => Ok(DriveReport { more: swept.cut.is_some(), next_expiry: swept.next, withheld: None }),
+            Lifetime::Done(Err(SweepFailure::Database(error))) => Err(DriveError::Database(error)),
+            Lifetime::Done(Err(SweepFailure::Refused(reason))) => Err(DriveError::Refused(reason)),
+            Lifetime::HeldBack(clock) => Ok(DriveReport { more: false, next_expiry: None, withheld: clock.withheld }),
+        }
+    }
+
     /// The host can request an early checkpoint. The writer also runs one whenever it is due.
     pub fn drive(&self, checkpoint: bool) -> Result<DriveReport, DriveError> {
-        use crate::local::SweepFailure;
         self.turn(|db| {
-            let report = match db.sweep()? {
-                Lifetime::Done(Ok(swept)) => DriveReport { more: swept.cut.is_some(), next_expiry: swept.next, withheld: None },
-                Lifetime::Done(Err(SweepFailure::Database(error))) => return Err(DriveError::Database(error)),
-                Lifetime::Done(Err(SweepFailure::Refused(reason))) => return Err(DriveError::Refused(reason)),
-                Lifetime::HeldBack(clock) => DriveReport { more: false, next_expiry: None, withheld: clock.withheld },
-            };
+            let report = Self::sweep_report(db.sweep()?)?;
             if checkpoint || db.checkpoint_due()? { db.checkpoint()?; }
             Ok(report)
         })

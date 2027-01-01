@@ -346,12 +346,16 @@ impl Standalone {
         }
         let installation = installation.map_or_else(|| own_installation(&id), Ok)?;
         let recipe = Recipe { place, id, key, installation, image_limit, effects };
-        let running = match database_w33_step::opening(recipe.place.present()?, when_absent == WhenAbsent::Create) {
+        let running = Self::start_recipe(&recipe, when_absent)?;
+        Ok(Self { recipe, running: Some(running) })
+    }
+
+    fn start_recipe(recipe: &Recipe, when_absent: WhenAbsent) -> Result<Running, OpenError> {
+        Ok(match database_w33_step::opening(recipe.place.present()?, when_absent == WhenAbsent::Create) {
             Opening::Open => recipe.open()?,
             Opening::Create => recipe.create()?,
             Opening::Absent => return Err(OpenError::Absent),
-        };
-        Ok(Self { recipe, running: Some(running) })
+        })
     }
 
     /// Whether a thread of this process may do the upkeep. A simulated database does nothing that its host did not ask for.
@@ -442,42 +446,58 @@ impl Standalone {
     fn attempt(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
         if let Err(error) = self.compact() { return Err(self.uncompacted(error)); }
         let Running { local, client } = self.resumed().map_err(SubmitError::Storage)?;
-        let mut now = client.clock().map_err(SubmitError::Storage)?.now;
+        let now = client.clock().map_err(SubmitError::Storage)?.now;
         #[cfg(feature = "sim")]
-        if matches!(client, ClockPort::Volatile(_))
-            && request.ops.iter().any(|op| matches!(op, rtdb_submit::submit::Mutation::Erase(_)))
-            && let Ok(cut) = local.current_cut()
-            && now <= cut.system_time
-        {
-            now = Timestamp(cut.system_time.0.saturating_add(1));
-        }
-        let WitnessedSubmission { outcome, held } = local.submit_witnessed(request, principal, visibility, now)?;
-        let mut ran_erase = false;
-        let interrupted = match &outcome {
-            Ok(Evidence::Applied { head, erasures, .. }) => self.owes(erasures).and_then(|pending| {
-                if pending {
-                    ran_erase = true;
-                    self.erase_through(head.cut.through)
-                } else {
-                    Ok(())
+        let now = Self::simulation_time(client, local, request, now);
+        let submission = local.submit_witnessed(request, principal, visibility, now)?;
+        let maintenance = self.finish_erase(&submission.outcome);
+        self.deliver(submission, crate::turn_step::delivery(maintenance))
+    }
+
+    fn deliver(&mut self, submission: WitnessedSubmission, work: crate::turn_step::Delivery<io::Error>) -> Result<Decided, SubmitError> {
+        use crate::turn_step::Delivery;
+        let WitnessedSubmission { outcome, held } = submission;
+        let interrupted = match work {
+            Delivery::Current => None,
+            Delivery::Recheck(interrupted) => {
+                // Physical erasure can replace the writer even when it finishes successfully.
+                if let Err(delivery) = self.resume().and_then(|()| self.guard_cut()) {
+                    return Err(SubmitError::Withheld { held, delivery, interrupted });
                 }
-            }).err(),
-            _ => None,
+                interrupted
+            }
         };
-        if ran_erase || interrupted.is_some() {
-            // The erasure is still owed if its physical part stopped the engine, and the answer needs an engine that runs.
-            if let Err(delivery) = self.resume() { return Err(SubmitError::Withheld { held, delivery, interrupted }); }
-            // Erase maintenance may have replaced the writer since submission.
-            let _delivery = match self.guard_cut() {
-                Ok(guard) => guard,
-                Err(delivery) => return Err(SubmitError::Withheld { held, delivery, interrupted }),
-            };
-        }
+        #[cfg(not(test))]
+        drop(interrupted);
         Ok(Decided {
             outcome,
             #[cfg(test)]
             interrupted,
         })
+    }
+
+    #[cfg(feature = "sim")]
+    fn simulation_time(client: &ClockPort, local: &Local, request: &Submit, now: Timestamp) -> Timestamp {
+        if matches!(client, ClockPort::Volatile(_)) && request.erases() {
+            Self::erase_time(local, now)
+        } else {
+            now
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    fn erase_time(local: &Local, now: Timestamp) -> Timestamp {
+        match local.current_cut() {
+            Ok(cut) => Timestamp(crate::turn_step::after_cut(now.0, cut.system_time.0)),
+            Err(_) => now,
+        }
+    }
+
+    fn finish_erase(&mut self, outcome: &Result<Evidence, Refusal>) -> io::Result<bool> {
+        let Ok(Evidence::Applied { head, erasures, .. }) = outcome else { return Ok(false) };
+        if !self.owes(erasures)? { return Ok(false); }
+        self.erase_through(head.cut.through)?;
+        Ok(true)
     }
 
     fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {

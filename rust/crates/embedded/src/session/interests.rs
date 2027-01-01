@@ -42,6 +42,26 @@ struct SharedPage {
 }
 
 impl SharedPage {
+    fn accept(&mut self, id: u64, contribution: Contribution<Feed, Anomaly>) -> std::ops::ControlFlow<Option<Notice>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        match contribution {
+            Contribution::Ready(feed) => match self.include(id, feed) {
+                Some(end) => Break(Some(Notice::Ended(end))),
+                None => Continue(()),
+            },
+            Contribution::Wait => Break(None),
+            Contribution::Drop { id, anomaly } => Break(Some(Notice::Dropped { id, anomaly })),
+        }
+    }
+
+    fn include(&mut self, id: u64, feed: Feed) -> Option<CursorEnd> {
+        match feed {
+            Feed::Page(page) => { self.merge(id, page); None }
+            Feed::Restored(marker) => Some(CursorEnd::Restored(marker)),
+            Feed::Expired(rebuild) => Some(CursorEnd::Expired(rebuild)),
+        }
+    }
+
     fn merge(&mut self, id: u64, page: ChangePage) {
         if delivery::shortens(Some(self.through.basis.version().0), page.through.basis.version().0) {
             self.through = page.through;
@@ -64,21 +84,31 @@ impl SharedPage {
 }
 
 impl LocalFeed {
+    async fn wait_notice(&mut self, read: bool) -> Notice {
+        loop {
+            self.turned.mark_unchanged();
+            if read && let Some(notice) = self.poll_page() { return notice; }
+            if self.turned.changed().await.is_err() { return Notice::Failed(unavailable("The database was closed")); }
+        }
+    }
+
+    fn poll_page(&mut self) -> Option<Notice> {
+        match self.page() {
+            Ok(notice) => notice,
+            Err(error) => Some(Notice::Broken(error)),
+        }
+    }
+
     fn page(&mut self) -> Result<Option<Notice>, Anomaly> {
         let snapshot = self.database.held(Standalone::snapshot).map_err(storage)?;
         let mut shared = SharedPage { through: snapshot.cut().into(), commits: BTreeMap::new() };
         for (&id, selection) in &self.selections {
             let follow = Follow { selection: selection.clone(), after: self.after, limit_commits: 0 };
             let read = first_page(&snapshot, &follow, self.database.scope());
-            match interest_step::contribution(id, read) {
-                Contribution::Ready(Feed::Page(page)) => shared.merge(id, page),
-                Contribution::Ready(Feed::Restored(marker)) => return Ok(Some(Notice::Ended(CursorEnd::Restored(marker)))),
-                Contribution::Ready(Feed::Expired(rebuild)) => return Ok(Some(Notice::Ended(CursorEnd::Expired(rebuild)))),
-                Contribution::Wait => return Ok(None),
-                Contribution::Drop { id, anomaly } => {
-                    self.selections.remove(&id);
-                    return Ok(Some(Notice::Dropped { id, anomaly }));
-                }
+            let contribution = interest_step::contribution(id, read);
+            if let std::ops::ControlFlow::Break(notice) = shared.accept(id, contribution) {
+                if let Some(Notice::Dropped { id, .. }) = &notice { self.selections.remove(id); }
+                return Ok(notice);
             }
         }
         let page = shared.finish();
@@ -105,17 +135,7 @@ impl InterestStream for LocalFeed {
             Next::Read => true,
             Next::Wait => false,
         };
-        loop {
-            self.turned.mark_unchanged();
-            if read {
-                match self.page() {
-                    Ok(Some(notice)) => return notice,
-                    Err(error) => return Notice::Broken(error),
-                    Ok(None) => {}
-                }
-            }
-            if self.turned.changed().await.is_err() { return Notice::Failed(unavailable("The database was closed")); }
-        }
+        self.wait_notice(read).await
     }
 }
 

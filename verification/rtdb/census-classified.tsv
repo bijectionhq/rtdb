@@ -1757,12 +1757,48 @@ rust/crates/embedded/src/checkpoint.rs	stream_runs	shell	Groups decoded runs and
 rust/crates/embedded/src/checkpoint.rs	validate_batches	shell	Checks the last transaction and unconsumed writes with complete_batches.
 rust/crates/embedded/src/checkpoint.rs	visible_events	shell	Collects page events outside the omitted index entries.
 rust/crates/embedded/src/checkpoint.rs	wide_slot_bytes	shell	Maps wide fixed scalar slots to their Arrow widths.
+rust/crates/embedded/src/database.rs	deliver	shell	Reacquires the answer guard when delivery selects a writer recheck.
+rust/crates/embedded/src/database.rs	erase_time	shell	Projects the current cut to after_cut when the clock is available.
+rust/crates/embedded/src/database.rs	finish_erase	shell	Reclaims an applied erase only while work remains owed.
+rust/crates/embedded/src/database.rs	simulation_time	shell	Reads the cut only for a volatile erase submission.
+rust/crates/embedded/src/database.rs	start_recipe	shell	Executes the opening plan for a validated recipe.
+rust/crates/embedded/src/engine.rs	answer_work	shell	Projects the requested witness mode into witness_work.
+rust/crates/embedded/src/engine.rs	commit_fields	shell	Decodes a verified commit body into the timestamp and digest.
+rust/crates/embedded/src/engine.rs	commit_time	shell	Uses retained commit time or reads it from the batch.
+rust/crates/embedded/src/engine.rs	dispatch_reads	shell	Prefetches the requested keys and pending replay reads until dispatch completes.
+rust/crates/embedded/src/engine.rs	dispatch_result	shell	Translates dispatched receipts, reads and prepared appends into loop control.
+rust/crates/embedded/src/engine.rs	empty	shell	Constructs an empty page at the selected cut.
+rust/crates/embedded/src/engine.rs	evaluate_at	shell	Executes the typed read and records and seals answers according to witness_work.
+rust/crates/embedded/src/engine.rs	prepare_envelope	shell	Checks receipt occupancy for unsupported envelopes before dispatch.
+rust/crates/embedded/src/engine.rs	route_write	shell	Gathers clock and request evidence and executes submit_route.
+rust/crates/embedded/src/feeds.rs	before_rows	shell	Decodes prior row images under the available definition.
+rust/crates/embedded/src/feeds.rs	erased_action	shell	Translates an erased event to the native action for its address visibility.
+rust/crates/embedded/src/feeds.rs	finish_page	shell	Stamps the selected cursor and records range completeness.
+rust/crates/embedded/src/feeds.rs	offer	shell	Skips covered receipts and pushes the selected change.
+rust/crates/embedded/src/feeds.rs	project_page	shell	Maps terminal page results or collects the returned touches.
+rust/crates/embedded/src/feeds.rs	touch_address	shell	Decodes the row address for a named touch.
+rust/crates/embedded/src/feeds.rs	transition	shell	Builds the transition only when transition_allowed accepts its origin and cursor.
 rust/crates/embedded/src/journal.rs	commit_result	shell	Attaches the expectation to held or uncertain journal writes.
 rust/crates/embedded/src/journal.rs	execute_append	shell	Executes append_action with guarded retry or a new decision.
 rust/crates/embedded/src/journal.rs	settlement	shell	Translates journal standing into settlement evidence.
 rust/crates/embedded/src/journal.rs	write_decision	shell	Appends fragments before recording the held digest.
 rust/crates/embedded/src/journal/object.rs	extend	shell	Appends a continuation and releases the buffer when ends_fragment selects the last chunk.
 rust/crates/embedded/src/journal/object.rs	unknown_record	shell	Restores the prior buffer before reporting an unknown record.
+rust/crates/embedded/src/local.rs	apply_answers	shell	Restores held answer bodies at their recorded position.
+rust/crates/embedded/src/local.rs	apply_collection	shell	Decodes and folds the single collection section.
+rust/crates/embedded/src/local.rs	floor_holder	shell	Maps the floor constraint to a history clamp.
+rust/crates/embedded/src/local.rs	incremental_bound	shell	Projects entry data to the appropriate bound calculation.
+rust/crates/embedded/src/local.rs	install_pin	shell	Writes a planned pin and stamps it under the answer guard.
+rust/crates/embedded/src/local.rs	nominates_expiry	shell	Gathers visible row ends for expiry_candidate.
+rust/crates/embedded/src/local.rs	novel_answers	shell	Collects only the first occurrence of each newly held answer body.
+rust/crates/embedded/src/local.rs	publication_image	shell	Checks body size and uses the selected bound or measures the exact successor.
+rust/crates/embedded/src/local.rs	rebuild_checkpoint	shell	Installs a rebuilt image after log replacement and measures its retained size.
+rust/crates/embedded/src/local.rs	replace_checkpoint	shell	Stops the writer on failed log checkpoint replacement.
+rust/crates/embedded/src/local.rs	retain_answers	shell	Adds novel held answers to the candidate engine and publishes their bodies.
+rust/crates/embedded/src/local.rs	run_activations	shell	Submits the activation batch until the writer stops.
+rust/crates/embedded/src/local.rs	stopped_error	shell	Maps each stopped publication cause to the corresponding submission error.
+rust/crates/embedded/src/local.rs	sweep_answer	shell	Translates sweep evidence into retry, completion or a typed refusal.
+rust/crates/embedded/src/local.rs	sweep_page	shell	Submits a due page and refreshes the next deadline unless next_expiry_known permits reuse.
 rust/crates/embedded/src/log.rs	admission_bytes	shell	Maps admission to a byte count or typed refusal.
 rust/crates/embedded/src/log.rs	admit_decision	shell	Projects waiting state and record size to log admission.
 rust/crates/embedded/src/log.rs	apply_refusal	shell	Applies the selected refusal and stops a superseded writer.
@@ -1787,6 +1823,14 @@ rust/crates/embedded/src/scrub/offline.rs	profile_marker	shell	Classifies profil
 rust/crates/embedded/src/scrub/offline.rs	publication_marker	shell	Parses publication names for marker classification.
 rust/crates/embedded/src/scrub/offline.rs	site_entries	shell	Checks each directory entry against site_member.
 rust/crates/embedded/src/scrub/offline.rs	store	shell	Dispatches the identified directory to log or site inspection.
+rust/crates/embedded/src/session.rs	feed_part	shell	Separates a page fragment from terminal feed results.
+rust/crates/embedded/src/session.rs	lookup_plan	shell	Converts requested verification and recording to a read_plan.
+rust/crates/embedded/src/session.rs	lookup_queries	shell	Borrows one plain query or resolves continuations.
+rust/crates/embedded/src/session.rs	sweep_report	shell	Maps sweep outcomes and clock holds to the drive report.
+rust/crates/embedded/src/session/interests.rs	accept	shell	Applies a classified contribution to the shared page or returns its notice.
+rust/crates/embedded/src/session/interests.rs	include	shell	Merges a page or reports the reason the cursor ended.
+rust/crates/embedded/src/session/interests.rs	poll_page	shell	Returns the page notice or exposes the read failure as a broken feed.
+rust/crates/embedded/src/session/interests.rs	wait_notice	shell	Waits on the turn watch and polls selected pages until a notice or failure.
 rust/crates/embedded/src/simulation.rs	sync_publication	shell	Samples power loss before sync failure and records power state.
 rust/crates/embedded/src/site.rs	claim_error	shell	Maps standalone lock contention to AlreadyOpen.
 rust/crates/embedded/src/site.rs	directory_layout	shell	Feeds directory sightings to observe and returns layout_of.

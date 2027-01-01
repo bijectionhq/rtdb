@@ -42,12 +42,10 @@ impl fmt::Display for SubmitError {
         match self {
             Self::Reserved => formatter.write_str("the submission names a reserved table"),
             Self::TooLarge => formatter.write_str("the database has no room for the submission"),
-            Self::Rejected(error) => fmt::Display::fmt(error, formatter),
-            Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
             Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
-            Self::DeclaredLoss(loss) => fmt::Display::fmt(loss, formatter),
             Self::Withheld { held, delivery, .. } => write_withheld(held.as_ref(), delivery, formatter),
-            Self::Storage(error) => fmt::Display::fmt(error, formatter),
+            Self::Rejected(_) | Self::Refused(_) | Self::DeclaredLoss(_) | Self::Storage(_) =>
+                fmt::Display::fmt(std::error::Error::source(self).ok_or(fmt::Error)?, formatter),
         }
     }
 }
@@ -174,18 +172,22 @@ impl Entry {
             Self::Transaction(record) => inline(db.replay(&record.0)),
             Self::Witness(time) => db.state.fold_control(|head| Ok(head.witnessed(Timestamp(*time)))),
             Self::Register(at, bytes) => db.register(Timestamp(*at), &bytes.0),
-            Self::Collection(bytes) => {
-                let entry = rtdb_history::Entry::try_decode(&bytes.0)?;
-                let [section] = entry.sections() else { return Err(invalid()) };
-                db.state.fold_control(|head| head.fold_control(section, head.head().basis.position()))
-            }
-            Self::Answers(at, bodies) => {
-                let owned: Vec<Vec<u8>> = bodies.iter().map(|body| body.0.clone()).collect();
-                inline(db.restore_answers(*at, &owned))?;
-                db.held.entry(*at).or_insert_with(Vec::new).extend(owned);
-                Ok(())
-            }
+            Self::Collection(bytes) => Self::apply_collection(db, &bytes.0),
+            Self::Answers(at, bodies) => Self::apply_answers(db, *at, bodies),
         }
+    }
+
+    fn apply_collection(db: &mut Engine, bytes: &[u8]) -> Result<(), Anomaly> {
+        let entry = rtdb_history::Entry::try_decode(bytes)?;
+        let [section] = entry.sections() else { return Err(invalid()) };
+        db.state.fold_control(|head| head.fold_control(section, head.head().basis.position()))
+    }
+
+    fn apply_answers(db: &mut Engine, at: u64, bodies: &[RawBytes]) -> Result<(), Anomaly> {
+        let owned: Vec<Vec<u8>> = bodies.iter().map(|body| body.0.clone()).collect();
+        inline(db.restore_answers(at, &owned))?;
+        db.held.entry(at).or_insert_with(Vec::new).extend(owned);
+        Ok(())
     }
 }
 
@@ -332,21 +334,23 @@ impl Local {
         if !self.log.records_bytes()
             && inline(crate::checkpoint::compact_volatile(&mut self.db, tip)).map_err(io::Error::other)?
         {
-            if let Err(error) = self.log.checkpoint(&[]) {
-                self.stopped = true;
-                return Err(error);
-            }
+            self.replace_checkpoint(&[])?;
             self.image = None;
             return Ok(());
         }
+        self.rebuild_checkpoint(tip)
+    }
+
+    fn replace_checkpoint(&mut self, image: &[u8]) -> io::Result<()> {
+        self.log.checkpoint(image).inspect_err(|_| self.stopped = true)
+    }
+
+    fn rebuild_checkpoint(&mut self, tip: Tip) -> io::Result<()> {
         let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
         let image = if self.log.records_bytes() { encode(&snapshot)? } else { Vec::new() };
         let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports, self.limit).map_err(io::Error::other)?;
         inline(snapshot.install(&mut next, tip)).map_err(io::Error::other)?;
-        if let Err(error) = self.log.checkpoint(&image) {
-            self.stopped = true;
-            return Err(error);
-        }
+        self.replace_checkpoint(&image)?;
         self.db = next;
         // Installation may have rebuilt indexes or changed the retained masks.
         // Volatile logs never enforce serialized image bounds, so skip the
@@ -364,33 +368,45 @@ impl Local {
     fn publish(
         &mut self, entry: Entry, next: Engine, reducing: bool, prepared: Option<Box<rtdb_tx::transact::PreparedAppend>>,
     ) -> Result<Tip, SubmitError> {
-        if !self.log.records_bytes() {
-            let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &[])
-                .ok_or_else(|| SubmitError::Storage(corrupt()))?;
-            let expected = decision.next();
-            drop(prepared);
-            self.log.append(decision).map_err(SubmitError::Refused)?;
-            return self.install_after_barrier(next, expected, None);
-        }
-        let body = self.append_body(&entry)?;
+        let durable = self.log.records_bytes();
+        let body = if durable { self.append_body(&entry)? } else { Vec::new() };
         let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
             .ok_or_else(|| SubmitError::Storage(corrupt()))?;
         let expected = decision.next();
-        let limit = limits_step::image_limit(reducing, self.limit, MAX_IMAGE_LIMIT) as u64;
-        if !limits_step::fits(body.len() as u64, limit) { return Err(SubmitError::TooLarge); }
-        let bound = self.image.clone().and_then(|bound| match &entry {
-            Entry::Transaction(_) => bound.advance(&self.db, &next, Some(prepared.as_ref()?.write())),
-            Entry::Witness(_) => bound.advance(&self.db, &next, None),
-            Entry::Answers(..) => bound.answers(body.len() as u64),
-            Entry::Register(..) | Entry::Collection(_) => None,
-        });
-        drop(prepared);
-        let image = match bound {
-            Some(bound) if limits_step::fits(bound.bytes, limit) => bound,
-            _ => Self::check_image(&next, expected, limit)?,
+        let image = if durable {
+            Some(self.publication_image(&entry, &next, expected, body.len() as u64, reducing, prepared)?)
+        } else {
+            drop(prepared);
+            None
         };
         self.log.append(decision).map_err(SubmitError::Refused)?;
-        self.install_after_barrier(next, expected, Some(image))
+        self.install_after_barrier(next, expected, image)
+    }
+
+    fn publication_image(
+        &self, entry: &Entry, next: &Engine, expected: Tip, bytes: u64, reducing: bool,
+        prepared: Option<Box<rtdb_tx::transact::PreparedAppend>>,
+    ) -> Result<ImageBound, SubmitError> {
+        let limit = limits_step::image_limit(reducing, self.limit, MAX_IMAGE_LIMIT) as u64;
+        if !limits_step::fits(bytes, limit) { return Err(SubmitError::TooLarge); }
+        let bound = self.incremental_bound(entry, next, bytes, prepared.as_deref());
+        drop(prepared);
+        match crate::turn_step::usable_bound(bound.map(|bound| (bound.bytes, bound)), limit) {
+            Some(bound) => Ok(bound),
+            None => Self::check_image(next, expected, limit),
+        }
+    }
+
+    fn incremental_bound(
+        &self, entry: &Entry, next: &Engine, bytes: u64, prepared: Option<&rtdb_tx::transact::PreparedAppend>,
+    ) -> Option<ImageBound> {
+        let bound = self.image.clone()?;
+        match entry {
+            Entry::Transaction(_) => bound.advance(&self.db, next, Some(prepared?.write())),
+            Entry::Witness(_) => bound.advance(&self.db, next, None),
+            Entry::Answers(..) => bound.answers(bytes),
+            Entry::Register(..) | Entry::Collection(_) => None,
+        }
     }
 
     fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<ImageBound, SubmitError> {
@@ -424,12 +440,16 @@ impl Local {
             }
             Publication::Stop(cause) => {
                 self.stopped = true;
-                Err(match cause {
-                    Stop::Mismatch => SubmitError::Storage(corrupt()),
-                    Stop::Unknown(claim) => SubmitError::Unknown(claim),
-                    Stop::DeclaredLoss(loss) => SubmitError::DeclaredLoss(loss),
-                })
+                Err(Self::stopped_error(cause))
             }
+        }
+    }
+
+    fn stopped_error(cause: Stop<Box<Claim>, DeclaredLoss>) -> SubmitError {
+        match cause {
+            Stop::Mismatch => SubmitError::Storage(corrupt()),
+            Stop::Unknown(claim) => SubmitError::Unknown(claim),
+            Stop::DeclaredLoss(loss) => SubmitError::DeclaredLoss(loss),
         }
     }
 
@@ -499,8 +519,13 @@ impl Local {
     /// whatever becomes of this, and an index without an activation stays staged until the next definition or opening.
     fn activate_indexes(&mut self, now: Timestamp) -> bool {
         if !std::mem::take(&mut self.declared) { return false; }
+        let requests = fold_step::activation_batch(inline(self.db.activations()));
+        self.run_activations(requests, now)
+    }
+
+    fn run_activations(&mut self, requests: Vec<Submit>, now: Timestamp) -> bool {
         let mut ran = false;
-        for request in fold_step::activation_batch(inline(self.db.activations())) {
+        for request in requests {
             if self.stopped { return ran; }
             ran = true;
             let _ = self.decide(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now);
@@ -535,22 +560,31 @@ impl Local {
     ) -> io::Result<Result<Page, ReadRefusal>> {
         let mut result = self.db.read_with_options(queries, at, scope, budget, options, now, clock).await;
         if let Ok(page) = &mut result && !page.holds.is_empty() {
-            let at = page.cut.basis.position();
-            let mut next = self.db.clone();
-            let held = next.held.entry(at).or_insert_with(Vec::new);
-            let mut added = Vec::new();
-            for body in std::mem::take(&mut page.holds) {
-                if held.contains(&body) { continue; }
-                held.push(body.clone());
-                added.push(body);
-            }
-            if !added.is_empty() {
-                let wrapped = added.into_iter().map(RawBytes).collect();
-                self.publish(Entry::Answers(at, wrapped), next, false, None).map_err(io::Error::other)?;
-            }
+            self.retain_answers(page)?;
         }
         let _guard = self.guard()?;
         Ok(result)
+    }
+
+    fn novel_answers(held: &mut Vec<Vec<u8>>, bodies: Vec<Vec<u8>>) -> Vec<RawBytes> {
+        let mut added = Vec::new();
+        for body in bodies {
+            if held.contains(&body) { continue; }
+            held.push(body.clone());
+            added.push(RawBytes(body));
+        }
+        added
+    }
+
+    fn retain_answers(&mut self, page: &mut Page) -> io::Result<()> {
+        let at = page.cut.basis.position();
+        let mut next = self.db.clone();
+        let held = next.held.entry(at).or_insert_with(Vec::new);
+        let added = Self::novel_answers(held, std::mem::take(&mut page.holds));
+        if !added.is_empty() {
+            self.publish(Entry::Answers(at, added), next, false, None).map_err(io::Error::other)?;
+        }
+        Ok(())
     }
 
     pub fn pin_feed(
@@ -564,13 +598,17 @@ impl Local {
         } {
             return self.reject_pin(rejection, now);
         }
-        match self.db.plan_pin(&request, &name, terms) {
+        self.install_pin(&request, &name, terms, now)
+    }
+
+    fn install_pin(&mut self, request: &FeedPinRequest, name: &str, terms: PinTerms, now: Timestamp) -> io::Result<Result<TimedCut, Anomaly>> {
+        match self.db.plan_pin(request, name, terms) {
             Ok(Some(pin)) => if let Err(error) = self.section(Some(now), Framed::encode(&pin))? { return Ok(Err(error)); },
             Ok(None) => {}
             Err(error) => return Ok(Err(error)),
         }
         let _guard = self.guard()?;
-        let at = self.db.head().meta.pin(&name).and_then(|pin| pin.at).ok_or_else(corrupt)?;
+        let at = self.db.head().meta.pin(name).and_then(|pin| pin.at).ok_or_else(corrupt)?;
         Ok(inline(self.db.stamp(Version(at))))
     }
 
@@ -626,8 +664,12 @@ impl Local {
     }
 
     fn sweep(&mut self, now: Timestamp, nonce: [u8; 24]) -> Result<Swept, SweepStop> {
-        let DuePage { mut deadlines, next, whole } =
-            if self.passed_expiries.is_empty() { self.due_first(now)? } else { self.due_after(now)? };
+        let page = if self.passed_expiries.is_empty() { self.due_first(now)? } else { self.due_after(now)? };
+        self.sweep_page(page, now, nonce)
+    }
+
+    fn sweep_page(&mut self, page: DuePage, now: Timestamp, nonce: [u8; 24]) -> Result<Swept, SweepStop> {
+        let DuePage { mut deadlines, next, whole } = page;
         if deadlines.is_empty() { return Ok(Swept { cut: None, next }); }
         let key = maintenance_key(now, Duration::MAX, nonce).map_err(|error| SweepStop::Broken(io::Error::other(error)))?;
         let nominated = deadlines.len();
@@ -643,11 +685,11 @@ impl Local {
     fn fit_sweep(
         &mut self, deadlines: &mut Vec<ExpiryDeadline>, key: &RetryIdentity, now: Timestamp,
     ) -> Result<Option<Option<Head>>, SweepStop> {
-        loop {
-            if let Some(cut) = self.submit_sweep(deadlines, key, now)? { return Ok(Some(cut)); }
-            let Some(kept) = fold_step::fewer_rows(deadlines.len()) else { return Ok(None) };
-            deadlines.truncate(kept);
-        }
+        std::iter::successors(Some(deadlines.len()), |rows| fold_step::fewer_rows(*rows))
+            .find_map(|size| {
+                deadlines.truncate(size);
+                self.submit_sweep(deadlines, key, now).transpose()
+            }).transpose()
     }
 
     /// The first entry behind the last one that a sweep has passed, or of all.
@@ -705,6 +747,10 @@ impl Local {
             Err(SubmitError::Rejected(anomaly)) => return Err(anomaly.into()),
             Err(error) => return Err(SweepStop::Broken(io::Error::other(error))),
         };
+        Self::sweep_answer(outcome)
+    }
+
+    fn sweep_answer(outcome: Result<Evidence, Refusal>) -> Result<Option<Option<Head>>, SweepStop> {
         match outcome {
             Ok(Evidence::Unrecorded(Refusal::Unsupported { .. })) => Ok(None),
             Ok(Evidence::Applied { head, .. }) => Ok(Some(Some(head))),
@@ -734,6 +780,13 @@ fn sweep_batch_oversized(error: &SubmitError) -> bool {
 }
 
 impl Engine {
+    fn nominates_expiry(shown: &[ShownEnd], expires: i64) -> bool {
+        let unread = shown.contains(&ShownEnd::Unread);
+        let exact = shown.contains(&ShownEnd::At(expires));
+        let all_ended = shown.iter().all(|end| matches!(end, ShownEnd::At(at) if fold_step::due(*at, expires)));
+        fold_step::expiry_candidate(unread, exact, all_ended)
+    }
+
     async fn expiries(&self, through: i64, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>, Anomaly> {
         use rtdb_fold_persisted::expiry_entries::expiry_page_at;
         expiry_page_at(
@@ -746,13 +799,8 @@ impl Engine {
                 last.push(0);
                 last
             },
-            |shown, expires| {
-                let unread = shown.contains(&ShownEnd::Unread);
-                let exact = shown.contains(&ShownEnd::At(expires));
-                let all_ended = shown.iter().all(|end| matches!(end, ShownEnd::At(at) if fold_step::due(*at, expires)));
-                fold_step::expiry_candidate(unread, exact, all_ended)
-            },
-            |entry| fold_step::due(entry.at_micros, through) && after.is_none_or(|last| entry > last),
+            Self::nominates_expiry,
+            |entry| crate::turn_step::in_window(entry.at_micros, through, after.map(|last| entry > last)),
         ).await
     }
 }
@@ -797,14 +845,18 @@ impl Engine {
     pub(crate) fn plan_floor(&self, requested: Version, birth: Option<u64>) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         if fold_step::advances(requested.0, self.cut().basis.position()) { return Err(basis_ahead()); }
         let held = self.head().meta.live_pins(None).filter_map(|(_, pin)| pin.after).min();
-        let clamp = match fold_step::floor_clamp(requested.0, held, birth) {
-            Constraint::Requested => None,
-            Constraint::Hold(at) => Some(FloorClamp { holder: FloorHolder::Hold, at }),
-            Constraint::Birth(at) => Some(FloorClamp { holder: FloorHolder::ForkBirth, at }),
-        };
+        let clamp = Self::floor_holder(fold_step::floor_clamp(requested.0, held, birth));
         let target = clamp.map_or(requested.0, |pin| pin.at);
         let version = Version(fold_step::floor_target(target, self.retained_floor().0));
         Ok(RaisedFloor { floor: inline(self.stamp(version))?, clamp })
+    }
+
+    fn floor_holder(constraint: Constraint) -> Option<FloorClamp> {
+        match constraint {
+            Constraint::Requested => None,
+            Constraint::Hold(at) => Some(FloorClamp { holder: FloorHolder::Hold, at }),
+            Constraint::Birth(at) => Some(FloorClamp { holder: FloorHolder::ForkBirth, at }),
+        }
     }
 }
 

@@ -110,6 +110,18 @@ pub(crate) struct Page {
     pub holds: Vec<Vec<u8>>,
 }
 
+impl Page {
+    fn empty(cut: TimedCut) -> Self {
+        Self {
+            cut,
+            result: ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Default::default() },
+            witnesses: Vec::new(),
+            query_dependencies: Vec::new(),
+            holds: Vec::new(),
+        }
+    }
+}
+
 pub(crate) enum Decision {
     Answer(Evidence),
     Append { next: Box<Engine>, bytes: Vec<u8>, evidence: Evidence, prepared: Box<rtdb_tx::transact::PreparedAppend> },
@@ -172,10 +184,7 @@ impl Engine {
         let system_time = match source {
             Stamp::Head => return Ok(self.cut()),
             Stamp::Genesis => Timestamp::MIN,
-            Stamp::Batch => match self.commits.get(&at.0) {
-                Some((time, _)) => *time,
-                None => batch_time(self.head(), self.buffers(), at).await?,
-            },
+            Stamp::Batch => self.commit_time(at).await?,
         };
         Ok(TimedCut { basis: Cut::new(self.id().0, at.0), system_time })
     }
@@ -195,20 +204,17 @@ impl Engine {
         }).await.map(|(found, _)| found)
     }
 
+    async fn commit_time(&self, at: Version) -> Result<Timestamp> {
+        match self.commits.get(&at.0) {
+            Some((time, _)) => Ok(*time),
+            None => batch_time(self.head(), self.buffers(), at).await,
+        }
+    }
+
     pub(crate) fn decide(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Evidence> {
-        let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
-        let expired = request.retry_key.expired(Some(Timestamp(times.lower)));
-        match fold_step::submit_route(request.database_id == LogId::of(self.id()).bytes(), expired) {
-            SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
-            SubmitRoute::Expired => return Ok(Evidence::Unrecorded(Refusal::KeyExpired)),
-            SubmitRoute::Prepare => {}
-        }
-        if request.prepare_local(false, false).is_none() && !inline(self.occupied(principal, request))? {
-            return Ok(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() }));
-        }
-        match inline(self.dispatch_write_raw(request, principal, scope, times))? {
+        match inline(self.route_write(request, principal, scope, now))? {
             RawDecision::Answer(evidence) => Ok(evidence),
             RawDecision::Prepared(prepared) => {
                 let bytes = Vec::from(prepared.record().encode()?);
@@ -223,17 +229,7 @@ impl Engine {
     pub(crate) async fn prepare(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Decision> {
-        let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
-        let expired = submit.retry_key.expired(Some(Timestamp(times.lower)));
-        match fold_step::submit_route(submit.database_id == LogId::of(self.id()).bytes(), expired) {
-            SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
-            SubmitRoute::Expired => return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::KeyExpired))),
-            SubmitRoute::Prepare => {}
-        }
-        if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
-            return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
-        }
-        match self.dispatch_write_raw(submit, principal, scope, times).await? {
+        match self.route_write(submit, principal, scope, now).await? {
             RawDecision::Answer(evidence) => Ok(Decision::Answer(evidence)),
             RawDecision::Prepared(prepared) => {
                 let bytes = Vec::from(prepared.record().encode()?);
@@ -244,6 +240,28 @@ impl Engine {
                 Ok(Decision::Append { next: Box::new(next), bytes, evidence, prepared: Box::new(prepared) })
             }
         }
+    }
+
+    async fn route_write(
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<RawDecision> {
+        let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
+        let expired = submit.retry_key.expired(Some(Timestamp(times.lower)));
+        match fold_step::submit_route(submit.database_id == LogId::of(self.id()).bytes(), expired) {
+            SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
+            SubmitRoute::Expired => return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::KeyExpired))),
+            SubmitRoute::Prepare => {}
+        }
+        self.prepare_envelope(submit, principal, scope, times).await
+    }
+
+    async fn prepare_envelope(
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
+    ) -> Result<RawDecision> {
+        if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
+            return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
+        }
+        self.dispatch_write_raw(submit, principal, scope, times).await
     }
 
     async fn dispatch_write_raw(
@@ -267,20 +285,35 @@ impl Engine {
             .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(local.counter_epoch))
             .with_visibility(Some(scope)).with_answer_replays(&replays);
         let context = DecisionContext::for_write(frame, Timestamp(times.lower), context);
+        self.dispatch_reads(&write, context, &replays).await
+    }
+
+    async fn dispatch_reads(
+        &self, write: &GuardedWriteOf<std::borrow::Cow<'_, Submit>>, context: DecisionContext<'_>, replays: &AnswerReplays,
+    ) -> Result<RawDecision> {
+        let memory = self.state.memory();
         let mut admission = Admission::read(memory)?;
-        let keys = read_keys_for_write(self.head(), &write, None)?;
+        let keys = read_keys_for_write(self.head(), write, None)?;
         let mut reads = prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission).await?;
         loop {
-            match dispatch_adapter_write(self.head(), memory, &reads, &write, context)? {
-                Dispatched::NeedReads(more) => {
-                    replays.read_pending(self.buffers(), &mut admission).await?;
-                    reads = prefetch(self.head(), self.buffers(), &more, reads, &mut admission).await?;
-                }
-                Dispatched::Answered(receipt) => return Ok(RawDecision::Answer(receipt.adapter.ok_or_else(invalid)?)),
-                Dispatched::NotYet { .. } => return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early)))),
-                Dispatched::Publication(_) => return Err(invalid()),
-                Dispatched::Decided(prepared) => return Ok(RawDecision::Prepared(prepared)),
-            }
+            let dispatched = dispatch_adapter_write(self.head(), memory, &reads, write, context)?;
+            let more = match Self::dispatch_result(dispatched)? {
+                std::ops::ControlFlow::Break(decision) => return Ok(decision),
+                std::ops::ControlFlow::Continue(more) => more,
+            };
+            replays.read_pending(self.buffers(), &mut admission).await?;
+            reads = prefetch(self.head(), self.buffers(), &more, reads, &mut admission).await?;
+        }
+    }
+
+    fn dispatch_result(dispatched: Dispatched) -> Result<std::ops::ControlFlow<RawDecision, std::collections::BTreeSet<rtdb_fold_persisted::persisted::ReadKey>>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        match dispatched {
+            Dispatched::NeedReads(more) => Ok(Continue(more)),
+            Dispatched::Answered(receipt) => Ok(Break(RawDecision::Answer(receipt.adapter.ok_or_else(invalid)?))),
+            Dispatched::NotYet { .. } => Ok(Break(RawDecision::Answer(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))))),
+            Dispatched::Publication(_) => Err(invalid()),
+            Dispatched::Decided(prepared) => Ok(Break(RawDecision::Prepared(prepared))),
         }
     }
 
@@ -354,29 +387,28 @@ impl Engine {
         &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, report: &ReadReport,
     ) -> Result<Page> {
-        let cut = self.stamp(at.map(Version).unwrap_or(self.cut().basis.version())).await?;
-        if queries.is_empty() && matches!(options.witness, AnswerWitness::Unasked) && at.is_none() {
-            return Ok(Page {
-                cut,
-                result: ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Default::default() },
-                witnesses: Vec::new(),
-                query_dependencies: Vec::new(),
-                holds: Vec::new(),
-            });
+        let version = Version(fold_step::table_check_version(at, self.cut().basis.position()));
+        let cut = self.stamp(version).await?;
+        if crate::turn_step::empty_read(queries.len(), matches!(options.witness, AnswerWitness::Unasked), at.is_some()) {
+            return Ok(Page::empty(cut));
         }
+        self.evaluate_at(queries, cut, at.is_some(), scope, budget, options, now, report).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn evaluate_at(
+        &self, queries: &[Query], cut: TimedCut, historical: bool, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        now: Timestamp, report: &ReadReport,
+    ) -> Result<Page> {
         let head = self.capture(cut)?;
         let files = self.read_files(budget);
         let tokens = &self.storage.tokens;
-        let (recorded, seal) = fold_step::witness_work(match options.witness {
-            AnswerWitness::Unasked => Witness::Unasked,
-            AnswerWitness::Inline => Witness::Inline,
-            AnswerWitness::Recorded => Witness::Recorded,
-        });
+        let (recorded, seal) = Self::answer_work(options.witness);
         let admission = if recorded { Some(tokens.admit_answers().await?) } else { None };
         let settings = TypedReadOptions {
             request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
         };
-        let mut rows = read_typed_at(&head, &files, queries, cut, scope, settings, at.map(|_| tokens), report).await?;
+        let mut rows = read_typed_at(&head, &files, queries, cut, scope, settings, historical.then_some(tokens), report).await?;
         let (holds, query_dependencies) = match admission {
             Some(admission) => self.record_answers(&mut rows, admission, &head).await?,
             None => (Vec::new(), Vec::new()),
@@ -384,6 +416,14 @@ impl Engine {
         let witnesses = self.seal_answers(&rows, queries, seal, cut, scope, now).await?;
         let result = ReadResult { answers: rows.answers, fuse_inputs: BTreeMap::new(), work: rows.work };
         Ok(Page { cut, result, witnesses, query_dependencies, holds })
+    }
+
+    fn answer_work(witness: AnswerWitness) -> (bool, bool) {
+        fold_step::witness_work(match witness {
+            AnswerWitness::Unasked => Witness::Unasked,
+            AnswerWitness::Inline => Witness::Inline,
+            AnswerWitness::Recorded => Witness::Recorded,
+        })
     }
 
     async fn record_answers(
@@ -453,9 +493,15 @@ impl Engine {
         let public = LocalKey::derive(&self.key, &self.id().0).public();
         let (body, signature) = seal.split_at_checked(41)?;
         if fold_step::is_genesis(position) || !LocalKey::verify(&public, &self.message(position, public, body), signature) { return None; }
+        Self::commit_fields(body)
+    }
+
+    fn commit_fields(body: &[u8]) -> Option<(i64, Digest)> {
         let (&0, fields) = body.split_first()? else { return None };
         let (stamp, digest) = fields.split_at_checked(8)?;
-        Some((i64::from_be_bytes(stamp.try_into().ok()?), digest.try_into().ok()?))
+        let Ok(stamp) = stamp.try_into() else { return None };
+        let Ok(digest) = digest.try_into() else { return None };
+        Some((i64::from_be_bytes(stamp), digest))
     }
 }
 
