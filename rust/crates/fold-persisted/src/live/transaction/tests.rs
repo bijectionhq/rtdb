@@ -73,10 +73,11 @@ fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
     let rows = table.located_rows(leaf).unwrap();
     let before = budget.used_bytes();
     let full = budget.reserve(budget.limit_bytes() - before).unwrap();
-    assert!(rows.put_order(table.relation(), |_| Ok(())).unwrap().is_none());
+    let all = rows.headers().len();
+    assert!(rows.put_order(table.relation(), all, |_| Ok(())).unwrap().is_none());
     assert!(table.put_counts(|_| Ok(())).unwrap().is_none());
     drop(full);
-    let order = rows.put_order(table.relation(), |_| Ok(())).unwrap().unwrap();
+    let order = rows.put_order(table.relation(), all, |_| Ok(())).unwrap().unwrap();
     let retained = budget.used_bytes();
     assert!(retained > before);
     let inputs = order.inputs().collect::<Vec<_>>();
@@ -84,11 +85,23 @@ fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
         (inputs[source].0 as u32, offset as u32)
     }).collect::<Vec<_>>();
     assert_eq!(positions, rows.locations());
-    let repeated = rows.put_order(table.relation(), |_| Ok(())).unwrap().unwrap();
+    let repeated = rows.put_order(table.relation(), all, |_| Ok(())).unwrap().unwrap();
     assert!(std::ptr::eq(order, repeated));
     let unrelated = LiveTable::new(table.table().clone(), TrieConfig::default());
-    assert!(rows.put_order(unrelated.relation(), |_| Ok(())).unwrap().is_none());
+    assert!(rows.put_order(unrelated.relation(), all, |_| Ok(())).unwrap().is_none());
     assert_eq!(budget.used_bytes(), retained);
+    let firsts = rows.put_order(table.relation(), 23, |_| Ok(())).unwrap().unwrap();
+    let inputs = firsts.inputs().collect::<Vec<_>>();
+    let heads = firsts.positions().iter().map(|&(source, offset)| {
+        (inputs[source].0 as u32, offset as u32)
+    }).collect::<Vec<_>>();
+    let mut previous = None;
+    let expected = rows.headers().iter().zip(rows.locations()).filter_map(|(header, &location)| {
+        (previous.replace(header.iid) != Some(header.iid)).then_some(location)
+    }).collect::<Vec<_>>();
+    assert_eq!(heads, expected);
+    assert!(rows.put_order(table.relation(), 22, |_| Ok(())).unwrap().is_none());
+    assert!(std::ptr::eq(order, rows.put_order(table.relation(), all, |_| Ok(())).unwrap().unwrap()));
     let counts = table.put_counts(|_| Ok(())).unwrap().unwrap();
     assert_eq!(counts.leaf(0), Some((rows.headers().len(), 23)));
     assert_eq!(counts.leaf(1), None);

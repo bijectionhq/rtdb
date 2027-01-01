@@ -381,7 +381,7 @@ pub(crate) fn gather_live_puts(
     let bytes = pick_scratch(relation.len(), winners)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
     let headers = rows.headers();
-    if winners == headers.len() && let Some(order) = rows.put_order(relation, &check)? {
+    if let Some(order) = rows.put_order(relation, winners, &check)? {
         let mut cells = live_cells(table, order)?;
         return gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some);
     }

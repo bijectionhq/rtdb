@@ -210,7 +210,7 @@ Rounded extrema tied with a strict limit require evaluation on the original cell
 
 `PartitionScan::resolve_task` resolves before winner visibility and appends each admitted fragment to its source group.
 `FilteredScan::next_batch` evaluates the bound program on referenced columns and retains handles in sequence before gathering payloads.
-When every event on a whole put page contributes, a worker can gather stored predicate inputs directly in event order.
+On an admitted whole put page, a worker can gather stored predicate inputs directly in winner order.
 The parent evaluates that predicate once, applies its current prefix to the selected positions and gathers only the requested survivors.
 An empty projection needs just the selected count.
 `BatchFilter::next_batch` applies the stages after gathering, including the coordinator residual for delegated scans.
@@ -337,7 +337,7 @@ The heap may order multiple physical occurrences by source, but replay into an a
 An as-of scan with one ordered page and no fixed point constraints walks that page directly, applying the same cut, erasure, temporal resolution and winner visibility rules as the merge.
 After a join IID miss, the scan seeks the next selected IID and charges the rejected header interval to the same probe counters as individual comparisons.
 Located live rows and ordered decoded file pages summarize puts over a common valid interval by their extreme system times, greatest transaction position and distinct IID count.
-When every event contributes, a live leaf can reuse its physical put offsets in first-use order under the live batches' memory budget.
+Under the live batches' memory budget a leaf can retain separate physical offsets for the full history and the first event of each IID.
 Each reuse matches the exact immutable input batches and rebinds the requested fields after the read has resolved visibility.
 Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.

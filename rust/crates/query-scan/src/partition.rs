@@ -2659,11 +2659,18 @@ mod pruning_tests {
         let memory = MemoryBudget::new(1 << 22);
         let mut scan = scan_with_groups(&memory, &[]);
         scan.prefetched.clear();
+        Arc::get_mut(&mut scan.read).unwrap().bounds = TemporalBounds {
+            valid_time: Interval::from_micros(5, 6).unwrap(),
+            system_time: Interval::from_micros(2, 3).unwrap(),
+        };
         scan.set_filter(Arc::new(TestFilter(Schema::new(scan.read.scan.columns.clone()).unwrap())));
-        let events = [3, 1, 2].map(|id| put_event(make_iid(0, id), 1, (0, 10), b"a", i64::from(id), &[]));
+        let old = [put_event(make_iid(0, 1), 1, (0, 10), b"a", -1, &[])];
+        let old = IndexBatch::copy_events_with_put_schema(&old, &schema_fields(false), &memory).unwrap();
+        let events = [3, 1, 2].map(|id| put_event(make_iid(0, id), 2, (0, 10), b"a", i64::from(id), &[]));
         let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &memory).unwrap();
         let table = LiveTable::new(TableRef::new("public", "groups"), Default::default())
-            .append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(1)).unwrap();
+            .append(&TableWrite::new(schema_fields(false), Some(old)), Timestamp(1)).unwrap()
+            .append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(2)).unwrap();
         let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
         let rows = ActiveRows::Live { table: Arc::new(table), rows };
         let head = PartitionScan::<TestEval>::initial_head(&rows, Iid::MIN, Iid::MAX, 0, 0).unwrap().unwrap();

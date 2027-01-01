@@ -142,7 +142,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 && !self.observation.observes_projection() && crate::projection::stored_only(columns)
             {
                 if let Some(filter) = self.filter.as_deref() {
-                    if run.every_row() && filter.text_predicate().is_none()
+                    if filter.text_predicate().is_none()
                         && let Some(input) = self.put_columns(run.rows, count, filter.schema().fields())?
                     {
                         return Ok(ResolvedScanTask::Predicate {
@@ -181,8 +181,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
     }
 
-    /// Only the parent evaluates a predicate. Every input row is an admitted winner,
-    /// so the set bits name physical events directly, even on a prefetched page.
+    /// Only the parent evaluates a predicate. Its set bits name admitted winners
+    /// in order, even on a page prepared before the prefix changed.
     pub(super) async fn filter_puts(&mut self, active: &ActiveRows, input: ColumnBatch) -> Result<Option<ColumnBatch>> {
         let filter = self.filter.as_deref().ok_or_else(|| {
             invalid(crate::errors::FRAGMENT_PREDICATE, "A scan lost the predicate for a prepared page")
@@ -190,7 +190,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let evaluator = &self.read.evaluator;
         let selection = evaluator.select_filter(filter, &input).await?;
         evaluator.check_cancelled()?;
-        selection.validate_len(active.len())?;
+        let winners = input.len;
+        selection.validate_len(winners)?;
         let count = selection.count().min(self.output_limit());
         if count == 0 { return Ok(None); }
         let columns = &self.read.scan.columns;
@@ -202,12 +203,23 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return input.select_predicate(&selection, memory).map(Some);
         }
         drop(input);
-        if count == active.len() && let Some(output) = self.put_columns(active, count, columns)? {
+        if count == winners && let Some(output) = self.put_columns(active, count, columns)? {
             return Ok(Some(output));
         }
+        // A whole history maps directly. For a point cut, advance once through the IID
+        // heads to translate the selected winner ranks, skipping superseded events.
+        let mut heads = active.headers().chunk_by(|a, b| a.iid == b.iid).scan(0usize, |at, group| {
+            let first = *at;
+            *at += group.len();
+            Some(first)
+        });
+        let mut next = 0;
         let positions = selection.mask().values().set_indices().take(count).enumerate().map(|(at, row)| {
             evaluator.check_cancelled_at(at)?;
-            active.location(row)
+            if winners == active.len() { return active.location(row); }
+            let advance = row.checked_sub(next).ok_or_else(row_past_page)?;
+            next = row + 1;
+            active.location(heads.nth(advance).ok_or_else(row_past_page)?)
         });
         let batches = match active {
             ActiveRows::Live { table, .. } => table.relation().len(),

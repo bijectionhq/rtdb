@@ -304,11 +304,12 @@ pub struct LocatedRows {
     pub(crate) headers: Vec<EventHeader>,
     puts: OnceLock<Option<PutBounds>>,
     order: OnceLock<LivePutOrder>,
+    firsts: OnceLock<LivePutOrder>,
     pub(super) _reservation: Option<Arc<MemoryReservation>>,
 }
 
-/// Physical offsets of a complete leaf in the operation columns. No choice of
-/// visible versions, projected fields or materialized cells lives in this index.
+/// Physical offsets for a complete leaf, either every entry or the head of
+/// every IID. Neither order establishes that the entries are visible to a read.
 #[derive(Debug)]
 pub struct LivePutOrder {
     inputs: Vec<PutInput>,
@@ -408,17 +409,19 @@ impl LocatedRows {
         PagePuts::of(&self.headers, &self.puts)
     }
 
-    /// Only a whole, ordered leaf of puts can lend its physical order. The originating
+    /// Only a whole, ordered leaf of puts can lend either physical order. The originating
     /// batches own its memory and a rebound relation must prove the same batch identities.
     pub fn put_order(
-        &self, relation: &LiveRelation, check: impl Fn(usize) -> Result<()>,
+        &self, relation: &LiveRelation, count: usize, check: impl Fn(usize) -> Result<()>,
     ) -> Result<Option<&LivePutOrder>> {
-        if let Some(order) = self.order.get() {
+        let all = count == self.located.len();
+        let cache = if all { &self.order } else { &self.firsts };
+        if let Some(order) = cache.get() {
             check(0)?;
-            return Ok(order.belongs_to(relation).then_some(order));
+            return Ok((count == order.positions.len() && order.belongs_to(relation)).then_some(order));
         }
-        let count = self.located.len();
-        if count == 0 || relation.len() > count || self.puts().is_none() { return Ok(None); }
+        let Some(puts) = self.puts() else { return Ok(None); };
+        if (!all && count != puts.iid_count) || relation.len() > count { return Ok(None); }
         let Some((_, first)) = relation.first() else { return Ok(None); };
         let budget = first.arrow_reservation().budget();
         if !self._reservation.as_ref().is_some_and(|held| Arc::ptr_eq(held.budget(), budget)) { return Ok(None); }
@@ -430,8 +433,13 @@ impl LocatedRows {
         let mut positions = Vec::with_capacity(count);
         let mut inputs = Vec::with_capacity(relation.len());
         let mut slots = vec![None; relation.len()];
+        let mut previous = None;
         for (at, &(handle, row)) in self.located.iter().enumerate() {
             check(at)?;
+            if !all {
+                let Some(header) = self.headers.get(at) else { return Ok(None); };
+                if previous.replace(header.iid) == Some(header.iid) { continue; }
+            }
             let (handle, row) = (handle as usize, row as usize);
             let Some(slot) = slots.get_mut(handle) else { return Ok(None); };
             let offsets = match *slot {
@@ -456,7 +464,8 @@ impl LocatedRows {
             let Some(position) = offsets.get(row) else { return Ok(None); };
             positions.push(position);
         }
-        let order = self.order.get_or_init(|| LivePutOrder { inputs, positions: Arc::new(positions), _reservation: reservation });
+        if positions.len() != count { return Ok(None); }
+        let order = cache.get_or_init(|| LivePutOrder { inputs, positions: Arc::new(positions), _reservation: reservation });
         Ok(order.belongs_to(relation).then_some(order))
     }
 }
@@ -651,7 +660,9 @@ impl LiveTable {
             headers.push(batch.header(offset as usize)?);
             located.push((chunk, offset));
         }
-        Ok(Arc::new(LocatedRows { located, headers, puts: OnceLock::new(), order: OnceLock::new(), _reservation }))
+        Ok(Arc::new(LocatedRows {
+            located, headers, puts: OnceLock::new(), order: OnceLock::new(), firsts: OnceLock::new(), _reservation,
+        }))
     }
     /// The header of a row `locate` found.
     pub fn header_at(&self, (chunk, offset): (u32, u32)) -> Result<EventHeader> {
