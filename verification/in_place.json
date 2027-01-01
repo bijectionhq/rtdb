@@ -44439,6 +44439,11 @@
         "rtdb_columnar::cell_step::vector_kind": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::kernel::kernel_step::distinct_admitted": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::funded_step::missing_relayout_owner": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::gather_step::scalar_descriptors": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::scalar_offsets": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::try_scalars": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::uniform_source": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::validity_bytes": "rust/crates/columnar/src/gather_step.rs",
         "rtdb_columnar::gather_step::valid_gather": "rust/crates/columnar/src/gather_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::external_text": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::leg_extent_valid": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -49670,6 +49675,41 @@
           "find": "    !inherits && !allocated\n",
           "replace": "    !allocated\n",
           "defect": "Reject inherited buffers that rely on source owners."
+        },
+        "columnar_scalar_descriptors_mutant": {
+          "function": "rtdb_columnar::gather_step::scalar_descriptors",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "table.checked_add(4096)",
+          "replace": "table.checked_add(4095)",
+          "defect": "Underfund the descriptor allowance by one byte."
+        },
+        "columnar_scalar_offsets_mutant": {
+          "function": "rtdb_columnar::gather_step::scalar_offsets",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "rows.checked_add(1)?.checked_mul(8)",
+          "replace": "rows.checked_mul(8)",
+          "defect": "Omit the terminal offset."
+        },
+        "columnar_try_scalars_mutant": {
+          "function": "rtdb_columnar::gather_step::try_scalars",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "compact && rows >= sources",
+          "replace": "compact && rows > sources",
+          "defect": "Skip compact gathering at equal row and source counts."
+        },
+        "columnar_uniform_source_mutant": {
+          "function": "rtdb_columnar::gather_step::uniform_source",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "rows <= length && storage && field && logical",
+          "replace": "rows <= length && storage && field",
+          "defect": "Accept sources with different logical types."
+        },
+        "columnar_validity_bytes_mutant": {
+          "function": "rtdb_columnar::gather_step::validity_bytes",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "if rows % 8 == 0 { whole } else { whole + 1 }",
+          "replace": "whole",
+          "defect": "Drop the partial validity byte."
         },
         "columnar_valid_gather_mutant": {
           "function": "rtdb_columnar::gather_step::valid_gather",

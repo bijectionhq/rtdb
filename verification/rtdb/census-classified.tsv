@@ -9528,6 +9528,9 @@ rust/crates/columnar/src/funded.rs	wrap_buffer	shell	Wrap backed slices with the
 rust/crates/columnar/src/funded.rs	wrap_relayout	shell	Look up backing owners and report missing fresh allocations.
 rust/crates/columnar/src/gather.rs	detached	shell	copies a selection of one layout whole, or each fragment on its own; gather_step counts the rows of a fragment
 rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
+rust/crates/columnar/src/gather.rs	gather_column	shell	Route compact gathers through gather_step::try_scalars and otherwise borrow the selected Arrow cells.
+rust/crates/columnar/src/gather.rs	gather_scalars	shell	Read Arrow layouts for uniform_source, reserve scalar_descriptors and validity_bytes, and interleave funded arrays.
+rust/crates/columnar/src/gather.rs	scalar_payload	shell	Read Arrow widths and null slots, using scalar_offsets, visible_after and all_of for checked payload sizes.
 rust/crates/columnar/src/gather.rs	gather_rows	shell	checks each source with columns_fit and all_held, then reserves gather_header and extends it by each gathered column's retained bytes
 rust/crates/columnar/src/gather.rs	is_uniform	shell	compares the layout of the source of each row with the first
 rust/crates/columnar/src/gather.rs	lends	shell	gather_step judges the layout, and each null slot by the bytes behind it

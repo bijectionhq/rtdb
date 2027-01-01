@@ -8,7 +8,7 @@ use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 
-use crate::{batch_step, gather_step, memory::{cover_built, sole_charge}};
+use crate::{arguments_step, batch_step, gather_step, memory::{cover_built, sole_charge}};
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, invalid, picks, scalar_layout, size_error, take_arrow_rows};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -223,7 +223,7 @@ fn gather_column(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], position: usize,
     custody: GatherCustody, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    if custody == GatherCustody::Compact && sources.len() <= rows.len()
+    if gather_step::try_scalars(custody == GatherCustody::Compact, sources.len(), rows.len())
         && let Some(column) = gather_scalars(sources, rows, position, memory)?
     {
         return Ok(column);
@@ -237,22 +237,23 @@ fn gather_column(
 
 /// Uniform scalar arrays already use the source numbers in `rows`. Borrow the arrays once
 /// and pass those picks straight to Arrow instead of discovering and renumbering each cell.
-#[allow(clippy::indexing_slicing, reason = "gather_fits checked every source, row and column.")]
 fn gather_scalars(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], position: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let first: &ColumnBatch = sources[rows[0].0].borrow();
-    let Column::Arrow { field, logical, .. } = &first.columns[position] else { return Ok(None) };
+    let Some(first) = rows.first().and_then(|&(index, _)| sources.get(index)) else { return Ok(None) };
+    let first: &ColumnBatch = first.borrow();
+    let Some(Column::Arrow { field, logical, .. }) = first.columns.get(position) else { return Ok(None) };
     let ty = field.data_type();
     if !scalar_layout(ty) || *ty == DataType::Null { return Ok(None); }
-    let descriptors = sources.len().checked_mul(size_of::<&dyn Array>())
-        .and_then(|n| n.checked_add(4096)).ok_or_else(size_error)?;
+    let descriptors = gather_step::scalar_descriptors(sources.len(), size_of::<&dyn Array>()).ok_or_else(size_error)?;
     let mut scratch = memory.reserve(descriptors)?;
     let mut arrays = Vec::with_capacity(sources.len());
     for source in sources {
         let batch: &ColumnBatch = source.borrow();
-        let Column::Arrow { array, field: other, logical: other_type } = &batch.columns[position] else { return Ok(None) };
-        if array.len() < batch.len || array.data_type() != ty || field != other || logical != other_type { return Ok(None); }
+        let Some(Column::Arrow { array, field: other, logical: other_type }) = batch.columns.get(position) else { return Ok(None) };
+        if !gather_step::uniform_source(array.len(), batch.len, array.data_type() == ty, field == other, logical == other_type) {
+            return Ok(None);
+        }
         arrays.push(array.as_ref());
     }
     let Some(payload) = scalar_payload(&arrays, rows, field)? else { return Ok(None) };
@@ -260,31 +261,30 @@ fn gather_scalars(
     // table, then for the output bitmap and the values. The fixed allowance covers alignment.
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
     let view_bytes = size_of::<&dyn Array>() + size_of::<Option<(&[u8], usize)>>();
-    let views = sources.len().checked_mul(view_bytes).ok_or_else(size_error)?;
+    let views = arguments_step::all_of(sources.len(), view_bytes).ok_or_else(size_error)?;
     let base = gather_step::metadata_after(descriptors, views, logical_bytes).ok_or_else(size_error)?;
-    let bound = gather_step::metadata_after(base, rows.len().div_ceil(8), payload).ok_or_else(size_error)?;
+    let bound = gather_step::metadata_after(base, gather_step::validity_bytes(rows.len()), payload).ok_or_else(size_error)?;
     sole_charge(&mut scratch)?.cover(bound)?;
     let array = crate::interleave(&arrays, rows)?;
     cover_built(&mut scratch, base, array.as_ref(), &[])?;
     Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, scratch)))
 }
 
-#[allow(clippy::indexing_slicing, reason = "Each checked source has exactly one array in the table.")]
 fn scalar_payload(arrays: &[&dyn Array], rows: &[(usize, usize)], field: &ArrowField) -> Result<Option<usize>> {
     let width = match field.data_type() {
         DataType::Boolean => 1,
         DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => {
-            let mut payload = rows.len().checked_add(1).and_then(|n| n.checked_mul(size_of::<i64>())).ok_or_else(size_error)?;
+            let mut payload = gather_step::scalar_offsets(rows.len()).ok_or_else(size_error)?;
             let has_nulls = arrays.iter().any(|array| array.null_count() != 0);
             for &(source, row) in rows {
-                let array = arrays[source];
+                let Some(&array) = arrays.get(source) else { return Ok(None) };
                 let bytes = flat_copy_bytes(field, array, row)?;
-                if has_nulls && bytes != 0 && array.is_null(row) { return Ok(None); }
-                payload = payload.checked_add(bytes).ok_or_else(size_error)?;
+                if has_nulls && gather_step::hides_bytes(Some(bytes)) && array.is_null(row) { return Ok(None); }
+                payload = gather_w34_step::visible_after(payload, Some(bytes)).ok_or_else(size_error)?;
             }
             return Ok(Some(payload));
         }
         ty => match ty.primitive_width() { Some(width) => width, None => return Ok(None) },
     };
-    rows.len().checked_mul(width).map(Some).ok_or_else(size_error)
+    arguments_step::all_of(rows.len(), width).map(Some).ok_or_else(size_error)
 }

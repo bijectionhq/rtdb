@@ -116,3 +116,68 @@ fn gather_requires_positions_and_both_bounds() {
     assert!(!valid_gather(1, false, true));
     assert!(!valid_gather(1, true, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (compact && sources <= rows),
+))]
+pub(crate) fn try_scalars(compact: bool, sources: usize, rows: usize) -> bool {
+    compact && rows >= sources
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (length >= rows && storage && field && logical),
+))]
+pub(crate) fn uniform_source(length: usize, rows: usize, storage: bool, field: bool, logical: bool) -> bool {
+    rows <= length && storage && field && logical
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == addressable(sources as int * width as int + 4096),
+))]
+pub(crate) fn scalar_descriptors(sources: usize, width: usize) -> Option<usize> {
+    let table = sources.checked_mul(width)?;
+    table.checked_add(4096)
+}
+
+/// Variable-width arrays need a terminal offset even for zero rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == addressable(8 * (rows as int + 1)),
+))]
+pub(crate) fn scalar_offsets(rows: usize) -> Option<usize> {
+    rows.checked_add(1)?.checked_mul(8)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rows <= 8 * out < rows + 8,
+))]
+pub(crate) fn validity_bytes(rows: usize) -> usize {
+    let whole = rows / 8;
+    if rows % 8 == 0 { whole } else { whole + 1 }
+}
+
+#[test]
+fn scalar_gather_requires_compact_custody_and_uniform_sources() {
+    assert!(try_scalars(true, 2, 2));
+    assert!(!try_scalars(false, 2, 2));
+    assert!(!try_scalars(true, 3, 2));
+    assert!(uniform_source(2, 2, true, true, true));
+    assert!(!uniform_source(1, 2, true, true, true));
+    assert!(!uniform_source(2, 2, false, true, true));
+    assert!(!uniform_source(2, 2, true, false, true));
+    assert!(!uniform_source(2, 2, true, true, false));
+}
+
+#[test]
+fn scalar_scratch_accounts_for_alignment_terminal_offset_and_partial_bytes() {
+    assert_eq!(scalar_descriptors(2, 16), Some(4128));
+    assert_eq!(scalar_descriptors(usize::MAX - 4096, 1), Some(usize::MAX));
+    assert_eq!(scalar_descriptors(usize::MAX, 1), None);
+    assert_eq!(scalar_descriptors(usize::MAX, 2), None);
+    assert_eq!(scalar_offsets(0), Some(8));
+    assert_eq!(scalar_offsets(usize::MAX / 8), None);
+    assert_eq!(scalar_offsets(usize::MAX), None);
+    assert_eq!(validity_bytes(0), 0);
+    assert_eq!(validity_bytes(8), 1);
+    assert_eq!(validity_bytes(9), 2);
+    assert_eq!(validity_bytes(usize::MAX), usize::MAX / 8 + 1);
+}
