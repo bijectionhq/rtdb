@@ -33,6 +33,10 @@ use tokio_util::sync::CancellationToken;
 fn balance(id: i64, rows: i64) -> i64 {
     id * 7919 % rows
 }
+// Use the same permutation as the point stream so the batch crosses the live update boundary at every scale.
+fn probe_ids(rows: i64) -> impl Iterator<Item = i64> {
+    (0..128).map(move |i| balance(i, rows))
+}
 fn region(id: i64) -> Value {
     Value::Utf8(format!("region-{}", id % 10))
 }
@@ -208,7 +212,9 @@ fn validate(name: &str, rows: &[Vec<Value>], scale: i64, lookup: i64, replaced: 
             }
             ("join_ids", [I64(n)]) => assert_eq!(
                 *n,
-                (0..128).map(|k| balance(balance(k * 73, scale), scale)).sum::<i64>()
+                probe_ids(scale)
+                    .map(|id| balance(balance(id, scale), scale))
+                    .sum::<i64>()
             ),
             ("join_dup", [I64(n)]) => assert_eq!(*n, 2 * scale),
             ("group", [label, I64(n), I64(sum)]) => {
@@ -235,7 +241,7 @@ fn validate(name: &str, rows: &[Vec<Value>], scale: i64, lookup: i64, replaced: 
                     "range" => assert!((4567..4667).contains(id)),
                     "filter" => assert!((0..1000).contains(amount)),
                     "top" => assert_eq!(*amount, scale - i - 1),
-                    "points" => assert!((0..128).any(|k| k * 73 == *id)),
+                    "points" => assert!(probe_ids(scale).any(|wanted| wanted == *id)),
                     "limit" => assert!((0..scale).contains(id)),
                     _ => panic!("unexpected case {name}"),
                 }
@@ -269,7 +275,7 @@ async fn main() -> Result<()> {
     let shared = input.open(measure_io)?;
     let effects = rtdb_effects::system::effects();
     let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
-    let ids = (0..128).map(|i| (i * 73).to_string()).collect::<Vec<_>>().join(",");
+    let ids = probe_ids(scale).map(|id| id.to_string()).collect::<Vec<_>>().join(",");
     let points = format!("SELECT _id, balance FROM accounts WHERE _id IN ({ids})");
     let join_ids =
         format!("SELECT SUM(b.balance) FROM accounts a JOIN accounts b ON a.balance = b._id WHERE a._id IN ({ids})");
@@ -361,7 +367,7 @@ async fn main() -> Result<()> {
         for i in 0..samples + 4 {
             let fresh = cold.then(|| input.open(measure_io)).transpose()?;
             let reader = fresh.as_ref().unwrap_or(&shared);
-            let lookup = i as i64 * 7919 % scale;
+            let lookup = balance(i as i64, scale);
             let args = match name {
                 "point" => vec![Value::I64(lookup)],
                 "miss" => vec![Value::I64(scale + i as i64)],
