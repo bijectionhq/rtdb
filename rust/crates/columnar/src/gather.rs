@@ -20,6 +20,25 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     retain_spans(spans, positions.len(), rows.len(), memory)
 }
 
+/// Two equally long runs of matches in output order.
+/// Each side contributes its original columns, leaving any computed join keys behind.
+pub fn retain_join_spans(
+    sides: [(&ColumnBatch, Range<usize>, usize); 2], memory: &Arc<MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    let [(_, first, left), (_, second, right)] = &sides;
+    let count = first.len();
+    if count != second.len() || sides.iter().any(|(batch, rows, width)| {
+        *width > batch.columns.len() || !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, batch.len)
+    }) {
+        return Ok(None);
+    }
+    let width = left.checked_add(*right).ok_or_else(size_error)?;
+    let spans = sides.into_iter().flat_map(|(batch, rows, width)| {
+        (0..width).map(move |position| SpanColumn { batch, position, rows: rows.clone() })
+    });
+    retain_spans(spans, width, count, memory)
+}
+
 struct SpanColumn<'a> {
     batch: &'a ColumnBatch,
     position: usize,

@@ -1,7 +1,7 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
 use super::{BatchInput, BatchShape};
-use rtdb_columnar::gather::{GatherCustody, gather_column_rows, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_column_rows, gather_rows, retain_join_spans};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering}};
 
@@ -768,10 +768,9 @@ impl Spec {
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             self.matching_build_rows(table, probe, ProbeCandidates::HashBuckets(hashed), row, &equality, residual, |_, position| {
-                matches.push(position, context.memory())?;
+                matches.push(row, position, context)?;
                 Ok(ControlFlow::Continue(()))
             }).await?;
-            matches.end_row(row, context.memory())?;
         }
         Ok(())
     }
@@ -832,14 +831,12 @@ impl Spec {
         let context = self.work.as_ref();
         let equality = self.execution.scope()?;
         let mut candidates = JoinPositions::new();
-        let mut first_row = 0;
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             self.collect_residual_row_candidates(table, probe, hashed, row, &equality, &mut candidates)?;
             if batch_join_step::residual_pass_ready(candidates.rows.len(), batch_join_step::RESIDUAL_PAIRS_PER_PASS, row, probe.len) {
-                self.residual_pass(table, probe, residual, kernel, &candidates.rows, first_row..row + 1, matches)?;
+                self.residual_pass(table, probe, residual, kernel, &candidates.rows, matches)?;
                 candidates = JoinPositions::new();
-                first_row = row + 1;
             }
         }
         Ok(())
@@ -869,15 +866,11 @@ impl Spec {
         Ok((truths, Some(charge)))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate<'_>,
-        candidates: &[ResidualCandidate], rows: Range<usize>, matches: &mut InnerMatches) -> Result<()> {
-        let memory = self.work.memory();
+        candidates: &[ResidualCandidate], matches: &mut InnerMatches) -> Result<()> {
         let (truths, _truths) = self.eval_residual_truths(table, probe, residual, kernel, candidates)?;
-        let mut kept = candidates.iter().zip(truths).filter_map(|(candidate, truth)| (truth == Some(true)).then_some(candidate)).peekable();
-        for row in rows {
-            while let Some(candidate) = kept.next_if(|candidate| candidate.probe == row) { matches.push(candidate.build, memory)?; }
-            matches.end_row(row, memory)?;
+        for (candidate, truth) in candidates.iter().zip(truths) {
+            if truth == Some(true) { matches.push(candidate.probe, candidate.build, self.work.as_ref())?; }
         }
         Ok(())
     }
@@ -1176,10 +1169,9 @@ impl Spec {
                 let (batch_index, build_row) = table.position(ordinal);
                 let build_key = self.key(table.page(batch_index), build_row, 0)?;
                 if self.equal_keys(&build_key, &probe_key, None)? {
-                    matches.push((batch_index, build_row), context.memory())?;
+                    matches.push(row, (batch_index, build_row), context)?;
                 }
             }
-            matches.end_row(row, context.memory())?;
         }
         Ok(())
     }
@@ -1233,12 +1225,12 @@ impl Spec {
         if self.count_only { return self.probe_flat_inner_count(probe, find); }
         let (widths, swapped) = (self.widths, self.swapped);
         let outputs = self.probe_ranges(probe.len, |range, work| {
-            let memory = work.memory();
             let mut matches = InnerMatches::new(false);
             for row in range {
                 work.check_cancelled_at(row)?;
-                if let Some(found) = find(row) { for (_, position) in found.rows() { matches.push(position, memory)?; } }
-                matches.end_row(row, memory)?;
+                if let Some(found) = find(row) {
+                    for (_, position) in found.rows() { matches.push(row, position, work)?; }
+                }
             }
             matches.emit_inner_matches(bound.pages(), probe, widths, swapped, work)
         })?;
@@ -1367,42 +1359,104 @@ impl KeptRows {
 
 enum InnerMatches {
     Count(usize),
-    Positions { build: JoinPositions<(usize, usize)>, probe: ProbeRuns },
+    Empty,
+    Aligned(AlignedMatches),
+    Indexed(IndexedMatches),
+}
+
+/// One run of pairs on a single build page, with both row numbers advancing together.
+struct AlignedMatches {
+    page: usize,
+    build: Range<usize>,
+    probe: Range<usize>,
+}
+
+impl AlignedMatches {
+    fn indexed(&self, work: &dyn BatchWork) -> Result<IndexedMatches> {
+        let mut indexed = IndexedMatches {
+            build: JoinPositions::new(), probe: ProbeRuns::new(), last: self.probe.start,
+        };
+        for (row, offset) in self.probe.clone().zip(self.build.clone()) {
+            work.check_cancelled_at(row)?;
+            indexed.push(row, (self.page, offset), work.memory())?;
+        }
+        Ok(indexed)
+    }
+
+    fn retain(
+        &self, pages: &[ColumnBatch], probe: &ColumnBatch, widths: [usize; 2], swapped: bool, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<ColumnBatch>> {
+        let build = pages.get(self.page).ok_or_else(|| super::broken("A join match has no build page"))?;
+        let sides = batch_join_step::gather_side_order(swapped).map(|side| {
+            if side == 1 { (probe, self.probe.clone(), widths[1]) } else { (build, self.build.clone(), widths[0]) }
+        });
+        retain_join_spans(sides, memory)
+    }
+}
+
+/// Keep the final probe run open until a different probe row matches or the batch ends.
+struct IndexedMatches {
+    build: JoinPositions<(usize, usize)>,
+    probe: ProbeRuns,
+    last: usize,
+}
+
+impl IndexedMatches {
+    fn push(&mut self, row: usize, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
+        if row != self.last {
+            self.probe.end_row(self.last, self.build.rows.len(), memory)?;
+            self.last = row;
+        }
+        self.build.push(position, memory)
+    }
 }
 
 impl InnerMatches {
     fn new(count_only: bool) -> Self {
-        if count_only { Self::Count(0) }
-        else { Self::Positions { build: JoinPositions::new(), probe: ProbeRuns::new() } }
+        if count_only { Self::Count(0) } else { Self::Empty }
     }
 
-    fn push(&mut self, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
+    fn push(&mut self, row: usize, (page, offset): (usize, usize), work: &dyn BatchWork) -> Result<()> {
         match self {
-            Self::Count(count) => { *count = sum_of(*count, 1).ok_or_else(size_error)?; Ok(()) }
-            Self::Positions { build, .. } => build.push(position, memory),
+            Self::Count(count) => *count = sum_of(*count, 1).ok_or_else(size_error)?,
+            Self::Empty => {
+                *self = Self::Aligned(AlignedMatches {
+                    page, build: offset..sum_of(offset, 1).ok_or_else(size_error)?,
+                    probe: row..sum_of(row, 1).ok_or_else(size_error)?,
+                });
+            }
+            Self::Aligned(span) if span.page == page && span.build.end == offset && span.probe.end == row => {
+                span.build.end = sum_of(offset, 1).ok_or_else(size_error)?;
+                span.probe.end = sum_of(row, 1).ok_or_else(size_error)?;
+            }
+            Self::Aligned(span) => {
+                let mut indexed = span.indexed(work)?;
+                indexed.push(row, (page, offset), work.memory())?;
+                *self = Self::Indexed(indexed);
+            }
+            Self::Indexed(indexed) => indexed.push(row, (page, offset), work.memory())?,
         }
-    }
-
-    fn end_row(&mut self, row: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
-        match self {
-            Self::Count(_) => Ok(()),
-            Self::Positions { build, probe } => probe.end_row(row, build.rows.len(), memory),
-        }
+        Ok(())
     }
 
     fn emit_inner_matches(
         self, pages: &[ColumnBatch], probe: &ColumnBatch, widths: [usize; 2], swapped: bool, work: &dyn BatchWork,
     ) -> Result<Option<ColumnBatch>> {
         let memory = work.memory();
-        match self {
-            Self::Count(0) => Ok(None),
-            Self::Count(rows) => ColumnBatch::settled(Vec::new(), rows, memory.reserve(256)?).map(Some),
-            Self::Positions { build, probe: runs } => {
-                gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
-                    gather_column_rows(pages, &build.rows, position, memory)
-                })
+        let IndexedMatches { build, probe: mut runs, last } = match self {
+            Self::Empty | Self::Count(0) => return Ok(None),
+            Self::Count(rows) => return ColumnBatch::settled(Vec::new(), rows, memory.reserve(256)?).map(Some),
+            Self::Aligned(span) => {
+                work.check_cancelled()?;
+                if let Some(output) = span.retain(pages, probe, widths, swapped, memory)? { return Ok(Some(output)); }
+                span.indexed(work)?
             }
-        }
+            Self::Indexed(indexed) => indexed,
+        };
+        runs.end_row(last, build.rows.len(), memory)?;
+        gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
+            gather_column_rows(pages, &build.rows, position, memory)
+        })
     }
 }
 
@@ -1521,6 +1575,110 @@ fn gather_matches_with(
         }
     }
     ColumnBatch::settled(columns, count, reservation).map(Some)
+}
+
+#[cfg(test)]
+mod inner_match_tests {
+    use super::*;
+    use arrow_array::Int64Array;
+    use arrow_schema::{DataType, Field};
+
+    struct Work(Arc<MemoryBudget>);
+    impl BatchWork for Work {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
+
+    fn page(work: &Work, start: i64, len: usize) -> ColumnBatch {
+        let charge = work.memory().reserve(1024 + 8 * len).unwrap();
+        let column = Column::Arrow {
+            array: Arc::new(Int64Array::from_iter_values((0..len).map(|row| start + row as i64))),
+            field: Arc::new(Field::new("x", DataType::Int64, false)),
+            logical: Some(LogicalType::Scalar(ScalarType::I64)),
+        };
+        ColumnBatch::settled(vec![column], len, charge).unwrap()
+    }
+
+    fn address(batch: &ColumnBatch, column: usize, start: usize) -> *const i64 {
+        let Column::Arrow { array, .. } = &batch.columns[column] else { panic!() };
+        array.as_any().downcast_ref::<Int64Array>().unwrap().values()[start..].as_ptr()
+    }
+
+    #[test]
+    fn aligned_inner_matches_lend_both_sides_without_a_position_vector() {
+        let work = Work(MemoryBudget::new(1 << 20));
+        let pages = [page(&work, 100, 2048)];
+        let probe = page(&work, 5000, 2048);
+        let held = work.memory().reserve(work.memory().available_bytes() - 4096).unwrap();
+        let before = work.memory().used_bytes();
+        for swapped in [false, true] {
+            let mut matches = InnerMatches::new(false);
+            for i in 0..2000 {
+                matches.push(i + 11, (0, i + 3), &work).unwrap();
+            }
+            assert_eq!(work.memory().used_bytes(), before);
+            let output = matches.emit_inner_matches(&pages, &probe, [1, 1], swapped, &work).unwrap().unwrap();
+            assert_eq!(output.len, 2000);
+            for (position, (source, start)) in [(usize::from(swapped), (&pages[0], 3)), (usize::from(!swapped), (&probe, 11))] {
+                assert_eq!(address(&output, position, 0), address(source, 0, start));
+                assert!(Arc::ptr_eq(output.column_reservation(position), source.column_reservation(0)));
+            }
+        }
+        drop((pages, probe, held));
+        assert_eq!(work.memory().used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_gap_page_change_or_fanout_replays_the_prefix_and_finishes_the_last_run() {
+        let work = Work(MemoryBudget::new(1 << 20));
+        let pages = [page(&work, 100, 8), page(&work, 200, 8)];
+        let probe = page(&work, 300, 10);
+        let before = work.memory().used_bytes();
+        for third in [(3, (0, 2)), (4, (0, 5)), (4, (1, 2)), (6, (0, 2))] {
+            let pairs = [(2, (0, 0)), (3, (0, 1)), third, (8, (1, 4)), (8, (1, 5))];
+            for swapped in [false, true] {
+                let mut matches = InnerMatches::new(false);
+                for (row, position) in pairs {
+                    matches.push(row, position, &work).unwrap();
+                }
+                let output = matches.emit_inner_matches(&pages, &probe, [1, 1], swapped, &work).unwrap().unwrap();
+                assert_eq!(output.len, pairs.len());
+                for (at, (row, (page, offset))) in pairs.into_iter().enumerate() {
+                    assert_eq!(output.columns[usize::from(swapped)].value(at).unwrap(), pages[page].columns[0].value(offset).unwrap());
+                    assert_eq!(output.columns[usize::from(!swapped)].value(at).unwrap(), probe.columns[0].value(row).unwrap());
+                }
+            }
+        }
+        assert_eq!(work.memory().used_bytes(), before);
+    }
+
+    #[test]
+    fn tiny_aligned_results_release_large_inputs_and_unsupported_layouts_keep_nulls() {
+        let work = Work(MemoryBudget::new(1 << 20));
+        let pages = [page(&work, 100, 4096)];
+        let probe = page(&work, 10000, 4096);
+        let mut matches = InnerMatches::new(false);
+        matches.push(19, (0, 11), &work).unwrap();
+        let output = matches.emit_inner_matches(&pages, &probe, [1, 1], false, &work).unwrap().unwrap();
+        assert_ne!(address(&output, 0, 0), address(&pages[0], 0, 11));
+        assert_ne!(address(&output, 1, 0), address(&probe, 0, 19));
+        assert_eq!(output.columns[0].value(0).unwrap(), Value::I64(111));
+        assert_eq!(output.columns[1].value(0).unwrap(), Value::I64(10019));
+        drop((output, probe));
+
+        let selected = rtdb_columnar::SelectedColumn::new(vec![None], Arc::new(vec![(0, 0); 3]));
+        let probe = ColumnBatch::settled(vec![Column::Selected(selected)], 3, work.memory().reserve(2048).unwrap()).unwrap();
+        let mut matches = InnerMatches::new(false);
+        matches.push(1, (0, 5), &work).unwrap();
+        matches.push(2, (0, 6), &work).unwrap();
+        let output = matches.emit_inner_matches(&pages, &probe, [1, 1], false, &work).unwrap().unwrap();
+        drop((pages, probe));
+        assert_eq!(output.columns[0].value(1).unwrap(), Value::I64(106));
+        assert_eq!(output.columns[1].value(0).unwrap(), Value::Null);
+        assert_eq!(output.columns[1].value(1).unwrap(), Value::Null);
+        drop(output);
+        assert_eq!(work.memory().used_bytes(), 0);
+    }
 }
 
 #[test]

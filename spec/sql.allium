@@ -123,7 +123,9 @@
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- A later row tied with the last retained row on the first sort key loses immediately only when there are no more keys to compare.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
--- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.
+-- A primitive equality join retains the ordinal of each build row, including a NULL key that cannot match under ordinary equality.
+-- An inner join may retain equally long consecutive runs on both sides as Arrow slices when the retained storage fits the output allowance.
+-- A repeated row, gap or page change preserves the full sequence of matching pairs in probe order and then build order.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- A read that finds a file or a unit of its root gone starts again on the newest root, a bounded number of times, on every protocol, only while none of its answer has been delivered.
 -- The planning of a statement starts again the same way, that of a write and of a COPY included, because a statement has no effect before it runs.
