@@ -116,13 +116,21 @@ impl BoundJournal {
     /// A decision is held at once if the same one has the position already.
     fn append(&mut self, at: u64, digest: [u8; 32], bytes: &[u8]) -> Result<(), Unfinished> {
         let same = self.held(at).map(|held| *held == digest);
-        match journal_step::append_action(self.root.through, self.digests.len() as u64, at, same) {
+        let action = journal_step::append_action(self.root.through, self.digests.len() as u64, at, same);
+        self.execute_append(action, digest, bytes)
+    }
+
+    fn execute_append(&mut self, action: Append, digest: [u8; 32], bytes: &[u8]) -> Result<(), Unfinished> {
+        match action {
             Append::Covered => return Err(refused(io::ErrorKind::InvalidInput, "a checkpoint covers the position")),
             Append::Conflict => return Err(refused(io::ErrorKind::InvalidData, "another decision has the position")),
             Append::Retry => return self.log.answer_guard().map(drop).map_err(Unfinished::Refused),
             Append::Gap => return Err(refused(io::ErrorKind::InvalidInput, "the decision does not follow the last one")),
-            Append::Write => {}
+            Append::Write => self.write_decision(digest, bytes),
         }
+    }
+
+    fn write_decision(&mut self, digest: [u8; 32], bytes: &[u8]) -> Result<(), Unfinished> {
         for record in object::records(bytes, self.log.append_limit()) { self.append_record(&record)?; }
         self.digests.push(digest);
         Ok(())
@@ -182,6 +190,22 @@ impl BoundJournal {
     }
 }
 
+fn commit_result(written: Result<(), Unfinished>, expected: Expectation) -> Result<Held, CommitError> {
+    match written {
+        Ok(()) => Ok(Held(expected)),
+        Err(Unfinished::Refused(error)) => Err(CommitError::Refused(error)),
+        Err(Unfinished::Unknown(error)) => Err(CommitError::Unknown(expected, error)),
+    }
+}
+
+fn settlement(standing: Standing, expected: Expectation) -> Settlement {
+    match standing {
+        Standing::Retired => Settlement::Retired,
+        Standing::Held => Settlement::Held(Held(expected)),
+        Standing::Excluded => Settlement::Excluded,
+    }
+}
+
 impl Journal for BoundJournal {
     fn incarnation(&self) -> [u8; 16] { self.log.incarnation() }
     fn answer_guard(&self) -> io::Result<AnswerGuard> { self.log.answer_guard().map(AnswerGuard::new) }
@@ -200,11 +224,7 @@ impl Journal for BoundJournal {
             Position::Decision(at) => self.append(at, expected.digest, write.bytes),
             Position::Checkpoint(through) => self.checkpoint(through, write.bytes),
         };
-        match written {
-            Ok(()) => Ok(Held(expected)),
-            Err(Unfinished::Refused(error)) => Err(CommitError::Refused(error)),
-            Err(Unfinished::Unknown(error)) => Err(CommitError::Unknown(expected, error)),
-        }
+        commit_result(written, expected)
     }
 
     fn settle(&self, expected: Expectation) -> io::Result<Settlement> {
@@ -217,11 +237,7 @@ impl Journal for BoundJournal {
             Position::Decision(at) => self.decision_standing(expected, at),
             Position::Checkpoint(at) => self.checkpoint_standing(expected, at),
         };
-        Ok(match standing {
-            Standing::Retired => Settlement::Retired,
-            Standing::Held => Settlement::Held(Held(expected)),
-            Standing::Excluded => Settlement::Excluded,
-        })
+        Ok(settlement(standing, expected))
     }
 
     fn clock(&self) -> io::Result<Timestamp> { Ok(self.client.clock()?.now) }

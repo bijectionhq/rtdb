@@ -35,23 +35,24 @@ impl Assembly {
     pub(super) fn take<'a>(&mut self, record: &'a [u8]) -> io::Result<Option<Cow<'a, [u8]>>> {
         let (tag, chunk) = record.split_first().ok_or_else(|| invalid("empty journal record"))?;
         match journal_step::fragment(*tag, self.0.take()) {
-            Fragment::Whole => return Ok(Some(Cow::Borrowed(chunk))),
-            Fragment::First => self.0 = Some(chunk.to_vec()),
-            Fragment::Middle(mut decision) => {
-                decision.extend_from_slice(chunk);
-                self.0 = Some(decision);
-            }
-            Fragment::Last(mut decision) => {
-                decision.extend_from_slice(chunk);
-                return Ok(Some(Cow::Owned(decision)));
-            }
-            Fragment::Orphan => return Err(invalid("a journal decision without its beginning")),
-            Fragment::Unknown(prior) => {
-                self.0 = prior;
-                return Err(invalid("unknown journal record"));
-            }
+            Fragment::Whole => Ok(Some(Cow::Borrowed(chunk))),
+            Fragment::First => Ok(self.extend(Vec::new(), chunk, *tag)),
+            Fragment::Middle(buffer) | Fragment::Last(buffer) => Ok(self.extend(buffer, chunk, *tag)),
+            Fragment::Orphan => Err(invalid("a journal decision without its beginning")),
+            Fragment::Unknown(prior) => Err(self.unknown_record(prior)),
         }
-        Ok(None)
+    }
+
+    fn unknown_record(&mut self, prior: Option<Vec<u8>>) -> io::Error {
+        self.0 = prior;
+        invalid("unknown journal record")
+    }
+
+    fn extend(&mut self, mut buffer: Vec<u8>, chunk: &[u8], tag: u8) -> Option<Cow<'static, [u8]>> {
+        buffer.extend_from_slice(chunk);
+        if crate::storage_step::ends_fragment(tag) { return Some(Cow::Owned(buffer)); }
+        self.0 = Some(buffer);
+        None
     }
 }
 

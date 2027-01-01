@@ -42,20 +42,34 @@ enum Store<'a> {
 
 // The publication markers of crate::site. A cache lock alone does not identify a store.
 fn identify(names: &BTreeSet<String>) -> Option<Store<'_>> {
+    marked_site(names).or_else(|| unmarked_store(names))
+}
+
+fn marked_site(names: &BTreeSet<String>) -> Option<Store<'_>> {
     let mut site = None;
     for name in names {
-        let Some(("ready" | "creating", profile)) = name.split_once('.') else { continue };
-        let shared = matches!(profile, "family" | "installation" | "attachment");
-        let standalone = match step::marker(site.is_some(), profile == "standalone", shared) {
-            Marker::Ignore => continue,
-            Marker::Conflict => return Some(Store::Invalid),
-            Marker::Standalone => true,
-            Marker::Shared => false,
-        };
-        site = Some(Store::Site { marker: name, standalone });
+        match publication_marker(name, site.is_some()) {
+            None => {}
+            Some(Store::Invalid) => return Some(Store::Invalid),
+            next @ Some(_) => site = next,
+        }
     }
-    if site.is_some() { return site; }
-    unmarked_store(names)
+    site
+}
+
+fn publication_marker(name: &str, seen: bool) -> Option<Store<'_>> {
+    let Some(("ready" | "creating", profile)) = name.split_once('.') else { return None };
+    match profile_marker(profile, seen) {
+        Marker::Ignore => None,
+        Marker::Conflict => Some(Store::Invalid),
+        Marker::Standalone => Some(Store::Site { marker: name, standalone: true }),
+        Marker::Shared => Some(Store::Site { marker: name, standalone: false }),
+    }
+}
+
+fn profile_marker(profile: &str, seen: bool) -> Marker {
+    let shared = matches!(profile, "family" | "installation" | "attachment");
+    step::marker(seen, profile == "standalone", shared)
 }
 
 fn unmarked_store(names: &BTreeSet<String>) -> Option<Store<'_>> {
@@ -92,12 +106,7 @@ pub fn scrub_directory(path: &Path) -> ScrubReport {
     let root = Path::new("");
     match entries(path) {
         Err(error) => scan.record(root, ScrubIssue::Io(error.kind())),
-        Ok(names) => match identify(&names) {
-            None => scan.record(root, ScrubIssue::UnsupportedDirectory),
-            Some(Store::Invalid) => scan.record(root, ScrubIssue::InvalidLayout),
-            Some(Store::Log) => scan.log(root),
-            Some(Store::Site { marker, standalone }) => scan.site(&names, marker, standalone),
-        },
+        Ok(names) => scan.store(root, &names),
     }
     scan.findings.sort_by(|a, b| a.file.cmp(&b.file));
     ScrubReport { findings: scan.findings }
@@ -109,6 +118,15 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
+    fn store(&mut self, root: &Path, names: &BTreeSet<String>) {
+        match identify(names) {
+            None => self.record(root, ScrubIssue::UnsupportedDirectory),
+            Some(Store::Invalid) => self.record(root, ScrubIssue::InvalidLayout),
+            Some(Store::Log) => self.log(root),
+            Some(Store::Site { marker, standalone }) => self.site(names, marker, standalone),
+        }
+    }
+
     fn record(&mut self, file: &Path, issue: ScrubIssue) {
         let file = if file.as_os_str().is_empty() { PathBuf::from(".") } else { file.to_owned() };
         self.findings.push(ScrubFinding { file, issue });
@@ -127,22 +145,23 @@ impl Scan<'_> {
     // Only read a bounded public prefix, even when the file claims an unreasonable size.
     fn file<const N: usize>(&mut self, file: &Path, kind: FileKind) -> Option<[u8; N]> {
         let path = self.root.join(file);
-        let read = || {
-            let metadata = path.symlink_metadata().map_err(|error| ScrubIssue::Io(error.kind()))?;
-            let mut prefix = [0; N];
-            match step::file_check(metadata.is_file(), step::valid_length(kind, metadata.len()), N) {
-                FileCheck::Unexpected => return Err(ScrubIssue::UnexpectedEntry),
-                FileCheck::WrongLength => return Err(ScrubIssue::WrongLength),
-                FileCheck::MetadataOnly => {}
-                FileCheck::Read => fs::File::open(path).and_then(|mut input| input.read_exact(&mut prefix))
-                    .map_err(|error| ScrubIssue::Io(error.kind()))?,
-            }
-            Ok(prefix)
-        };
-        match read() {
+        match Self::prefix(&path, kind) {
             Ok(bytes) => Some(bytes),
             Err(issue) => { self.record(file, issue); None }
         }
+    }
+
+    fn prefix<const N: usize>(path: &Path, kind: FileKind) -> Result<[u8; N], ScrubIssue> {
+        let metadata = path.symlink_metadata().map_err(|error| ScrubIssue::Io(error.kind()))?;
+        let mut prefix = [0; N];
+        match step::file_check(metadata.is_file(), step::valid_length(kind, metadata.len()), N) {
+            FileCheck::Unexpected => return Err(ScrubIssue::UnexpectedEntry),
+            FileCheck::WrongLength => return Err(ScrubIssue::WrongLength),
+            FileCheck::MetadataOnly => {}
+            FileCheck::Read => fs::File::open(path).and_then(|mut input| input.read_exact(&mut prefix))
+                .map_err(|error| ScrubIssue::Io(error.kind()))?,
+        }
+        Ok(prefix)
     }
 
     fn empty(&mut self, file: &Path) { self.file::<0>(file, FileKind::Marker); }
@@ -153,15 +172,19 @@ impl Scan<'_> {
         }
     }
 
-    fn site(&mut self, names: &BTreeSet<String>, marker: &str, standalone: bool) {
-        self.empty(Path::new(marker));
-        self.empty(Path::new("cache.lock"));
+    fn site_entries(&mut self, names: &BTreeSet<String>, marker: &str, standalone: bool) {
         for name in names {
             let shared = name == marker || matches!(name.as_str(), "cache.lock" | "images.lock" | "log" | "images");
             if !step::site_member(shared, standalone, name == "session.lock") {
                 self.record(Path::new(name), ScrubIssue::UnexpectedEntry);
             }
         }
+    }
+
+    fn site(&mut self, names: &BTreeSet<String>, marker: &str, standalone: bool) {
+        self.empty(Path::new(marker));
+        self.empty(Path::new("cache.lock"));
+        self.site_entries(names, marker, standalone);
         match step::site_check(marker.starts_with("creating."), standalone) {
             SiteCheck::Interrupted => {
                 self.record(Path::new(marker), ScrubIssue::InterruptedCreation);
@@ -191,19 +214,21 @@ impl Scan<'_> {
         let Some(names) = self.directory(dir) else { return };
         let mut checkpoint = false;
         for name in &names {
-            let file = dir.join(name);
-            let Some((id, kind)) = image_entry(name) else {
-                self.record(&file, ScrubIssue::UnexpectedEntry);
-                continue;
-            };
-            match kind {
-                ImageEntry::Root => checkpoint |= self.checkpoint(dir, &file, id, &names),
-                ImageEntry::Image => self.image(&file, id, &names),
-                ImageEntry::Staged => self.staged(&file),
-                ImageEntry::Unexpected => self.record(&file, ScrubIssue::UnexpectedEntry),
-            }
+            let found = self.inspect_image(dir, name, &names);
+            checkpoint = crate::storage_step::has_checkpoint(checkpoint, found);
         }
         if !checkpoint { self.record(dir, ScrubIssue::MissingCheckpoint); }
+    }
+
+    fn inspect_image(&mut self, dir: &Path, name: &str, names: &BTreeSet<String>) -> bool {
+        let file = dir.join(name);
+        match image_entry(name) {
+            Some((id, ImageEntry::Root)) => return self.checkpoint(dir, &file, id, names),
+            Some((id, ImageEntry::Image)) => self.image(&file, id, names),
+            Some((_, ImageEntry::Staged)) => self.staged(&file),
+            Some((_, ImageEntry::Unexpected)) | None => self.record(&file, ScrubIssue::UnexpectedEntry),
+        }
+        false
     }
 
     fn image(&mut self, file: &Path, id: &str, names: &BTreeSet<String>) {
@@ -211,8 +236,7 @@ impl Scan<'_> {
         if !names.contains(&format!("{id}.root")) { self.record(file, ScrubIssue::OrphanImage); }
     }
 
-    fn checkpoint(&mut self, dir: &Path, file: &Path, id: &str, names: &BTreeSet<String>) -> bool {
-        let Some(bytes) = self.file::<ROOT_SIZE>(file, FileKind::Checkpoint) else { return false };
+    fn check_header(&mut self, file: &Path, id: &str, bytes: [u8; ROOT_SIZE]) {
         match step::root_check(bytes.starts_with(PAYLOAD), id == "birth") {
             RootCheck::InvalidHeader => self.record(file, ScrubIssue::InvalidHeader),
             RootCheck::Birth => {}
@@ -222,6 +246,11 @@ impl Scan<'_> {
                 }
             }
         }
+    }
+
+    fn checkpoint(&mut self, dir: &Path, file: &Path, id: &str, names: &BTreeSet<String>) -> bool {
+        let Some(bytes) = self.file::<ROOT_SIZE>(file, FileKind::Checkpoint) else { return false };
+        self.check_header(file, id, bytes);
         let image = format!("{id}.image");
         if names.contains(&image) { return true; }
         self.record(&dir.join(image), ScrubIssue::Io(io::ErrorKind::NotFound));

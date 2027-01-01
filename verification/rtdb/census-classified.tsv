@@ -1741,6 +1741,39 @@ rust/crates/embedded/src/checkpoint.rs	stream_runs	shell	Groups decoded runs and
 rust/crates/embedded/src/checkpoint.rs	validate_batches	shell	Checks the last transaction and unconsumed writes with complete_batches.
 rust/crates/embedded/src/checkpoint.rs	visible_events	shell	Collects page events outside the omitted index entries.
 rust/crates/embedded/src/checkpoint.rs	wide_slot_bytes	shell	Maps wide fixed scalar slots to their Arrow widths.
+rust/crates/embedded/src/journal.rs	commit_result	shell	Attaches the expectation to held or uncertain journal writes.
+rust/crates/embedded/src/journal.rs	execute_append	shell	Executes append_action with guarded retry or a new decision.
+rust/crates/embedded/src/journal.rs	settlement	shell	Translates journal standing into settlement evidence.
+rust/crates/embedded/src/journal.rs	write_decision	shell	Appends fragments before recording the held digest.
+rust/crates/embedded/src/journal/object.rs	extend	shell	Appends a continuation and releases the buffer when ends_fragment selects the last chunk.
+rust/crates/embedded/src/journal/object.rs	unknown_record	shell	Restores the prior buffer before reporting an unknown record.
+rust/crates/embedded/src/log.rs	admission_bytes	shell	Maps admission to a byte count or typed refusal.
+rust/crates/embedded/src/log.rs	admit_decision	shell	Projects waiting state and record size to log admission.
+rust/crates/embedded/src/log.rs	apply_refusal	shell	Applies the selected refusal and stops a superseded writer.
+rust/crates/embedded/src/log.rs	compare_packet	shell	Validates frame count and positions before comparing the packet fingerprint.
+rust/crates/embedded/src/log.rs	dispatch_packet	shell	Submits one packet and suspends the writer on interrupted dispatch.
+rust/crates/embedded/src/log.rs	install_root	shell	Installs the confirmed trim basis, marker and image under stopped authority.
+rust/crates/embedded/src/log.rs	ordered_packet	shell	Checks frame count and positions before extracting the packet.
+rust/crates/embedded/src/log.rs	packet_verdict	shell	Settles submitted claims or compares an interrupted packet after reopening.
+rust/crates/embedded/src/log.rs	replay_range	shell	Delivers the contiguous frames selected by ahead and is_at.
+rust/crates/embedded/src/reference.rs	restored_head	shell	Builds the restored head at the successor and reapplies lineage masks.
+rust/crates/embedded/src/registered.rs	apply_sample	shell	Folds a newer witnessed lower bound into the candidate engine.
+rust/crates/embedded/src/registered.rs	edited_roster	shell	Applies edits of known family members to a private roster.
+rust/crates/embedded/src/registered.rs	require_floor	shell	Maps the floor verdict to typed I/O errors.
+rust/crates/embedded/src/replica.rs	has_position_table	shell	Checks definition visibility at the database cut.
+rust/crates/embedded/src/replica.rs	position_query	shell	Builds the bounded query for the replica position row.
+rust/crates/embedded/src/replica.rs	read_position	shell	Reads one position row and requires both stored fields.
+rust/crates/embedded/src/scrub/offline.rs	check_header	shell	Checks the root header and verifies the digest when requested.
+rust/crates/embedded/src/scrub/offline.rs	inspect_image	shell	Routes one classified image entry and reports whether a checkpoint was paired.
+rust/crates/embedded/src/scrub/offline.rs	marked_site	shell	Folds marker classifications until a conflict or the end of the directory.
+rust/crates/embedded/src/scrub/offline.rs	prefix	shell	Reads the bounded prefix selected by file_check.
+rust/crates/embedded/src/scrub/offline.rs	profile_marker	shell	Classifies profile names for the publication marker decision.
+rust/crates/embedded/src/scrub/offline.rs	publication_marker	shell	Parses publication names for marker classification.
+rust/crates/embedded/src/scrub/offline.rs	site_entries	shell	Checks each directory entry against site_member.
+rust/crates/embedded/src/scrub/offline.rs	store	shell	Dispatches the identified directory to log or site inspection.
+rust/crates/embedded/src/simulation.rs	sync_publication	shell	Samples power loss before sync failure and records power state.
+rust/crates/embedded/src/site.rs	claim_error	shell	Maps standalone lock contention to AlreadyOpen.
+rust/crates/embedded/src/site.rs	directory_layout	shell	Feeds directory sightings to observe and returns layout_of.
 rust/crates/fold-persisted/src/census.rs	measure_compact_batch_put	shell	Reads compact cells through the batch schema and applies census_step field and index predicates and the existing value size codecs.
 rust/crates/fold-persisted/src/census/fold.rs	check_advance_at	shell	Maps fold_step::check_clocks to the typed cut and commit time anomalies.
 rust/crates/fold-persisted/src/live/rows.rs	append_one	shell	Applies append_extent to the physical batch length and hands nonempty groups to relation::add_group.

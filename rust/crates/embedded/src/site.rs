@@ -136,6 +136,10 @@ fn layout(path: &Path) -> io::Result<Layout> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Layout::Vacant),
         other => other?,
     };
+    directory_layout(entries)
+}
+
+fn directory_layout(entries: fs::ReadDir) -> io::Result<Layout> {
     let mut seen = site_w40_step::nothing_seen();
     for entry in entries {
         let Some(next) = site_w40_step::observe(seen, sighted(&entry?)?) else { return Ok(Layout::Foreign) };
@@ -200,6 +204,14 @@ struct Claim {
     cache: File,
 }
 
+fn claim_error(error: TryLockError, profile: Profile) -> io::Error {
+    if crate::storage_step::already_open(matches!(error, TryLockError::WouldBlock), profile == Profile::Standalone) {
+        io::Error::from(AlreadyOpen)
+    } else {
+        io::Error::from(error)
+    }
+}
+
 impl Claim {
     fn acquire(path: &Path, profile: Profile) -> io::Result<Self> {
         if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
@@ -207,10 +219,7 @@ impl Claim {
         let path = path.canonicalize()?;
         sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
         let cache = private_file().open(path.join(CACHE_LOCK))?;
-        cache.try_lock().map_err(|error| match error {
-            TryLockError::WouldBlock if profile == Profile::Standalone => io::Error::from(AlreadyOpen),
-            other => io::Error::from(other),
-        })?;
+        cache.try_lock().map_err(|error| claim_error(error, profile))?;
         // The pre-lock observation is no authority to remove even an unfinished directory.
         match site_w40_step::claiming(layout(&path)?, profile) {
             Claiming::Fresh => { private_file().create_new(true).open(path.join(markers(profile).0))?; }

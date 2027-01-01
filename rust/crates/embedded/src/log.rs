@@ -153,14 +153,18 @@ impl Prepared {
 
 impl Projection {
     fn replay(&self, through: Lsn, apply: &mut Replay<'_>) -> io::Result<Tip> {
-        let database = self.database;
-        let mut tip = self.root_tip;
-        let mut seen = self.basis.cursor().through();
+        let tip = self.root_tip;
+        let seen = self.basis.cursor().through();
         let first = match log_step::ahead(seen.0, through.0) {
             Ahead::Lost => return Err(invalid()),
             Ahead::Nothing => return Ok(tip),
             Ahead::From(first) => Lsn(first),
         };
+        self.replay_range(first, seen, through, tip, apply)
+    }
+
+    fn replay_range(&self, first: Lsn, mut seen: Lsn, through: Lsn, mut tip: Tip, apply: &mut Replay<'_>) -> io::Result<Tip> {
+        let database = self.database;
         let mut records = self.client.execute(move |log| async move { log.read(database, first, through) })?.map_err(storage)?;
         while let Ahead::From(at) = log_step::ahead(seen.0, through.0) {
             let (remaining, item) = self.client.execute(move |_| async move {
@@ -169,7 +173,7 @@ impl Projection {
             })?;
             records = remaining;
             let (position, frame) = item.map_err(storage)?.ok_or_else(invalid)?;
-            if position != Lsn(at) { return Err(invalid()); }
+            if !log_step::is_at(position.0, at, 0) { return Err(invalid()); }
             tip = record::deliver(frame, tip, apply)?;
             seen = position;
         }
@@ -265,7 +269,16 @@ impl EmbeddedLog {
         let basis = self.projection.client.execute(move |log| async move {
             log.admin().trim(&cursor, digest).await
         }).map_err(Unfinished::Unknown)?.map_err(|why| Unfinished::Unknown(storage(why)))?;
-        if basis.cursor() != marker.cursor() || !basis.matches(&root.bytes) { return Err(Unfinished::Unknown(invalid())); }
+        if !crate::storage_step::trim_confirmed(basis.cursor() == marker.cursor(), basis.matches(&root.bytes)) { return Err(Unfinished::Unknown(invalid())); }
+        self.install_root(root, basis, marker, image);
+        let retirement = self.projection.images.retirement(&self.projection.root, &turn).map_err(Unfinished::Unknown)?;
+        retirement.drop_keys().map_err(Unfinished::Unknown)?;
+        retirement.finish().map_err(Unfinished::Unknown)?;
+        self.authority = Authority::Active(writer);
+        Ok(())
+    }
+
+    fn install_root(&mut self, root: Root, basis: DurableRoot, marker: VerifiedAppend, image: &[u8]) {
         self.projection.root = root;
         self.projection.basis = basis;
         self.projection.root_tip = self.tip;
@@ -273,11 +286,6 @@ impl EmbeddedLog {
         self.latest = marker;
         self.shown = (self.tip, self.latest.clone());
         self.appended = 0;
-        let retirement = self.projection.images.retirement(&self.projection.root, &turn).map_err(Unfinished::Unknown)?;
-        retirement.drop_keys().map_err(Unfinished::Unknown)?;
-        retirement.finish().map_err(Unfinished::Unknown)?;
-        self.authority = Authority::Active(writer);
-        Ok(())
     }
 
     pub fn rekey(&mut self, key: [u8; 32]) -> Result<(), Unfinished> {
@@ -305,10 +313,17 @@ fn fingerprint(frames: &[Frame]) -> [u8; 32] {
 impl EmbeddedLog {
     /// Sends everything that waits as one append.
     fn send(&mut self, writer: Arc<Writer>) -> Settled {
-        let Some(tip) = self.waiting.last().map(|last| last.tip) else { return Settled::Held(self.tip) };
+        let Some(last) = self.waiting.last() else { return Settled::Held(self.tip) };
+        let tip = last.tip;
         let bytes = std::mem::take(&mut self.waiting_bytes);
         let generation = writer.generation();
-        let Some(Packet { at, through, frames, batch }) = self.packet(generation) else { return Settled::Refused(Refusal::NotSent) };
+        let Some(packet) = self.packet(generation) else { return Settled::Refused(Refusal::NotSent) };
+        self.dispatch_packet(writer, packet, tip, bytes)
+    }
+
+    fn dispatch_packet(&mut self, writer: Arc<Writer>, packet: Packet, tip: Tip, bytes: usize) -> Settled {
+        let generation = writer.generation();
+        let Packet { at, through, frames, batch } = packet;
         match self.projection.client.execute(move |_| async move { writer.append_payloads(batch).await }) {
             Ok(outcome) => self.answered(outcome, tip, bytes),
             Err(_) => self.suspend(Pending::Interrupted { at, through, generation, digest: fingerprint(&frames) }, tip),
@@ -347,7 +362,11 @@ impl EmbeddedLog {
     fn refused(&mut self, why: StorageRefusal) -> Settled {
         let fenced = matches!(why, StorageRefusal::Fenced | StorageRefusal::Changed);
         let max = if let StorageRefusal::TooLarge { max } = why { Some(max) } else { None };
-        Settled::Refused(match log_step::refused(fenced, max, OVERHEAD) {
+        self.apply_refusal(log_step::refused(fenced, max, OVERHEAD))
+    }
+
+    fn apply_refusal(&mut self, refusal: Refused) -> Settled {
+        Settled::Refused(match refusal {
             Refused::Superseded => {
                 self.authority = Authority::Stopped;
                 Refusal::Superseded
@@ -371,17 +390,57 @@ impl EmbeddedLog {
             Interrupted::Excluded => return Ok(Settlement::Excluded),
             Interrupted::Compared => {}
         }
+        self.compare_packet(at, through, digest)
+    }
+
+    fn admit_decision(&self, decision: &Decision<'_>) -> Result<usize, Refusal> {
+        let last = self.waiting.last().map_or(self.tip, |last| last.tip);
+        let admission = log_step::admission(
+            matches!(self.authority, Authority::Active(_)), decision.prior() == last, self.waiting.len(), self.waiting_bytes,
+            decision.body().len(), OVERHEAD, MAX_RECORDS, MAX_BYTES,
+        );
+        Self::admission_bytes(admission, self.append_limit())
+    }
+
+    fn admission_bytes(admission: Admission, limit: usize) -> Result<usize, Refusal> {
+        match admission {
+            Admission::Waits(bytes) => Ok(bytes),
+            Admission::NotSent => Err(Refusal::NotSent),
+            Admission::OutOfOrder => Err(Refusal::OutOfOrder),
+            Admission::TooLarge => Err(Refusal::TooLarge { limit }),
+        }
+    }
+
+    fn packet_verdict(&self, pending: &Pending) -> io::Result<Settlement> {
+        Ok(match pending {
+            Pending::Submitted(packet) => {
+                let packet = packet.clone();
+                self.projection.client.execute(move |log| async move { log.settle(&packet).await })?.map_err(storage)?
+            }
+            Pending::Interrupted { at, through, generation, digest } => {
+                if self.unsettled().is_some() { Settlement::Undecided }
+                else { self.interrupted(*at, *through, *generation, *digest)? }
+            }
+        })
+    }
+
+    fn compare_packet(&self, at: Lsn, through: Lsn, digest: [u8; 32]) -> io::Result<Settlement> {
         let database = self.projection.database;
         let frames = self.projection.client.execute(move |log| async move {
             log.read(database, at, through)?.try_collect::<Vec<_>>().await
         })?.map_err(storage)?;
+        let packet = Self::ordered_packet(frames, at, through)?;
+        Ok(if fingerprint(&packet) == digest { Settlement::Admitted } else { Settlement::Excluded })
+    }
+
+    fn ordered_packet(frames: Vec<(Lsn, Frame)>, at: Lsn, through: Lsn) -> io::Result<Vec<Frame>> {
         if !log_step::is_whole(frames.len() as u64, at.0, through.0) { return Err(invalid()); }
         let mut packet = Vec::with_capacity(frames.len());
         for (index, (position, frame)) in frames.into_iter().enumerate() {
             if !log_step::is_at(position.0, at.0, index as u64) { return Err(invalid()); }
             packet.push(frame);
         }
-        Ok(if fingerprint(&packet) == digest { Settlement::Admitted } else { Settlement::Excluded })
+        Ok(packet)
     }
 }
 
@@ -409,16 +468,7 @@ impl DecisionLog for EmbeddedLog {
     fn append_limit(&self) -> usize { MAX_BYTES - OVERHEAD }
 
     fn append(&mut self, decision: Decision<'_>) -> Result<(), Refusal> {
-        let last = self.waiting.last().map_or(self.tip, |last| last.tip);
-        let bytes = match log_step::admission(
-            matches!(self.authority, Authority::Active(_)), decision.prior() == last, self.waiting.len(), self.waiting_bytes,
-            decision.body().len(), OVERHEAD, MAX_RECORDS, MAX_BYTES,
-        ) {
-            Admission::Waits(bytes) => bytes,
-            Admission::NotSent => return Err(Refusal::NotSent),
-            Admission::OutOfOrder => return Err(Refusal::OutOfOrder),
-            Admission::TooLarge => return Err(Refusal::TooLarge { limit: self.append_limit() }),
-        };
+        let bytes = self.admit_decision(&decision)?;
         self.waiting.push(Waiting {
             kind: decision.kind(), tip: decision.next(), body: Zeroizing::new(decision.body().to_vec()),
         });
@@ -444,16 +494,7 @@ impl DecisionLog for EmbeddedLog {
 
     fn settle(&self, claim: &Claim) -> io::Result<Settled> {
         if claim.incarnation != self.incarnation() { return Err(io::ErrorKind::InvalidInput.into()); }
-        let verdict = match &claim.packet {
-            Pending::Submitted(packet) => {
-                let packet = packet.clone();
-                self.projection.client.execute(move |log| async move { log.settle(&packet).await })?.map_err(storage)?
-            }
-            Pending::Interrupted { at, through, generation, digest } => {
-                if self.unsettled().is_some() { Settlement::Undecided }
-                else { self.interrupted(*at, *through, *generation, *digest)? }
-            }
-        };
+        let verdict = self.packet_verdict(&claim.packet)?;
         Ok(match verdict {
             Settlement::Admitted => Settled::Held(claim.tip()),
             Settlement::Excluded => Settled::Refused(Refusal::Excluded),

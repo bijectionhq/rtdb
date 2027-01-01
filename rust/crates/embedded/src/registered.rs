@@ -149,20 +149,24 @@ impl<P: HostProjection> Installed<P> {
         Ok(Self { journal, image, checkpoint, db, projection })
     }
 
+    fn apply_sample(next: &mut Engine, at: Timestamp) -> io::Result<bool> {
+        let changed = fold_step::newer(next.storage_witness().map(|held| held.0), at.0);
+        if changed {
+            next.state.fold_control(|head| Ok(head.witnessed(at))).map_err(io::Error::other)?;
+        }
+        Ok(changed)
+    }
+
     fn witness(&mut self, samples: &[WitnessedLower]) -> io::Result<Vec<bool>> {
         let mut next = self.db.clone();
         let mut sequence = self.image.sequence;
         let mut replies = Vec::with_capacity(samples.len());
         for sample in samples {
-            let at = sample.as_timestamp();
-            let changed = fold_step::newer(next.storage_witness().map(|held| held.0), at.0);
-            if changed {
-                next.state.fold_control(|head| Ok(head.witnessed(at))).map_err(io::Error::other)?;
-            }
+            let changed = Self::apply_sample(&mut next, sample.as_timestamp())?;
             sequence = registered_step::clock_work(sequence, changed).ok_or(io::ErrorKind::InvalidData)?;
             replies.push(changed);
         }
-        if sequence != self.image.sequence {
+        if crate::storage_step::publish_clock(self.image.sequence, sequence) {
             let lower = next.storage_witness().ok_or(io::ErrorKind::InvalidData)?.0;
             self.journal.append(&encode(&(sequence, lower))?)?;
             self.db = next;
@@ -260,17 +264,34 @@ struct Family {
 }
 
 impl Family {
-    fn check_floors(&self, floors: BTreeMap<Id, Version>) -> io::Result<()> {
-        use fold_step::FloorCheck;
-        for (id, target) in floors {
-            let head = self.members.get(&id).map(|member| member.cut().basis.position());
-            match fold_step::check_member_floor(head, target.0) {
-                FloorCheck::Missing => return Err(io::ErrorKind::NotFound.into()),
-                FloorCheck::Ahead => return Err(io::ErrorKind::InvalidInput.into()),
-                FloorCheck::Valid => {}
+    fn edited_roster(&self, metadata: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>) -> io::Result<Roster> {
+        let mut next = self.roster.clone();
+        next.metadata = metadata;
+        for (key, edit) in edits {
+            if !self.members.contains_key(&key.0) { return Err(io::ErrorKind::NotFound.into()); }
+            match edit {
+                Some(bytes) => { next.evidence.insert(key, bytes); }
+                None => { next.evidence.remove(&key); }
             }
         }
+        Ok(next)
+    }
+
+    fn check_floors(&self, floors: BTreeMap<Id, Version>) -> io::Result<()> {
+        for (id, target) in floors {
+            let head = self.members.get(&id).map(|member| member.cut().basis.position());
+            Self::require_floor(fold_step::check_member_floor(head, target.0))?;
+        }
         Ok(())
+    }
+
+    fn require_floor(check: fold_step::FloorCheck) -> io::Result<()> {
+        use fold_step::FloorCheck;
+        match check {
+            FloorCheck::Missing => Err(io::ErrorKind::NotFound.into()),
+            FloorCheck::Ahead => Err(io::ErrorKind::InvalidInput.into()),
+            FloorCheck::Valid => Ok(()),
+        }
     }
 
     fn recover(journal: Box<dyn Journal>, effects: &Effects) -> io::Result<Self> {
@@ -336,15 +357,7 @@ impl Linked {
     ) -> io::Result<()> {
         let live = self.live()?;
         live.check_floors(floors)?;
-        let mut next = live.roster.clone();
-        next.metadata = metadata;
-        for (key, edit) in edits {
-            if !live.members.contains_key(&key.0) { return Err(io::ErrorKind::NotFound.into()); }
-            match edit {
-                Some(bytes) => { next.evidence.insert(key, bytes); }
-                None => { next.evidence.remove(&key); }
-            }
-        }
+        let next = live.edited_roster(metadata, edits)?;
         let result = live.journal.append(&encode_secret(&next)?).and_then(|()| {
             let _guard = live.journal.answer_guard()?;
             live.roster = next;

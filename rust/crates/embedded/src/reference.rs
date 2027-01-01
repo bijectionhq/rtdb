@@ -68,6 +68,12 @@ impl Model {
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut, Anomaly> {
         if cap == self.cut().basis.position() { return Ok(self.cut()); }
+        let (head, cut) = self.restored_head(cap, time)?;
+        self.install(head, cut);
+        Ok(cut)
+    }
+
+    fn restored_head(&self, cap: u64, time: Timestamp) -> Result<(HeadState, TimedCut), Anomaly> {
         let saved = self.1.get(&cap).ok_or_else(invalid)?;
         let current = self.0.head();
         let marker = Restore {
@@ -79,8 +85,7 @@ impl Model {
         let meta = current.meta.restored(marker)?;
         let cut = meta.head();
         let head = saved.admit_lineage_erasures(current.snapshot().lineage_erasures()).with_meta(meta.into());
-        self.install(head, cut);
-        Ok(cut)
+        Ok((head, cut))
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, scope: &DecisionScope, at: Timestamp) -> Result<Evidence, Refusal> {

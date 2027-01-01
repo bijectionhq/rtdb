@@ -31,6 +31,8 @@ mod simulation;
 mod checkpoint;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod storage_step;
 mod engine;
 mod declared;
 mod erased;

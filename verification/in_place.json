@@ -58648,7 +58648,12 @@
         "rtdb_embedded::checkpoint_step::stream_charge": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::omitted_rows": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::any_omission": "rust/crates/embedded/src/checkpoint_step.rs",
-        "rtdb_embedded::checkpoint_step::declaration_at": "rust/crates/embedded/src/checkpoint_step.rs"
+        "rtdb_embedded::checkpoint_step::declaration_at": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::storage_step::trim_confirmed": "rust/crates/embedded/src/storage_step.rs",
+        "rtdb_embedded::storage_step::ends_fragment": "rust/crates/embedded/src/storage_step.rs",
+        "rtdb_embedded::storage_step::has_checkpoint": "rust/crates/embedded/src/storage_step.rs",
+        "rtdb_embedded::storage_step::publish_clock": "rust/crates/embedded/src/storage_step.rs",
+        "rtdb_embedded::storage_step::already_open": "rust/crates/embedded/src/storage_step.rs"
       },
       "controls": {
         "volatile_rejects_exact_fit": {
@@ -58783,6 +58788,41 @@
           "find": "if stream { None } else { Some(version) }",
           "replace": "if stream { Some(version) } else { None }",
           "defect": "Emit a declaration only for populated streams."
+        },
+        "embedded_trim_confirmed": {
+          "function": "rtdb_embedded::storage_step::trim_confirmed",
+          "file": "rust/crates/embedded/src/storage_step.rs",
+          "find": "    cursor && digest",
+          "replace": "    cursor || digest",
+          "defect": "Accept a trim with a mismatched root."
+        },
+        "embedded_ends_fragment": {
+          "function": "rtdb_embedded::storage_step::ends_fragment",
+          "file": "rust/crates/embedded/src/storage_step.rs",
+          "find": "    tag == 3\n}",
+          "replace": "    tag == 2\n}",
+          "defect": "Return an unfinished decision."
+        },
+        "embedded_has_checkpoint": {
+          "function": "rtdb_embedded::storage_step::has_checkpoint",
+          "file": "rust/crates/embedded/src/storage_step.rs",
+          "find": "    previous || paired",
+          "replace": "    previous && paired",
+          "defect": "Discard the first valid checkpoint."
+        },
+        "embedded_publish_clock": {
+          "function": "rtdb_embedded::storage_step::publish_clock",
+          "file": "rust/crates/embedded/src/storage_step.rs",
+          "find": "    before != after",
+          "replace": "    before == after",
+          "defect": "Publish an unchanged clock."
+        },
+        "embedded_already_open": {
+          "function": "rtdb_embedded::storage_step::already_open",
+          "file": "rust/crates/embedded/src/storage_step.rs",
+          "find": "    blocked && standalone",
+          "replace": "    blocked || standalone",
+          "defect": "Treat any standalone lock error as contention."
         }
       }
     },

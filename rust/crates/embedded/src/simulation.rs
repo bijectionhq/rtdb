@@ -47,6 +47,10 @@ impl Media {
         if self.fails(self.faults.failed_write)? || self.fails(self.faults.partial_write)? {
             return Err(io::ErrorKind::WriteZero.into());
         }
+        self.sync_publication()
+    }
+
+    fn sync_publication(&mut self) -> io::Result<()> {
         if self.fails(self.faults.power_loss)? {
             self.off = true;
             return Err(io::ErrorKind::NotConnected.into());

@@ -94,28 +94,40 @@ fn put(position: &Position) -> Mutation {
     }
 }
 
-/// `None` where no page was ever installed, and the inner `None` where the table has no row.
-pub(crate) async fn stored(database: &Engine) -> Result<Option<Option<Position>>, InstallError> {
-    let cut = database.cut();
+fn has_position_table(database: &Engine) -> bool {
     let name = table().table_ref();
-    let definition = database.head().meta.definition_at_version(&name, cut.basis.version()).map(|entry| entry.dropped);
-    if !replica_step::has_definition(definition) { return Ok(None); }
-    let query = Query {
+    let definition = database.head().meta.definition_at_version(&name, database.cut().basis.version()).map(|entry| entry.dropped);
+    replica_step::has_definition(definition)
+}
+
+fn position_query() -> Query {
+    Query {
         predicate: Predicate {
             table: table(), partition_in: [ROW.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 1, after: None },
         staged: Default::default(), section_after: None,
-    };
+    }
+}
+
+/// `None` where no page was ever installed, and the inner `None` where the table has no row.
+pub(crate) async fn stored(database: &Engine) -> Result<Option<Option<Position>>, InstallError> {
+    if !has_position_table(database) { return Ok(None); }
+    read_position(database).await.map(Some)
+}
+
+async fn read_position(database: &Engine) -> Result<Option<Position>, InstallError> {
+    let cut = database.cut();
+    let query = position_query();
     let read = database.read(
         &[query], Some(cut.basis.position()), &ScopeFilter::Database, usize::MAX, cut.system_time, None,
     ).await.map_err(|refusal| InstallError::Read(refusal.reason))?;
     let Some(Answer::Rows { rows, .. }) = read.result.answers.into_iter().next().map(|answer| answer.answer) else {
         return Err(InstallError::Malformed);
     };
-    let Some((mut row, _)) = rows.into_iter().next() else { return Ok(Some(None)) };
+    let Some((mut row, _)) = rows.into_iter().next() else { return Ok(None) };
     replica_step::both(bytes(row.columns.remove(CUT)), bytes(row.columns.remove(CURSOR)))
-        .map(|(cut, cursor)| Some(Some(Position { cut, cursor }))).ok_or(InstallError::Malformed)
+        .map(|(cut, cursor)| Some(Position { cut, cursor })).ok_or(InstallError::Malformed)
 }
 
 fn bytes(value: Option<Value>) -> Option<Vec<u8>> {
