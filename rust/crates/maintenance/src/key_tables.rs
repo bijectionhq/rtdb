@@ -50,10 +50,30 @@ pub(crate) const HELD_SECTION_BYTES: u64 = 64 << 20;
 struct HeldRun {
     sections: Vec<Section>,
     memory: Admission,
+    /// The last run of this key in the file's append-only publication list.
+    stored: Option<usize>,
 }
 
 impl HeldRun {
-    fn empty(memory: &Arc<MemoryBudget>) -> Result<Self> { Ok(Self { sections: Vec::new(), memory: Admission::read(memory)? }) }
+    fn empty(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { sections: Vec::new(), memory: Admission::read(memory)?, stored: None })
+    }
+
+    fn already_stored(&self, key: &SectionKey, stored: &[publication::IndexSection]) -> bool {
+        self.stored.and_then(|index| stored.get(index)).is_some_and(|run| {
+            section_step::is_run_of(run.identity.as_deref() == Some(key.identity.as_slice()), run.generation, key.generation)
+        })
+    }
+
+    /// The joined entries and the encoded copy take about as much again.
+    /// Hold both charges through the write, including the duplicate check for a single carried run.
+    async fn write(
+        mut self, carried: bool, key: &SectionKey, store: &UnitStore, names: &ObjectAllocator,
+    ) -> Result<publication::IndexSection> {
+        self.memory.charge(self.memory.charged())?;
+        let section = if carried { Section::merge(self.sections, i64::MIN)? } else { joined(self.sections) };
+        put_section(store, names, key, section).await
+    }
 }
 
 /// The index sections of one file as they are built: the runs that are stored, and what is held for the next run of each
@@ -85,31 +105,34 @@ impl SectionRuns {
         Ok(())
     }
 
-    /// Stores what is held of `key` as one run. The joined entries and the encoded copy take about as much again, so the
-    /// charge is doubled for the time of the write.
+    /// Stores what is held of `key` as one run and opens its next one.
     async fn store(&mut self, key: &SectionKey, store: &UnitStore, names: &ObjectAllocator) -> Result<()> {
         let Some(held) = self.held.get_mut(key) else { return Ok(()) };
-        let HeldRun { sections, mut memory } = std::mem::replace(held, HeldRun::empty(&self.memory)?);
-        memory.charge(memory.charged())?;
-        let section = if self.carried { Section::merge(sections, i64::MIN)? } else { joined(sections) };
-        self.stored.push(put_section(store, names, key, section).await?);
+        let pending = std::mem::replace(held, HeldRun::empty(&self.memory)?);
+        let run = pending.write(self.carried, key, store, names).await?;
+        held.stored = Some(self.stored.len());
+        self.stored.push(run);
         Ok(())
     }
 
-    /// Stores the rest and gives every run of the file. A key without an entry has one empty run.
+    /// Stores the rest and gives every run of the file.
+    /// A key without an entry has one empty run.
     pub(crate) async fn finish(mut self, store: &UnitStore, names: &ObjectAllocator) -> Result<Vec<publication::IndexSection>> {
-        let keys: Vec<_> = self.held.iter()
-            .filter(|(key, held)| section_step::owes_run(!held.sections.is_empty(), self.stored.iter().any(|run| {
-                section_step::is_run_of(run.identity.as_deref() == Some(key.identity.as_slice()), run.generation, key.generation)
-            })))
-            .map(|(key, _)| key.clone()).collect();
-        for key in &keys { self.store(key, store, names).await?; }
+        for (key, held) in self.held {
+            if section_step::owes_run(!held.sections.is_empty(), held.already_stored(&key, &self.stored)) {
+                self.stored.push(held.write(self.carried, &key, store, names).await?);
+            }
+        }
         Ok(self.stored)
     }
 }
 
 fn joined(sections: Vec<Section>) -> Section {
-    let mut entries = Vec::with_capacity(sections.iter().map(|section| section.entries().len()).sum());
+    let mut sections = sections.into_iter();
+    let Some(first) = sections.next() else { return Section::default() };
+    if sections.as_slice().is_empty() { return first; }
+    let mut entries = first.into_entries();
+    entries.reserve_exact(sections.as_slice().iter().map(|section| section.entries().len()).sum());
     for section in sections { entries.extend(section.into_entries()); }
     Section::new(entries)
 }
@@ -277,6 +300,57 @@ mod tests {
             key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, version: version as u64, ordinal: 0 }, at: time as u64, time, sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[tokio::test]
+    async fn stored_runs_cover_just_their_generation_and_the_last_write_is_still_owed() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(1 << 20);
+        let names = store.object_allocator()?;
+        let mut runs = SectionRuns::derived(&memory);
+        let key = |n| SectionKey { table: rtdb_storage_encoding::id::TableRef::new("public", "docs"), identity: [7; 32], generation: n };
+        for generation in (1..=16).rev() {
+            runs.extend(key(generation), Section::default())?;
+            if generation % 2 == 0 {
+                runs.extend(key(generation), Section::new(vec![entry(generation as u8, 10, 10, Sign::Plus)]))?;
+                runs.store(&key(generation), &store, &names).await?;
+            }
+        }
+        runs.extend(key(6), Section::new(vec![entry(6, 12, 12, Sign::Plus)]))?;
+        runs.store(&key(6), &store, &names).await?;
+        runs.extend(key(6), Section::default())?;
+        runs.extend(key(8), Section::new(vec![entry(8, 20, 20, Sign::Plus)]))?;
+        let stored = runs.finish(&store, &names).await?;
+        assert_eq!(stored.iter().map(|run| run.generation.unwrap()).collect::<Vec<_>>(),
+            [16, 14, 12, 10, 8, 6, 4, 2, 6, 1, 3, 5, 7, 8, 9, 11, 13, 15]);
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn derived_runs_keep_the_first_buffer_and_join_in_key_order() {
+        assert!(joined(Vec::new()).is_empty());
+        let mut entries = Vec::with_capacity(8);
+        entries.push(entry(3, 10, 10, Sign::Plus));
+        let start = entries.as_ptr();
+        let single = joined(vec![Section::new(entries)]);
+        assert_eq!(single.entries().as_ptr(), start);
+        let combined = joined(vec![single, Section::new(vec![entry(1, 10, 10, Sign::Plus)]), Section::new(vec![entry(2, 10, 10, Sign::Plus)])]);
+        assert_eq!(combined.entries().as_ptr(), start);
+        assert_eq!(combined.entries(), &[1, 2, 3].map(|iid| entry(iid, 10, 10, Sign::Plus)));
+    }
+
+    #[tokio::test]
+    async fn even_one_carried_run_must_refuse_a_duplicate() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(1 << 20);
+        let key = SectionKey { table: rtdb_storage_encoding::id::TableRef::new("public", "docs"), identity: [7; 32], generation: 1 };
+        let mut runs = SectionRuns::carried(&memory);
+        runs.extend(key, Section::new(vec![entry(3, 10, 10, Sign::Plus); 2]))?;
+        let err = runs.finish(&store, &store.object_allocator()?).await.err().unwrap();
+        assert_eq!(err.code, rtdb_index::errors::DUPLICATE_INDEX_ENTRY);
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
     }
 
     #[tokio::test]
