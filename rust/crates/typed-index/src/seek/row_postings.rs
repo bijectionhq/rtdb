@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_storage_encoding::index_key::ordered_component;
+use rtdb_storage_encoding::index_key::ordered_bytes;
 use rtdb_storage_encoding::signed_word::ordered_instant;
 
 use super::posting::Entry;
@@ -60,7 +60,8 @@ fn owned(bytes: &[u8]) -> Vec<u8> {
 /// The `expires` entry of the row `id` at `place` expiring at `expires`.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out@ == expires_spec(place@, expires, id@)))]
 pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
-    let mut entry = ordered_component(place);
+    let mut entry = Vec::with_capacity(place.len().saturating_add(10).saturating_add(id.len()));
+    ordered_bytes(place, &mut entry);
     entry.extend_from_slice(&ordered_instant(expires));
     entry.extend_from_slice(id);
     entry
@@ -175,6 +176,21 @@ pub fn unneeded(expires: i64, visible: &[Option<i64>]) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expiry_keys_keep_the_ordered_place_followed_by_the_exact_stamp_and_opaque_id() {
+        use rtdb_storage_encoding::index_key::ordered_component;
+
+        let id = [0xff; 257];
+        for place in [b"".as_slice(), b"prefix", b"p\0x\0"] {
+            for at in [i64::MIN, -1, 0, i64::MAX] {
+                let mut expected = ordered_component(place);
+                expected.extend_from_slice(&ordered_instant(at));
+                expected.extend_from_slice(&id);
+                assert_eq!(expires_key(place, at, &id), expected);
+            }
+        }
+    }
 
     #[test]
     fn a_sweep_keeps_the_entry_of_a_version_it_leaves() {

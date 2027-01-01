@@ -352,25 +352,22 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
             let (place, id) = split_key(&key)?;
             let mut row = Vec::with_capacity(key.len());
             row.extend_from_slice(&key);
-            let mut at_place = Vec::with_capacity(place.len());
-            at_place.extend_from_slice(&place);
             let posted = changes_key(&place, position, id);
             #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 saved_id = id@;
                 assert(row@ =~= orig_key);
-                assert(at_place@ =~= place@);
-                assert(published_spec(changes, at_place@, position, saved_id, orig_key, changes, posted@, row@, at_place@));
+                assert(published_spec(changes, place@, position, saved_id, orig_key, changes, posted@, row@, place@));
                 assert(orig_key == row_key_spec(place@, saved_id));
                 assert(change_of(orig_key, position, posted@));
             }
-            let entry = Entry::Put { index: changes, key: posted, row, place: at_place };
+            let entry = Entry::Put { index: changes, key: posted, row, place };
             #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert(posts_row(put_of(entry), orig_key, position));
-                assert(entry == (Entry::Put { index: changes, key: posted, row, place: at_place }));
-                assert(orig_key == row_key_spec(at_place@, saved_id));
-                assert(published_spec(changes, at_place@, position, saved_id, orig_key, changes, posted@, row@, at_place@));
+                assert(entry == (Entry::Put { index: changes, key: posted, row, place }));
+                assert(orig_key == row_key_spec(place@, saved_id));
+                assert(published_spec(changes, place@, position, saved_id, orig_key, changes, posted@, row@, place@));
             }
             (entry, ChangedRow { table, key })
         };
@@ -457,5 +454,26 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { use_type_invariant(&self); }
         self.steps
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_keeps_the_decoded_place_and_posts_the_original_row_key() {
+        let id = b"\0id\xff";
+        for place in [b"".as_slice(), b"p", b"a\0\0b", b"\0\xff"] {
+            let key = rtdb_schema::model::encode_row_key(place, id);
+            let batch = RowBatch::<u8, u8, (), u8, ()>::new(u64::MAX);
+            let steps = batch.change(1, 2, key.clone(), (), 5, None, Vec::new()).unwrap().into_steps();
+            let [Step::Row(row, (), 5), Step::Entry(Entry::Put { index: 2, key: posted, row: named, place: at }, 5)]
+                = steps.as_slice() else { panic!() };
+            assert_eq!(row.key, key);
+            assert_eq!(named, &key);
+            assert_eq!(at.as_slice(), place);
+            assert_eq!(posted, &changes_key(place, u64::MAX, id));
+        }
     }
 }
