@@ -386,3 +386,128 @@ pub fn cold_second_pass_needed(
 ) -> bool {
     dependent_temporal && cold_nonempty && floor > i64::MIN
 }
+
+pub(crate) enum TaskSource { Buffered, Deferred, Planned }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !loaded && planned,
+))]
+pub(crate) fn initial_lookahead(loaded: bool, planned: bool) -> bool {
+    !loaded && planned
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if filtered && retained { rows } else { 0u64 },
+))]
+pub(crate) fn selected_positions(filtered: bool, retained: bool, rows: u64) -> u64 {
+    if filtered && retained { rows } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!bypass && projects && !clamped),
+))]
+pub(crate) fn dependent_window(bypass: bool, projects: bool, clamped: bool) -> bool {
+    !bypass && projects && !clamped
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && admitted && covers),
+))]
+pub(crate) fn anchor_covers(same: bool, admitted: bool, covers: bool) -> bool {
+    same && admitted && covers
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (covered && admission != Some(false)),
+))]
+pub(crate) fn history_complete(covered: bool, admission: Option<bool>) -> bool {
+    covered && match admission { Some(apply) => apply, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match times { Some((start, end)) => if start <= lower { Some(end) } else { None }, None => None },
+))]
+pub(crate) fn candidate_time(times: Option<(i64, i64)>, lower: i64) -> Option<i64> {
+    match times { Some((start, end)) if start <= lower => Some(end), Some(_) | None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures value matches Some(v) ==> out == v,
+        value is None ==> out == if lower { i64::MIN } else { i64::MAX },
+))]
+pub(crate) fn temporal_endpoint(value: Option<i64>, lower: bool) -> i64 {
+    match value { Some(v) => v, None => if lower { i64::MIN } else { i64::MAX } }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is None) <==> before == 0,
+        out matches Some(left) ==> left + 1 == before,
+))]
+pub(crate) fn batch_remaining(before: usize) -> Option<usize> {
+    if before == 0 { None } else { Some(before - 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Buffered) <==> prefetched,
+        (out is Deferred) <==> (!prefetched && deferred),
+        (out is Planned) <==> (!prefetched && !deferred),
+))]
+pub(crate) fn task_source(prefetched: bool, deferred: bool) -> TaskSource {
+    if prefetched { TaskSource::Buffered } else if deferred { TaskSource::Deferred } else { TaskSource::Planned }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures result matches Ok(ops) ==> out == Some(ops),
+        result is Err ==> out is None,
+))]
+pub(crate) fn text_operations<T, E>(result: Result<T, E>) -> Option<T> {
+    match result { Ok(ops) => Some(ops), Err(_unavailable) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (path_matches && index < tries),
+))]
+pub(crate) fn emit_trie(path_matches: bool, index: usize, tries: usize) -> bool {
+    path_matches && index < tries
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        outcome matches Some((rows, failed)) ==> out == if failed { None } else { Some(rows) },
+        outcome is None ==> out is None,
+))]
+pub(crate) fn completed_workers<T>(outcome: Option<(T, bool)>) -> Option<T> {
+    match outcome { Some((rows, false)) => Some(rows), Some((_, true)) | None => None }
+}
+
+#[cfg(test)]
+mod partition_decisions {
+    use super::*;
+
+    #[test]
+    fn buffered_work_precedes_deferred_and_planned_work() {
+        assert!(matches!(task_source(true, true), TaskSource::Buffered));
+        assert!(matches!(task_source(false, true), TaskSource::Deferred));
+        assert!(matches!(task_source(false, false), TaskSource::Planned));
+        assert_eq!(completed_workers::<usize>(None), None);
+        assert_eq!(completed_workers(Some((3, true))), None);
+        assert_eq!(completed_workers(Some((3, false))), Some(3));
+        assert_eq!(batch_remaining(0), None);
+        assert_eq!(batch_remaining(1), Some(0));
+        assert!(!initial_lookahead(true, true));
+    }
+
+    #[test]
+    fn pruning_needs_admitted_history_and_respects_open_bounds() {
+        assert!(!anchor_covers(true, false, true));
+        assert!(!history_complete(true, Some(false)));
+        assert!(history_complete(true, None));
+        assert_eq!(temporal_endpoint(None, true), i64::MIN);
+        assert_eq!(temporal_endpoint(None, false), i64::MAX);
+        assert_eq!(candidate_time(Some((3, 5)), 3), Some(5));
+        assert!(!dependent_window(false, true, true));
+        assert!(!emit_trie(true, 1, 1));
+        assert_eq!(selected_positions(false, true, 4), 0);
+        assert_eq!(text_operations(Err::<u8, _>(1)), None);
+    }
+}

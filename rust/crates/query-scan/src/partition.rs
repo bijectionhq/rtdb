@@ -118,7 +118,7 @@ impl TextPredicate {
         memory: &Arc<MemoryBudget>) -> Option<PredicateSelection> {
         let handle = rows.first()?.source.0;
         let batch = batches.get(handle as usize)?;
-        let operations = batch.view().operations().ok()?;
+        let operations = partition_step::text_operations(batch.view().operations())?;
         let put = put_union_type_id(operations)?;
         if !all_rows_are_puts(rows, handle, operations, put) { return None; }
         let (literal, prefix) = match self {
@@ -372,27 +372,35 @@ impl<F: PartitionFilter> FilteredScan<F> {
         None
     }
 
+    async fn resume_filter<W: ScanEvaluator<Filter = F>>(
+        &mut self, scan: &mut PartitionScan<W>,
+    ) -> Result<Option<(ResolvedScanTask, usize)>> {
+        if let Some(pending) = self.pending.take() { return Ok(Some(pending)); }
+        Ok(scan.next_resolved_task().await?.map(|task| (task, 0)))
+    }
+
+    async fn filter_group<W: ScanEvaluator<Filter = F>>(
+        &self, scan: &mut PartitionScan<W>, rows: &mut Vec<ResolvedRow<(u32, u32)>>, batches: &[Arc<IndexBatch>],
+    ) -> Result<Option<ColumnBatch>> {
+        let mut rows = std::mem::take(rows);
+        if rows.is_empty() { return Ok(None); }
+        let (selection, input) = self.evaluate_group_filter(scan, &rows, batches).await?;
+        scan.read.evaluator.check_cancelled()?;
+        if selection.is_empty() { return Ok(None); }
+        let predicate_page = Self::apply_selection(selection, input, &mut rows);
+        let output = scan.gather_group(&rows, batches, true,
+            predicate_page.as_ref().map(|input| (self.filter.schema(), input))).await?;
+        scan.read.evaluator.check_cancelled()?;
+        Ok(Some(output))
+    }
+
     async fn next_batch<W: ScanEvaluator<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         loop {
             scan.read.evaluator.check_cancelled()?;
-            let (mut task, mut group) = match self.pending.take() {
-                Some(pending) => pending,
-                None => {
-                    let Some(task) = scan.next_resolved_task().await? else { return Ok(None); };
-                    (task, 0)
-                }
-            };
+            let Some((mut task, mut group)) = self.resume_filter(scan).await? else { return Ok(None); };
             while let Some(rows) = task.groups.get_mut(group) {
-                let mut rows = std::mem::take(rows);
                 group += 1;
-                if rows.is_empty() { continue; }
-                let (selection, input) = self.evaluate_group_filter(scan, &rows, &task.batches).await?;
-                scan.read.evaluator.check_cancelled()?;
-                if selection.is_empty() { continue; }
-                let predicate_page = Self::apply_selection(selection, input, &mut rows);
-                let output = scan.gather_group(&rows, &task.batches, true,
-                    predicate_page.as_ref().map(|input| (self.filter.schema(), input))).await?;
-                scan.read.evaluator.check_cancelled()?;
+                let Some(output) = self.filter_group(scan, rows, &task.batches).await? else { continue; };
                 self.pending = Some((task, group));
                 return Ok(Some(output));
             }
@@ -524,6 +532,16 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(live_segment_count)
     }
 
+    fn live_rows(&self, segment: &LiveTable, leaf: &rtdb_format::trie::Leaf) -> Result<Option<Arc<LocatedRows>>> {
+        let Some(iids) = self.read.scan.access.points()
+            .filter(|iids| partition_step::use_located_iids(iids.len(), leaf.len()))
+        else { return segment.located_rows(leaf).map(Some); };
+        // The merge drops rows of other IIDs, so the page never needs them located; a page left with no rows
+        // contributes nothing, and an empty summary would stop the file pages' pruning.
+        let rows = segment.located_rows_of(leaf, iids, self.read.evaluator.memory())?;
+        Ok((!rows.located.is_empty()).then_some(rows))
+    }
+
     fn visit_live_leaf(
         &self, segment: &Arc<LiveTable>, leaf: &rtdb_format::trie::Leaf,
         priority: usize, pages: &mut PageDescriptors,
@@ -531,17 +549,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if leaf.is_empty() { return Ok(()); }
         let (lower, upper) = path_range(leaf.path())?;
         if !self.path_matches(lower, upper) { return Ok(()); }
-        let rows = if let Some(iids) = self.read.scan.access.points()
-            .filter(|iids| partition_step::use_located_iids(iids.len(), leaf.len()))
-        {
-            // The merge drops rows of other IIDs, so the page never needs them located; a page left with no rows
-            // contributes nothing, and an empty summary would stop the file pages' pruning.
-            let rows = segment.located_rows_of(leaf, iids, self.read.evaluator.memory())?;
-            if rows.located.is_empty() { return Ok(()); }
-            rows
-        } else {
-            segment.located_rows(leaf)?
-        };
+        let Some(rows) = self.live_rows(segment, leaf)? else { return Ok(()); };
         let temporal = summarize_headers(rows.headers.iter().copied());
         pages.push(Page {
             lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true,
@@ -562,18 +570,27 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 temporal, recency: trie.bounding_recency(), iid_range: Some(file_iid_range(trie)?), iid_filter: None,
             });
         }
+        self.append_live_summaries(tries.len(), live_pages, &mut combined, &mut summary_reservation)?;
+        Ok((combined, summary_reservation))
+    }
+
+    fn append_live_summaries(
+        &self, trie_count: usize, live_pages: &[Page], combined: &mut Vec<PageSummary>,
+        summary_reservation: &mut Option<Arc<MemoryReservation>>,
+    ) -> Result<()> {
+        let memory = self.read.evaluator.memory();
         if !live_pages.is_empty() {
-            let count = tries.len().checked_add(live_pages.len()).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?;
-            summary_reservation = Some(memory.reserve(summary_bytes(count)?)?);
+            let count = trie_count.checked_add(live_pages.len()).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?;
+            *summary_reservation = Some(memory.reserve(summary_bytes(count)?)?);
             combined.try_reserve_exact(live_pages.len()).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error.to_string()))?;
         }
         for (index, page) in live_pages.iter().enumerate() {
             let mut summary = page.summary.clone();
-            summary.page_index = u32::try_from(tries.len().checked_add(index).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?)
+            summary.page_index = u32::try_from(trie_count.checked_add(index).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?)
                 .map_err(|error| invalid(crate::errors::PAGE_COUNT, error.to_string()))?;
             combined.push(summary);
         }
-        Ok((combined, summary_reservation))
+        Ok(())
     }
 
     fn select_trie_indices(&self, combined: &[PageSummary], trie_len: usize) -> Result<(Vec<usize>, Option<Arc<MemoryReservation>>)> {
@@ -591,8 +608,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         };
         let (mut eligible, mut emitted, mut dependent) = (references()?, references()?, references()?);
         select_pages_with_scratch(combined, self.pruning(), |_| true, &mut eligible, &mut emitted, &mut dependent);
-        emitted.retain(|summary| summary.iid_range.is_none_or(|(lower, upper)| self.path_matches(lower, upper))
-            && (summary.page_index as usize) < trie_len);
+        emitted.retain(|summary| partition_step::emit_trie(
+            summary.iid_range.is_none_or(|(lower, upper)| self.path_matches(lower, upper)), summary.page_index as usize, trie_len,
+        ));
+        self.selected_indices(&emitted)
+    }
+
+    fn selected_indices(&self, emitted: &[&PageSummary]) -> Result<(Vec<usize>, Option<Arc<MemoryReservation>>)> {
+        let memory = self.read.evaluator.memory();
         let kept = emitted.len();
         let selected_reservation = if kept == 0 { None } else {
             let bytes = kept.checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256))
@@ -615,16 +638,20 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         predicate_test: &PageTest,
         visibility_test: &PageTest,
     ) -> Result<bool> {
-        let mut visibility = Some(visibility_test);
-        let zone_map_matches = match page_directory.and_then(|dir| dir.zone_map(data_page_index).map(|zm| (dir, zm))) {
-            Some((dir, zm)) => {
-                if compiled_zone_map.is_some_and(|query| query.covers_labels(zm)) { visibility = None; }
-                compiled_zone_map.is_none_or(|query| dir.evaluate_compiled_zone_map_query(data_page_index, query).may_match())
-                    && dir.zone_map_salt().is_none_or(|salt| predicate_test.matches_zone_map(zm, salt))
-            }
-            None => true,
+        let Some((dir, zm)) = page_directory.and_then(|dir| dir.zone_map(data_page_index).map(|zm| (dir, zm))) else {
+            return self.leaf_matches(columns, predicate_test, Some(visibility_test), true);
         };
-        self.leaf_matches(columns, predicate_test, visibility, zone_map_matches)
+        let covered = compiled_zone_map.is_some_and(|query| query.covers_labels(zm));
+        let matches = Self::zone_matches(dir, zm, data_page_index, compiled_zone_map, predicate_test);
+        self.leaf_matches(columns, predicate_test, (!covered).then_some(visibility_test), matches)
+    }
+
+    fn zone_matches(
+        dir: &rtdb_format::page_directory::PageDirectory, zm: &rtdb_format::zone_map::PageZoneMap, index: usize,
+        compiled: Option<&rtdb_format::zone_map::CompiledZoneMapQuery>, predicate: &PageTest,
+    ) -> bool {
+        compiled.is_none_or(|query| dir.evaluate_compiled_zone_map_query(index, query).may_match())
+            && dir.zone_map_salt().is_none_or(|salt| predicate.matches_zone_map(zm, salt))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -702,7 +729,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let metadata_file = &metadata.file;
         let trie_key = Arc::new(trie.key.clone());
         let mut pending = MetadataStack::default();
-        pending.push(MetadataVisit { node: metadata_file.root_index(), path: [0; MAX_IID_DEPTH], depth: 0, recency: trie.bounding_recency().unwrap_or(Timestamp::MAX) }, self.read.evaluator.memory())?;
+        pending.push(MetadataVisit { node: metadata_file.root_index(), path: [0; MAX_IID_DEPTH], depth: 0, recency: Timestamp(partition_step::temporal_endpoint(trie.bounding_recency().map(|time| time.0), false)) }, self.read.evaluator.memory())?;
         while let Some(visit) = pending.entries.pop() {
             self.read.evaluator.check_cancelled()?;
             let path = visit.path.get(..visit.depth).ok_or_else(|| invalid(crate::errors::IID_PATH, "Trie path exceeds 64 base-four buckets"))?;
@@ -744,11 +771,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     pub async fn initialize(&mut self) -> Result<()> {
         self.read.evaluator.check_cancelled()?;
-        if partition_step::initialize_short_circuits(
-            self.iid_scope().is_some_and(IidScope::is_empty),
-            self.read.bounds.valid_time.is_empty(),
-            self.read.bounds.system_time.is_empty(),
-        ) {
+        if self.empty_scan() {
             self.initialized = true;
             return Ok(());
         }
@@ -771,7 +794,25 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             &read.snapshot, &read.storage, read.evaluator.memory(), table, self.pruning(), &hot_tries, &pages.entries,
         ).await?;
         let (tries, _candidate_res) = collect_sorted_tries(hot_tries, &cold_tries, candidate, read.evaluator.memory())?;
-        let (combined, summary_reservation) = self.build_candidate_summaries(&tries, &pages.entries)?;
+        let (selected, selected_reservation) = self.select_candidates(&tries, &pages.entries)?;
+        let slug = read.snapshot.table_entry(table).map(|entry| entry.slug.clone());
+        let files = self.open_selected_tries(&selected, &tries, slug.as_ref(), live_segment_count, &zone_map_query, &predicate_test, &visibility_test, &mut pages).await?;
+        drop(selected_reservation);
+        self.install_pages(files, pages)
+    }
+
+    fn empty_scan(&self) -> bool {
+        partition_step::initialize_short_circuits(
+            self.iid_scope().is_some_and(IidScope::is_empty),
+            self.read.bounds.valid_time.is_empty(),
+            self.read.bounds.system_time.is_empty(),
+        )
+    }
+
+    fn select_candidates(
+        &self, tries: &[&CatalogTrie], live_pages: &[Page],
+    ) -> Result<(Vec<usize>, Option<Arc<MemoryReservation>>)> {
+        let (combined, summary_reservation) = self.build_candidate_summaries(tries, live_pages)?;
         let (selected, selected_reservation) = self.select_trie_indices(&combined, tries.len())?;
         drop(combined);
         drop(summary_reservation);
@@ -780,9 +821,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             files_used: selected.len() as u64,
             ..ScanCounts::default()
         });
-        let slug = read.snapshot.table_entry(table).map(|entry| entry.slug.clone());
-        let files = self.open_selected_tries(&selected, &tries, slug.as_ref(), live_segment_count, &zone_map_query, &predicate_test, &visibility_test, &mut pages).await?;
-        drop(selected_reservation);
+        Ok((selected, selected_reservation))
+    }
+
+    fn install_pages(&mut self, files: FileDescriptors, mut pages: PageDescriptors) -> Result<()> {
         for (index, page) in pages.entries.iter_mut().enumerate() {
             page.summary.page_index = u32::try_from(index).map_err(|error| invalid(crate::errors::PAGE_COUNT, error.to_string()))?;
         }
@@ -837,6 +879,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             LeafMatchVerdict::PrunedByZoneMap => return Ok(false),
             LeafMatchVerdict::CheckPredicates => {}
         }
+        self.test_leaf(columns, page_test, visibility)
+    }
+
+    fn test_leaf(
+        &self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest, visibility: Option<&PageTest>,
+    ) -> Result<bool> {
         Ok(self.pushdown_leaf_matches(columns)? && may_satisfy_not_null(&self.read.scan, columns)
             && page_test.matches(columns)? && Self::visibility_leaf_matches(visibility, columns)?)
     }
@@ -880,10 +928,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         offset: usize,
         pruning: PruningOptions,
     ) -> Option<usize> {
-        if offset == 0 { return (!loaded.contains_key(&index) && tasks.is_some()).then_some(page); }
+        if offset == 0 { return partition_step::initial_lookahead(loaded.contains_key(&index), tasks.is_some()).then_some(page); }
         let task = tasks.as_mut()?.look_ahead(offset - 1)?;
         let [next] = task.pages.as_slice() else { return None };
-        if *next != index + offset { return None; }
+        if Some(*next) != index.checked_add(offset) { return None; }
         Self::lookahead_entry_page(pages.page(*next), loaded, *next, file, pruning)
     }
 
@@ -893,6 +941,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         ) {
             return Ok(None);
         }
+        self.read_ahead_from(index, pruning)
+    }
+
+    fn read_ahead_from(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
         let PageSource::File { file, page, .. } = self.pages.page(index).source else { return Ok(None); };
         let Some(data) = self.files.file(file).try_lock() else { return Ok(None); };
         let memory = self.read.evaluator.memory();
@@ -906,28 +958,29 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub async fn load(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
         match self.load_page(index, wire).await {
             Err(error) if error.has_detail(public::KEY_LOST) => {
-                let page = self.pages.page(index);
-                let missing = missing_page_of(page).ok_or_else(|| error.clone())?;
-                rtdb_fold_persisted::read::explain_missing_page_remasked(
-                    &self.read.snapshot, &self.read.scan.table.name.table, &missing, &self.read.asked, self.read.evaluator.memory(),
-                ).await
-                    .map_err(|refused| match error.context.get(rtdb_fold_persisted::errors::LOST_FILE) {
-                        // A ledger that could not be read says nothing against the file.
-                        Some(file) if refused.has_detail(public::KEY_LOST) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
-                        _ => refused,
-                    })?;
-                let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
-                self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, _reservation: reservation });
-                Ok(())
+                self.explain_lost_page(index, error).await
             }
             loaded => loaded,
         }
     }
 
-    async fn decode_file_page(
-        &mut self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
-    ) -> Result<ActiveRows> {
-        let context = &self.read.evaluator;
+    async fn explain_lost_page(&mut self, index: usize, error: Anomaly) -> Result<()> {
+        let page = self.pages.page(index);
+        let missing = missing_page_of(page).ok_or_else(|| error.clone())?;
+        rtdb_fold_persisted::read::explain_missing_page_remasked(
+            &self.read.snapshot, &self.read.scan.table.name.table, &missing, &self.read.asked, self.read.evaluator.memory(),
+        ).await
+            .map_err(|refused| match error.context.get(rtdb_fold_persisted::errors::LOST_FILE) {
+                // A ledger that could not be read says nothing against the file.
+                Some(file) if refused.has_detail(public::KEY_LOST) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
+                _ => refused,
+            })?;
+        let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
+        self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, _reservation: reservation });
+        Ok(())
+    }
+
+    fn decode_columns(&self) -> Vec<String> {
         let scan = &self.read.scan;
         let mask_cols = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
         let mut columns = self.visibility.put_columns(scan);
@@ -936,6 +989,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 columns.push(column.to_owned());
             }
         }
+        columns
+    }
+
+    async fn decode_file_page(
+        &mut self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
+    ) -> Result<ActiveRows> {
+        let context = &self.read.evaluator;
+        let columns = self.decode_columns();
         let batch = self.files.file(file).lock().await.decode(RangePageRead {
             page: page_index, columns, wire, memory: context.memory(),
         }).await?;
@@ -948,6 +1009,17 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.observation.record_scan(delta);
         }
         Ok(ActiveRows::File(batch))
+    }
+
+    fn validate_loaded(rows: &ActiveRows, lower: Iid, upper: Iid) -> Result<()> {
+        if let ActiveRows::File(batch) = rows {
+            if batch.view().has_entity_keys() {
+                return Err(invalid(crate::errors::OWNED_ENTITY_KEY, "Data page has the wrong physical entity-key layout"));
+            }
+            // A live page is a slice of this process's own trie, ordered as it was built; a file page is checked when first decoded.
+            check_page_order(batch, lower, upper)?;
+        }
+        Ok(())
     }
 
     async fn load_page(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
@@ -965,13 +1037,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 self.decode_file_page(file, page_index, published, wire).await?
             }
         };
-        if let ActiveRows::File(batch) = &rows {
-            if batch.view().has_entity_keys() {
-                return Err(invalid(crate::errors::OWNED_ENTITY_KEY, "Data page has the wrong physical entity-key layout"));
-            }
-            // A live page is a slice of this process's own trie, ordered as it was built; a file page is checked when first decoded.
-            check_page_order(batch, lower, upper)?;
-        }
+        Self::validate_loaded(&rows, lower, upper)?;
         self.loaded.insert(index, LoadedPage { rows, _reservation: reservation });
         Ok(())
     }
@@ -993,8 +1059,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     fn newest_covering_candidate(&self, selected: &[usize], system_lower: Timestamp) -> Option<usize> {
         let page_time = |index: usize| self.pages.page(index).summary.temporal;
         let (index, newest) = selected.iter().copied().filter_map(|index| {
-            page_time(index).filter(|summary| summary.min_system_from <= system_lower)
-                .map(|summary| (index, summary.max_system_from))
+            let times = page_time(index).map(|summary| (summary.min_system_from.0, summary.max_system_from.0));
+            partition_step::candidate_time(times, system_lower.0).map(|end| (index, Timestamp(end)))
         }).max_by_key(|(_, newest)| *newest)?;
         selected.iter().any(|&index| page_time(index).is_some_and(|summary| summary.max_system_from < newest)).then_some(index)
     }
@@ -1025,13 +1091,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let system_lower = self.read.bounds.system_time.lower();
         let Some(index) = self.newest_covering_candidate(selected, system_lower) else { return Ok(()); };
         self.load(index, None).await?;
-        let Some(raw) = self.seek_anchor_header(index, iid, system_lower)? else { return Ok(()); };
-        let anchor = self.clip_page_anchor(index, raw);
-        let Some(anchor) = anchor else { return Ok(()); };
-        if anchor.iid == iid && self.read.snapshot.admits_event_position(&anchor) && covers_history(anchor, self.read.bounds) {
-            self.retain_reachable_pages(selected, anchor);
+        let anchor = self.seek_anchor_header(index, iid, system_lower)?.and_then(|raw| self.clip_page_anchor(index, raw));
+        if let Some(anchor) = anchor {
+            self.prune_at_anchor(selected, iid, anchor);
         }
         Ok(())
+    }
+
+    fn prune_at_anchor(&self, selected: &mut Vec<usize>, iid: Iid, anchor: EventHeader) {
+        if partition_step::anchor_covers(
+            anchor.iid == iid, self.read.snapshot.admits_event_position(&anchor), covers_history(anchor, self.read.bounds),
+        ) {
+            self.retain_reachable_pages(selected, anchor);
+        }
     }
 
     fn ingest_parallel_workers(
@@ -1051,17 +1123,17 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let mut worker = self.task_worker();
             async move { (worker.resolve_task(task).await, worker.read_any_rows, worker.loaded) }
         }).collect::<Vec<_>>();
-        let Some(resolved) = finish_scan_workers(workers, self.read.evaluator.cancellation()).await else {
-            // The next turn raises the cancellation.
+        let resolved = finish_scan_workers(workers, self.read.evaluator.cancellation()).await;
+        drop(reservation);
+        let outcome = resolved.map(|outputs| {
+            self.read.evaluator.check_cancelled()?;
+            let failed = outputs.iter().any(|(result, _, _)| result.as_ref().is_err_and(Anomaly::is_memory_exhausted));
+            Ok::<_, Anomaly>((outputs, failed))
+        }).transpose()?;
+        let Some(resolved) = partition_step::completed_workers(outcome) else {
             self.retry = tasks;
             return Ok(());
         };
-        drop(reservation);
-        self.read.evaluator.check_cancelled()?;
-        if resolved.iter().any(|(result, _, _)| result.as_ref().is_err_and(Anomaly::is_memory_exhausted)) {
-            self.retry = tasks;
-            return Ok(());
-        }
         let last = tasks.back().map(|task| task.range.upper);
         self.ingest_parallel_workers(resolved, last);
         Ok(())
@@ -1089,17 +1161,36 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(None)
     }
 
+    async fn queued_task(&mut self) -> Option<Result<ResolvedScanTask>> {
+        use partition_step::TaskSource;
+        match partition_step::task_source(!self.prefetched.is_empty(), !self.retry.is_empty()) {
+            TaskSource::Buffered => self.pop_prefetched_task(),
+            TaskSource::Deferred => {
+                let task = self.pop_deferred_task()?;
+                Some(self.resolve_task(&task).await)
+            }
+            TaskSource::Planned => None,
+        }
+    }
+
+    async fn dispatch_next(&mut self) -> Result<Option<ResolvedScanTask>> {
+        loop {
+            self.read.evaluator.check_cancelled()?;
+            if let Some(queued) = self.queued_task().await { return queued.map(Some); }
+            let Some(task) = self.next_planned_task()? else { return Ok(None); };
+            if let Some(done) = self.dispatch_matching(task).await? { return Ok(Some(done)); }
+        }
+    }
+
+    async fn dispatch_matching(&mut self, task: ScanTask) -> Result<Option<ResolvedScanTask>> {
+        if !self.path_matches(task.range.lower, task.range.upper) { return Ok(None); }
+        self.dispatch_planned_task(task).await
+    }
+
     pub async fn next_resolved_task(&mut self) -> Result<Option<ResolvedScanTask>> {
         if self.visibility.is_hidden() { return Ok(None); }
         if !self.initialized { self.initialize().await?; }
-        loop {
-            self.read.evaluator.check_cancelled()?;
-            if let Some(result) = self.pop_prefetched_task() { return result.map(Some); }
-            if let Some(task) = self.pop_deferred_task() { return self.resolve_task(&task).await.map(Some); }
-            let Some(task) = self.next_planned_task()? else { return Ok(None); };
-            if !self.path_matches(task.range.lower, task.range.upper) { continue; }
-            if let Some(done) = self.dispatch_planned_task(task).await? { return Ok(Some(done)); }
-        }
+        self.dispatch_next().await
     }
 
     fn parallel_reservation(&self) -> Option<Arc<MemoryReservation>> {
@@ -1113,9 +1204,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         memory.try_reserve(SCAN_WORKERS * (size_of::<Self>() + 4096))
     }
 
-    fn single_file_task(&self, task: &ScanTask) -> Option<usize> {
+    fn single_file_task(pages: &PageDescriptors, task: &ScanTask) -> Option<usize> {
         let [index] = task.pages.as_slice() else { return None };
-        match self.pages.page(*index).source {
+        match pages.page(*index).source {
             PageSource::File { file, .. } => Some(file),
             PageSource::Live { .. } => None,
         }
@@ -1137,19 +1228,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let Some(plan) = self.tasks.as_mut() else { return Ok(None) };
         // Apply the same range admission before assigning a lookahead task to a worker.
         Self::skip_filtered_lookahead(&self.read, plan)?;
-        let Some(task) = plan.look_ahead(0) else { return Ok(None) };
-        let [index] = task.pages.as_slice() else { return Ok(None) };
-        let file = match self.pages.page(*index).source {
-            PageSource::File { file, .. } => file,
-            PageSource::Live { .. } => return Ok(None),
-        };
+        let file = plan.look_ahead(0).and_then(|task| Self::single_file_task(&self.pages, task));
+        let Some(file) = file else { return Ok(None) };
         if files.contains(&file) { return Ok(None); }
-        let Some(task) = plan.next()? else { return Ok(None) };
-        Ok(Some((file, task)))
+        Ok(plan.next()?.map(|task| (file, task)))
     }
 
     fn independent_tasks(&mut self, first: ScanTask) -> Result<VecDeque<ScanTask>> {
-        let first_file = self.single_file_task(&first);
+        let first_file = Self::single_file_task(&self.pages, &first);
         let mut tasks = VecDeque::from([first]);
         let Some(first_file) = first_file else { return Ok(tasks); };
         let mut files = Vec::with_capacity(SCAN_WORKERS);
@@ -1191,18 +1277,27 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     async fn next_batch_wire(batch: &mut Option<RangeReadBatch>) -> Result<Option<CacheLease>> {
         let Some(current) = batch.as_mut() else { return Ok(None) };
-        match current.pages.next().await {
-            Some(Ok(wire)) => {
-                current.remaining -= 1;
+        let result = current.pages.next().await
+            .ok_or_else(|| invalid(crate::errors::SCAN_RANGES, "The scan returned fewer ranges than requested"))?;
+        match result {
+            Ok(wire) => {
+                current.remaining = partition_step::batch_remaining(current.remaining)
+                    .ok_or_else(|| invalid(crate::errors::SCAN_RANGES, "The scan returned more ranges than requested"))?;
                 if current.remaining == 0 { *batch = None; }
                 Ok(Some(wire))
             }
-            // The page is read again alone, where a lost key is explained by the erases and damage is told.
-            Some(Err(rtdb_unit_contract::error::Error::MemoryLimit { .. } | rtdb_unit_contract::error::Error::KeyPunctured { .. }
-                | rtdb_unit_contract::error::Error::CorruptUnit { .. })) => { *batch = None; Ok(None) }
-            Some(Err(error)) => Err(error.into()),
-            None => Err(invalid(crate::errors::SCAN_RANGES, "The scan returned fewer ranges than requested")),
+            Err(error) => Self::retry_wire(batch, error),
         }
+    }
+
+    fn retry_wire(batch: &mut Option<RangeReadBatch>, error: rtdb_unit_contract::error::Error) -> Result<Option<CacheLease>> {
+        use rtdb_unit_contract::error::Error;
+        // The page is read again alone, where a lost key is explained by the erases and damage is told.
+        if matches!(error, Error::MemoryLimit { .. } | Error::KeyPunctured { .. } | Error::CorruptUnit { .. }) {
+            *batch = None;
+            return Ok(None);
+        }
+        Err(error.into())
     }
 
     fn take_initial_batch(&mut self, selected: &[usize], pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
@@ -1230,7 +1325,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             (Vec::with_capacity(selected.len()), Vec::with_capacity(selected.len()), Vec::with_capacity(selected.len()));
         let mut batch = self.take_initial_batch(selected, pruning)?;
         for (group, index) in selected.iter().copied().enumerate() {
-            if batch.is_none() { batch = self.scan_batch(&selected[group..]).await?; }
+            if batch.is_none() { batch = self.scan_batch(selected.get(group..).ok_or_else(row_past_page)?).await?; }
             let wire = Self::next_batch_wire(&mut batch).await?;
             self.load(index, wire).await?;
             let row_count = loaded_rows(&self.loaded, index)?.len();
@@ -1238,16 +1333,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let rows = loaded_rows(&self.loaded, index)?;
             groups.push(Vec::new());
             group_reservations.push(self.read.evaluator.memory().reserve(256)?);
-            let low = rows.seek(0, |header| header.iid < range_lower)?;
-            if low < rows.len() {
-                let header = rows.header(low)?;
-                if header.iid <= range_upper { heads.push(standing(header, (self.pages.page(index).priority, low, group))); }
-            }
+            heads.extend(Self::initial_head(rows, range_lower, range_upper, self.pages.page(index).priority, group)?);
         }
         if let (Some(batch), [index]) = (batch, selected) {
             self.read_ahead = Some(ScanReadAhead { next_index: index + 1, batch });
         }
         Ok((groups, group_reservations, heads))
+    }
+
+    fn initial_head(rows: &ActiveRows, lower: Iid, upper: Iid, priority: usize, group: usize) -> Result<Option<Head>> {
+        let low = rows.seek(0, |header| header.iid < lower)?;
+        if low >= rows.len() { return Ok(None); }
+        let header = rows.header(low)?;
+        Ok((header.iid <= upper).then(|| standing(header, (priority, low, group))))
     }
 
     fn make_join_iid_probe(&self, scope: Option<IidScope<'_>>, range_lower: Iid) -> Option<impl IidProbe> {
@@ -1289,7 +1387,32 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    #[allow(clippy::indexing_slicing, reason = "The last part of a head's rank numbers `selected`, and `active`, `caps`, `handles` and `groups` hold one entry for each of its pages.")]
+    fn advance_head<'a>(
+        heads: &mut Vec<Head>, active: &[&'a ActiveRows], place: usize, ordinal: usize, priority: usize, upper: Iid,
+    ) -> Result<&'a ActiveRows> {
+        let rows = *active.get(place).ok_or_else(row_past_page)?;
+        row_heads::take(heads, next_standing_head(rows, ordinal, priority, place, upper)?);
+        Ok(rows)
+    }
+
+    fn visible_head(
+        &self, rows: &ActiveRows, ordinal: usize, raw: EventHeader, cap: &PageHide, iid_admitted: bool,
+    ) -> Result<Option<EventHeader>> {
+        if !iid_admitted || !self.read.snapshot.admits_event_position(&raw) { return Ok(None); }
+        let Some(mut header) = cap.clip_header(raw) else { return Ok(None); };
+        let table = &self.read.scan.table.name.table;
+        let erasures = self.read.snapshot.lineage_erasures();
+        let operation = masked_event_op(erasures, table, header, || {
+            let (_, batch, row) = rows.batch(ordinal)?;
+            let event = batch.view().borrow_event(row as usize)?;
+            erasure_units_of(table, &event, self.read.evaluator.memory())
+        })?;
+        Ok(operation.map(|op| {
+            header.op = self.visibility.project_operation(op);
+            header
+        }))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn resolve_heads_loop(
         &self,
@@ -1303,8 +1426,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         groups: &mut [Vec<ResolvedRow<(u32, u32)>>],
         group_reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
-        let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
-        let table = &self.read.scan.table.name.table;
         let (mut batches, mut handles) = (Vec::new(), vec![Vec::new(); active.len()]);
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
@@ -1315,21 +1436,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.read.evaluator.check_cancelled_at(visited)?;
             visited += 1;
             let (id, _, _, priority, ordinal, place) = head.rank;
-            let rows = active[place];
-            row_heads::take(heads, next_standing_head(rows, ordinal, priority, place, range_upper)?);
-            let after = |pending: Head| active[pending.rank.5].after_iid(pending, range_upper);
-            if !admit_head_iid(scope, &mut join_iids, head.header.iid, join_filter_headers.is_some(), &mut rejected_iids) { continue; }
-            if !self.read.snapshot.admits_event_position(&head.header) { continue; }
-            let Some(mut header) = caps[place].clip_header(head.header) else { continue; };
-            let Some(op) = masked_event_op(&erasures, table, header, || {
-                let (_, batch, row) = rows.batch(ordinal)?;
-                let event = batch.view().borrow_event(row as usize)?;
-                erasure_units_of(table, &event, self.read.evaluator.memory())
-            })? else { continue };
-            header.op = self.visibility.project_operation(op);
+            let rows = Self::advance_head(heads, active, place, ordinal, priority, range_upper)?;
+            let after = |pending: Head| active.get(pending.rank.5).ok_or_else(row_past_page)?.after_iid(pending, range_upper);
+            let admitted = admit_head_iid(scope, &mut join_iids, head.header.iid, join_filter_headers.is_some(), &mut rejected_iids);
+            let cap = caps.get(place).ok_or_else(row_past_page)?;
+            let Some(header) = self.visible_head(rows, ordinal, head.header, cap, admitted)? else { continue; };
+            let (handle, group) = handles.get_mut(place).zip(groups.get_mut(place)).ok_or_else(row_past_page)?;
             self.dispatch_masked_head(
-                header, rows, ordinal, &mut handles[place], &mut batches,
-                resolver, as_of, heads, id, after, &mut groups[place], group_reservations,
+                header, rows, ordinal, handle, &mut batches,
+                resolver, as_of, heads, id, after, group, group_reservations,
             )?;
         }
         record_join_filter_headers(join_filter_headers, visited, rejected_iids);
@@ -1397,10 +1512,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             emit(fragment.valid_time, fragment.system_time)?;
         } else {
             resolver.resolve_fragments(&header, emit)?;
-            if covers_history(header, self.read.bounds)
-                && admitted.is_none_or(|basis| basis.admit(header.system_from, header.op == EventOp::Erase, false)
-                    == rtdb_fold_core::temporal::basis::Admission::Apply)
-            {
+            let admission = admitted.map(|basis| basis.admit(header.system_from, header.op == EventOp::Erase, false)
+                == rtdb_fold_core::temporal::basis::Admission::Apply);
+            if partition_step::history_complete(covers_history(header, self.read.bounds), admission) {
                 row_heads::leave_row(heads, id, after)?;
             }
         }
@@ -1443,6 +1557,16 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.drive_head_emission(header, point, resolver, heads, id, after, emit)
     }
 
+    fn history_resolver(&self) -> Result<HistoryResolver> {
+        let memory = Arc::clone(self.read.evaluator.memory());
+        let bounds = self.read.bounds;
+        let clamp = self.read.scan.clamp_valid_time;
+        match self.read.policy.basis {
+            Some(basis) => HistoryResolver::new_with_basis(bounds, clamp, memory, basis),
+            None => Ok(HistoryResolver::new_in(bounds, clamp, memory)),
+        }
+    }
+
     async fn resolve_task(&mut self, task: &ScanTask) -> Result<ResolvedScanTask> {
         let per_page = std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256;
         let bound = partition_step::resolve_task_scratch_bytes(task.pages.len(), per_page)
@@ -1454,13 +1578,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let (mut groups, mut group_reservations, mut heads) = self.load_task_pages(&selected, range_lower, range_upper, pruning).await?;
         let admitted = self.read.policy.basis;
         let bounds = self.read.bounds;
-        let mut resolver = {
-            let memory = Arc::clone(self.read.evaluator.memory());
-            match admitted {
-                Some(basis) => HistoryResolver::new_with_basis(bounds, self.read.scan.clamp_valid_time, memory, basis),
-                None => Ok(HistoryResolver::new_in(bounds, self.read.scan.clamp_valid_time, memory)),
-            }
-        }?;
+        let mut resolver = self.history_resolver()?;
         let mut as_of = point_resolver(bounds, self.read.scan.clamp_valid_time, admitted)?;
         let active: Vec<&ActiveRows> = selected.iter().map(|&index| loaded_rows(&self.loaded, index)).collect::<Result<_>>()?;
         let caps: Vec<PageHide> = selected.iter().map(|index| match self.pages.page(*index).source {
@@ -1516,7 +1634,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         subtract_batch_buffers(&mut output_buffers, batches);
         let bytes = output_buffers.into_values().fold(0u64, u64::saturating_add);
-        let selected_rows = if filtered && retains_positions { output.len as u64 } else { 0 };
+        let selected_rows = partition_step::selected_positions(filtered, retains_positions, output.len as u64);
         self.observation.record_scan(ScanCounts { gathered_bytes: bytes, selected_rows, ..ScanCounts::default() });
     }
 
@@ -1614,10 +1732,12 @@ fn admit_head_iid(
 fn reuse_predicate_column(
     field: &Field, predicate_page: Option<(&Schema, &ColumnBatch)>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>> {
-    let Some((schema, input)) = predicate_page else { return Ok(None) };
-    let Some(index) = schema.position(field.id) else { return Ok(None) };
-    if schema.fields().get(index) != Some(field) { return Ok(None); }
-    let Some(column) = input.columns.get(index) else { return Ok(None) };
+    let matching = predicate_page.and_then(|(schema, input)| {
+        let index = schema.position(field.id)?;
+        if schema.fields().get(index) != Some(field) { return None; }
+        Some((input, index, input.columns.get(index)?))
+    });
+    let Some((input, index, column)) = matching else { return Ok(None); };
     let (column, charge) = column.duplicate_for_projection(input.column_reservation(index), memory)?;
     Ok(Some((column, Some(charge))))
 }
@@ -1652,10 +1772,9 @@ async fn extend_dependent_cold_tries(
     table: &rtdb_storage_encoding::id::TableRef, pruning: PruningOptions, floor: Timestamp, cold_tries: &mut Vec<CatalogTrie>,
 ) -> Result<()> {
     let bounds = pruning.bounds;
-    let mut next_floor = floor;
-    for trie in cold_tries.iter() {
-        next_floor = refine_cold_floor(trie_temporal(trie), trie.bounding_recency(), bounds, next_floor);
-    }
+    let next_floor = cold_tries.iter().fold(floor, |prior, trie| {
+        refine_cold_floor(trie_temporal(trie), trie.bounding_recency(), bounds, prior)
+    });
     if next_floor >= floor { return Ok(()); }
     let wider = rtdb_fold_persisted::persisted::ColdReadWindow { from: next_floor, to: bounds.system_time.upper() };
     let extra = rtdb_fold_persisted::persisted::load_cold_tries(snapshot, storage, memory, table, wider, pruning.iid, None).await?;
@@ -1702,7 +1821,7 @@ async fn load_scan_cold_tries(
 ) -> Result<Vec<CatalogTrie>> {
     let Some(archive) = snapshot.cold_archive(table) else { return Ok(Vec::new()); };
     if archive.is_empty() { return Ok(Vec::new()); }
-    let dependent = !pruning.bypass_temporal_pruning && pruning.projects_temporal_columns && !pruning.clamp_valid_time;
+    let dependent = partition_step::dependent_window(pruning.bypass_temporal_pruning, pruning.projects_temporal_columns, pruning.clamp_valid_time);
     let window = cold_window_for(pruning.bypass_temporal_pruning, dependent, hot_tries, live_pages, pruning.bounds);
     let mut cold_tries = rtdb_fold_persisted::persisted::load_cold_tries(
         snapshot, storage, memory, table, window, pruning.iid, None,
@@ -1715,10 +1834,10 @@ async fn load_scan_cold_tries(
 
 fn trie_temporal(trie: &CatalogTrie) -> Option<TemporalSummary> {
     trie.metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref()).map(|metadata| TemporalSummary {
-        min_valid_from: Timestamp(metadata.min_valid_from.unwrap_or(i64::MIN)),
-        max_valid_to: Timestamp(metadata.max_valid_to.unwrap_or(i64::MAX)),
-        min_system_from: Timestamp(metadata.min_system_from.unwrap_or(i64::MIN)),
-        max_system_from: Timestamp(metadata.max_system_from.unwrap_or(i64::MAX)),
+        min_valid_from: Timestamp(partition_step::temporal_endpoint(metadata.min_valid_from, true)),
+        max_valid_to: Timestamp(partition_step::temporal_endpoint(metadata.max_valid_to, false)),
+        min_system_from: Timestamp(partition_step::temporal_endpoint(metadata.min_system_from, true)),
+        max_system_from: Timestamp(partition_step::temporal_endpoint(metadata.max_system_from, false)),
     })
 }
 

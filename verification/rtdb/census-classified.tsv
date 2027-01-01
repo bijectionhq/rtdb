@@ -27018,8 +27018,10 @@ rust/crates/query-scan/src/page_metadata.rs	value_summary	shell	combines root em
 rust/crates/query-scan/src/partition.rs	absent_row	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	admit	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	admit_head_iid	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	advance_head	shell	consumes the ordered head and supplies its page successor to row_heads
 rust/crates/query-scan/src/partition.rs	after_iid	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	all_rows_are_puts	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	append_live_summaries	shell	reserves space and numbers live pages after the catalog summaries
 rust/crates/query-scan/src/partition.rs	apply_selection	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	batch	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	bind	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27036,28 +27038,38 @@ rust/crates/query-scan/src/partition.rs	cold_window_for	shell	thin partition sca
 rust/crates/query-scan/src/partition.rs	collect_live_pages	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	collect_sorted_tries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	collect_trie_pages	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	decode_columns	shell	adds missing erasure mask columns to the requested put columns
 rust/crates/query-scan/src/partition.rs	decode_file_page	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	dispatch_masked_head	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	dispatch_matching	shell	dispatches a planned task only when its IID range matches
+rust/crates/query-scan/src/partition.rs	dispatch_next	shell	checks cancellation and consumes queued work before asking the plan
 rust/crates/query-scan/src/partition.rs	dispatch_planned_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	drive_head_emission	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	emit_head_fragments	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	empty_scan	shell	projects scope and temporal bounds into initialize_short_circuits
 rust/crates/query-scan/src/partition.rs	evaluate_group_filter	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	explain_lost_page	shell	records absence only after the snapshot explains the lost key
 rust/crates/query-scan/src/partition.rs	extend_dependent_cold_tries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	file	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	file_descriptor_bytes	shell	reads the file reservation size when present
+rust/crates/query-scan/src/partition.rs	filter_group	shell	evaluates and gathers one nonempty filtered group with cancellation checks
 rust/crates/query-scan/src/partition.rs	gather_group	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	gather_nullness_column	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	header	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	history_resolver	shell	opens a resolver with the admitted basis and scan memory
 rust/crates/query-scan/src/partition.rs	iid_scope	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	independent_tasks	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	ingest_parallel_workers	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	initial_dependent_floor	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	initial_head	shell	seeks the first in-range event for a selected page
 rust/crates/query-scan/src/partition.rs	initialize	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	install_pages	shell	binds numbered pages to the scan task plan and installs their file handles
 rust/crates/query-scan/src/partition.rs	is_empty	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	is_utf8_column	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	join_filter_for	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	leaf_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	len	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	live_rows	shell	uses use_located_iids to choose the live leaf lookup
 rust/crates/query-scan/src/partition.rs	load	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	load_page	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	load_scan_cold_tries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27087,6 +27099,7 @@ rust/crates/query-scan/src/point_settling.rs	point_resolver	shell	thin partition
 rust/crates/query-scan/src/partition.rs	pop_deferred_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_prefetched_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	projected	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	prune_at_anchor	shell	uses anchor_covers to admit reachable page pruning
 rust/crates/query-scan/src/partition.rs	prune_covered_iid_pages	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pruning	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	push	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27096,6 +27109,8 @@ rust/crates/query-scan/src/partition.rs	push_recency_children	shell	thin partiti
 rust/crates/query-scan/src/partition.rs	push_resolved_row	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pushdown_leaf_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	put_union_type_id	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	queued_task	shell	runs the buffered or deferred task selected by task_source
+rust/crates/query-scan/src/partition.rs	read_ahead_from	shell	lends the file handle a bounded iterator over lookahead_page_for
 rust/crates/query-scan/src/partition.rs	record_join_filter_headers	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	record_projection_observation	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	refine_cold_floor	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27103,7 +27118,9 @@ rust/crates/query-scan/src/partition.rs	resolve_batch_source	shell	thin partitio
 rust/crates/query-scan/src/partition.rs	resolve_heads_loop	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	resolve_point_header	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	resolve_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	resume_filter	shell	resumes the pending group or requests the next resolved task
 rust/crates/query-scan/src/partition.rs	retain_reachable_pages	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	retry_wire	shell	releases the batch for individual reads on memory, key or unit errors
 rust/crates/query-scan/src/partition.rs	reuse_predicate_column	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	row_past_page	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	run_parallel_tasks	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27112,8 +27129,10 @@ rust/crates/query-scan/src/partition.rs	scan_zone_map_query	shell	thin partition
 rust/crates/query-scan/src/partition.rs	seek	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	seek_anchor_header	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	select	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	select_candidates	shell	records scan_files_pruned and releases summary scratch after trie selection
 rust/crates/query-scan/src/partition.rs	select_task_pages	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	select_trie_indices	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	selected_indices	shell	funds and collects the indices accepted by emit_trie
 rust/crates/query-scan/src/partition.rs	single_file_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	skip_filtered_lookahead	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	standing	shell	pairs an event header with its rank at the supplied place
@@ -27123,10 +27142,14 @@ rust/crates/query-scan/src/partition.rs	summary_bytes	shell	thin partition scan 
 rust/crates/query-scan/src/partition.rs	take_initial_batch	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	take_task_plan	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	task_worker	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	test_leaf	shell	applies pushdown, null, page and visibility tests in error order
 rust/crates/query-scan/src/partition.rs	trie_temporal	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	validate_loaded	shell	validates the decoded file layout and page order
 rust/crates/query-scan/src/partition.rs	visibility_leaf_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	visible_head	shell	projects snapshot admission, fork clipping and erasure masks onto a header
 rust/crates/query-scan/src/partition.rs	visit_live_leaf	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	visit_metadata_leaf	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	zone_matches	shell	evaluates the compiled zone query and salted predicate in order
 rust/crates/query-scan/src/point_settling.rs	keeps	shell	hands the standing of a version to row_stop::counts
 rust/crates/query-scan/src/point_settling.rs	new	shell	opens the rows of a read that has a point resolver
 rust/crates/query-scan/src/point_settling.rs	next_round	shell	places each page where turn puts it

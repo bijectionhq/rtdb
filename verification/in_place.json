@@ -149019,6 +149019,18 @@
     },
     "rust/crates/query-scan": {
       "required": {
+        "rtdb_query_scan::partition_step::text_operations": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::temporal_endpoint": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::task_source": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::selected_positions": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::initial_lookahead": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::history_complete": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::emit_trie": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::dependent_window": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::completed_workers": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::candidate_time": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::batch_remaining": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::anchor_covers": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::page_metadata::page_metadata_step::unique": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
         "rtdb_query_scan::projection::projection_step::show_positions": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::page_metadata::page_metadata_step::numeric_beside": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
@@ -149181,6 +149193,78 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "query_scan_text_operations": {
+          "function": "rtdb_query_scan::partition_step::text_operations",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    match result { Ok(ops) => Some(ops), Err(_unavailable) => None }\n}",
+          "replace": "    match result { Ok(ops) => None, Err(_unavailable) => None }\n}"
+        },
+        "query_scan_temporal_endpoint": {
+          "function": "rtdb_query_scan::partition_step::temporal_endpoint",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    match value { Some(v) => v, None => if lower { i64::MIN } else { i64::MAX } }\n}",
+          "replace": "    match value { Some(v) => v, None => i64::MAX }\n}"
+        },
+        "query_scan_task_source": {
+          "function": "rtdb_query_scan::partition_step::task_source",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    if prefetched { TaskSource::Buffered } else if deferred { TaskSource::Deferred } else { TaskSource::Planned }\n}",
+          "replace": "    if prefetched { TaskSource::Planned } else if deferred { TaskSource::Deferred } else { TaskSource::Planned }\n}"
+        },
+        "query_scan_selected_positions": {
+          "function": "rtdb_query_scan::partition_step::selected_positions",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    if filtered && retained { rows } else { 0 }\n}",
+          "replace": "    if filtered || retained { rows } else { 0 }\n}"
+        },
+        "query_scan_initial_lookahead": {
+          "function": "rtdb_query_scan::partition_step::initial_lookahead",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    !loaded && planned\n}",
+          "replace": "    !loaded || planned\n}"
+        },
+        "query_scan_history_complete": {
+          "function": "rtdb_query_scan::partition_step::history_complete",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    covered && match admission { Some(apply) => apply, None => true }\n}",
+          "replace": "    covered && match admission { Some(apply) => apply, None => false }\n}"
+        },
+        "query_scan_emit_trie": {
+          "function": "rtdb_query_scan::partition_step::emit_trie",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    path_matches && index < tries\n}",
+          "replace": "    path_matches && index <= tries\n}"
+        },
+        "query_scan_dependent_window": {
+          "function": "rtdb_query_scan::partition_step::dependent_window",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    !bypass && projects && !clamped\n}",
+          "replace": "    !bypass && projects\n}"
+        },
+        "query_scan_completed_workers": {
+          "function": "rtdb_query_scan::partition_step::completed_workers",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    match outcome { Some((rows, false)) => Some(rows), Some((_, true)) | None => None }\n}",
+          "replace": "    match outcome { Some((rows, true)) => Some(rows), Some((_, false)) | None => None }\n}"
+        },
+        "query_scan_candidate_time": {
+          "function": "rtdb_query_scan::partition_step::candidate_time",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    match times { Some((start, end)) if start <= lower => Some(end), Some(_) | None => None }\n}",
+          "replace": "    match times { Some((start, end)) if start < lower => Some(end), Some(_) | None => None }\n}"
+        },
+        "query_scan_batch_remaining": {
+          "function": "rtdb_query_scan::partition_step::batch_remaining",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    if before == 0 { None } else { Some(before - 1) }\n}",
+          "replace": "    if before == 0 { None } else { Some(before) }\n}"
+        },
+        "query_scan_anchor_covers": {
+          "function": "rtdb_query_scan::partition_step::anchor_covers",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    same && admitted && covers\n}",
+          "replace": "    same && covers\n}"
+        },
         "query_scan_unique": {
           "function": "rtdb_query_scan::page_metadata::page_metadata_step::unique",
           "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
