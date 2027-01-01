@@ -5,7 +5,7 @@
 mod kept_total_step;
 
 use rtdb_value::error::public;
-use rtdb_storage_encoding::index_key::{ordered_component, retained_field};
+use rtdb_storage_encoding::index_key::{FieldValue, ordered_component, retained_field};
 use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +15,15 @@ pub use crate::sum_coverage::ErasedColumns;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ending;
 pub use ending::Ending;
+
+/// The group address shared by a total's ordered entries, read ranges and kept transfers.
+pub fn total_group_key<'a>(place: &[u8], fields: impl Iterator<Item = FieldValue<'a>>) -> Option<Vec<u8>> {
+    let mut group = ordered_component(place);
+    for field in fields {
+        kept_total_step::retained(retained_field(&field, &mut group))?;
+    }
+    Some(group)
+}
 
 /// A total projection admitted to survive removal of its contributing row payloads.
 /// Construct this from the table's unit coverage at declaration admission.
@@ -37,14 +46,17 @@ impl<'a> AdmittedKeptTotal<'a> {
         Ok(Self { projection, partitions: &projection.partitions, group_by, sums: &projection.sums })
     }
 
-    /// Derive only the admitted group and measures. A carry has no id, version,
-    /// source value array, unit, filter payload or router key.
-    pub fn contribution(&self, row: &dyn RowImage) -> Option<KeptContribution> {
-        let mut group = ordered_component(row.place());
-        for column in self.partitions.iter().chain(self.group_by) {
-            kept_total_step::retained(retained_field(&row.field(column), &mut group))?;
-        }
+    fn group_and_measures(&self, row: &dyn RowImage) -> Option<(Vec<u8>, Vec<i128>)> {
+        let fields = self.partitions.iter().chain(self.group_by).map(|name| row.field(name));
+        let group = total_group_key(row.place(), fields)?;
         let sums = self.sums.iter().map(|column| column.unscaled(row)).collect();
+        Some((group, sums))
+    }
+
+    /// Derive only the admitted group and measures.
+    /// A carry has no id, version, source value array, unit, filter payload or router key.
+    pub fn contribution(&self, row: &dyn RowImage) -> Option<KeptContribution> {
+        let (group, sums) = self.group_and_measures(row)?;
         let (rows, length, sums) = kept_total_step::carry(sums);
         Some(KeptContribution {
             projection: self.projection.identity(),
@@ -184,7 +196,6 @@ mod tests {
     use std::collections::BTreeSet;
     use super::*;
     use crate::projection::VersionId;
-    use rtdb_storage_encoding::index_key::FieldValue;
 
     struct Row;
     impl RowImage for Row {
@@ -206,6 +217,19 @@ mod tests {
             partitions: Vec::new(), filters: Vec::new(),
             sums: sums.iter().map(|column| SumColumn::Int64((*column).into())).collect(), typed_recipe: None,
         }
+    }
+
+    #[test]
+    fn retained_addresses_keep_field_order_escapes_and_nan_payloads() {
+        let place = b"a\0b";
+        let values = [
+            FieldValue::Binary(b"\0"), FieldValue::Int64(i64::MIN), FieldValue::Null,
+            FieldValue::Float64(f64::from_bits(0xfff0_0000_0000_0001)),
+        ];
+        let mut expected = ordered_component(place);
+        for field in &values { assert!(retained_field(field, &mut expected)); }
+        assert_eq!(total_group_key(place, values.into_iter()), Some(expected));
+        assert_eq!(total_group_key(place, [FieldValue::Int64(1), FieldValue::Decimal(1)].into_iter()), None);
     }
 
     #[test]

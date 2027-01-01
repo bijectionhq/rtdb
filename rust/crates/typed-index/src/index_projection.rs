@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 
 use rtdb_index::{
     derive::{IndexTarget, ProjectableImage, signed},
-    kept_total::{AdmittedKeptTotal, ErasedColumns, KeptGroup},
+    kept_total::{AdmittedKeptTotal, ErasedColumns, KeptGroup, total_group_key},
     projection::{Kind, Ordered, Projection, RowImage, SpatialEncoding, SumColumn, VectorEncoding, VersionId},
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
 };
-use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, ordered_component, prefix_range, retained_field};
+use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, prefix_range};
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
@@ -276,11 +276,7 @@ pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<Sectio
 
 /// The address range of a Total group in both signed sections and the durable residue ledger.
 pub fn total_group_range(place: &[u8], group: &[Value]) -> Option<KeyRange> {
-    let mut key = ordered_component(place);
-    for value in group {
-        if !retained_field(&value.field(), &mut key) { return None; }
-    }
-    Some(prefix_range(key))
+    total_group_key(place, group.iter().map(IndexValue::field)).map(prefix_range)
 }
 
 /// The version a stored put holds, as an index reads it.
