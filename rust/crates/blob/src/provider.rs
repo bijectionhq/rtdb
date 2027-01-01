@@ -287,6 +287,23 @@ async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<StageEnd> {
     }
 }
 
+/// Claim the observed stage before publishing and bind its terminal receipt to that claim.
+async fn finish_stage(
+    store: &dyn ObjectStore, name: &str, key: &ObjectKey, ready: Bytes, generation: Tag,
+) -> Result<CreateOutcome> {
+    let Some(start) = provider_w47_step::ready_start(&ready) else {
+        return Err(Error::Remote { key: key.to_string(), message: "Upload already claimed".into() });
+    };
+    // Only the winner of this CAS may send the publish request.
+    let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
+        .map_err(|e| failure(name, e))?;
+    let (outcome, receipt) = publish_ready(store, key, ready.slice(start..)).await?;
+    store.put_if_match(name, receipt, claimed).await.map_err(|_| Error::Remote {
+        key: key.to_string(), message: "Unconfirmed upload receipt".into(),
+    })?;
+    Ok(outcome)
+}
+
 const PART_BYTES: usize = 8 << 20;
 
 /// The stage has already been claimed.
@@ -483,17 +500,7 @@ impl BlobStore for Provider {
             let name = stage.as_str();
             let (ready, generation) = store.get(name).await.map_err(|e| failure(name, e))?
                 .ok_or_else(|| Error::MissingObject(name.into()))?;
-            let Some(start) = provider_w47_step::ready_start(&ready) else {
-                return Err(Error::Remote { key: key.to_string(), message: "Upload already claimed".into() });
-            };
-            // Only the winner of this CAS may send the publish request.
-            let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
-                .map_err(|e| failure(name, e))?;
-            let (outcome, receipt) = publish_ready(store.as_ref(), &key, ready.slice(start..)).await?;
-            store.put_if_match(name, receipt, claimed).await.map_err(|_| Error::Remote {
-                key: key.to_string(), message: "Unconfirmed upload receipt".into(),
-            })?;
-            Ok(outcome)
+            finish_stage(store.as_ref(), name, &key, ready, generation).await
         }).await
     }
 
@@ -620,6 +627,18 @@ mod tests {
         assert_eq!(part_end(4, 8, 4), 8);
         assert_eq!(part_end(8, 9, 4), 9);
         assert_eq!(part_end(usize::MAX - 1, usize::MAX, 4), usize::MAX);
+    }
+
+    #[tokio::test]
+    async fn cancellation_between_ready_and_claim_fences_cached_bytes() {
+        let store = bijection_object_store::Memory::new();
+        let key = ObjectKey::new("one").unwrap();
+        let ready = ready_body(Bytes::from_static(b"content")).unwrap();
+        let tag = store.put_if_none_match("stage", ready.clone()).await.unwrap();
+        assert_eq!(revoke(&store, "stage", tag.clone()).await.unwrap(), AbortOutcome::Revoked);
+        assert!(matches!(finish_stage(&store, "stage", &key, ready, tag).await, Err(Error::RegisterChanged { .. })));
+        assert!(store.get(key.as_str()).await.unwrap().is_none());
+        assert_eq!(store.get("stage").await.unwrap().unwrap().0, Bytes::from_static(b"A"));
     }
 
     #[tokio::test]
