@@ -855,7 +855,7 @@ struct DurableSections<'a> {
     derivation: TypedDerivation,
     registry: Arc<TypedDefinitions>,
     /// Per-table salt-independent `RTDBDIR3` zone-map pruning queries derived from the active read batch.
-    table_zone_maps: BTreeMap<TableRef, rtdb_format::zone_map::ZoneMapQuery>,
+    table_zone_maps: BTreeMap<TableName, rtdb_format::zone_map::ZoneMapQuery>,
     /// Optional zone-map pruning counter sink shared across persisted page reads in this request.
     zone_map_stats: Option<Arc<std::sync::Mutex<rtdb_fold_persisted::persisted::ZoneMapPruningStats>>>,
     /// Optional covering / late-materialization execution counter sink.
@@ -863,7 +863,7 @@ struct DurableSections<'a> {
 }
 
 impl DurableSections<'_> {
-    fn restricted_zone_map(&self, table: &TableRef) -> Option<&rtdb_format::zone_map::ZoneMapQuery> {
+    fn restricted_zone_map(&self, table: &TableName) -> Option<&rtdb_format::zone_map::ZoneMapQuery> {
         self.table_zone_maps.get(table).and_then(pruning_restriction)
     }
 
@@ -872,7 +872,7 @@ impl DurableSections<'_> {
         &self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, holds: Holds, budget: &mut ReadBudget,
     ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         let table = self.registry.storage_table(&def.def.table)?;
-        let zone_map = self.restricted_zone_map(table);
+        let zone_map = self.restricted_zone_map(&def.def.table);
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         let rows = seek_rank_rows(
             self.head, &self.range, self.cut, self.scope, table, def, ranges, live_at, holds,
@@ -884,25 +884,25 @@ impl DurableSections<'_> {
         Ok(rows)
     }
 
-    fn populate_table_zone_maps<'q>(&mut self, queries: impl Iterator<Item = &'q Query>, definitions: &BTreeMap<TableName, Defined>) {
+    fn populate_table_zone_maps(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
         self.table_zone_maps.clear();
-        for predicate in queries.flat_map(Query::predicates) {
+        for predicate in queries.iter().flat_map(Query::predicates) {
             // A membership reads its registry at places and valid times the batch's own selections of that table do not
             // name, so none of them may prune it.
             for (_, membership) in predicate.memberships() {
-                self.table_zone_maps.insert(
-                    membership.registry.table.table_ref(), rtdb_format::zone_map::ZoneMapQuery::unrestricted(),
-                );
+                let name = &membership.registry.table;
+                let unrestricted = rtdb_format::zone_map::ZoneMapQuery::unrestricted();
+                if let Some(slot) = self.table_zone_maps.get_mut(name) { *slot = unrestricted; }
+                else { self.table_zone_maps.insert(name.clone(), unrestricted); }
             }
             let Some(defined) = definitions.get(&predicate.table) else { continue; };
-            let table = defined.def.table.table_ref();
-            let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
-            let access = self.scope.access();
-            let zm_query = build_zone_map_query(self.head, &table, defined, predicate, visibility, access, self.cut);
-            self.table_zone_maps
-                .entry(table)
-                .and_modify(|existing| *existing = existing.union(&zm_query))
-                .or_insert(zm_query);
+            let name = &defined.def.table;
+            if let Some(existing) = self.table_zone_maps.get_mut(name) {
+                if existing.is_unrestricted() || matches_pruning(existing, defined, predicate) { continue; }
+                *existing = existing.union(&build_zone_map_query(self.head, defined, predicate));
+            } else {
+                self.table_zone_maps.insert(name.clone(), build_zone_map_query(self.head, defined, predicate));
+            }
         }
     }
 
@@ -961,22 +961,28 @@ fn merge_zone_map_stats(
 }
 
 
-/// Constructs a sound, salt-independent [`rtdb_format::zone_map::ZoneMapQuery`] from a typed
-/// query's place restrictions, reader scope, valid-time window, and active closed erasure units.
-pub(crate) fn build_zone_map_query(
-    head: &CapturedHead,
-    table: &TableRef,
-    defined: &Defined,
-    predicate: &Predicate,
-    visibility: Option<&ScopeTagColumn>,
-    access: RowAccess,
-    cut: Cut,
+/// Within one captured head the closed units are fixed. Only place and time vary.
+fn matches_pruning(
+    zone: &rtdb_format::zone_map::ZoneMapQuery, defined: &Defined, predicate: &Predicate,
+) -> bool {
+    use rtdb_format::zone_map::ScopeDomain;
+    if zone.valid_range != pruning_time_range(defined, predicate) { return false; }
+    match (&zone.labels, predicate.closed_partitions()) {
+        (None, None) => true,
+        (Some((ScopeDomain::Place, labels)), Some(places)) => labels.iter().eq(places),
+        (Some((ScopeDomain::Any, _)), _) | (None, Some(_)) | (Some(_), None) => false,
+    }
+}
+
+fn build_zone_map_query(
+    head: &CapturedHead, defined: &Defined, predicate: &Predicate,
 ) -> rtdb_format::zone_map::ZoneMapQuery {
-    use rtdb_format::zone_map::ZoneMapQuery;
+    use rtdb_format::zone_map::{ScopeDomain, ZoneMapQuery};
 
     let mut query = ZoneMapQuery::unrestricted();
     if let Some(places) = predicate.closed_partitions() {
-        query = query.with_places(places.iter().cloned());
+        // A closed partition set already has the distinct ascending order required by union.
+        query.labels = Some((ScopeDomain::Place, places.iter().cloned().collect()));
     }
     if let Some(range) = pruning_time_range(defined, predicate) {
         query = query.with_valid_range(range);
@@ -1045,7 +1051,7 @@ impl OwnerSectionSource for DurableSections<'_> {
 /// shared evaluation.
 impl TypedReadView for DurableSections<'_> {
     fn admit(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
-        self.populate_table_zone_maps(queries.iter(), definitions);
+        self.populate_table_zone_maps(queries, definitions);
     }
 
     async fn direct(&self, read: DirectRead<'_>, budget: &mut ReadBudget) -> Result<Option<DirectAnswer>> {
@@ -1328,7 +1334,7 @@ impl SectionSource for DurableSections<'_> {
         let mut allowance = RowWindowAllowance::new(limit);
         let live_at = live_at.map(|time| time.max(self.expiry_at));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
-        let zone_map = self.restricted_zone_map(table);
+        let zone_map = self.restricted_zone_map(&def.def.table);
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
@@ -2463,7 +2469,7 @@ async fn columnar_window(
     let mut remaining_slices = adapter_read_step::slice_budget_limit(plan.limit());
     let mut slices = Vec::new();
     let counts = |events: &[ProjectedEvent<ColumnarPut>]| holds_live_put(events, source.expiry_at.0);
-    let zone_map = build_zone_map_query(source.head, table, defined, predicate, visibility, access, source.cut);
+    let zone_map = build_zone_map_query(source.head, defined, predicate);
     let zone_map_ref = pruning_restriction(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
     while let Some((range, remaining)) = walk.current() {

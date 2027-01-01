@@ -301,9 +301,7 @@ impl<'a> Scan<'a, '_> {
         }).collect();
         let keeps_all = defined.def.columns.iter().zip(&needed)
             .all(|(col, needed)| adapter_read_w30_step::leaves_column(*needed, self.project.keeps(&col.name)));
-        let zones = build_zone_map_query(
-            self.source.head, self.table, defined, &query.predicate, self.visibility, self.access, self.source.cut,
-        );
+        let zones = build_zone_map_query(self.source.head, defined, &query.predicate);
         Late {
             put_columns: late_materialize_put_columns(defined, self.visibility, &needed),
             needed, keeps_all, zones, terms: self.index_terms(), min_batch: 1,

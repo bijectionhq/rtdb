@@ -83,11 +83,12 @@ async fn prefetch_rows<'q>(
         evaluate_batch(&mut source, &mut admission, &definitions, current, work, options, &batch, None).await?.result.answers
     } else {
         let mut answers = Vec::with_capacity(queries.len());
+        let mut pruning = PointPruning { head, last: None };
         for query in queries.clone() {
             let name = &query.predicate.table;
             let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
             if options.max_page_bytes.is_none()
-                && let Some(answer) = source.prefetch_point(query, defined, &mut admission).await?
+                && let Some(answer) = source.prefetch_point(query, defined, &mut pruning, &mut admission).await?
             {
                 answers.push(answer);
                 continue;
@@ -104,7 +105,8 @@ async fn prefetch_rows<'q>(
     };
     let mut query_dependencies = Vec::new();
     if options.request_query_witnesses {
-        source.populate_table_zone_maps(queries.clone(), &definitions);
+        // Independent row answers carry their own erasure evidence and have no registry memberships.
+        source.table_zone_maps.clear();
         query_dependencies.reserve_exact(answers.len());
         for (query, answer) in queries.zip(&answers) {
             query_dependencies.push(QueryReplay::record(
@@ -117,6 +119,59 @@ async fn prefetch_rows<'q>(
         answers, columnar_answers: BTreeMap::new(), query_dependencies, fuse_records: BTreeMap::new(),
         commit: None, work: Vec::new(), read_bindings: Vec::new(), scan: None, memory: Arc::new(admission),
     })
+}
+
+/// A point batch often asks for several rows in the same place.
+/// The question belongs to this head alone and never holds a table or a reader's predicate.
+struct PointPruning<'a> {
+    head: &'a CapturedHead,
+    last: Option<rtdb_format::zone_map::ZoneMapQuery>,
+}
+
+impl PointPruning<'_> {
+    fn at(&mut self, def: &Defined, predicate: &Predicate) -> &rtdb_format::zone_map::ZoneMapQuery {
+        if self.last.as_ref().is_some_and(|zone| !matches_pruning(zone, def, predicate)) { self.last = None; }
+        self.last.get_or_insert_with(|| build_zone_map_query(self.head, def, predicate))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn repeated_points_reuse_only_the_same_place_and_valid_time_restrictions() {
+    use rtdb_format::zone_map::ZoneMapQuery;
+    use rtdb_read::filter::{Column, Compare, Filter, ValidSelect};
+    use rtdb_schema::model::{TableDef, Value as Cell};
+
+    let head = CapturedHead::empty_in_memory([4; 16]);
+    let table = TableName::new("app", "records").unwrap();
+    let defined = Defined::fresh(TableDef {
+        table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(),
+        expires: false, primary_key: vec![ID.into()], partition_by: None,
+    });
+    let query = |place: &[u8], id: u8, valid| Predicate {
+        table: table.clone(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), valid,
+        filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Cell::Id(vec![id]) }),
+    };
+    let mut pruning = PointPruning { head: &head, last: None };
+    let a = query(b"a\0", 1, ValidSelect::All);
+    let first = pruning.at(&defined, &a);
+    assert_eq!(first, &ZoneMapQuery::unrestricted().with_places(a.partition_in.iter().cloned()));
+    let labels = first.labels.as_ref().unwrap().1.as_ptr();
+    let again = pruning.at(&defined, &query(b"a\0", 2, ValidSelect::All));
+    assert_eq!(again.labels.as_ref().unwrap().1.as_ptr(), labels);
+
+    let b = query(b"b", 1, ValidSelect::All);
+    assert!(!matches_pruning(again, &defined, &b));
+    assert_eq!(pruning.at(&defined, &b), &ZoneMapQuery::unrestricted().with_places([b"b".to_vec()]));
+    let at = query(b"b", 1, ValidSelect::At(42));
+    let timed = pruning.at(&defined, &at);
+    assert!(timed.valid_range.is_some());
+    assert!(!matches_pruning(timed, &defined, &b));
+    let mut multiple = a;
+    multiple.partition_in.extend([b"b".to_vec(), b"x".to_vec()]);
+    assert_eq!(pruning.at(&defined, &multiple), &ZoneMapQuery::unrestricted().with_places(multiple.partition_in.iter().cloned()));
+    multiple.partition_in.clear();
+    assert!(pruning.at(&defined, &multiple).is_unrestricted());
 }
 
 /// One storage key in a table without valid time can contribute at most one slice.
@@ -141,7 +196,9 @@ impl PrimaryOutput for Point {
 impl DurableSections<'_> {
     /// Once the primary planner has proved this is a single physical key, the row can move straight
     /// to its answer. The normal history walk still checks the key, mask, expiry and committed origin.
-    async fn prefetch_point(&self, query: &Query, def: &Defined, budget: &mut ReadBudget) -> Result<Option<TypedAnswer>> {
+    async fn prefetch_point(
+        &self, query: &Query, def: &Defined, pruning: &mut PointPruning<'_>, budget: &mut ReadBudget,
+    ) -> Result<Option<TypedAnswer>> {
         let predicate = &query.predicate;
         let access = self.scope.access();
         if !read_policy::point_candidate(
@@ -159,7 +216,7 @@ impl DurableSections<'_> {
 
         rtdb_effects::consume_budget().await;
         let visibility = scope_column_at_cut(self.head, table, self.cut.basis);
-        let zone = build_zone_map_query(self.head, table, def, predicate, visibility, access, self.cut);
+        let zone = pruning.at(def, predicate);
         let valid = predicate.valid;
         let live_at = Some(self.expiry_at.max(self.cut.system_time));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
@@ -168,7 +225,7 @@ impl DurableSections<'_> {
         let mut allowance = RowWindowAllowance::new(walk.limit());
         let found = self.range.seek_projected(
             table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance),
-            pruning_restriction(&zone), None, budget, typed_put(def, visibility, access), put_bytes,
+            pruning_restriction(zone), None, budget, typed_put(def, visibility, access), put_bytes,
         ).await?;
         let entries = single_primary_range(found.entries)?;
         let settled = read_policy::point_settled(found.exhausted, entries.len());
