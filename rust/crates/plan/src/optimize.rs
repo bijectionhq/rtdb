@@ -347,10 +347,16 @@ fn estimate_cardinality(relation: &Relation, statistics: &mut dyn TableStatistic
             let rows = estimated_rows(input, statistics)?;
             filtered_rows(rows, predicate, &mut |id| column_distinct(input, id, statistics))
         }
-        RelationNode::Limit { input, fetch, .. } | RelationNode::SortLimit { input, fetch, .. } =>
-            Ok(smaller_estimate(estimated_rows(input, statistics)?, literal_fetch(fetch.as_ref()))),
-        RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } =>
-            estimate_join(left, right, condition.as_ref(), statistics),
+        RelationNode::Limit { input, offset, fetch } | RelationNode::SortLimit { input, offset, fetch, .. } => {
+            let skip = literal_bound(offset.as_ref()).unwrap_or(0);
+            let remaining = estimated_rows(input, statistics)?.map(|rows| rows.saturating_sub(skip));
+            Ok(smaller_estimate(remaining, literal_bound(fetch.as_ref())))
+        }
+        RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } => {
+            let rows = (estimated_rows(left, statistics)?, estimated_rows(right, statistics)?);
+            let direct = condition.as_ref().filter(|expr| direct_equijoin(expr, left.schema(), right.schema()));
+            estimate_join(left, right, direct, rows, statistics)
+        }
         _ => Ok(None),
     }
 }
@@ -369,25 +375,18 @@ fn estimate_groups(input: &Relation, groups: &[NamedExpr], statistics: &mut dyn 
     Ok(smaller_estimate(rows, groups_at_most))
 }
 
-fn estimate_join(left: &Relation, right: &Relation, condition: Option<&Expr>, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
-    let left_rows = estimated_rows(left, statistics)?;
-    let right_rows = estimated_rows(right, statistics)?;
-    let equijoin = condition.is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
-    let key_values = match condition.and_then(direct_join_columns) {
-        Some((a, b)) if equijoin => {
-            let (left_key, right_key) = step::order_pair(left.schema().get(a).is_some(), a, b);
-            let left_values = column_distinct(left, left_key, statistics)?;
-            let right_values = column_distinct(right, right_key, statistics)?;
-            join_cardinality(left_values, right_values)
-        }
-        _ => None,
-    };
-    Ok(literal_equijoin_rows(left, right, condition)
-        .or_else(|| joined_rows(left_rows, right_rows, equijoin, key_values)))
+/// Use the same estimate for a nested input and for the intermediate formed while ordering a run.
+fn estimate_join(
+    left: &Relation, right: &Relation, direct: Option<&Expr>, rows: (Option<u64>, Option<u64>),
+    statistics: &mut dyn TableStatistics,
+) -> Result<Option<u64>> {
+    if let Some(exact) = literal_equijoin_rows(left, right, direct) { return Ok(Some(exact)); }
+    let distinct = direct.map(|keys| join_distinct(left, right, keys, statistics)).transpose()?.flatten();
+    Ok(joined_rows(rows.0, rows.1, direct.is_some(), distinct))
 }
 
-fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
-    let Expr::Literal(value) = fetch? else { return None };
+fn literal_bound(bound: Option<&Expr>) -> Option<u64> {
+    let Expr::Literal(value) = bound? else { return None };
     step::fetch_count(rtdb_storage_encoding::numeric_list::NumericCell::from_value(value)?.integer()?)
 }
 
@@ -549,25 +548,29 @@ impl<T: JoinTree> JoinInput<T> {
     fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, statistics: &mut Option<&mut dyn TableStatistics>) -> Result<Self> {
         let estimate = statistics.is_some();
         let (left, right) = (self.plan.logical(), other.plan.logical());
-        let direct = estimate && condition.as_ref().is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
-        let literal_rows = if direct { literal_equijoin_rows(left, right, condition.as_ref()) } else { None };
-        let key_values = join_distinct(left, right, statistics, condition.as_ref(), direct)?;
-        let rows = literal_rows.or_else(|| joined_rows(self.rows, other.rows, direct, key_values));
+        let direct = condition.as_ref().filter(|expr| estimate && direct_equijoin(expr, left.schema(), right.schema()));
+        let rows = match statistics {
+            Some(source) => estimate_join(left, right, direct, (self.rows, other.rows), &mut **source)?,
+            None => None,
+        };
+        let evidence = step::join_evidence(estimate, kind == JoinKind::Inner, direct.is_some(), self.rows, other.rows);
         let relation = Relation::join(Arc::clone(left), Arc::clone(right), kind, condition)?;
-        let evidence = step::join_evidence(estimate, kind == JoinKind::Inner, direct, self.rows, other.rows);
         Ok(Self { plan: T::build(relation, vec![self.plan, other.plan], evidence), rows })
     }
 }
 
-fn join_distinct(
-    left: &Relation, right: &Relation, statistics: &mut Option<&mut dyn TableStatistics>, condition: Option<&Expr>, direct: bool,
-) -> Result<Option<u64>> {
-    Ok(match (statistics.as_mut(), condition.and_then(direct_join_columns)) {
-        (Some(statistics), Some((a, b))) if direct => {
-            let (own, others) = step::order_pair(left.schema().get(a).is_some(), a, b);
-            join_cardinality(column_distinct(left, own, &mut **statistics)?, column_distinct(right, others, &mut **statistics)?)
+/// Every compound key distinguishes at least as many tuples as its most distinct component.
+/// Multiplying sketches would count repeated equalities twice and assume independent columns.
+fn join_distinct(left: &Relation, right: &Relation, keys: &Expr, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        if let Expr::Binary { op: BinaryOp::And, left: first, right: second } = keys {
+            let a = join_distinct(left, right, first, statistics)?;
+            let b = join_distinct(left, right, second, statistics)?;
+            return Ok(join_cardinality(a, b));
         }
-        _ => None,
+        let Some((a, b)) = direct_join_columns(keys) else { return Ok(None) };
+        let (own, others) = step::order_pair(left.schema().get(a).is_some(), a, b);
+        Ok(join_cardinality(column_distinct(left, own, statistics)?, column_distinct(right, others, statistics)?))
     })
 }
 
@@ -1126,6 +1129,50 @@ mod tests {
         assert_eq!(estimated_rows(&join, &mut sketched).unwrap(), Some(40), "each of 100 rows matches 20 / 50 of the other side");
         let unsketched = estimated_rows(&join, &mut TableCounts(BTreeMap::from([("a", 100), ("b", 20)]))).unwrap();
         assert_eq!(unsketched, Some(100), "without a sketch the join holds the larger input's rows");
+    }
+
+    #[test]
+    fn a_compound_equijoin_keeps_the_strongest_available_sketch_once() {
+        struct Counts;
+        impl TableStatistics for Counts {
+            fn row_count(&mut self, _: &QualifiedTable) -> Result<Option<u64>> { Ok(Some(100)) }
+            fn distinct_values(&mut self, _: &QualifiedTable, column: &str) -> Result<Option<u64>> {
+                Ok(match column {
+                    "column_0" => Some(10),
+                    "column_1" => Some(50),
+                    "column_2" => Some(5),
+                    _ => None,
+                })
+            }
+        }
+        let [a, b, c, d] = [0, 1, 2, 3].map(field);
+        let first = Expr::binary(BinaryOp::Eq, a.expression(), c.expression());
+        let second = Expr::binary(BinaryOp::Eq, d.expression(), b.expression());
+        let left = base_scan(vec![a, b]);
+        let right = base_scan(vec![c, d]);
+        for keys in [vec![first.clone(), second.clone()], vec![second.clone(), first, second]] {
+            let join = Relation::join(Arc::clone(&left), Arc::clone(&right), JoinKind::Inner, Some(conjunction(keys))).unwrap();
+            assert_eq!(estimated_rows(&join, &mut Counts).unwrap(), Some(200));
+        }
+    }
+
+    #[test]
+    fn a_literal_offset_reduces_the_build_before_fetch_and_an_unknown_offset_does_not() {
+        let [a, b] = [0, 1].map(field);
+        let count = |n| Some(Expr::Literal(Value::I64(n)));
+        let parameter = Some(Expr::Parameter { index: 0, data_type: a.data_type.clone() });
+        for (offset, fetch, rows) in [
+            (count(97), count(60), 3), (count(101), None, 0), (count(1), count(6), 6), (parameter, count(9), 9),
+        ] {
+            let page = Arc::new(named_scan("a", &a).limit(offset, fetch).unwrap());
+            let mut statistics = TableCounts(BTreeMap::from([("a", 100), ("b", 10)]));
+            assert_eq!(estimated_rows(&page, &mut statistics).unwrap(), Some(rows));
+            let join = equijoin(named_scan("b", &b), page, &b, &a);
+            let plan = prepare_with_statistics(join, &mut statistics).unwrap();
+            let hash = physical_join(&plan);
+            assert_eq!(hash.children()[0].schema().ids(), BTreeSet::from([a.id]));
+            assert_eq!(join_evidence(hash).unwrap().build_rows, Some(rows));
+        }
     }
 
     #[test]
