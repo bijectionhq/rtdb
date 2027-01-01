@@ -70972,7 +70972,8 @@
         "rtdb_fold_persisted::persisted::read_set::prefetch_step::stays_kept": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
         "rtdb_fold_persisted::persisted::read_set::prefetch_step::makes_room": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
         "rtdb_fold_persisted::persisted::page_reader::reader_step::block_meets": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
-        "rtdb_fold_persisted::live::state::table_step::single_iid": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::leaf_group_len": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::group_read_step": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::has_width": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::written_as_declared": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::template_match": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
@@ -73177,12 +73178,33 @@
           "replace": "Some(within) => within, None => true }",
           "defect": "Read a page whose keys all lie below the interval."
         },
-        "table_batch_single_iid_0": {
-          "function": "rtdb_fold_persisted::live::state::table_step::single_iid",
+        "table_batch_group_single": {
+          "function": "rtdb_fold_persisted::live::state::table_step::group_read_step",
           "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
-          "find": "\n    if count == 1 { first } else { None }\n",
-          "replace": "\n    first\n",
+          "find": "(None, None) => if count == 1 {",
+          "replace": "(None, None) => if count >= 1 {",
           "defect": "Locate only the first of several IIDs of a leaf."
+        },
+        "table_batch_group_cached": {
+          "function": "rtdb_fold_persisted::live::state::table_step::group_read_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(None, Some(rows)) => GroupRead::Cached(rows),",
+          "replace": "(None, Some(_)) => GroupRead::Whole,",
+          "defect": "Locate a leaf again whose rows are cached."
+        },
+        "table_batch_group_stall": {
+          "function": "rtdb_fold_persisted::live::state::table_step::leaf_group_len",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "Some(matched) if matched < total => matched + 1,",
+          "replace": "Some(matched) if matched < total => matched,",
+          "defect": "Leave the leaf's last IID to another pass, and never advance past a lone one."
+        },
+        "table_batch_group_root": {
+          "function": "rtdb_fold_persisted::live::state::table_step::leaf_group_len",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "        Some(_) | None => total,",
+          "replace": "        Some(_) => total,\n        None => 1,",
+          "defect": "Answer a single IID from a leaf that holds them all."
         },
         "rows_template_over_captured": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::template_match",

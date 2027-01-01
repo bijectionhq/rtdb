@@ -580,6 +580,7 @@ impl LiveTable {
     fn sorted_iid_rows(
         &self, mut iids: &[Iid], prepaid: Option<&Arc<MemoryBudget>>,
     ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
+        use table_step::GroupRead;
         let mut out = Vec::with_capacity(iids.len());
         while let Some((&first, rest)) = iids.split_first() {
             let Some(leaf) = self.leaf_for_iid(first)? else {
@@ -588,18 +589,19 @@ impl LiveTable {
                 continue;
             };
             let path = leaf.path();
-            let following = if path.is_empty() { rest.len() } else {
+            let following = (!path.is_empty()).then(|| {
                 rest.iter().take_while(|iid| rtdb_format::metadata::iid_path::path_contains(path, **iid)).count()
+            });
+            let (group, remaining) = iids.split_at(table_step::leaf_group_len(iids.len(), following));
+            let cached = match prepaid {
+                Some(_) => None,
+                None => self.cached_located_rows(leaf)?,
             };
-            let (group, remaining) = iids.split_at(1 + following);
-            let rows = if let Some(memory) = prepaid {
-                Some(self.locate_iid_rows(leaf, group.iter().copied(), Some(memory))?)
-            } else if let Some(rows) = self.cached_located_rows(leaf)? {
-                Some(rows)
-            } else if let Some(only) = table_step::single_iid(group.len(), Some(first)) {
-                self.locate_single_iid_rows(leaf, only, self.shared_located_budget())?
-            } else {
-                Some(self.located_rows(leaf)?)
+            let rows = match table_step::group_read_step(prepaid, cached, group.len(), first) {
+                GroupRead::Prepaid(memory) => Some(self.locate_iid_rows(leaf, group.iter().copied(), Some(memory))?),
+                GroupRead::Cached(rows) => Some(rows),
+                GroupRead::Single(only) => self.locate_single_iid_rows(leaf, only, self.shared_located_budget())?,
+                GroupRead::Whole => Some(self.located_rows(leaf)?),
             };
             for &iid in group {
                 let span = Self::iid_span(rows.as_ref(), iid)?;

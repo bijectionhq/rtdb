@@ -285,12 +285,47 @@ pub fn put_leg_copy_blocked(
     (remap && !source_eq_target) || target_has_run_end || source_nulls != 0 || any_uncopyable
 }
 
-/// The IID of a leaf that is asked for a single one. Several are read with the whole leaf.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (if count == 1 { first } else { None }),
+/// How many of the `total` remaining IIDs one leaf answers: the first, and the `following` ones under its path.
+/// A leaf at the root has no path to match and answers them all.
+/// A nonempty request always advances, and never past its end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= total,
+    total > 0 ==> out > 0,
+    following is None ==> out == total,
+    following matches Some(matched) ==> out as int == if matched < total { matched as int + 1 } else { total as int },
 ))]
-pub(super) fn single_iid<T>(count: usize, first: Option<T>) -> Option<T> {
-    if count == 1 { first } else { None }
+pub(super) fn leaf_group_len(total: usize, following: Option<usize>) -> usize {
+    match following {
+        Some(matched) if matched < total => matched + 1,
+        Some(_) | None => total,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum GroupRead<M, R, I> {
+    Prepaid(M),
+    Cached(R),
+    Single(I),
+    Whole,
+}
+
+/// A prepaid read never takes shared rows.
+/// Without cached rows, a lone IID is located by itself and several are read with the whole leaf.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Prepaid <==> prepaid is Some,
+    out is Cached <==> (prepaid is None && cached is Some),
+    out is Single <==> (prepaid is None && cached is None && count == 1),
+    out is Whole <==> (prepaid is None && cached is None && count != 1),
+    out matches GroupRead::Prepaid(memory) ==> prepaid == Some(memory),
+    out matches GroupRead::Cached(rows) ==> cached == Some(rows),
+    out matches GroupRead::Single(iid) ==> iid == first,
+))]
+pub(super) fn group_read_step<M, R, I>(prepaid: Option<M>, cached: Option<R>, count: usize, first: I) -> GroupRead<M, R, I> {
+    match (prepaid, cached) {
+        (Some(memory), _) => GroupRead::Prepaid(memory),
+        (None, Some(rows)) => GroupRead::Cached(rows),
+        (None, None) => if count == 1 { GroupRead::Single(first) } else { GroupRead::Whole },
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
