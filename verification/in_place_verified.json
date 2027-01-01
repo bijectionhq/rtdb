@@ -3,11 +3,11 @@
   "schema": 6,
   "crates": {
     "rust/crates/adapter-api": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "c3fb5e73c20c275536b50f2914926dc5f33c65b55e49d5f681f4bcec1b3d2aff",
-      "interface": "5917109fb3b68176359ed99ef84627ca8b2387f365d3d19999a50137842a1a42",
-      "proof_interface": "d1d2b035c17a1eebd8b0a7492c91d8f6b6baf74a3a8bb81039e9b46e2ad41317",
+      "source": "d98140d0ea56538a84332e5c6ae2713deb7f28fde4aad9e086167c4fc339a455",
+      "interface": "9d6b28978c398e6a4871509d579086349b652e41989cb9ce1395f77e0188fbdb",
+      "proof_interface": "04d3831fbff7b30fcee8ef521712840bc327d77361f4fec1b95a6c5d142390f1",
       "modules": {
         "certificate_step": {
           "body": "630c3be5b0e96da1f3067e6717da7ff2ee1b857dc509f452c9a9b4c843933895",
@@ -7301,6 +7301,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -7334,7 +7335,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -7375,6 +7378,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -125167,11 +125171,11 @@
       }
     },
     "rust/crates/bounds": {
-      "revision": "c93c4e3d58220ccfd275dcdf81de6642eb2ea0f9",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "99e4ddf0bc4d87e571c2be6991aa78fc71e6df5fea4b1fac63dca253fd325620",
-      "interface": "344ce2b3f367e8871d8500f71b8d8ba976f4bbb5bfd545eee4df719048e65a0a",
-      "proof_interface": "2da6439e2991018c83e298d95afc5bebbbb0439e38f372ceb526f85ced8494f3",
+      "source": "d90eb2d2864e4a58056c5ddf082ca8ee174c3a3833133c273f88a2cc5b804afa",
+      "interface": "2dbef38bf98a9db2f74b690c5d862269156648594c08241128741c8452ae7b38",
+      "proof_interface": "425b4d75f1f7bd57d9184a35c89cef4599b7e9699656cd362ff6ddfbb2371003",
       "modules": {
         "bound::account": {
           "body": "90a28bb4fe349113a8013660a12abc2a3b5517e7c1027c08905661a3f7bec90c",
@@ -127111,6 +127115,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -127144,7 +127149,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -127184,6 +127191,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -135278,11 +135286,11 @@
       }
     },
     "rust/crates/catalog": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ce839153f8d8a198053d25ae9b45175277a5a4a239d0d31766a8de9cc706c165",
-      "interface": "4d80edab7f7dc0db7c9a7ccb173cd7e2c44df04de02dd9ecf97b09929557ec34",
-      "proof_interface": "e78ffd5326e0d1f731189f56dc66300b98256e4354b42e4a06534d7ed71a3335",
+      "source": "527890f9d0d9eaf7781c039a8a31aa9dce3122c123a02259cd80b9e9444491a7",
+      "interface": "71c711c58b3b597893b33859e75c14afb3a3ee1d996f6b31fe9449623ea0f81a",
+      "proof_interface": "a8087e504230a488a2cc6d42edbf5b27c495c77e550b24ba11d199ccccc5ecc3",
       "modules": {
         "account": {
           "body": "1dcf1c40b4c5ad7e3a2ee18d87698e97b08898800bbf45837e87ca72d524a768",
@@ -143873,6 +143881,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -143906,7 +143915,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -143947,6 +143958,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -252248,11 +252260,11 @@
       }
     },
     "rust/crates/changes": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "b21302164bd62de4603cb38e38e10c46392bdf53d64bcfaf5ced9065ae18a584",
-      "interface": "30da42cf77fc731d1480a9de2134d773deccd4888693ad3c4f2f815018506347",
-      "proof_interface": "d8d6e8ef953e79d5a14472165578173a0d37478b905ca03ea30a269b6ffcf2b6",
+      "source": "ad961a30a64870f59d59728447a3f2e1d87d2dea4fcd8447d66bb4488ed10c95",
+      "interface": "376b67bb5b44f454a238b71df72fc1f9e93096400885c3e59983fd6c6f899e59",
+      "proof_interface": "74a8d7d66e173606b5b43e7863d7ee8a48a1a8180f3c3b4b3ca7ce2490db0cd3",
       "modules": {
         "changes::action_step": {
           "body": "32c9a5071009d33900a349cc45b4beef7cc7817eb273c6818f4aa2692bd9e197",
@@ -255019,6 +255031,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -255052,7 +255065,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -255093,6 +255108,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -353550,11 +353566,11 @@
       }
     },
     "rust/crates/columnar": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "6d759326d1aac870adc6468ad803434d605b2695b64d1c281cec654335a9b23f",
-      "interface": "4ecef6e6660f790eb504e377d3c6336ad608eb679321ebdbe4f727c76b9059fe",
-      "proof_interface": "772b7d730b83f04d5f658e7e8de18b24ed26921db9cb399fbe561c046b990d0b",
+      "source": "514a8ec681a7efe310c38400eda47d61d632b05799187d040ce86ae8a07701f6",
+      "interface": "e4a3a3ca58dfd2f1e89a167c305dfb12753a732aea0885674c60204231242f53",
+      "proof_interface": "911ff4a318fed8d09fdceb5aa1698cbe562a9ee39b4243f37cc41305bb8541cd",
       "modules": {
         "apply::apply_step": {
           "body": "c763e138e5051b7356b3f02bcbcd5c20f5b47236240f8a487e25dde89d891765",
@@ -509312,11 +509328,11 @@
       }
     },
     "rust/crates/dr-recovery": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "26915a596010c87bd08c31fffcdf5b43f93c99b6dcb22427c365fdd011dcb088",
-      "interface": "ed8d86ca047819905fc158ecfb80541b33d4b9aaf710458100cb7303c4437228",
-      "proof_interface": "a9fa845b0a6ed2fac688a2346d00c0d0a047b23e21a83e019d3dd1d4366963c7",
+      "source": "36d36dda225a779644653334373c447fc4d635f0be3c50158628a11a8fabe63c",
+      "interface": "abc45cb230d47fce7f12f6406e2f5af83403444ad7e61514dd30c8b487f0724e",
+      "proof_interface": "19e1ad22e1673d5d2a898ebd246615acafc17e702b6828f0afdc28ac2828dc06",
       "modules": {
         "family_head::erase_seal_step": {
           "body": "2eaee602617744fc629a4be02ed14102c8f300fc72056ad55864c58a8f858739",
@@ -513365,6 +513381,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -513398,7 +513415,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -513439,6 +513458,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -607714,11 +607734,11 @@
       }
     },
     "rust/crates/erase-ledger": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "d71bd7127f080bad59b999eda8fc9076ac2e5494173df37460565d2e65167049",
-      "interface": "bbe0f12114d8731188fe6d28afb94a1d8b0a9350896a76ab6128a98cbf6b8d9e",
-      "proof_interface": "b877041e33c3c4817178ccada3606ff4f983f3498c37c76c2680d7a4c4564d49",
+      "source": "07b0cbaf75688015c43ff692f079001cab784466d3a64d3e1e112f0e496dc65b",
+      "interface": "3d66c1d5101bb1c3a98fbe44481a87a977b938cc1c06113c3beaa60b88c92d02",
+      "proof_interface": "c9489a821114acf704d0e24943a2b78e49843952e6ac3c8ee12f91de27eb59ab",
       "modules": {
         "carried::answer": {
           "body": "127eb7c0a6ef7166bc7f2c99fd0e6d6e6bd904fc9292228f9d3cfc4aac966dd9",
@@ -617298,6 +617318,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -617331,7 +617352,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -617372,6 +617395,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -731055,11 +731079,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/fold-contract": {
-      "revision": "83d98d090a6844b737a3dee44c57d9f96628e347",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "95c2192804702113591fe86f3df1908366c4b39d131a58b3254500c3b8a45106",
-      "interface": "1f9b686b8d93c07b5c07583f1afd5bdd07ba9794d295c2dfd1a3f71c10fb47f2",
-      "proof_interface": "beceb9ca8d1f057bbf3e90f633a8cfaf47c11fd07121bf3bce3b45e1fc0b7055",
+      "source": "a7f20ba4194fe12e8568c376c0bc96ed1fd4b266eff974f36736afbb8e4b46c9",
+      "interface": "168a0cb6630d223dd493c990811a6c2ef3f426e81e022c46ff5b10792a0896a7",
+      "proof_interface": "0b39dfb0e65d4934795a0c33ce076834a0f53db77dbb171403b247cc33525e32",
       "modules": {
         "obligations::derive_step": {
           "body": "488bc7d60d1db0d728e0a984496a139e0d108313b4891ba94a291a03ade5e17c",
@@ -732704,6 +732728,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -732737,7 +732762,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -732778,6 +732805,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -775093,11 +775121,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a34da7b53c4ac48ea37707a27e8e95ecabd422f501869aea1a6a45c03a263af1",
-      "interface": "b06e6d19a41b0fef4d705d7d4791581539a97f77599a3f05b28f932d5b8db860",
-      "proof_interface": "6168189b38578392fbc0934e5972ac931c49f467e8512f6ef626cd5c2652d0b1",
+      "source": "0a0193a306081a6511981d6ae2ff2a1ffaccfd305d70fb80dfd193f3c3914ebf",
+      "interface": "8916d35d60585aaa0afdd55b0b3efddac8d6793f87d9e4f0e5516d843b555453",
+      "proof_interface": "ea9c662686580be6990440c75bb7f3d88b31804380e8f71a291f36b9b2c4ba9a",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -791359,11 +791387,11 @@
       }
     },
     "rust/crates/frame-evidence": {
-      "revision": "c93c4e3d58220ccfd275dcdf81de6642eb2ea0f9",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1d5394875f88dba56637559110df9ae9a2e873755317377e5556c4393a34a1e1",
-      "interface": "9fedaf83535b75f86e8ce6d4a229ef6fe613fd1e26a22fc5c3e7dd751a9f1c14",
-      "proof_interface": "a99b55173b89eba3fa6c85ad00e221d570b8ca84deda6d3db6176acb4fe3f2a1",
+      "source": "ea47eceb1d040a44560246dd87341422701155adb03fd97c754c3aebd6e8c328",
+      "interface": "0e36b98ebe97ab7c1f95233c50cb4f5104ddb23b80d8e9fdec1355d075f0333e",
+      "proof_interface": "30b510baba5adcea6013e65d584c428a72f97cc0c5fabc7b95fbc043c92cfba1",
       "modules": {
         "audit::bound_step": {
           "body": "7344506a52b4dc8d7b31b388b3c7242e18e3f75291ae3734b9610fd84086db64",
@@ -794522,6 +794550,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -794555,7 +794584,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -794596,6 +794627,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -829168,11 +829200,11 @@
       "controls": {}
     },
     "rust/crates/history": {
-      "revision": "c93c4e3d58220ccfd275dcdf81de6642eb2ea0f9",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "71e75716a58153ed31c8f53cdfef236007ddb0543f1c85a69620b0da2be40142",
-      "interface": "8a985be10def9288a7036b394c8abd10a743aa2e5ddbce68ebbe25dade3dd17e",
-      "proof_interface": "af56c8678a20a50e58c0352c4196dc9ee15559cf5ce8557e260e66ed6a7b5a62",
+      "source": "383c2a8df4de72b2de37bc6eef946f59e4303315241276a96c08858eef31f9b7",
+      "interface": "3a3ed25db0a22aea843fb4ef8d8a78efffd5c97c7831dcea9b6c3eca3d738b8b",
+      "proof_interface": "f338c74a39bdfad6b985d69cc0ac1903cd8055653928ea4d791591bcf2747af0",
       "modules": {
         "admission": {
           "body": "1fad6e3c6579c48f36b62c3842678beccfc198968761b4cfea41da7ed7609545",
@@ -832104,6 +832136,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -832137,7 +832170,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -832178,6 +832213,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -989810,11 +989846,11 @@
       }
     },
     "rust/crates/index": {
-      "revision": "c93c4e3d58220ccfd275dcdf81de6642eb2ea0f9",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "84006e42ba42040271ac1b5c78df40fd2a39591060ccefdc10708800f6413ef3",
-      "interface": "652d8a0d8a561f7e03bb9a729a025e2fb5d38ec9ac56e39d5567066c3358652e",
-      "proof_interface": "a6924155b3f386f0676904dffe2ebbaa5686a4e4e93b47d3f679f3d2c1676607",
+      "source": "11b1ff4ce7a4a455dba92f27baded9322a0495d3a99f56971b6f3139df96dd9c",
+      "interface": "a17d198984d1e1ce7b96d89bdae3d936ff3ca468167d8a2b045dfae22c54829c",
+      "proof_interface": "abd4f3d473ea5fc929b4150dcdf8371575a8a48fd0473e9f88207f420c787901",
       "modules": {
         "activation_step": {
           "body": "544f5202b9929bf52c24658e18c7b1d25d76b550acd4153cb9837df4ce068b50",
@@ -990299,8 +990335,8 @@
           }
         },
         "projection": {
-          "body": "ba1bed255129bd270d5497411c9678116ad9e18884a98574bf83d9a7ccd9f135",
-          "mod_interface": "e34cf66897d8a945696a847effe27126d83f0f6073ccbcb9508df1c29c490c35",
+          "body": "d538b8263acf42b2fbeea55d626d99bc1e58fa599c58ea330e2a21db6cee8534",
+          "mod_interface": "df70ea4799e4e2a2c8b86fd4f222243a0541c6f961d2aa0b86694554dd48ac3c",
           "fn_bodies": {
             "rust/crates/index/src/projection.rs::FlatRouting::generation": "55b9967bd973ef59aeb7e1aa4c255f04302c439bc4ed37f57c38352ffa9f5b65",
             "rust/crates/index/src/projection.rs::FlatRouting::route": "c14c1d4c8839392eb717dfd65c0765821edb0c75c2279a0518e977c74f70d68c",
@@ -990317,6 +990353,8 @@
             "rust/crates/index/src/projection.rs::vector_cell_prefix": "f7200123d6651e91a774e8b8d7b6b6d45664bd64a4013c57c7a893e80e387c8b",
             "rust/crates/index/src/projection.rs::SumColumn::unscaled": "abb74ad94d047c56ede8660fa5cbaa9a0736dbd1b584829b3febb314ae44ca69",
             "rust/crates/index/src/projection.rs::keyed": "85907ffc2e8aa69909f5733e3edaf522fd6cb1a7cbd2fd6752e2b2dae96818c0",
+            "rust/crates/index/src/projection.rs::Postings::as_mut_slice": "cd6d1a10bae1026689103781139261ea789abf8dc864c52d1583a63bdb1dcecc",
+            "rust/crates/index/src/projection.rs::Postings::append_signed": "38f32b93bd514216b084dd4dfaec6d1b994a9a7e398907ae68a2f025a67e9950",
             "rust/crates/index/src/projection.rs::OtherBuild::enter": "da23e712b23a9615ca51e28be55264f82a16f8736f9d91d304a428a223d2afbb",
             "rust/crates/index/src/projection.rs::OtherBuild::drop": "740ac84b7601db8ffbe37aac543fd5a9c8fbe20337d54eb38e3dd04313801239",
             "rust/crates/index/src/projection.rs::Projection::key_form": "461abbdb5bc4bc9318298b8162ad3c4c9a0c814a3b862a2c9d7da8be1473065d",
@@ -990333,13 +990371,14 @@
             "rust/crates/index/src/projection.rs::Projection::filter_payload": "84c511caeeea5e8121e82aaceb39ecb6bbb1263fb2efc98f305c3e7255eea830",
             "rust/crates/index/src/projection.rs::Projection::contribution": "7ecfbc7b48107d9a166233722ccbb22d55231a7eb085be7a1a42b9a7071b5b5e",
             "rust/crates/index/src/projection.rs::Projection::frame": "ebde76ef36b73e8ae047dbd5a67a9369d2e3eb16ca2324e42b4c5d11338d9bbb",
-            "rust/crates/index/src/projection.rs::Projection::derive_ordered": "69c3999d0b7faada888ffe3dbd6b56cc37a2400e823835ae2e819b49e6dbea39",
-            "rust/crates/index/src/projection.rs::Projection::derive": "1878672afaf761f72cd096cd39095a1cc3267b5e738689c934a0956401e41971",
+            "rust/crates/index/src/projection.rs::Projection::derive_ordered": "6b6d10c775805f24e24f144d7bca652dee2834ce284043f78c58c009d0ccb21d",
+            "rust/crates/index/src/projection.rs::Projection::derive": "ef25e5b37a9dbe812292d0012d7d06089e54f14379f87c62578fe82ddb566943",
+            "rust/crates/index/src/projection.rs::Projection::postings": "f5753da7a9de8b9bd1f72668dc7e3adec360e9f27f7b5db55c83638b6a35da65",
             "rust/crates/index/src/projection.rs::Projection::derive_text": "4c9519f2c0646d49ce3c7667d59d7cda89fa346b953296a6dd6128a54c6d6fa5",
             "rust/crates/index/src/projection.rs::Projection::derive_spatial": "9b618b9a1aba453509d6760d126d7023d85ae4bd7e3ae0ac424f98b602c6b895",
-            "rust/crates/index/src/projection.rs::Projection::derive_vector": "b3e2c80e082a6e6c4631f0cd97fa628281455f8cd45dbfa453b7495822e5645a",
+            "rust/crates/index/src/projection.rs::Projection::derive_vector": "88f46cd7cd649d069fae17fefae3c5a9685cebf8d08a040a19508544062f86a5",
             "rust/crates/index/src/projection.rs::Projection::unindexed": "ba56b477ab306746d7ca7739b937534a960240f282c712d22292ab220c55d812",
-            "rust/crates/index/src/projection.rs::Projection::delta": "d4bef761fc2a4fbcae19321f86f2e1b7acba04afe76bb28d5ab42b18000ce398",
+            "rust/crates/index/src/projection.rs::Projection::delta": "0c4c94cad3032328f3ced6958fd705413c349304c3bc64fa36758877fdf1da47",
             "rust/crates/index/src/projection.rs::Projection::validate": "1e67721ce9bc19f1a3dd872da7d7773245a830dec95f88b8f555c02298e814c4",
             "rust/crates/index/src/projection.rs::Projection::validate_kind": "e5e72975988ec4779b86b1d22236d58929e6859167cc03bacb8e968e45176e09",
             "rust/crates/index/src/projection.rs::Projection::validate_sums": "7c9513546bf67174f624d4af7e79d79ed28eb88acb7a88dca6259cfd91c640c2",
@@ -990365,7 +990404,7 @@
           "functions": {
             "rust/crates/index/src/projection.rs": {
               "203": "rtdb_index::projection::cell_bytes",
-              "716": "rtdb_index::projection::ordered_variant"
+              "745": "rtdb_index::projection::ordered_variant"
             }
           },
           "fn_granular": false
@@ -990870,7 +990909,7 @@
         },
         "rust/crates/index/src/projection.rs": {
           "203": "rtdb_index::projection::cell_bytes",
-          "716": "rtdb_index::projection::ordered_variant"
+          "745": "rtdb_index::projection::ordered_variant"
         },
         "rust/crates/index/src/projection_step.rs": {
           "38": "rtdb_index::projection_step::ordered_kind_tag",
@@ -998639,11 +998678,11 @@
       }
     },
     "rust/crates/index-witness": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1105c3a217a388f2fb5c0b5df667dfac918878325031d9df7ce3a664182584b5",
-      "interface": "3bf9b598c2bcb109911002c0ffc468d8f29f3ecd539dc2d580a252ccde35a231",
-      "proof_interface": "75f76d72657838da725c133c9f4718398c63dea8a3742a4399cd43d3573c0511",
+      "source": "9c9d38c411601e5546d01d3fc075069b419adfa38b264078b805c2115249dbec",
+      "interface": "6f53df26dcaad0876fa1e3f5e9dd5745605873831b2b791ac8d189738cb1d0d7",
+      "proof_interface": "ba1c8a9f8a0d4f6805b40280b701dec8715c13cb5b2e5aa89c9b8f7bfcc2634e",
       "modules": {
         "count": {
           "body": "4f0844c241b85ca53323e01523a00a55b538060d0d1c8767251e8995a590463f",
@@ -999816,6 +999855,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -999849,7 +999889,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -999889,6 +999931,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1038821,11 +1038864,11 @@
       }
     },
     "rust/crates/log": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "e9248650900ae92634546d326999ad6ed938d9f96e34e77b2070b6415b0864d4",
-      "interface": "1b313b47a31b58edfbb23a142475ae2ca7408ed4c99736c10fbf361f692c8e5c",
-      "proof_interface": "7bc7096792701500badbb9f30d118f1df089965dc8726f6cbf3961d848bf17f9",
+      "source": "dad0242d3b40fa426d5dc6fe9238b75bed74984daec6d251c254decc9be31d4b",
+      "interface": "3bc03ea97c855b805b8054f423a338259c289662f858255a1d7e3d7ce21ca53c",
+      "proof_interface": "14f1ea966acdee4767b8e8cda173278c95ee115daaa85032ed507ade19e1534e",
       "modules": {
         "adapter_step": {
           "body": "c74b53c93c1fd96cf99f87ee941c89e93877932f5f9384ee5f0b5275cd9425c5",
@@ -1041226,6 +1041269,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1041259,7 +1041303,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1041300,6 +1041346,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1283572,11 +1283619,11 @@
       }
     },
     "rust/crates/read": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "4362b4772a3ba1af74db9d582c1be43782f7764728f6d71ee0d6ed9f60703bae",
-      "interface": "a52588be4684a4ccd3fce66054f96c54dcc25cf2ee28fd6f080830f49a5ba7bb",
-      "proof_interface": "7ef043382b1391e168fb1115aa9e87a9d50d504de17a5d8a7ef47f2dc2ae86bc",
+      "source": "699ed45211109752234adb2eb73d384cdaf64001468ae56cb101f0f5ddec675d",
+      "interface": "c91a942cdfb049b53442eb7b6ff8daa48fcd9653bc9026b4cb9cc2e8b10a04d6",
+      "proof_interface": "62ea2f82a5fe8458177a613385cff806b7024bf2a31fcc12c74e11e434990ede",
       "modules": {
         "aggregate::aggregate_prefix::image": {
           "body": "51b93b051af5e814370729a5583c38ce6ad0f625228b1fbcdcedb63da10d58e9",
@@ -1287507,6 +1287554,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1287540,7 +1287588,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1287580,6 +1287630,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1307627,11 +1307678,11 @@
       }
     },
     "rust/crates/reclaim-ledger": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5543e969368ae1cc62964a90b9429401707cd3ffe4419373ca861ee3ef9029ae",
-      "interface": "5efb7c9f70603b68d089ea5aba5029454da3beaa9e7d8156a487a099949b4a71",
-      "proof_interface": "aa448b5e8dcd45fc8283559753516a492f8a9cc3c187ee61bc09bf1e4beecb6e",
+      "source": "c8ae4976afaeada2973e157f689c9c121cec08b2c36b13ed14664807079b85a1",
+      "interface": "5e615c12f04179f071f317520994f60094ecbb1c710420967abadd895e775c61",
+      "proof_interface": "5aa7cd8ce176a9b81ec6052a39ba62b81a553233f5a01d61db58c04af1fdb850",
       "modules": {
         "collection::basis": {
           "body": "4c1b255b68d24feee0f0f4a10b9ebd091ad8e8e18158b25a885f00312ae40bab",
@@ -1307975,8 +1308026,8 @@
           }
         },
         "collection::key_leases": {
-          "body": "cbfd7de719f767097d2bfe022e02b264914573f19f787e6c82f7e03664794db9",
-          "mod_interface": "ec35f69f9eb952b9888e2ed0b93c70d64bc61694047cd17f91cdb1ba727eac43",
+          "body": "91523f7caab4fc47e761832dda6b351a60d478ffd04f3d8703ee1f5e77b1a277",
+          "mod_interface": "4983f56eb2973a905c118595ed72d9d1cd1fad2475f4cba0938ba436687adc00",
           "fn_bodies": {
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::projects": "2a42161c26deccade9a55e208b57d909ecdbf5a93dbb1100d8162d1080b3ad96",
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::total": "d4c120a87dccff8b1701c6bea1bc9ec56033c0510c2db90afd3aedab117d61b7",
@@ -1307992,10 +1308043,10 @@
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::LeaseScope::covering": "1e57176d1bf4769da786bc0061f33d88893f94f0ce88031a74455d779e88e487",
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::LeaseScope::holds_erase": "70466870add907eff3c1fdec8f6fcf5240fa9a4a8f51d479bda990d114fc4df3",
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::LeaseScope::rank": "e939a6be5675f25e5ed9afda10c4094f8a8dc98d67b5dfd826a0b4a6b2b7d1e9",
-            "rust/crates/reclaim-ledger/src/collection/key_leases.rs::place": "16767a953eca42cc86022f56cba0c28ad33f6be978b4c6baa0c1e95a1958f429",
-            "rust/crates/reclaim-ledger/src/collection/key_leases.rs::keep": "dbfc76ff8ded37d6f0124cd2c82286ee4750d1fc5b57ff7995d5f0c9f9ca3df5",
+            "rust/crates/reclaim-ledger/src/collection/key_leases.rs::place": "8926518561f7d7cd2ab838e55461cdf2615b7dddd31ebbc5303b75c3eb25089c",
+            "rust/crates/reclaim-ledger/src/collection/key_leases.rs::keep": "9c2562b60f9d780c5d7b7db87b0dc35feaa172bf7699aa9f77c8af816b09fa1d",
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::latest": "759f04e6fb80348c16448eb944072bacc1f26ffd167b495be47aa3341f1eb3c3",
-            "rust/crates/reclaim-ledger/src/collection/key_leases.rs::merged": "9a75aa8ec033f647814da7ca5796506e6307135666efda67631257bbe077d528",
+            "rust/crates/reclaim-ledger/src/collection/key_leases.rs::merged": "ae21a6e123a4378ae197e6d0f09d20da01b87e6e9e78e220fd9722d9b0ca5a3d",
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::erase_waits": "7969cbd6e8410a05aae919d9d2f09ef5e52718aeedf52412a9597f51a9dfb9bf",
             "rust/crates/reclaim-ledger/src/collection/key_leases.rs::every_erase_waits": "a81ef1b417530bd5b39529dab86ef2a718f0396e6106058aa128b8fefc550852"
           },
@@ -1308005,12 +1308056,12 @@
               "120": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering",
               "125": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::holds_erase",
               "134": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::rank",
-              "152": "rtdb_reclaim_ledger::collection::key_leases::place",
-              "181": "rtdb_reclaim_ledger::collection::key_leases::keep",
-              "238": "rtdb_reclaim_ledger::collection::key_leases::latest",
-              "272": "rtdb_reclaim_ledger::collection::key_leases::merged",
-              "333": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
-              "360": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits"
+              "154": "rtdb_reclaim_ledger::collection::key_leases::place",
+              "201": "rtdb_reclaim_ledger::collection::key_leases::keep",
+              "289": "rtdb_reclaim_ledger::collection::key_leases::latest",
+              "323": "rtdb_reclaim_ledger::collection::key_leases::merged",
+              "387": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
+              "414": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits"
             }
           }
         },
@@ -1309138,12 +1309189,12 @@
           "120": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering",
           "125": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::holds_erase",
           "134": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::rank",
-          "152": "rtdb_reclaim_ledger::collection::key_leases::place",
-          "181": "rtdb_reclaim_ledger::collection::key_leases::keep",
-          "238": "rtdb_reclaim_ledger::collection::key_leases::latest",
-          "272": "rtdb_reclaim_ledger::collection::key_leases::merged",
-          "333": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
-          "360": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits"
+          "154": "rtdb_reclaim_ledger::collection::key_leases::place",
+          "201": "rtdb_reclaim_ledger::collection::key_leases::keep",
+          "289": "rtdb_reclaim_ledger::collection::key_leases::latest",
+          "323": "rtdb_reclaim_ledger::collection::key_leases::merged",
+          "387": "rtdb_reclaim_ledger::collection::key_leases::erase_waits",
+          "414": "rtdb_reclaim_ledger::collection::key_leases::every_erase_waits"
         },
         "rust/crates/reclaim-ledger/src/collection/key_step.rs": {
           "37": "rtdb_reclaim_ledger::collection::key_step::root_reply_step",
@@ -1317033,6 +1317084,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1317066,7 +1317118,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1317107,6 +1317161,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1377507,11 +1377562,11 @@
       "controls": {}
     },
     "rust/crates/schema": {
-      "revision": "c93c4e3d58220ccfd275dcdf81de6642eb2ea0f9",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "59927245b05398144e84aff67c3b043c5648faa020fd4e822a2fea90c4704a76",
-      "interface": "a2dd763e0cbb8328f1e94a1f78eb21b1e5ec1f8d678dd4467c3340ed14bbfe9d",
-      "proof_interface": "6579e310cc32b8ec826d0aaeaa4923441811952dadfe58207c7ff1b3bf787193",
+      "source": "324a32929349f014e16d1ae393d74581f0827f4a0c226f7691e96d91275fa06a",
+      "interface": "65265cab6d71b3f972c1e9f0824b1e3eb0ebaf0c3b777d0b7e5435b4b728f4b8",
+      "proof_interface": "2e644bcb5d2ab4f6537d4c391dde1e917aa513e87de606c6b6bd975e5647cf28",
       "modules": {
         "errors_step": {
           "body": "f7df9ad2e3823279058fd9e95fcd1ef1e7538ee14703ac7c54c3fd941a32e8d3",
@@ -1378634,6 +1378689,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1378667,7 +1378723,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1378707,6 +1378765,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1391227,11 +1391286,11 @@
       }
     },
     "rust/crates/series": {
-      "revision": "c93c4e3d58220ccfd275dcdf81de6642eb2ea0f9",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "dcb35089a2dc043df6196eb78a1af02d7cbb82fc9aaf1820a6c3273e06cca8ea",
-      "interface": "cae37b44d65442fcc4cae936dadfab3f1f7e2e103cf9c70115a8190d0ca6c375",
-      "proof_interface": "fe46739ce12a914846e21d83cc93c6bdee9a7f6bb12004982e88f0d0be4799cd",
+      "source": "70047d756f1c1cbac91faefaa56c664cde163143bafdef860d91ba1382ec64b0",
+      "interface": "893fc5bd4d18e9535b2fb8d384b7e64b1e4547d66f449a933e61f241526440e6",
+      "proof_interface": "c5644a9d9a904c9db71d60c6bf83c7030276439160469b817dceb6ae60464f80",
       "modules": {
         "bucket_step": {
           "body": "117801149baee4e275061eef5914a03068e2c4cb82a0881dfb62a5df184a7f6b",
@@ -1392884,6 +1392943,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1392917,7 +1392977,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1392957,6 +1393019,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1503023,11 +1503086,11 @@
       }
     },
     "rust/crates/submit": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "302f7855536666c3fa6fa124506cafc99323ca3961a6f0f61bb79af4d44067c2",
-      "interface": "e27a7d71990b74071448942648de5afe8aac802dd9e018a1c0ad1d34e85bc0c3",
-      "proof_interface": "5e5ef051a7d36151de0efba8157c72afc93793edb2cf3ad262c8ad3dfce543a8",
+      "source": "9cbe25f661cde0cb0827fa2556a381de8a7499d070cbcd5559d69316e5edc0f7",
+      "interface": "4a3e953e41d9d65f94a1fb4a7ffe04e0bc2fbc667a25411a21df7421b1e64d7d",
+      "proof_interface": "2f0d8e2bc121439e1b4be2d34d7ffa5942d80e9d1bbc8b24d21c5ef485db9664",
       "modules": {
         "submit::columnar": {
           "body": "d778c1a438784605cc0445f83bf23436da15c0e15e30721b28a097468470c0ab",
@@ -1507371,6 +1507434,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1507404,7 +1507468,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1507445,6 +1507511,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1520421,11 +1520488,11 @@
       }
     },
     "rust/crates/text-epochs": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1175b89122f2347fb5c3b4e4aa5f44843917c273914c8651b3e0f1a524e1815a",
-      "interface": "f93354cf7c537aa2e886fb99ea4d81364c5354a6de05bbba0f6b07910186ad10",
-      "proof_interface": "7706c2ad802bbdc0704ebdd965fae9991f5779a8c909ad76606ceeecb95ec992",
+      "source": "0f0cb82ed1d3c77123a28149cbf7a84003f96867ed51cef78b869f81380a9172",
+      "interface": "a07beecfc131bb2f42b6d065645c8a786778c312bf12b75fc6d89e4f2904d7fb",
+      "proof_interface": "324f1c6002a4e83f05aa5fb76db229198ca5b9fe1f4a34c25088f8fae93fb8f4",
       "modules": {
         "corpus_step": {
           "body": "ec7427c3a508d4c7eeaf737b47f580bc38bb0ef937a94094dc8ad891ccfc2102",
@@ -1521541,6 +1521608,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1521574,7 +1521642,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1521615,6 +1521685,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1577930,11 +1578001,11 @@
       }
     },
     "rust/crates/tx-contract": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9d17ebf511011bb796e3d1dfb7c9d099b8bece03d912a3fcaa329110cd0965e6",
-      "interface": "b51f659f3e6a56410307522e13c5d41706e53fdb47b6714b0ca454cbc2f93bbf",
-      "proof_interface": "34137f6f8d1cbd4d55325b37ce3c5897482296636cd7115c475f56ebc26cd721",
+      "source": "647bfe22238f760ccdc6527eb0d04680256d2f53c06374229a30cc9927ade4f7",
+      "interface": "6191db929f5bcb90fb23166af0a8cebbd67619be2ff8106de922a7f61718bc82",
+      "proof_interface": "a78b1190bd713ba8f301d6817f0a23eeb675b5f659ccca9092fb408cb6fb530d",
       "modules": {
         "adapter::clock": {
           "body": "0e7b0db7fc40ccc2f8b12abd8428b3b6d3121a3d58de0fdd97291a84995dbaca",
@@ -1583014,6 +1583085,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1583047,7 +1583119,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1583088,6 +1583162,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1617701,11 +1617776,11 @@
       }
     },
     "rust/crates/typed-index": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9570d8e7a4d17982ee8148a8e0797ab8672db6f109d7a1659a2f868ad3442236",
-      "interface": "e3542ddc77016eb9766df3d8e27c3bc774316982bb952394de012d28f9e52a50",
-      "proof_interface": "ef9fe18fdbed43f8661ce46ba3f0efcd002b1692556e7f0bf753047fe36a3a80",
+      "source": "98e14aaf115009e70211b3f81b0b5a5138dfcfbc0aca0e471625a764b7bdca00",
+      "interface": "0f3edca50126c6c0092c0018eebc53609d5c26b981bc7a1da983d280bf46dde3",
+      "proof_interface": "abe393ae42be34f39291184e4fe2783a3638137e95013ce46e25301a10581daf",
       "modules": {
         "index_projection::projection_step": {
           "body": "f79bd6a81219ead242923d7a81f9293afe1f3771d256f3d8ec3e5b735ad89c53",
@@ -1618662,6 +1618737,7 @@
           "MAX_DIMENSIONS",
           "MAX_QUERY_CELLS",
           "MAX_SHAPE_CELLS",
+          "Many",
           "Measure",
           "Meets",
           "Misses",
@@ -1618695,7 +1618771,9 @@
           "PointRegion",
           "Posted",
           "Posting",
+          "PostingBody",
           "PostingKeys",
+          "Postings",
           "Preparation",
           "PreparedGeometry",
           "Present",
@@ -1618735,6 +1618813,7 @@
           "Shape",
           "Sign",
           "SignedEntry",
+          "Single",
           "Slice",
           "SlicedRows",
           "Slices",
@@ -1626331,11 +1626410,11 @@
       }
     },
     "rust/crates/unit-store": {
-      "revision": "75f526d3eb5906f439bac6b71518a07081b2969c",
+      "revision": "46c5f1557f76c798b8f3ba87b3f6b6d604f1796a",
       "verus": "0.2026.11.20.9da409b",
-      "source": "63d245de7558a1a42305292d072e46aa2320a49774d40fcb42e84b0f7f6ab592",
-      "interface": "201a20577c8016d078fcc12efd533c5bae928f8f427eea021510a0c678e7b5b0",
-      "proof_interface": "41081114957ef134986bf5a156436cf9fdf9b4187622a65d9cf8a3b86ac4fe06",
+      "source": "f2f6f354958062fdc803535945a5c3aefe7b02c7222b356aedb7b74b89303b5e",
+      "interface": "6e5b5af8b2f1040758d56dae93228759159f3f594c8b90095ef31087e27a17e2",
+      "proof_interface": "0870b06feb5f6ad153dbc6546f837731af6d647034fd6a3c308df06608e54ca4",
       "modules": {
         "allocation_step": {
           "body": "67a577f63e73c5e4590ac69a85b21ba9f61342ca163f0004538bc96b9c8cf77c",
