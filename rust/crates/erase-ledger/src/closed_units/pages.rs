@@ -53,6 +53,17 @@ fn word(unit: &[u8; 32], at: usize) -> u64 {
         | ((unit[at + 4] as u64) << 32) | ((unit[at + 5] as u64) << 40) | ((unit[at + 6] as u64) << 48) | ((unit[at + 7] as u64) << 56)
 }
 
+/// A page may be empty, but no byte after the tag may fall outside a complete digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match tagged { Some(body) => body@.len() % 32 == 0, None => false },
+))]
+pub(super) fn complete_page(tagged: Option<&[u8]>) -> bool {
+    match tagged {
+        Some(body) => body.len() % 32 == 0,
+        None => false,
+    }
+}
+
 /// How many pages a run of so many units has.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 0 < out <= MOST_PAGES))]
 pub(crate) fn pages_for(units: u64) -> u32 {

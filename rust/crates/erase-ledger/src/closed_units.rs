@@ -68,13 +68,11 @@ struct ClosedUnitPage(Bytes);
 
 impl ClosedUnitPage {
     fn decode(key: &ObjectKey, mut bytes: Bytes) -> Result<Self> {
-        match format_tag::body(PAGE, &bytes).map(|body| body.as_chunks::<32>()) {
-            Some((_, [])) => {
-                bytes::Buf::advance(&mut bytes, PAGE.len());
-                Ok(Self(bytes))
-            }
-            _ => Err(corrupt(format!("{key} is no page of closed units"))),
+        if !pages::complete_page(format_tag::body(PAGE, &bytes)) {
+            return Err(corrupt(format!("{key} is no page of closed units")));
         }
+        bytes::Buf::advance(&mut bytes, PAGE.len());
+        Ok(Self(bytes))
     }
 }
 
@@ -673,6 +671,7 @@ mod tests {
         assert_eq!(joined, [unit(0), unit(1), unit(2), unit(1)]);
         assert!(ClosedUnitPage::decode(&key, Bytes::from_static(PAGE)).unwrap().is_empty());
         assert!(ClosedUnitPage::decode(&key, Bytes::from([PAGE, &[7]].concat())).is_err());
+        assert!(ClosedUnitPage::decode(&key, Bytes::from([PAGE, units.as_flattened(), &[7; 31]].concat())).is_err());
         assert!(ClosedUnitPage::decode(&key, Bytes::from([FILTER, units.as_flattened()].concat())).is_err());
     }
 

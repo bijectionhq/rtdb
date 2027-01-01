@@ -60197,6 +60197,7 @@
     },
     "rust/crates/erase-ledger": {
       "required": {
+        "rtdb_erase_ledger::closed_units::pages::complete_page": "rust/crates/erase-ledger/src/closed_units/pages.rs",
         "rtdb_erase_ledger::purge_archive::log_census::one_more": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
         "rtdb_erase_ledger::purge_archive::log_census::pushed": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
         "rtdb_erase_ledger::carried::answer::first_unmasked": "rust/crates/erase-ledger/src/carried/answer.rs",
@@ -60397,6 +60398,13 @@
         "rtdb_erase_ledger::purge::purge_step::report_admitted": "rust/crates/erase-ledger/src/purge_step.rs"
       },
       "controls": {
+        "a_partial_closed_unit_is_accepted": {
+          "function": "rtdb_erase_ledger::closed_units::pages::complete_page",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "Some(body) => body.len() % 32 == 0,",
+          "replace": "Some(body) => body.len() % 16 == 0,",
+          "defect": "Accept a closed-unit page ending in half a digest."
+        },
         "an_observed_frontier_retires_only_what_follows": {
           "function": "rtdb_erase_ledger::retirement::head_step::passed",
           "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",

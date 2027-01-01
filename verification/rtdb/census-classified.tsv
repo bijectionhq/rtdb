@@ -12321,6 +12321,8 @@ rust/crates/erase-ledger/src/closed_units.rs	bytes	shell	sums filter bit lengths
 rust/crates/erase-ledger/src/closed_units.rs	charged_to	shell	constructs Answers with verified kept::most_kept limit and initial reservation
 rust/crates/erase-ledger/src/closed_units.rs	close	shell	writes run filter, pages, and marker using verified runs::joined_from and pages::{filter_of,dealt,gather}
 rust/crates/erase-ledger/src/closed_units.rs	collect_due_units	shell	loops until due units are collected; due and retry checks delegated to verified runs::{is_due,retry_was_overtaken}
+rust/crates/erase-ledger/src/closed_units.rs	decode	shell	delegates tag and digest alignment to pages::complete_page, advances the Bytes buffer or reports corruption
+rust/crates/erase-ledger/src/closed_units.rs	deref	shell	borrows the checked Bytes body as fixed-size digest chunks without copying after pages::complete_page
 rust/crates/erase-ledger/src/closed_units.rs	drop	shell	releases page handle or reports fetch result to Answers under mutex
 rust/crates/erase-ledger/src/closed_units.rs	entries	shell	projects reached settled entry count
 rust/crates/erase-ledger/src/closed_units.rs	fetch	shell	starts the shared page read in the runs' task group and leaves its result with Fetch for delivery on drop
