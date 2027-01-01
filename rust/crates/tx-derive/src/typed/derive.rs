@@ -128,6 +128,60 @@ fn columnar_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
     Ok(Image { row, version: event.header().version().into() })
 }
 
+/// Borrow one validated staged event in its existing storage form.
+enum StagedEvent<'a> {
+    Arrow(EventRef<'a>),
+    Compact {
+        batch: &'a rtdb_fold_persisted::live::IndexBatch,
+        row: usize,
+        header: rtdb_storage_encoding::time::EventHeader,
+    },
+}
+
+impl<'a> StagedEvent<'a> {
+    fn at(batch: &'a rtdb_fold_persisted::live::IndexBatch, row: usize) -> Result<Self> {
+        if batch.is_compact() {
+            Ok(Self::Compact { batch, row, header: batch.header(row)? })
+        } else {
+            Ok(Self::Arrow(batch.view().event_ref(row, batch.put_field_types())?))
+        }
+    }
+
+    fn header(&self) -> rtdb_storage_encoding::time::EventHeader {
+        match self {
+            Self::Arrow(event) => event.header(),
+            Self::Compact { header, .. } => *header,
+        }
+    }
+
+    fn definition(&self) -> Result<Arc<Defined>> {
+        let body = match self {
+            Self::Arrow(event) => cells::event_binary(event, cells::DEFINITION_CELL),
+            Self::Compact { batch, row, .. } => cells::compact_binary(batch, *row, cells::DEFINITION_CELL),
+        };
+        cells::decode_definition_bytes_shared(body)
+    }
+
+    fn image(&self, defined: &Defined) -> Result<Image> {
+        match self {
+            Self::Arrow(event) => columnar_image(defined, event),
+            Self::Compact { batch, row, header } => {
+                let key = cells::compact_binary(batch, *row, ID).ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table))
+                })?;
+                Ok(Image { row: cells::compact_batch_row(defined, batch, *row, key)?, version: header.version().into() })
+            }
+        }
+    }
+
+    fn label(&self, column: &str) -> Option<&[u8]> {
+        match self {
+            Self::Arrow(event) => cells::event_scope_label(event, column),
+            Self::Compact { batch, row, .. } => cells::compact_binary(batch, *row, column),
+        }
+    }
+}
+
 /// The versions of one row whose entries are asserted at the head of `history` (newest first), as every read takes it:
 /// a version hidden by the lineage's erase ledgers is gone and one named exactly is a delete over its own slice, a put
 /// before the table's `generation` belongs to an earlier table, and nothing before an erase stays.
@@ -186,11 +240,11 @@ fn apply_written_definitions(
     batch: &rtdb_fold_persisted::live::IndexBatch, definitions: &mut BTreeMap<TableName, Arc<Defined>>, named: &mut BTreeMap<Iid, TableName>,
 ) -> Result<()> {
     for row in 0..batch.len() {
-        let event = batch.view().borrow_event(row)?;
+        let event = StagedEvent::at(batch, row)?;
         let header = event.header();
         match header.op {
             EventOp::Put => {
-                let defined = cells::decode_definition_bytes_shared(cells::event_binary(&event, cells::DEFINITION_CELL))?;
+                let defined = event.definition()?;
                 named.insert(header.iid, defined.def.table.clone());
                 definitions.insert(defined.def.table.clone(), defined);
             }
@@ -1022,7 +1076,8 @@ fn derive_table_batch(
                 std::collections::btree_map::Entry::Vacant(entry) => entry.insert(load()?),
             }
         };
-        let put = staged_put_image(defined, batch, row, header, collect_labels, visibility, snapshot, &mut labels)?;
+        let event = StagedEvent::at(batch, row)?;
+        let put = staged_put_image(defined, &event, collect_labels, visibility, snapshot, &mut labels)?;
         rtdb_index::derive::derive_event(&mut current.held, event_derive_span(&header), put, Some((at, time)), indexes, delta);
     }
     // A target that received no sign still publishes an empty section.
@@ -1065,55 +1120,16 @@ fn staged_occupancy(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn staged_put_image(
-    defined: &Defined, batch: &rtdb_fold_persisted::live::IndexBatch, row: usize,
-    header: rtdb_storage_encoding::time::EventHeader, epoch_eligible: bool, visibility: Option<&ScopeTagColumn>,
-    snapshot: &Snapshot, labels: &mut BTreeMap<VersionId, TextLabel>,
-) -> Result<Option<Image>> {
-    if batch.is_compact() {
-        derive_compact_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, labels)
-    } else {
-        derive_put_image(defined, &batch.view().borrow_event(row)?, epoch_eligible, visibility, snapshot, labels)
-    }
-}
-
-fn derive_compact_put_image(
-    defined: &Defined,
-    batch: &rtdb_fold_persisted::live::IndexBatch,
-    row: usize,
-    header: rtdb_storage_encoding::time::EventHeader,
-    epoch_eligible: bool,
-    visibility: Option<&ScopeTagColumn>,
-    snapshot: &Snapshot,
-    labels: &mut BTreeMap<VersionId, TextLabel>,
-) -> Result<Option<Image>> {
-    let Some(add_label) = derive_step::put_image_label(header.op == EventOp::Put, epoch_eligible) else {
-        return Ok(None);
-    };
-    let key = batch.compact_binary_id(row).ok_or_else(|| {
-        Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table))
-    })?;
-    let image = Image { row: cells::compact_batch_row(defined, batch, row, key)?, version: header.version().into() };
-    if add_label {
-        let label = visibility
-            .and_then(|vis| cells::compact_binary(batch, row, &vis.column))
-            .map(|label| snapshot.lineage_keys().text_statistics_label(label));
-        labels.insert(image.version, label);
-    }
-    Ok(Some(image))
-}
-
-fn derive_put_image(
-    defined: &Defined, event: &EventRef<'_>, epoch_eligible: bool, visibility: Option<&ScopeTagColumn>,
+    defined: &Defined, event: &StagedEvent<'_>, epoch_eligible: bool, visibility: Option<&ScopeTagColumn>,
     snapshot: &Snapshot, labels: &mut BTreeMap<VersionId, TextLabel>,
 ) -> Result<Option<Image>> {
     let Some(add_label) = derive_step::put_image_label(event.header().op == EventOp::Put, epoch_eligible) else {
         return Ok(None);
     };
-    let image = columnar_image(defined, event)?;
+    let image = event.image(defined)?;
     if add_label {
-        let label = visibility.and_then(|vis| cells::event_scope_label(event, &vis.column))
+        let label = visibility.and_then(|vis| event.label(&vis.column))
             .map(|label| snapshot.lineage_keys().text_statistics_label(label));
         labels.insert(image.version, label);
     }
@@ -1553,11 +1569,11 @@ impl RowEnds {
 
 /// The definition that a registry event writes, or the newest that its row held where it writes none.
 fn changed_definition(
-    registry: &TableRef, event: &EventRef<'_>, histories: &dyn RowHistories,
+    registry: &TableRef, event: &StagedEvent<'_>, histories: &dyn RowHistories,
 ) -> Result<Option<Arc<Defined>>> {
     let header = event.header();
     if header.op == EventOp::Put {
-        return cells::decode_definition_bytes_shared(cells::event_binary(event, cells::DEFINITION_CELL)).map(Some);
+        return event.definition().map(Some);
     }
     histories.catalog_rows(registry)?.into_iter().flatten().filter(|prior| prior.iid == header.iid)
         .find_map(stored_put).map(cells::decode_definition_shared).transpose()
@@ -1570,7 +1586,7 @@ fn record_wholesale_definition_changes(
     let registry = cells::definitions_table_ref();
     let Some(batch) = staged_batch(write, registry) else { return Ok(()); };
     for row in 0..batch.len() {
-        if let Some(defined) = changed_definition(registry, &batch.view().borrow_event(row)?, histories)? {
+        if let Some(defined) = changed_definition(registry, &StagedEvent::at(batch, row)?, histories)? {
             changes.entry(defined.def.table.clone()).or_default().wholesale = Some(at_version);
         }
     }
@@ -1583,16 +1599,19 @@ fn collect_table_candidate_images(
     change: &mut rtdb_submit::submit::TableChanges,
 ) -> Result<()> {
     let mut seen = BTreeSet::new();
-    let view = batch.view();
     for row in 0..batch.len() {
-        let event = view.borrow_event(row)?;
+        let event = StagedEvent::at(batch, row)?;
         let header = event.header();
-        if seen.insert(header.iid) {
+        if batch.len() == 1 || seen.insert(header.iid) {
             let prior = asserted(defined, table, generation, histories.believed(table, header.iid, Timestamp::MIN)?, erasures)?;
+            if row == 0 {
+                let puts = batch.headers().iter().filter(|header| header.op == EventOp::Put).count();
+                change.images.reserve_exact(prior.len().saturating_add(puts));
+            }
             change.images.extend(prior.into_iter().map(|version| (at_version, version.image.row)));
         }
         if header.op == EventOp::Put {
-            change.images.push((at_version, columnar_image(defined, &event)?.row));
+            change.images.push((at_version, event.image(defined)?.row));
         }
     }
     Ok(())
@@ -1789,7 +1808,7 @@ fn place_after_erase<'a>(
     let mut rows = load_base_place_rows(table, place, snapshot, histories)?;
     if let Some(batch) = staged_batch(write, table) {
         for ordinal in 0..batch.len() {
-            let event = batch.view().read_event(ordinal)?;
+            let event = batch.read_event(ordinal)?;
             if derive_step::place_after_erase_takes_event(is_put_at_place(&event, place), rows.contains_key(&event.iid)) {
                 rows.entry(event.iid).or_default().to_mut().push(event);
             }
@@ -2393,6 +2412,84 @@ mod tests {
             let retained = events.iter().filter_map(|event| occupancy_posting(event, None).transpose()).collect::<Result<Vec<_>>>()?;
             assert_eq!(postings, retained);
             assert_eq!(delta, derive_rows(&defined, 0, Timestamp(30), events)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reservation_images_read_one_predecessor_and_leave_compact_batches_unexpanded() -> Result<()> {
+        use rtdb_fold_persisted::live::TransactionBuffer;
+        use rtdb_storage_encoding::{coord::{Cut, Version}, ordered::StructFields, position::TransactionKey};
+
+        #[derive(Default)]
+        struct Prior {
+            definition: Option<StoredEvent>,
+            previous: Option<StoredEvent>,
+            reads: std::cell::Cell<usize>,
+        }
+        impl RowHistories for Prior {
+            fn believed(&self, _: &TableRef, iid: Iid, _: Timestamp) -> Result<&[StoredEvent]> {
+                self.reads.set(self.reads.get() + 1);
+                assert!(self.previous.as_ref().is_none_or(|event| event.iid == iid));
+                Ok(self.previous.as_slice())
+            }
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { unreachable!() }
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { unreachable!() }
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> { unreachable!() }
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<&[StoredEvent]>> {
+                Ok(self.definition.iter().map(std::slice::from_ref).collect())
+            }
+        }
+
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let mut base = HeadState::empty(
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]),
+            &rtdb_unit_store::memory::writer(), rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let defined = parts();
+        let table = defined.def.table.table_ref();
+        let registry = cells::definitions_table_ref();
+        let mut prior = Prior::default();
+        let image = |part: &[u8]| {
+            let mut item = row(b"a", part);
+            item.key.prefix = b"p\0q".to_vec();
+            item.units.insert(b"tenant".to_vec());
+            item
+        };
+        let old = image(b"old");
+        let current = image(b"current");
+        let last = image(b"last");
+        for (at, writes, expected) in [(1, vec![&old], vec![&old]), (2, vec![&current, &last], vec![&old, &current, &last])] {
+            let cut = TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(10 * at as i64) };
+            let key = TransactionKey { tx_id: TxId(at as i64), system_time: cut.system_time };
+            let mut tx = TransactionBuffer::new(base.snapshot().clone(), key, Arc::clone(&memory))?;
+            tx.put_byte_key_ref(registry, StructFields::from([
+                (ID.into(), Stored::Binary(cells::definition_id(&defined.def.table))),
+                (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
+            ]), Interval::ALL)?;
+            for written in writes {
+                let StoredOperation::Put(fields) = put(1, at as i64, written).operation else { unreachable!() };
+                tx.put_byte_key_ref(&table, fields, Interval::ALL)?;
+            }
+            let write = tx.stage()?;
+            let changes = candidate_changes(&write, at, &prior, &base)?;
+            let changed = changes.get(&defined.def.table).unwrap();
+            assert_eq!(changed.wholesale, Some(Version(at)));
+            assert_eq!(prior.reads.take(), 1);
+            assert_eq!(changed.images.iter().map(|(at, row)| (*at, row)).collect::<Vec<_>>(),
+                expected.into_iter().map(|row| (Version(at), row)).collect::<Vec<_>>());
+            let data = staged_batch(&write, &table).unwrap();
+            let definitions = staged_batch(&write, registry).unwrap();
+            for batch in [data, definitions] {
+                assert_eq!(batch.is_compact(), at == 2);
+                assert_eq!(batch.resident_view().is_none(), batch.is_compact());
+            }
+            prior.previous = Some(data.read_event(0)?);
+            prior.definition = Some(definitions.read_event(0)?);
+            base = HeadState::new(
+                base.snapshot().with_applied_group(&[&write])?, Arc::clone(base.catalog()), Arc::new(base.meta.advance(cut)?),
+            );
         }
         Ok(())
     }
