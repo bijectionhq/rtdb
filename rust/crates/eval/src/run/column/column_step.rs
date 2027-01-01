@@ -27,6 +27,7 @@ pub(crate) enum KernelArgs<'a, T> {
         KernelArgs::Variadic(all) => args@.len() != 1 && args@.len() != 2 && all@ == args@,
     },
 ))]
+#[allow(clippy::indexing_slicing, reason = "Each branch checks the exact argument count before indexing.")]
 pub(crate) fn kernel_args<T>(args: &[T]) -> KernelArgs<'_, T> {
     if args.len() == 1 {
         KernelArgs::Unary(&args[0])
