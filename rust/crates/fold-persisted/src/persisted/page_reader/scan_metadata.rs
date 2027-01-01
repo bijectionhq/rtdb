@@ -31,7 +31,7 @@ pub async fn read_query_metadata(
     let bytes = storage.get_sealed_exact_or(&key, &object, size, memory).await
         .map_err(|error| metadata_told(storage.object_store(), &key, error.into()))?;
     let lease = bytes.decoded_lease().cloned();
-    let opened = decode(&key, trie, bytes, memory)
+    let mut opened = decode(&key, trie, bytes, memory)
         .map_err(|error| metadata_told(storage.object_store(), &key, error))?;
     if let Some(lease) = lease
         && opened.point.as_ref().is_none_or(|point| !Arc::ptr_eq(point.directory.reservation(), &point.reservation))
@@ -39,14 +39,25 @@ pub async fn read_query_metadata(
         let file_bytes = opened._reservation.bytes();
         let point_bytes = opened.point.as_ref().map_or(0, |point| point.reservation.bytes());
         let stored = reader_step::metadata_charge_bytes(file_bytes, size, point_bytes);
-        let charge = stored.saturating_add(std::mem::size_of::<ResidentScanMetadata>());
+        let mut charge = stored.saturating_add(std::mem::size_of::<ResidentScanMetadata>());
         if charge <= limit {
+            // Only page readers need the embedded layout. Reserve its space with the index
+            // when it fits, but leave decoding and its errors to the first such reader.
+            let mut embedded = None;
+            if opened.point.is_none() && let Ok(Some(bound)) = opened.file.page_directory_bound() {
+                let extra = bound.saturating_add(std::mem::size_of::<EmbeddedDirectory>());
+                if extra <= limit - charge {
+                    charge += extra;
+                    embedded = Some(Arc::new(EmbeddedDirectory::new()));
+                }
+            }
             lease.publish(storage, &key, || {
                 let entry = Arc::new(ResidentScanMetadata {
                     publication, lease: lease.clone(), file: Arc::clone(&opened.file), file_bytes,
                     point: opened.point.as_ref().map(|point| Arc::clone(&point.directory)),
+                    embedded: embedded.clone(),
                 });
-                storage.insert_decoded(key.clone(), 0, fp, entry, charge);
+                if storage.insert_decoded(key.clone(), 0, fp, entry, charge) { opened.embedded = embedded; }
             });
         }
     }
@@ -65,7 +76,7 @@ fn decode(
     )?;
     require_every_row(&opened.file, Some(trie))?;
     Ok(OpenedTrieMetadata {
-        key: key.clone(), length, file: Arc::new(opened.file), point: opened.point, _reservation: opened.reservation,
+        key: key.clone(), length, file: Arc::new(opened.file), point: opened.point, embedded: None, _reservation: opened.reservation,
     })
 }
 
@@ -77,7 +88,7 @@ fn reopen(key: ObjectKey, entry: &ResidentScanMetadata, memory: &Arc<MemoryBudge
         None => None,
     };
     Ok(OpenedTrieMetadata {
-        key, length: entry.publication.length, file: Arc::clone(&entry.file), point,
+        key, length: entry.publication.length, file: Arc::clone(&entry.file), point, embedded: entry.embedded.clone(),
         _reservation: memory.reserve(entry.file_bytes)?,
     })
 }

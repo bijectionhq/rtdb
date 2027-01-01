@@ -1,7 +1,7 @@
 use std::{ops::Range, sync::{Arc, OnceLock}};
 
 use rtdb_unit_contract::key::ObjectKey;
-use rtdb_format::{batch::EventBatch, keyed_page::KeyedPage, metadata::MetadataFile, run_index::PointDirectory};
+use rtdb_format::{batch::EventBatch, ipc::PageDecoder, keyed_page::KeyedPage, metadata::MetadataFile, page_directory::PageDirectory, run_index::PointDirectory};
 use rtdb_format_keys::DataFormat;
 use rtdb_storage_encoding::{id::Iid, time::EventHeader};
 use rtdb_value::timestamp::Timestamp;
@@ -76,12 +76,16 @@ pub struct ScanPublication {
     pub rows: Option<i64>,
 }
 
+/// A directory in Arrow schema metadata, paid for on admission and decoded on first use.
+pub type EmbeddedDirectory = OnceLock<(Arc<PageDirectory>, Arc<PageDecoder>)>;
+
 /// A rooted file with complete row coverage, independent of any query's read grant.
 pub struct ResidentScanMetadata {
     pub publication: ScanPublication,
     pub lease: DecodedLease,
     pub file: Arc<MetadataFile>,
     pub point: Option<Arc<PointDirectory>>,
+    pub embedded: Option<Arc<EmbeddedDirectory>>,
     pub file_bytes: usize,
 }
 

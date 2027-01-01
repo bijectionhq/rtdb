@@ -28,7 +28,7 @@ use rtdb_format::{
 use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_place}, inspect_file_reserved};
 use rtdb_format_keys::table_keys::TableSlug;
 use rtdb_unit_contract::key::ObjectKey;
-use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
+use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, EmbeddedDirectory, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
 
 use rtdb_storage_encoding::{time::EventOp, id::Iid};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -579,40 +579,49 @@ mod decoding {
         }
 
         pub(super) fn with_page_directory(
-            mut self, key: &ObjectKey, index: StoredPages<'_>, required: bool, memory: &Arc<MemoryBudget>,
+            self, key: &ObjectKey, index: StoredPages<'_>, required: bool, memory: &Arc<MemoryBudget>,
         ) -> Result<Self> {
+            let embedded = match index {
+                StoredPages::Whole(metadata) => metadata.embedded.as_deref(),
+                StoredPages::Unrooted(_) => None,
+            };
+            if let Some((pages, decoder)) = embedded.and_then(OnceLock::get) {
+                return self.with_directory(pages, decoder, memory.reserve(pages.reservation().bytes())?);
+            }
             let mut query_charge = None;
             let reserve = |bound: usize| -> Result<Arc<MemoryReservation>> {
                 let opening = memory.reserve(bound)?;
-                query_charge = Some(Arc::clone(&opening));
-                Ok(opening)
+                let charge = if embedded.is_some() { MemoryBudget::new(bound).reserve(bound)? } else { Arc::clone(&opening) };
+                query_charge = Some(opening);
+                Ok(charge)
             };
             let directory = match index {
-                StoredPages::Whole(file) => file.page_directory(reserve),
+                StoredPages::Whole(metadata) => metadata.file.page_directory(reserve),
                 StoredPages::Unrooted(index) => index.page_directory(reserve),
             };
             let Some((directory, decoder)) = directory.map_err(|error| metadata_told(self.storage.object_store(), key, error))? else {
                 if required { return Err(self.damaged("Published trie lacks its page directory")); }
                 return Ok(self);
             };
-            let file_size = directory.file_size();
-            self.check_directory_length(file_size)?;
-            let layout = Arc::new(CachedLayout {
-                decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
-                _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
-            });
-            self.opened = Some(OpenedLayout {
-                layout, _opening: query_charge.ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page directory reserved no memory for its layout"))?,
-            });
-            Ok(self)
+            let opening = query_charge.ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page directory reserved no memory for its layout"))?;
+            let decoded = (Arc::new(directory), Arc::new(decoder));
+            let (pages, decoder) = match embedded {
+                Some(slot) => slot.get_or_init(|| decoded),
+                None => &decoded,
+            };
+            self.with_directory(pages, decoder, opening)
         }
 
-        pub fn with_point_directory(mut self, point: &PointDirectory, opening: Arc<MemoryReservation>) -> Result<Self> {
-            let file_size = point.pages.file_size();
+        pub fn with_point_directory(self, point: &PointDirectory, opening: Arc<MemoryReservation>) -> Result<Self> {
+            self.with_directory(&point.pages, &point.decoder, opening)
+        }
+
+        fn with_directory(mut self, pages: &Arc<PageDirectory>, decoder: &Arc<PageDecoder>, opening: Arc<MemoryReservation>) -> Result<Self> {
+            let file_size = pages.file_size();
             self.check_directory_length(file_size)?;
             let layout = Arc::new(CachedLayout {
-                decoder: Arc::clone(&point.decoder), file_size, builder_bound: OnceLock::new(),
-                _reservation: Arc::clone(point.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(&point.pages)),
+                decoder: Arc::clone(decoder), file_size, builder_bound: OnceLock::new(),
+                _reservation: Arc::clone(pages.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(pages)),
             });
             self.opened = Some(OpenedLayout { layout, _opening: opening });
             Ok(self)
@@ -633,7 +642,7 @@ mod decoding {
         pub(super) fn with_every_page(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
             match &metadata.point {
                 Some(point) => self.with_point_directory(&point.directory, Arc::clone(&point.reservation)),
-                None => self.with_page_directory(&metadata.key, StoredPages::Whole(&metadata.file), required, memory),
+                None => self.with_page_directory(&metadata.key, StoredPages::Whole(metadata), required, memory),
             }
         }
 
@@ -1236,7 +1245,7 @@ enum OpenedIndex {
 
 /// Where a stored index records the places of the pages.
 enum StoredPages<'a> {
-    Whole(&'a MetadataFile),
+    Whole(&'a OpenedTrieMetadata),
     Unrooted(&'a UnrootedIndex),
 }
 
@@ -1245,6 +1254,7 @@ pub struct OpenedTrieMetadata {
     length: u64,
     pub file: Arc<MetadataFile>,
     point: Option<OpenedPointDirectory>,
+    embedded: Option<Arc<EmbeddedDirectory>>,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -1421,7 +1431,7 @@ mod metadata_index {
         if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
             let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |_| None)?;
             return Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
-                key: key.clone(), length: measured, file: Arc::new(opened.file), point: opened.point, _reservation: opened.reservation,
+                key: key.clone(), length: measured, file: Arc::new(opened.file), point: opened.point, embedded: None, _reservation: opened.reservation,
             }));
         }
         decode_arrow_index(key, measured, cursor, cache_owned, memory)
@@ -1458,7 +1468,7 @@ mod metadata_index {
         };
         match MetadataFile::read_index(file)? {
             StoredIndex::Rooted(file) => Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
-                key: key.clone(), length: measured, file: Arc::new(file), point: None, _reservation: reservation,
+                key: key.clone(), length: measured, file: Arc::new(file), point: None, embedded: None, _reservation: reservation,
             })),
             StoredIndex::Unrooted(index) => Ok(OpenedIndex::Unrooted(index, reservation)),
         }
@@ -2781,7 +2791,7 @@ fn finish_cached_keyed_trie(
     });
     let metadata = OpenedTrieMetadata {
         key: meta_key.clone(), length: cached.length, file: Arc::clone(&cached.file),
-        point: opened_point, _reservation: caller_charge,
+        point: opened_point, embedded: None, _reservation: caller_charge,
     };
     file.known_format = Some(cached.data_format);
     file = file.with_metadata(&metadata, cached.data_format == rtdb_format_keys::DataFormat::ArrowIpc, memory)?;
@@ -2880,7 +2890,7 @@ fn build_opened_keyed_trie(
         directory: Arc::clone(dir), reservation: Arc::clone(&caller_charge),
     });
     let metadata = OpenedTrieMetadata {
-        key: meta_key.clone(), length, file: file_meta, point: opened_point, _reservation: caller_charge,
+        key: meta_key.clone(), length, file: file_meta, point: opened_point, embedded: None, _reservation: caller_charge,
     };
     file = file.with_metadata(&metadata, data_format == rtdb_format_keys::DataFormat::ArrowIpc, memory)?;
     let membership = point_dir.as_ref().and_then(|point| MembershipReader::new(meta_key, length, point, Some(digest)));

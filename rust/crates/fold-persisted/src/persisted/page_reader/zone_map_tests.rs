@@ -658,6 +658,24 @@ use super::*;
         assert_eq!(memory.used_bytes(), 0, "query memory must be completely released after scans");
 
         {
+            let metadata = read_query_metadata(&storage, &trie, &memory).await.unwrap();
+            let bound = metadata.file.page_directory_bound().unwrap().unwrap();
+            let open = |budget: &Arc<MemoryBudget>| PageReader::for_trie(&storage, &trie).unwrap().with_metadata(&metadata, true, budget);
+            let first = MemoryBudget::new(bound);
+            let second = MemoryBudget::new(bound);
+            let first_file = open(&first).unwrap();
+            let second_file = open(&second).unwrap();
+            assert!(Arc::ptr_eq(first_file.directory().unwrap(), second_file.directory().unwrap()));
+            assert!(open(&MemoryBudget::new(bound - 1)).is_err());
+            assert_eq!(first.used_bytes(), bound);
+            drop(first_file);
+            assert_eq!(first.used_bytes(), 0);
+            assert_eq!(second.used_bytes(), bound);
+            drop(second_file);
+            assert_eq!(second.used_bytes(), 0);
+        }
+
+        {
             let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
             let reads = data_reads.load(Ordering::SeqCst);
             file.admit_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();

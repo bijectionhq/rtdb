@@ -488,7 +488,7 @@ impl<'a> DirectoryInventory<'a> {
     }
 }
 
-fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
+pub(crate) fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
     page_directory_step::allocation_bytes(encoded_bytes)
         .ok_or_else(|| invalid("Page directory allocation exceeds addressable memory"))
 }

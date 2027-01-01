@@ -1030,6 +1030,11 @@ impl MetadataFile {
         directory_in(&self.schema, reserve)
     }
 
+    /// What a subsequent decode of the embedded page directory will reserve, without opening it.
+    pub fn page_directory_bound(&self) -> Result<Option<usize>> {
+        self.schema.metadata().get(PAGE_DIRECTORY).map(|encoded| crate::page_directory::allocation_bound(encoded.len())).transpose()
+    }
+
     pub fn write(&self, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
         self.write_to(Vec::new(), memory)
     }
