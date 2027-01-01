@@ -75,6 +75,9 @@
 -- ST_GeomFromWKB admits ISO WKB as WGS84 XY and ST_AsWKB exports canonical geometry bytes without position metadata.
 -- EXPLAIN chooses scan access from the statement's admitted index providers and the declarations common to its captured partitions.
 -- It reports the chosen access without opening scans, and EXPLAIN ANALYZE records the paths the execution actually opens.
+-- Within a total, nonvolatile conjunction a scan may seek on a single complete bound on the row ID or locality column.
+-- Every arm of a disjunction must supply known keys within the selection limit before it can serve as that bound.
+-- Routing and claims use the same bound as the scan, which still tests the entire predicate.
 -- For a join implemented by Apply, EXPLAIN preserves the written condition, omits hash join evidence and shows the driving input before the dependent scan.
 -- An inner equijoin estimates a bounded input after a known offset and then a known fetch.
 -- For a compound equality it can use the largest available distinct count of a key component, including when another component has no sketch.

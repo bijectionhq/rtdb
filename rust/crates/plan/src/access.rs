@@ -228,29 +228,53 @@ impl ScanKeys {
     }
 }
 
-/// Every disjunct must name this column and supply only known identities.
-/// Walk left to right so a rejected clause or an over-budget list stops the read immediately.
+/// A scan can combine several tests on the same column into one conjunction.
+/// Any one complete bound covers the answers. Keep all tests on the scan.
 fn selected_ids(
     scan: &Scan,
     parameters: &(impl IdentityParameters + ?Sized),
     name: &str,
 ) -> Option<Vec<EntityId>> {
+    use crate::BinaryOp::{And, Or};
     let column = scan.columns.iter().find(|field| field.name == name)?;
-    scan.predicates.iter().find_map(|predicate| {
+    let candidates = |test: &Expr| {
         let mut ids = Vec::new();
-        let mut pending = Vec::new();
-        let mut next = Some(predicate);
-        while let Some(mut clause) = next {
-            while let Expr::Binary { op: crate::BinaryOp::Or, left, right } = clause {
-                pending.push(right.as_ref());
-                clause = left;
-            }
+        for clause in boolean_terms(test, Or) {
             let read = access_step::point_read(column.id.0, ids.len(), point_clause(clause)?)?;
             append_points(read, parameters, &mut ids)?;
-            next = pending.pop();
         }
         if ids.iter().all(|id| single_identity(id, &column.data_type)) { return Some(ids); }
         Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
+    };
+    scan.predicates.iter().find_map(|predicate| {
+        if !matches!(predicate, Expr::Binary { op: And, .. }) { return candidates(predicate); }
+        let mut bounds = boolean_terms(predicate, And).filter_map(&candidates);
+        let mut best = bounds.next()?;
+        if boolean_terms(predicate, And).any(|term| term.is_volatile() || !crate::decides(term)) {
+            return None;
+        }
+        while best.len() > 1 {
+            let Some(keys) = bounds.next() else { break };
+            if keys.len() < best.len() { best = keys; }
+        }
+        Some(best)
+    })
+}
+
+/// Visit the leaves of a run of one operator in written order.
+/// A failed disjunct rejects its entire bound without visiting the remaining clauses.
+fn boolean_terms(expr: &Expr, split: crate::BinaryOp) -> impl Iterator<Item = &Expr> {
+    let mut pending = Vec::new();
+    let mut next = Some(expr);
+    std::iter::from_fn(move || {
+        let mut term = next.take()?;
+        while let Expr::Binary { op, left, right } = term {
+            if *op != split { break; }
+            pending.push(right.as_ref());
+            term = left;
+        }
+        next = pending.pop();
+        Some(term)
     })
 }
 
@@ -551,6 +575,24 @@ mod tests {
         assert_eq!(select(&many(4095), &[]), Some([iid(Value::I64(7))].into()));
         assert_eq!(select(&many(4096), &[]), None);
 
+        let both = |a, b| Expr::binary(crate::BinaryOp::And, a, b);
+        let seven = equals(Expr::Literal(Value::I64(7)));
+        let wide = Expr::binary(crate::BinaryOp::Or, member(false), equals(Expr::Literal(Value::I64(9))));
+        for predicate in [
+            both(seven.clone(), wide.clone()),
+            both(wide.clone(), seven.clone()),
+            both(repeated(4097), both(wide.clone(), seven.clone())),
+        ] {
+            assert_eq!(select(&scan(predicate), &[]), Some([iid(Value::I64(7))].into()));
+        }
+        let bound = scan(both(wide.clone(), equals(Expr::Parameter { index: 0, data_type: id.data_type.clone() })));
+        for value in [7, 9] {
+            assert_eq!(select(&bound, &[Value::I64(value)]), Some([iid(Value::I64(value))].into()));
+        }
+        assert_eq!(select(&scan(both(parameter.clone(), seven.clone())), &[Value::I64(0)]), None);
+        let incomplete = Expr::binary(crate::BinaryOp::Or, both(wide.clone(), seven), member(true));
+        assert_eq!(select(&scan(incomplete), &[]), None);
+
         let any = scan(Expr::call(crate::ScalarId::IdEqAny, vec![id.expression(), parameter]).unwrap());
         let select_any = |values| select(&any, &[Value::list(values)]);
         assert_eq!(
@@ -566,9 +608,13 @@ mod tests {
         assert_eq!(select_any(vec![Value::F64(7.0)]), None);
 
         let current = scan(equals(Expr::Literal(Value::I64(7))));
+        let joined = scan(both(wide, equals(Expr::Literal(Value::I64(7)))));
         let ended = Scan { system_time: TemporalFilter::All, ..current.clone() };
         let erased = Scan { includes_expired: true, ..current.clone() };
-        for (scan, at_cut, standing) in [(current.clone(), true, true), (current, false, false), (ended, true, false), (erased, true, false)] {
+        for (scan, at_cut, standing) in [
+            (current.clone(), true, true), (joined, true, true), (current, false, false),
+            (ended, true, false), (erased, true, false),
+        ] {
             let relation = Relation::scan(scan).unwrap();
             let keys = ScanKeys::of(&relation, &[] as &[Value], |_| Ok(Arc::new(rows.clone()))).unwrap();
             assert_eq!(keys.claim_footprint("xtdb", at_cut), ClaimFootprint::from_regions([ClaimRegion::Row {
@@ -625,6 +671,11 @@ mod tests {
         };
         let place = |value: &str| placed.place(&Value::Utf8(value.into()).entity_id().unwrap());
         let either = Expr::binary(crate::BinaryOp::Or, equals("a"), equals("b"));
+        let narrowed = scan(vec![Expr::binary(crate::BinaryOp::And, either.clone(), equals("a"))]);
+        assert_eq!(
+            TableKeys::for_scan(&narrowed, &[] as &[Value], &placed).places(),
+            Some(&BTreeSet::from([place("a")]))
+        );
         assert_eq!(
             TableKeys::for_scan(&scan(vec![either]), &[] as &[Value], &placed)
                 .places()
