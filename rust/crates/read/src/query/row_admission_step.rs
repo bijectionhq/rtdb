@@ -200,3 +200,10 @@ pub const fn instant_series_cursors_aligned(
 pub const fn total_answer_valid(count: u64, all_sums_zero: bool) -> bool {
     count != 0 || all_sums_zero
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match start { Some(t) => t, None => i64::MIN },
+))]
+pub(super) fn boundary_start(start: Option<i64>) -> i64 {
+    match start { Some(t) => t, None => i64::MIN }
+}

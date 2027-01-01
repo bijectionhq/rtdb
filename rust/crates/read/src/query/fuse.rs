@@ -24,6 +24,33 @@ pub const MAX_FUSE_COMPONENTS: usize = 32;
 pub const MAX_FUSE_WINDOW: u32 = super::ranked::MAX_RANKED_HITS as u32;
 const RANK_OFFSET: f64 = 60.0;
 
+fn fusion_bound_message(bound: step::FusionBound) -> &'static str {
+    match bound {
+        step::FusionBound::Components => "Fusion requires 2 to 32 components",
+        step::FusionBound::Window => "A fused page holds at most 128 hits",
+    }
+}
+
+fn check_distance_area(area: &SpatialArea) -> std::result::Result<(), String> {
+    if RankedPageOrder::spatial(area) != RankedPageOrder::SpatialDistance {
+        return Err("Spatial fusion requires Near, NearGeometry or Knn distance order".into());
+    }
+    area.prepare().map(drop)
+}
+
+fn check_component(component: &FuseComponent) -> std::result::Result<(), String> {
+    if component.project.admits_expired() {
+        return Err("A fused page cannot read expired rows".into());
+    }
+    match &component.rank {
+        FuseRank::Text { .. } => Ok(()),
+        FuseRank::Vector { within, .. } => super::checked_within(within.map(|d| d.0)).map(drop).map_err(String::from),
+        FuseRank::Spatial { area, .. } => {
+            check_distance_area(area)
+        }
+    }
+}
+
 /// Every component occupies a report slot, including text and spatial legs without vector service.
 pub fn checked_fused_report_bytes(served: &[Option<super::VectorServed>], truncated: &[bool]) -> Option<u64> {
     let bytes = step::report_bytes(std::mem::size_of_val(served), std::mem::size_of_val(truncated))?;
@@ -189,41 +216,27 @@ impl Query {
 
     pub fn check_fuse(&self) -> std::result::Result<(), String> {
         let Shape::Fuse { components, limit, after, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        if !step::component_count(components.len(), MAX_FUSE_COMPONENTS) {
-            return Err("Fusion requires 2 to 32 components".into());
-        }
-        if !step::page_fits(*limit, MAX_FUSE_WINDOW) {
-            return Err("A fused page holds at most 128 hits".into());
-        }
-        Self::check_components(components)?;
+        Self::check_components(components, *limit)?;
+        self.check_fuse_selection(components, after.as_ref())
+    }
+
+    fn check_fuse_selection(
+        &self, components: &[FuseComponent], after: Option<&super::RankedCursor>,
+    ) -> std::result::Result<(), String> {
         let representative = components.first().map(|component| &component.predicate);
         if !step::outer_selection(!self.staged.is_empty(), self.section_after.is_some(), Some(&self.predicate) == representative) {
             return Err("Fusion selects and stages rows through its components".into());
         }
-        let member = after.as_ref().map(|cursor| components.iter()
+        let member = after.map(|cursor| components.iter()
             .any(|component| Some(&component.predicate.table) == cursor.position.table.as_ref()));
-        if !step::cursor_allowed(member) {
-            return Err("A fused continuation names a component table".into());
-        }
-        Ok(())
+        step::cursor_allowed(member).then_some(())
+            .ok_or_else(|| "A fused continuation names a component table".into())
     }
 
-    fn check_components(components: &[FuseComponent]) -> std::result::Result<(), String> {
-        for component in components {
-            if component.project.admits_expired() {
-                return Err("A fused page cannot read expired rows".into());
-            }
-            match &component.rank {
-                FuseRank::Text { .. } => {}
-                FuseRank::Vector { within, .. } => { super::checked_within(within.map(|d| d.0))?; }
-                FuseRank::Spatial { area, .. } => {
-                    if RankedPageOrder::spatial(area) != RankedPageOrder::SpatialDistance {
-                        return Err("Spatial fusion requires Near, NearGeometry or Knn distance order".into());
-                    }
-                    area.prepare()?;
-                }
-            }
-        }
+    fn check_components(components: &[FuseComponent], limit: u32) -> std::result::Result<(), String> {
+        step::fusion_bounds(components.len(), MAX_FUSE_COMPONENTS, limit, MAX_FUSE_WINDOW)
+            .map_err(fusion_bound_message)?;
+        components.iter().try_for_each(check_component)?;
         if !valid_weights(components.iter().map(|component| component.weight)) {
             return Err("Fusion weights must be finite and nonnegative, with at least one positive weight".into());
         }

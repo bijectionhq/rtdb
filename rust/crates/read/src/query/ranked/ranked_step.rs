@@ -451,3 +451,27 @@ fn distance_ties_need_a_fresh_slice_distinct_from_the_cursor() {
     assert!(!distance_hit(true, true, true));
     assert!(!distance_hit(true, false, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(n) => n as int == total + fixed + name + digest + failure,
+        None => total + fixed + name + digest + failure > u64::MAX,
+    },
+))]
+pub(super) fn stage_bytes(total: u64, fixed: usize, name: usize, digest: usize, failure: u64) -> Option<u64> {
+    let extra = match (digest as u64).checked_add(failure) {
+        Some(n) => n,
+        None => return None,
+    };
+    described_item_bytes(total, fixed, name, extra)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (candidate matches Some(step) && match step {
+        ProjectedStep::Region { repeated, fresh } => !repeated && fresh,
+        ProjectedStep::Ordered(later) => later != Some(false),
+    }),
+))]
+pub(super) fn page_hit(candidate: Option<ProjectedStep>) -> bool {
+    match candidate { Some(step) => projected_hit(step), None => false }
+}

@@ -147,3 +147,17 @@ pub(crate) fn cursor_allowed(member: Option<bool>) -> bool {
 pub(crate) fn same_selection(predicate: bool, staged: bool) -> bool {
     staged && predicate
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FusionBound { Components, Window }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Ok) == (component_count_rule(count, maximum) && page_fits_rule(limit, depth)),
+    (out == Err(FusionBound::Components)) == !component_count_rule(count, maximum),
+    (out == Err(FusionBound::Window)) == (component_count_rule(count, maximum) && limit > depth),
+))]
+pub(super) fn fusion_bounds(count: usize, maximum: usize, limit: u32, depth: u32) -> Result<(), FusionBound> {
+    if !component_count(count, maximum) { return Err(FusionBound::Components); }
+    if !page_fits(limit, depth) { return Err(FusionBound::Window); }
+    Ok(())
+}

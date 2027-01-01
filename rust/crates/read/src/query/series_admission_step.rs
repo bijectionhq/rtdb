@@ -84,6 +84,7 @@ pub(crate) fn crosses_present(previous: i64, now: i64, next: i64) -> bool {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[derive(Clone, Copy)]
 pub(crate) enum SeriesOrder { Single, Around(i64), Increasing }
 
 /// A point query admits one sample per key. A present query can cross its instant only once.
@@ -123,4 +124,46 @@ pub(crate) fn resume_at_last(count: usize, limit: usize, same: bool) -> bool {
 ))]
 pub(crate) fn edit_allowed(same_table: bool, place_allowed: bool) -> bool {
     same_table && place_allowed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (aligned && (!has_lower || selected)),
+))]
+pub(crate) fn cursor_ready(aligned: bool, has_lower: bool, selected: bool) -> bool {
+    aligned && (!has_lower || selected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (key_size(place, max) && key_size(id, max)),
+))]
+pub(super) fn address_widths(place: usize, id: usize, max: usize) -> bool {
+    key_width(place, max) && key_width(id, max)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (descending && (order is Increasing)),
+))]
+pub(super) fn reverse_samples(order: SeriesOrder, descending: bool) -> bool {
+    descending && matches!(order, SeriesOrder::Increasing)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match bounds { None => true, Some((start, end)) => before_end(start, end) },
+))]
+pub(super) fn request_window(bounds: Option<(i64, Option<i64>)>) -> bool {
+    match bounds { None => true, Some((start, end)) => open_at(start, end) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (selected && advances != Some(false) && unit && live),
+))]
+pub(super) fn sample_step(selected: bool, advances: Option<bool>, unit: bool, live: bool) -> bool {
+    selected && advances.unwrap_or(true) && unit && live
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!filtered || exact == Some(true)),
+))]
+pub(super) fn live_filter(filtered: bool, exact: Option<bool>) -> bool {
+    !filtered || exact.unwrap_or(false)
 }

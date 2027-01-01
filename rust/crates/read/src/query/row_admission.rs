@@ -116,14 +116,18 @@ impl<'a> StoragePage<'a> {
         Some(Self { predicate, lower, last: None, mode })
     }
 
-    #[must_use]
-    pub fn push(&mut self, place: &[u8], id: &[u8], from: i64) -> bool {
-        if !selected(self.predicate, place, id) { return false; }
+    fn next_key(&self, place: &[u8], id: &[u8], from: i64) -> Option<Vec<u8>> {
+        if !selected(self.predicate, place, id) { return None; }
         let key = rtdb_storage_encoding::row_key::row_key(place, id);
         let bound = self.last.as_ref().map(|(key, start)| (key.as_slice(), Some(*start))).or(self.lower);
         let reverse = matches!(self.mode, Mode::Primary { reverse: true, .. });
         let advanced = bound.map(|bound| primary_cmp(reverse, &key, from, bound).is_gt());
-        if !step::admits_row_boundary(true, advanced, None) { return false; }
+        step::admits_row_boundary(true, advanced, None).then_some(key)
+    }
+
+    #[must_use]
+    pub fn push(&mut self, place: &[u8], id: &[u8], from: i64) -> bool {
+        let Some(key) = self.next_key(place, id, from) else { return false; };
         if let Mode::Unit { identities, limit, .. } = &mut self.mode {
             let repeated = self.last.as_ref().is_some_and(|(previous, _)| previous == &key);
             *identities = step::unit_next(*identities, *limit, repeated);
@@ -138,7 +142,7 @@ impl<'a> StoragePage<'a> {
             Mode::Primary { reverse, boundary } => boundary.is_none_or(|end| {
                 step::admits_row_boundary(
                     selected_key(self.predicate, end.0),
-                    self.lower.map(|start| primary_cmp(reverse, end.0, end.1.unwrap_or(i64::MIN), start).is_gt()),
+                    self.lower.map(|start| primary_cmp(reverse, end.0, step::boundary_start(end.1), start).is_gt()),
                     self.last.map(|(key, from)| primary_cmp(reverse, &key, from, end).is_le()),
                 )
             }),

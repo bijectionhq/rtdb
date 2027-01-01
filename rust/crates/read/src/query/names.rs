@@ -210,3 +210,16 @@ mod tests {
         assert_eq!(misgrouped(&vec![(Given::NotANumber, false), (Given::Foreign, true)], 2, 2), Some(Misgrouped::Unfit));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Null) == null,
+    (out is Foreign) == (!null && !admitted),
+    (out is NotANumber) == (!null && admitted && nan),
+    (out is Value) == (!null && admitted && !nan),
+))]
+pub(super) fn group_input(null: bool, admitted: bool, nan: bool) -> Given {
+    if null { Given::Null }
+    else if !admitted { Given::Foreign }
+    else if nan { Given::NotANumber }
+    else { Given::Value }
+}

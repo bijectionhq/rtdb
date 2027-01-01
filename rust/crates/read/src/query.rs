@@ -636,12 +636,9 @@ impl Query {
 
     fn total_group_given(def: &TableDef, value: &Value, name: &str) -> (Given, bool) {
         let Some(column) = def.column(name) else { return (Given::Foreign, false); };
-        let kind = match value {
-            value if value.is_null() => Given::Null,
-            value if !column.ty.admits(value) => Given::Foreign,
-            Value::Float64(value) if value.0.is_nan() => Given::NotANumber,
-            _ => Given::Value,
-        };
+        let kind = names::group_input(
+            value.is_null(), column.ty.admits(value), matches!(value, Value::Float64(n) if n.0.is_nan()),
+        );
         (kind, column.nullable)
     }
 

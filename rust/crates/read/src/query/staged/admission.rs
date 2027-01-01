@@ -206,3 +206,19 @@ mod tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (valid && same_table),
+))]
+pub(super) fn series_address(valid: bool, same_table: bool) -> bool {
+    valid && same_table
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    byte_count(out) == charge_bytes_spec(
+        charge_bytes_spec(byte_count(prior), place as nat, cap as nat), id as nat, cap as nat,
+    ),
+))]
+pub(super) fn charge_key(prior: Option<usize>, place: usize, id: usize, cap: usize) -> Option<usize> {
+    charge_bytes(charge_bytes(prior, place, cap), id, cap)
+}

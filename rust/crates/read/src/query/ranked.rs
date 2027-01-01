@@ -105,16 +105,16 @@ fn checked_described_columns_bytes(total: u64, described: &Described) -> Option<
 
 fn checked_described_extras_bytes(total: u64, described: &Described) -> Option<u64> {
     let mut acc = total;
-    for field in &described.uncovered_fields {
-        acc = ranked_step::described_item_bytes(acc, size_of::<String>(), field.len(), 24)?;
-    }
-    for name in described.added.keys() {
-        acc = ranked_step::described_item_bytes(acc, size_of::<String>(), name.len(), 32)?;
+    let uncovered = described.uncovered_fields.iter().map(|field| (field.len(), 24));
+    let added = described.added.keys().map(|name| (name.len(), 32));
+    for (len, extra) in uncovered.chain(added) {
+        acc = ranked_step::described_item_bytes(acc, size_of::<String>(), len, extra)?;
     }
     for stage in &described.staged {
-        let fail_len = match &stage.failure { Some(f) => f.code().len() as u64, None => 0 };
-        let extra = (stage.definition_digest.len() as u64).checked_add(fail_len)?;
-        acc = ranked_step::described_item_bytes(acc, size_of::<DescribedStage>(), stage.name.len(), extra)?;
+        acc = ranked_step::stage_bytes(
+            acc, size_of::<DescribedStage>(), stage.name.len(), stage.definition_digest.len(),
+            stage.failure.as_ref().map_or(0, |f| f.code().len() as u64),
+        )?;
     }
     Some(acc)
 }
@@ -504,19 +504,21 @@ impl RankedPageOrder {
         self, after: Option<&'a RankedCursor>, rows: impl IntoIterator<Item = RankedHitKey<'a>>,
         resume: Option<&RankedCursor>,
     ) -> bool {
-        if !ranked_step::projected_bounds(
-            after.map(|prior| self.admits_position(&prior.position)),
-            resume.map(|next| self.advances(after, next)),
-        ) {
-            return false;
-        }
-        let previous = after.map(|prior| RankedHitKey::of(&prior.position));
+        let lower = after.map(|prior| self.admits_position(&prior.position));
+        let upper = resume.map(|next| self.advances(after, next));
+        if !ranked_step::projected_bounds(lower, upper) { return false; }
+        self.admits_hits(after.map(|prior| RankedHitKey::of(&prior.position)), rows, resume)
+    }
+
+    fn admits_hits<'a>(
+        self, previous: Option<RankedHitKey<'a>>, rows: impl IntoIterator<Item = RankedHitKey<'a>>,
+        resume: Option<&RankedCursor>,
+    ) -> bool {
         let mut seen = BTreeSet::new();
         let mut last: Option<RankedHitKey<'a>> = None;
         for hit in rows {
-            if !self.admits_key(hit) { return false; }
-            let step = self.projected_step(hit, previous, last, &mut seen);
-            if !ranked_step::projected_hit(step) { return false; }
+            let step = self.admits_key(hit).then(|| self.projected_step(hit, previous, last, &mut seen));
+            if !ranked_step::page_hit(step) { return false; }
             last = Some(hit);
         }
         ranked_step::projected_end(self, resume.map(|next| last.map(|hit| hit == RankedHitKey::of(&next.position))))

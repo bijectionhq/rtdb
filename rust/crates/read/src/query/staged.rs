@@ -56,12 +56,18 @@ fn check_series_edit(
     let payload = sample.map(|row| admission::sample_fits(
         def.expires, row.accepted_micros.is_some(), row.expires_micros.is_some(), row.expires_after_micros.is_some(),
     ));
-    let address = edit.valid() && edit.table == predicate.table;
+    let address = admission::series_address(edit.valid(), edit.table == predicate.table);
     match admission::edit_issue(address, predicate.admits_place(&edit.place), payload) {
         Some(EditIssue::Address) => return Err("Invalid staged series address or operation".into()),
         Some(EditIssue::Payload) => return Err("Staged expiry requires a lifetime".into()),
         None => {}
     }
+    series_bytes(edit, sample, prior).ok_or_else(|| "A staged overlay exceeds 1 MiB".to_owned())
+}
+
+fn series_bytes(
+    edit: &rtdb_series::instant::Edit, sample: Option<&rtdb_series::instant::Sample>, prior: usize,
+) -> Option<usize> {
     let charge = |prior, more| admission::charge_bytes(prior, more, MAX_STAGED_BYTES);
     let mut bytes = [
         edit.place.len(), edit.series_id.len(), edit.label.len(), edit.key_payload.len(),
@@ -71,25 +77,30 @@ fn check_series_edit(
         bytes = [sample.label.len(), sample.value.len()].into_iter()
             .chain(sample.units.iter().map(Vec::len)).fold(bytes, charge);
     }
-    bytes.ok_or_else(|| "A staged overlay exceeds 1 MiB".to_owned())
+    bytes
 }
 
 impl Staged {
     pub fn new(additions: Vec<Row>, retractions: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Self, String> {
         const BAD_RETRACTION: &str = "A staged retraction must name a distinct, valid row key";
-        const BAD_ADDITION: &str = "A staged addition must name a distinct, valid row key";
         if !admission::edits_fit(additions.len(), retractions.len(), MAX_STAGED_EDITS) {
             return Err("A staged overlay has at most 1024 edits".into());
         }
         let mut edits: BTreeMap<Vec<u8>, Option<Arc<Row>>> = BTreeMap::new();
         let mut bytes = Some(0);
         for (place, id) in retractions {
-            bytes = admission::charge_bytes(bytes, place.len(), MAX_STAGED_BYTES);
-            bytes = admission::charge_bytes(bytes, id.len(), MAX_STAGED_BYTES);
+            bytes = admission::charge_key(bytes, place.len(), id.len(), MAX_STAGED_BYTES);
             let key = checked_row_key(&place, &id).ok_or(BAD_RETRACTION)?;
             let prior = edits.insert(key, None).map(|prior| prior.is_some());
             if !admission::accepts_edit(prior, false) { return Err(BAD_RETRACTION.into()); }
         }
+        Self::add_rows(edits, bytes, additions)
+    }
+
+    fn add_rows(
+        mut edits: BTreeMap<Vec<u8>, Option<Arc<Row>>>, mut bytes: Option<usize>, additions: Vec<Row>,
+    ) -> Result<Self, String> {
+        const BAD_ADDITION: &str = "A staged addition must name a distinct, valid row key";
         for row in additions {
             bytes = admission::charge_bytes(bytes, row.charged_bytes(), MAX_STAGED_BYTES);
             let key = checked_row_key(&row.key.prefix, &row.key.suffix).ok_or(BAD_ADDITION)?;

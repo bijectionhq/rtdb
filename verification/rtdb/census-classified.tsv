@@ -40710,3 +40710,18 @@ rust/crates/embedded/src/session.rs	storage	shell	Formats the I/O error for unav
 rust/crates/embedded/src/session.rs	unavailable	shell	Attaches the supplied message to the fixed unavailable anomaly.
 rust/crates/embedded/src/session.rs	unsettled	shell	Marks the storage anomaly with unknown prior use after an unanswered register turn.
 rust/crates/embedded/src/simulation.rs	inject_nvme	shell	Forwards the supplied NVMe fault to the memory disk.
+rust/crates/read/src/count_contributors.rs	precedes	shell	Projects the row key and valid start into cursor::precedes.
+rust/crates/read/src/filter/tuple_expr.rs	compare_key	shell	Supplies compare_values to the componentwise tuple comparator.
+rust/crates/read/src/filter/tuple_expr/written_order.rs	into_anomaly	shell	Formats NoOrder as the schema invalid predicate anomaly.
+rust/crates/read/src/query.rs	effective_limit	shell	Supplies ANSWER_ROWS to request_limit.
+rust/crates/read/src/query.rs	invalid_predicate	shell	Pairs the schema invalid predicate code with caller wording.
+rust/crates/read/src/query/fuse.rs	check_component	shell	Dispatches the component to checked_within or distance-order spatial preparation.
+rust/crates/read/src/query/fuse.rs	check_distance_area	shell	Checks the ranked spatial order before preparing the area.
+rust/crates/read/src/query/fuse.rs	check_fuse_selection	shell	Projects representative and component membership into outer_selection and cursor_allowed.
+rust/crates/read/src/query/fuse.rs	fusion_bound_message	shell	Renders the component or window refusal from fusion_bounds.
+rust/crates/read/src/query/group_total.rs	shown	shell	Pairs the rescaled unscaled total with its decimal representation, propagating conversion failures.
+rust/crates/read/src/query/ranked.rs	admits_hits	shell	Visits valid keys with page_hit and passes the last visible hit to projected_end.
+rust/crates/read/src/query/row_admission.rs	next_key	shell	Encodes only selected addresses and passes the comparison with the previous row or lower cursor to admits_row_boundary.
+rust/crates/read/src/query/series_admission.rs	rows_admitted	shell	Visits samples in order with sample_admitted and compares the final address through resume_at_last.
+rust/crates/read/src/query/staged.rs	add_rows	shell	Charges additions, passes each replaced entry to accepts_edit and reports exhausted bytes after checking all keys.
+rust/crates/read/src/query/staged.rs	series_bytes	shell	Folds charge_bytes over the edit fields and any sample payload and units.

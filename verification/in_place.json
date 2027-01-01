@@ -147990,6 +147990,19 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::query::series_admission::series_admission_step::cursor_ready": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::query::series_admission::series_admission_step::address_widths": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::query::row_admission_step::boundary_start": "rust/crates/read/src/query/row_admission_step.rs",
+        "rtdb_read::query::staged::admission::charge_key": "rust/crates/read/src/query/staged/admission.rs",
+        "rtdb_read::query::fuse::fuse_step::fusion_bounds": "rust/crates/read/src/query/fuse_step.rs",
+        "rtdb_read::query::names::group_input": "rust/crates/read/src/query/names.rs",
+        "rtdb_read::query::series_admission::series_admission_step::live_filter": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::query::ranked::ranked_step::page_hit": "rust/crates/read/src/query/ranked/ranked_step.rs",
+        "rtdb_read::query::series_admission::series_admission_step::request_window": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::query::series_admission::series_admission_step::reverse_samples": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::query::series_admission::series_admission_step::sample_step": "rust/crates/read/src/query/series_admission_step.rs",
+        "rtdb_read::query::staged::admission::series_address": "rust/crates/read/src/query/staged/admission.rs",
+        "rtdb_read::query::ranked::ranked_step::stage_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "rtdb_read::query::binding::a_joined_text_gives_its_parts": "rust/crates/read/src/query/binding.rs",
         "rtdb_read::query::binding::one_key_names_one_row": "rust/crates/read/src/query/binding.rs",
         "rtdb_read::read::arrow_value::arrow_value_step::row_span": "rust/crates/read/src/read/arrow_value_step.rs",
@@ -148492,6 +148505,97 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_series_unselected_lower": {
+          "defect": "Accept a lower cursor outside the selected series.",
+          "file": "rust/crates/read/src/query/series_admission_step.rs",
+          "find": "    aligned && (!has_lower || selected)",
+          "function": "rtdb_read::query::series_admission::series_admission_step::cursor_ready",
+          "replace": "    aligned"
+        },
+        "read_address_widths": {
+          "function": "rtdb_read::query::series_admission::series_admission_step::address_widths",
+          "file": "rust/crates/read/src/query/series_admission_step.rs",
+          "find": "    key_width(place, max) && key_width(id, max)\n",
+          "replace": "    key_width(place, max)\n",
+          "defect": "Ignore an invalid series id width."
+        },
+        "read_boundary_start": {
+          "function": "rtdb_read::query::row_admission_step::boundary_start",
+          "file": "rust/crates/read/src/query/row_admission_step.rs",
+          "find": "    match start { Some(t) => t, None => i64::MIN }\n",
+          "replace": "    match start { Some(t) => t, None => i64::MAX }\n",
+          "defect": "Order a coarse boundary after every precise start."
+        },
+        "read_charge_key": {
+          "function": "rtdb_read::query::staged::admission::charge_key",
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "    charge_bytes(charge_bytes(prior, place, cap), id, cap)\n",
+          "replace": "    charge_bytes(prior, place, cap)\n",
+          "defect": "Omit the retracted id from the staged byte budget."
+        },
+        "read_fusion_bounds": {
+          "function": "rtdb_read::query::fuse::fuse_step::fusion_bounds",
+          "file": "rust/crates/read/src/query/fuse_step.rs",
+          "find": "    if !page_fits(limit, depth) { return Err(FusionBound::Window); }\n",
+          "replace": "    if !page_fits(limit, depth) { return Ok(()); }\n",
+          "defect": "Allow fusion beyond its ranking window."
+        },
+        "read_group_input": {
+          "function": "rtdb_read::query::names::group_input",
+          "file": "rust/crates/read/src/query/names.rs",
+          "find": "    else if nan { Given::NotANumber }\n",
+          "replace": "    else if nan { Given::Value }\n",
+          "defect": "Treat NaN as an ordinary grouping value."
+        },
+        "read_live_filter": {
+          "function": "rtdb_read::query::series_admission::series_admission_step::live_filter",
+          "file": "rust/crates/read/src/query/series_admission_step.rs",
+          "find": "    !filtered || exact.unwrap_or(false)\n",
+          "replace": "    !filtered || exact.unwrap_or(true)\n",
+          "defect": "Accept a filter without a live instant."
+        },
+        "read_page_hit": {
+          "function": "rtdb_read::query::ranked::ranked_step::page_hit",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
+          "find": "    match candidate { Some(step) => projected_hit(step), None => false }\n",
+          "replace": "    match candidate { Some(step) => projected_hit(step), None => true }\n",
+          "defect": "Admit a hit whose identity failed validation."
+        },
+        "read_request_window": {
+          "function": "rtdb_read::query::series_admission::series_admission_step::request_window",
+          "file": "rust/crates/read/src/query/series_admission_step.rs",
+          "find": "    match bounds { None => true, Some((start, end)) => open_at(start, end) }\n",
+          "replace": "    match bounds { None => false, Some((start, end)) => open_at(start, end) }\n",
+          "defect": "Reject non-window series selectors."
+        },
+        "read_reverse_samples": {
+          "function": "rtdb_read::query::series_admission::series_admission_step::reverse_samples",
+          "file": "rust/crates/read/src/query/series_admission_step.rs",
+          "find": "    descending && matches!(order, SeriesOrder::Increasing)\n",
+          "replace": "    descending\n",
+          "defect": "Reverse the present pair on a descending request."
+        },
+        "read_sample_step": {
+          "function": "rtdb_read::query::series_admission::series_admission_step::sample_step",
+          "file": "rust/crates/read/src/query/series_admission_step.rs",
+          "find": "    selected && advances.unwrap_or(true) && unit && live\n",
+          "replace": "    selected && advances.unwrap_or(false) && unit && live\n",
+          "defect": "Reject the first sample without a predecessor."
+        },
+        "read_series_address": {
+          "function": "rtdb_read::query::staged::admission::series_address",
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "    valid && same_table\n",
+          "replace": "    valid\n",
+          "defect": "Allow an edit of another table."
+        },
+        "read_stage_bytes": {
+          "function": "rtdb_read::query::ranked::ranked_step::stage_bytes",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
+          "find": "    described_item_bytes(total, fixed, name, extra)\n",
+          "replace": "    described_item_bytes(total, fixed, name, failure)\n",
+          "defect": "Omit the stage definition digest."
+        },
         "an_unfiltered_read_admits_nothing": {
           "function": "rtdb_read::filter::valid::ValidSelect::admits",
           "file": "rust/crates/read/src/filter/valid.rs",
