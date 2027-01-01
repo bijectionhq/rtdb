@@ -148,10 +148,10 @@ fn label_partial_of_live(
     })
 }
 
-fn narrow_counts<K: Ord + Clone>(counts: &imbl::OrdMap<K, i128>) -> Result<BTreeMap<K, i64>> {
+fn narrow_counts<K: Ord + Clone, Owned: Ord + From<K>>(counts: &imbl::OrdMap<K, i128>) -> Result<BTreeMap<Owned, i64>> {
     let mut result = BTreeMap::new();
     for (key, &count) in counts.iter() {
-        result.insert(key.clone(), partials_step::narrowed(count).ok_or_else(invalid)?);
+        result.insert(Owned::from(key.clone()), partials_step::narrowed(count).ok_or_else(invalid)?);
     }
     Ok(result)
 }

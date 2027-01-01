@@ -1073,6 +1073,59 @@ fn advance_frequency(axis: &mut AxisHistory<Option<i128>>, cut: SampleCut, live:
     }
 }
 
+/// A persistent map copies several keys on every changed path.
+/// Keep lineage digests inline and share other widths admitted by the corpus API.
+/// Both ordering and the checkpoint use the original byte sequence.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "Vec<u8>")]
+enum EpochTerm {
+    Inline([u8; 32]),
+    Shared(Arc<[u8]>),
+}
+
+impl From<Vec<u8>> for EpochTerm {
+    fn from(bytes: Vec<u8>) -> Self {
+        match bytes.try_into() {
+            Ok(digest) => Self::Inline(digest),
+            Err(bytes) => Self::Shared(Arc::from(bytes)),
+        }
+    }
+}
+
+impl AsRef<[u8]> for EpochTerm {
+    fn as_ref(&self) -> &[u8] {
+        match self { Self::Inline(term) => term, Self::Shared(term) => term }
+    }
+}
+
+impl std::borrow::Borrow<[u8]> for EpochTerm {
+    fn borrow(&self) -> &[u8] { self.as_ref() }
+}
+
+impl From<EpochTerm> for Vec<u8> {
+    fn from(term: EpochTerm) -> Self { term.as_ref().to_vec() }
+}
+
+impl PartialEq for EpochTerm {
+    fn eq(&self, other: &Self) -> bool { self.as_ref() == other.as_ref() }
+}
+
+impl Eq for EpochTerm {}
+
+impl PartialOrd for EpochTerm {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for EpochTerm {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.as_ref().cmp(other.as_ref()) }
+}
+
+impl Serialize for EpochTerm {
+    fn serialize<S: serde::Serializer>(&self, output: S) -> std::result::Result<S::Ok, S::Error> {
+        self.as_ref().serialize(output)
+    }
+}
+
 /// One label's independent signed publications and pending live drift.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CorpusEpochs {
@@ -1080,14 +1133,14 @@ pub struct CorpusEpochs {
     live: Option<Sampled<LiveCorpus>>,
     documents: AxisHistory<i128>,
     length: AxisHistory<i128>,
-    terms: OrdMap<Vec<u8>, AxisHistory<Option<i128>>>,
+    terms: OrdMap<EpochTerm, AxisHistory<Option<i128>>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct LiveCorpus {
     documents: i128,
     length: i128,
-    terms: OrdMap<Vec<u8>, i128>,
+    terms: OrdMap<EpochTerm, i128>,
     multiplicities: OrdMap<i128, usize>,
 }
 
@@ -1098,10 +1151,11 @@ impl LiveCorpus {
             let count = multiplicities.get(&frequency).copied().unwrap_or_default();
             multiplicities.insert(frequency, count + 1);
         }
-        Self { documents, length, terms: terms.into_iter().collect(), multiplicities }
+        let terms = terms.into_iter().map(|(term, count)| (EpochTerm::from(term), count)).collect();
+        Self { documents, length, terms, multiplicities }
     }
 
-    fn set_frequency(&mut self, term: Vec<u8>, previous: i128, next: i128) -> Result<()> {
+    fn set_frequency(&mut self, term: EpochTerm, previous: i128, next: i128) -> Result<()> {
         self.release_frequency(previous)?;
         if next == 0 { self.terms.remove(&term); }
         else {
@@ -1121,7 +1175,7 @@ impl LiveCorpus {
         Ok(())
     }
 
-    fn frequency(&self, term: &[u8]) -> i128 { self.terms.get(term).copied().unwrap_or_default() }
+    fn frequency(&self, term: &EpochTerm) -> i128 { self.terms.get(term).copied().unwrap_or_default() }
 
     /// Whether some term stands in more documents than there are.
     fn holds_impossible_frequency(&self) -> bool {
@@ -1176,11 +1230,12 @@ impl CorpusEpochs {
     }
 
     fn seeded(cut: SampleCut, corpus: CorpusDelta) -> Self {
-        let terms = corpus.frequencies.iter().filter(|(_, freq)| **freq >= FREQUENT_TERM_THRESHOLD)
+        let live = LiveCorpus::new(corpus.documents, corpus.length, corpus.frequencies);
+        let terms = live.terms.iter().filter(|(_, freq)| **freq >= FREQUENT_TERM_THRESHOLD)
             .map(|(term, &freq)| (term.clone(), AxisHistory::new(cut, Some(freq)))).collect();
         Self {
             through: cut.at,
-            live: Some(Sampled { clock: cut.clock, value: LiveCorpus::new(corpus.documents, corpus.length, corpus.frequencies) }),
+            live: Some(Sampled { clock: cut.clock, value: live }),
             documents: AxisHistory::new(cut, corpus.documents),
             length: AxisHistory::new(cut, corpus.length),
             terms,
@@ -1212,9 +1267,10 @@ impl CorpusEpochs {
     }
 
     fn fold_frequencies(
-        axes: &mut OrdMap<Vec<u8>, AxisHistory<Option<i128>>>, counts: &mut LiveCorpus,
+        axes: &mut OrdMap<EpochTerm, AxisHistory<Option<i128>>>, counts: &mut LiveCorpus,
         changes: BTreeMap<Vec<u8>, i128>, cut: SampleCut, floor: Version,
     ) -> Result<()> {
+        let changes = changes.into_iter().map(|(key, change)| (EpochTerm::from(key), change));
         for (term, change) in changes {
             let previous = counts.frequency(&term);
             let live = add_count(previous, change)?;
@@ -1227,7 +1283,7 @@ impl CorpusEpochs {
 
     /// Publishes a changed frequency where its drift or the threshold asks for it, and drops an axis that says nothing more.
     fn advance_term(
-        axes: &mut OrdMap<Vec<u8>, AxisHistory<Option<i128>>>, term: Vec<u8>, cut: SampleCut, live: i128, floor: Version,
+        axes: &mut OrdMap<EpochTerm, AxisHistory<Option<i128>>>, term: EpochTerm, cut: SampleCut, live: i128, floor: Version,
     ) {
         // Rare terms with no prior publication cannot update or retire an axis.
         if live < FREQUENT_TERM_THRESHOLD && !axes.contains_key(&term) { return; }
@@ -1347,7 +1403,7 @@ impl CorpusEpochs {
     }
 
     /// Whether the live frequency of `term` is one that needs no publication beyond those of its axis.
-    fn frequency_published(&self, live: &LiveCorpus, term: &[u8]) -> bool {
+    fn frequency_published(&self, live: &LiveCorpus, term: &EpochTerm) -> bool {
         let df = live.frequency(term);
         match self.terms.get(term).and_then(|axis| axis.latest()) {
             Some(published) => df >= FREQUENT_TERM_THRESHOLD && within_statistics_band(published, df),
@@ -1605,8 +1661,8 @@ mod tests {
         rewound.restore_into(&mut restored);
         assert_eq!(restored.documents.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(200)));
         assert_eq!(restored.length.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(200)));
-        assert_eq!(restored.terms[&term].values.at(Version(11)).unwrap().1.clock, Some(Timestamp(350)));
-        assert_eq!(restored.terms[&term].values.at(Version(13)).unwrap().1.clock, Some(Timestamp(800)));
+        assert_eq!(restored.terms[term.as_slice()].values.at(Version(11)).unwrap().1.clock, Some(Timestamp(350)));
+        assert_eq!(restored.terms[term.as_slice()].values.at(Version(13)).unwrap().1.clock, Some(Timestamp(800)));
         assert_eq!(restored.live.as_ref().unwrap().clock, Some(Timestamp(800)));
         restored.validate(Version(13))
     }
@@ -1840,6 +1896,47 @@ mod tests {
             assert_eq!(published.first_change(selected, Version(12), Version(15)), Some(Version(15)));
         }
         assert_eq!(published.first_change(&hidden, Version(10), Version(15)), None);
+    }
+
+    #[test]
+    fn epoch_keys_keep_byte_order_and_share_variable_width_terms_across_cuts() -> Result<()> {
+        let mut frequencies: BTreeMap<Vec<u8>, i128> = (0..96u8).map(|id| (vec![id; 32], 5000)).collect();
+        let long = vec![48; 4096];
+        for key in [vec![], vec![48; 31], long.clone(), vec![255; 33]] {
+            frequencies.insert(key, 5000);
+        }
+        let original = CorpusEpochs::from_corpus(Version(1), CorpusDelta {
+            documents: 10_000, length: 1_000_000, frequencies: frequencies.clone(),
+        })?;
+        let live = &original.live.as_ref().unwrap().value.terms;
+        assert!(live.keys().map(|term| term.as_ref()).eq(frequencies.keys().map(Vec::as_slice)));
+        assert_eq!(bincode::serialize(live).unwrap(), bincode::serialize(&frequencies).unwrap());
+        for term in live.keys() {
+            assert_eq!(matches!(term, EpochTerm::Inline(_)), term.as_ref().len() == 32);
+        }
+        let shared = |epochs: &CorpusEpochs| {
+            let terms = &epochs.live.as_ref().unwrap().value.terms;
+            let key = terms.get_key_value(long.as_slice()).unwrap().0;
+            key.as_ref().as_ptr()
+        };
+        let changed = original.apply(Version(2), CorpusDelta {
+            frequencies: BTreeMap::from([(vec![48; 32], -5000), (vec![49; 32], 500)]),
+            ..CorpusDelta::default()
+        }, Version(0))?;
+        assert_eq!(shared(&changed), shared(&original));
+        assert_eq!(original.terms[[48u8; 32].as_slice()].latest(), Some(5000));
+        assert_eq!(changed.terms[[48u8; 32].as_slice()].latest(), None);
+        assert_eq!(changed.terms[[49u8; 32].as_slice()].latest(), Some(5500));
+        let bytes = bincode::serialize(&changed).unwrap();
+        let reopened: CorpusEpochs = bincode::deserialize(&bytes).unwrap();
+        reopened.validate(Version(2))?;
+        assert_eq!(bincode::serialize(&reopened).unwrap(), bytes);
+        let place = PlaceEpochs::from_unlabelled(Arc::new(reopened));
+        let share = OwnerPartial::of_whole(&place)?.label(None);
+        assert_eq!(share.terms[&long], 5000);
+        assert!(!share.terms.contains_key([48u8; 32].as_slice()));
+        assert_eq!(share.terms[[49u8; 32].as_slice()], 5500);
+        Ok(())
     }
 
     #[test]
@@ -2086,11 +2183,11 @@ mod tests {
         let private = seed()?;
         let epoch = Arc::as_ptr(&private.images.partitions[&label]);
         let timeline = Arc::as_ptr(&private.expiry[&label]);
-        let term = private.images.partitions[&label].terms.keys().next().unwrap().as_ptr();
+        let term = private.images.partitions[&label].terms.keys().next().unwrap().as_ref().as_ptr();
         let restored = prior.with_restored_successor(private);
         assert_eq!(Arc::as_ptr(&restored.images.partitions[&label]), epoch);
         assert_eq!(Arc::as_ptr(&restored.expiry[&label]), timeline);
-        assert_eq!(restored.images.partitions[&label].terms.keys().next().unwrap().as_ptr(), term);
+        assert_eq!(restored.images.partitions[&label].terms.keys().next().unwrap().as_ref().as_ptr(), term);
         assert_eq!(restored.expiry[&label].earliest(Version(1)), Some(300));
         assert_eq!(restored.expiry[&label].earliest(Version(2)), Some(500));
         assert_eq!(restored.expiry[&gone].earliest(Version(2)), None);
