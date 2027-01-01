@@ -32128,7 +32128,7 @@ rust/crates/tx/src/transact/outcome.rs	effect_of	shell	decodes the row effects a
 rust/crates/tx/src/transact/outcome.rs	encode	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	encode_refusal	shell	Obtains a definite tag from refusal_code and serializes the anomaly as its details.
 rust/crates/tx/src/transact/outcome.rs	encode_tx	shell	encodes one message of the record family
-rust/crates/tx/src/transact/outcome.rs	encode_tx_direct	shell	Measures and writes the fields of a record in tag order through wire_step; recorded::encode_record refuses a tail that misses its declared length.
+rust/crates/tx/src/transact/outcome.rs	encode_tx_direct	shell	Visits the same tail for sizing and emission through recorded::encode_record.
 rust/crates/tx/src/transact/outcome.rs	ended_labels_of	shell	wire fields refused as outcome_step says
 rust/crates/tx/src/transact/outcome.rs	erase_effect_of	shell	decodes the erase effects and hands any other kind to bound_effect_of
 rust/crates/tx/src/transact/outcome.rs	erase_kind	shell	encodes the erase effects and hands any other to bound_kind
@@ -32158,9 +32158,37 @@ rust/crates/tx/src/transact/outcome.rs	validate_admission	shell	Dispatches each 
 rust/crates/tx/src/transact/outcome.rs	validate_request	shell	Decodes the request and optional frame and passes key equality and both clock pairs to request_binding.
 rust/crates/tx/src/transact/outcome.rs	evidence_head	shell	Projects the database, version and system time of a cut into a head.
 rust/crates/tx/src/transact/outcome.rs	iid	shell	Copies the bytes of a row identity.
-rust/crates/tx/src/transact/outcome.rs	value_body_len	shell	Maps each value to its protobuf field and sums the lengths that wire_step measures; other values are measured by prost.
+rust/crates/tx/src/transact/outcome.rs	value_body_len	shell	Measures a value through the shared field visitor.
 rust/crates/tx/src/transact/outcome.rs	write_put_effect	shell	Writes the table, interval and cells of a put through wire_step under the lengths of put_effect_body_len.
-rust/crates/tx/src/transact/outcome.rs	write_value_body	shell	Maps each value to its protobuf field and writes it through wire_step; other values are written by prost.
+rust/crates/tx/src/transact/outcome.rs	write_value_body	shell	Writes a value through the shared field visitor.
+rust/crates/tx/src/transact/outcome.rs	binary_list_field	shell	Frames binary list elements using binary_item_len.
+rust/crates/tx/src/transact/outcome.rs	check_answer_pair	shell	Pairs evidence with its outcome and checks the head or consistent_refusal.
+rust/crates/tx/src/transact/outcome.rs	check_record_tail	shell	Checks extensions and delegates repeated leading fields to clean_tail.
+rust/crates/tx/src/transact/outcome.rs	check_recorded_answer	shell	Projects durable evidence into an applied or refused answer.
+rust/crates/tx/src/transact/outcome.rs	composite_fields	shell	Dispatches timestamps, binary lists and prost values.
+rust/crates/tx/src/transact/outcome.rs	count_fields	shell	Emits the counts selected by declared_count.
+rust/crates/tx/src/transact/outcome.rs	data_fields	shell	Routes floating point and byte values through their protobuf fields.
+rust/crates/tx/src/transact/outcome.rs	effect_fields	shell	Streams put and generated effects in order, checking consumed_effects.
+rust/crates/tx/src/transact/outcome.rs	float_field	shell	Measures or emits the little-endian double with its fixed key.
+rust/crates/tx/src/transact/outcome.rs	generated_value	shell	Uses prost to size or emit the generated value.
+rust/crates/tx/src/transact/outcome.rs	indirect_effect	shell	Builds a prost message for each effect without direct encoding.
+rust/crates/tx/src/transact/outcome.rs	message_field	shell	Measures or emits one nested prost message, propagating encoding failure.
+rust/crates/tx/src/transact/outcome.rs	number_field	shell	Measures or emits an unsigned varint through wire_step.
+rust/crates/tx/src/transact/outcome.rs	payload_field	shell	Measures or emits a payload through wire_step.
+rust/crates/tx/src/transact/outcome.rs	put_field	shell	Uses put_field_len for sizing and streams the put on emission.
+rust/crates/tx/src/transact/outcome.rs	record_metadata	shell	Decodes optional metadata or supplies the empty metadata value.
+rust/crates/tx/src/transact/outcome.rs	reserved_detail	shell	Looks up the detail for reserved_refusal.
+rust/crates/tx/src/transact/outcome.rs	restore_refusal_label	shell	Restores declared and erased-unit labels and checks reserved details.
+rust/crates/tx/src/transact/outcome.rs	retired_effect_kind	shell	Recognizes retired wire variants.
+rust/crates/tx/src/transact/outcome.rs	retires_generation	shell	Reads the sole router generation effect and checks the decoded state.
+rust/crates/tx/src/transact/outcome.rs	signed_field	shell	Measures or emits a signed varint through wire_step.
+rust/crates/tx/src/transact/outcome.rs	summary_effect_of	shell	Decodes erasures, counted groups, placements and row debts.
+rust/crates/tx/src/transact/outcome.rs	summary_kind	shell	Encodes erasures, counted groups, placements and row debts.
+rust/crates/tx/src/transact/outcome.rs	timestamp_field	shell	Uses timestamp_len to frame the timestamp and its optional zone.
+rust/crates/tx/src/transact/outcome.rs	transaction_length_error	shell	Reports failure to encode the measured transaction.
+rust/crates/tx/src/transact/outcome.rs	unit_fields	shell	Streams dated units, receipt units, labels and request bytes.
+rust/crates/tx/src/transact/outcome.rs	value_fields	shell	Routes scalar tags through the common measuring and writing visitor.
+rust/crates/tx/src/transact/outcome.rs	visit	shell	Visits the transaction tail in protobuf tag order.
 rust/crates/tx/src/transact/peer.rs	decode	shell	Opens the admission and checks its recorded and canonical commitments against the supplied payload
 rust/crates/tx/src/transact/peer.rs	encode	shell	Writes the digest frame, optional tag and evidence before the canonical request
 rust/crates/tx/src/transact/peer.rs	invalid	shell	Constructs the typed refusal for malformed peer encodings

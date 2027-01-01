@@ -168,3 +168,73 @@ mod tests {
         assert_eq!(entry_len(2, 200), 4 + 203);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(payload_size(4, capped(payload_size(1, body)) as usize)),
+))]
+pub(super) fn put_field_len(body: usize) -> usize {
+    payload_len(4, payload_len(1, body))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(payload_size(1, capped(payload_size(16, size)) as usize)),
+))]
+pub(super) fn binary_item_len(size: usize) -> usize {
+    payload_len(1, payload_len(16, size))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(payload_size(1, table) + payload_size(2, valid) + payload_size(3, fields)),
+))]
+pub(super) fn put_body_len(table: usize, valid: usize, fields: usize) -> usize {
+    payload_len(1, table).saturating_add(payload_len(2, valid)).saturating_add(payload_len(3, fields))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> remaining == 0,
+))]
+pub(super) fn consumed_effects(remaining: usize) -> bool {
+    remaining == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(fingerprint || receipt),
+))]
+pub(super) fn clean_tail(fingerprint: bool, receipt: bool) -> bool {
+    !fingerprint && !receipt
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> present && declared,
+))]
+pub(super) fn reserved_refusal(present: bool, declared: bool) -> bool {
+    present && declared
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod record_tests {
+    use super::*;
+
+    #[test]
+    fn nested_fields_cross_varint_boundaries_and_saturate() {
+        for size in [0, 124, 125, 126, 127, 128, 16383] {
+            let mut item = Vec::new();
+            write_payload(16, &vec![0; size], &mut item);
+            assert_eq!(binary_item_len(size), payload_len(1, item.len()));
+            assert_eq!(put_field_len(size), payload_len(4, payload_len(1, size)));
+        }
+        assert_eq!(put_body_len(0, 0, 0), 6);
+        assert_eq!(put_body_len(1, usize::MAX, 1), usize::MAX);
+        assert_eq!(put_field_len(usize::MAX), usize::MAX);
+        assert_eq!(binary_item_len(usize::MAX), usize::MAX);
+    }
+
+    #[test]
+    fn a_tail_may_not_repeat_either_leading_field() {
+        assert!(clean_tail(false, false));
+        assert!(!clean_tail(false, true));
+        assert!(!clean_tail(true, false));
+        assert!(!consumed_effects(1));
+        assert!(!reserved_refusal(false, true));
+    }
+}

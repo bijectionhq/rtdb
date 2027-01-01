@@ -210390,6 +210390,12 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::outcome::wire_step::binary_item_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::clean_tail": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::consumed_effects": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::put_body_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::put_field_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::reserved_refusal": "rust/crates/tx/src/transact/outcome/wire_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::crossing_disclosed": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::records_fold": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::same_posting_row": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
@@ -211234,6 +211240,48 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_binary_item_len_mutant": {
+          "function": "rtdb_tx::transact::outcome::wire_step::binary_item_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    payload_len(1, payload_len(16, size))\n",
+          "replace": "    payload_len(1, payload_len(1, size))\n",
+          "defect": "Measure binary cells with a one-byte key."
+        },
+        "tx_clean_tail_mutant": {
+          "function": "rtdb_tx::transact::outcome::wire_step::clean_tail",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    !fingerprint && !receipt\n",
+          "replace": "    !fingerprint || !receipt\n",
+          "defect": "Allow a repeated receipt field."
+        },
+        "tx_consumed_effects_mutant": {
+          "function": "rtdb_tx::transact::outcome::wire_step::consumed_effects",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n",
+          "defect": "Allow a surplus indirect effect."
+        },
+        "tx_put_body_len_mutant": {
+          "function": "rtdb_tx::transact::outcome::wire_step::put_body_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    payload_len(1, table).saturating_add(payload_len(2, valid)).saturating_add(payload_len(3, fields))\n",
+          "replace": "    payload_len(1, table).saturating_add(payload_len(3, fields))\n",
+          "defect": "Omit the validity interval."
+        },
+        "tx_put_field_len_mutant": {
+          "function": "rtdb_tx::transact::outcome::wire_step::put_field_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    payload_len(4, payload_len(1, body))\n",
+          "replace": "    payload_len(4, body)\n",
+          "defect": "Skip the inner put envelope."
+        },
+        "tx_reserved_refusal_mutant": {
+          "function": "rtdb_tx::transact::outcome::wire_step::reserved_refusal",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    present && declared\n",
+          "replace": "    declared\n",
+          "defect": "Treat absent details as reserved."
+        },
         "tx_crossing_disclosed_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::crossing_disclosed",
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",

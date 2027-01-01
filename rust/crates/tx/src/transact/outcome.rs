@@ -36,11 +36,8 @@ impl TransactionRecord {
         let (fingerprint, payload, tail) = recorded::split_record(bytes)
             .ok_or_else(|| family::invalid("Malformed transaction fingerprint or receipt field"))?;
         let message: proto::TransactionRecord = family::decode(tail)?;
-        refuse_extensions(&message)?;
-        if message.fingerprint.is_some() || message.receipt.is_some() {
-            return Err(family::invalid("Repeated or out-of-order transaction fingerprint or receipt"));
-        }
-        let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
+        check_record_tail(&message)?;
+        let metadata = record_metadata(message.metadata)?;
         let mut receipt = receipt_of(required(payload, "a receipt")?)?;
         adopt_frame(&mut receipt, message.adapter_frame.as_deref())?;
         let request = RecordedRequest::from_log(required(message.recorded_request, "a record's request")?);
@@ -71,11 +68,29 @@ impl TransactionRecord {
     }
 }
 
-fn refuse_extensions(message: &proto::TransactionRecord) -> Result<()> {
+fn record_metadata(message: Option<proto::TransactionMetadata>) -> Result<Metadata> {
+    match message {
+        Some(meta) => Metadata::of_message(meta),
+        None => Ok(Metadata::default()),
+    }
+}
+
+fn check_record_tail(message: &proto::TransactionRecord) -> Result<()> {
+    refuse_extensions(message)?;
+    if !wire_step::clean_tail(message.fingerprint.is_some(), message.receipt.is_some()) {
+        return Err(family::invalid("Repeated or out-of-order transaction fingerprint or receipt"));
+    }
+    Ok(())
+}
+
+fn retired_effect_kind(effect: &proto::Effect) -> bool {
     use proto::effect::Kind;
+    matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_)))
+}
+
+fn refuse_extensions(message: &proto::TransactionRecord) -> Result<()> {
     let retired_receipt = message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice());
-    let retired_effect = message.effects.iter()
-        .any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))));
+    let retired_effect = message.effects.iter().any(retired_effect_kind);
     if outcome_step::extends_record(message.text_erase.is_some(), message.row_addresses.is_some(), retired_receipt, retired_effect) {
         return Err(rtdb_format_keys::log_record::extension_unsupported());
     }
@@ -136,17 +151,20 @@ pub(super) fn trust_of(message: proto::TrustRevocations) -> Result<rtdb_fold_per
 impl ResolvedTransact {
     pub(crate) fn is_router_retirement(&self) -> bool {
         use crate::typed::routers::router_namespace;
-        use rtdb_fold_persisted::router_rows::decode_generation;
-        use rtdb_index::generation::router_generations_table;
-        use rtdb_index::generation::RouterGenerationState;
-
         outcome_step::router_retirement(
             self.receipt_namespace == Some(router_namespace()),
             || self.validate_admission().is_ok(),
-            || matches!(self.effects.as_slice(), [Effect::Put { table, cells, .. }]
-                if *table == router_generations_table() && decode_generation(cells).is_ok_and(|generation|
-                    matches!(generation.state(), RouterGenerationState::Retired { .. }))),
+            || self.retires_generation(),
         )
+    }
+
+    fn retires_generation(&self) -> bool {
+        use rtdb_fold_persisted::router_rows::decode_generation;
+        use rtdb_index::generation::{RouterGenerationState, router_generations_table};
+
+        let [Effect::Put { table, cells, .. }] = self.effects.as_slice() else { return false; };
+        *table == router_generations_table() && decode_generation(cells).is_ok_and(|generation|
+            matches!(generation.state(), RouterGenerationState::Retired { .. }))
     }
 
     pub(super) fn validate_admission(&self) -> Result<()> {
@@ -240,95 +258,167 @@ mod wire_encode {
         (0..len).all(|i| view.binary(i).is_some())
     }
 
-    fn value_body_len(value: &Value) -> usize {
-        match value {
-            Value::Undefined => payload_len(1, 0),
-            Value::Null => payload_len(2, 0),
-            Value::Bool(b) => number_len(3, u64::from(*b)),
-            Value::I64(v) => signed_len(7, *v),
-            Value::F64(_) => key_len(14) + 8,
-            Value::Utf8(s) => payload_len(15, s.len()),
-            Value::Binary(b) => payload_len(16, b.len()),
-            Value::FixedSizeBinary(b) => payload_len(17, b.len()),
-            Value::Timestamp { value, unit, timezone, .. } => {
-                payload_len(23, timestamp_len(*value, time_unit_code(*unit), timezone.as_ref().map(|tz| tz.len())))
+    // Measurement and emission visit the same fields in the same order.
+    enum Output<'a> {
+        Measure(&'a mut usize),
+        Write(&'a mut Vec<u8>),
+    }
+
+    impl Output<'_> {
+        fn payload_field(&mut self, tag: u32, bytes: &[u8]) {
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(payload_len(tag, bytes.len())),
+                Self::Write(buf) => write_payload(tag, bytes, buf),
             }
-            Value::List(list) if is_all_binary_list(list) => {
-                let view = list.view();
-                let mut inner = 0usize;
-                for i in 0..list.len() {
-                    if let Some(b) = view.binary(i) {
-                        let elem_len = payload_len(16, b.len());
-                        inner += payload_len(1, elem_len);
+        }
+
+        fn number_field(&mut self, tag: u32, value: u64) {
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(number_len(tag, value)),
+                Self::Write(buf) => write_number(tag, value, buf),
+            }
+        }
+
+        fn signed_field(&mut self, tag: u32, value: i64) {
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(signed_len(tag, value)),
+                Self::Write(buf) => write_signed(tag, value, buf),
+            }
+        }
+
+        fn message_field(&mut self, tag: u32, message: &impl Message) -> Option<()> {
+            let size = message.encoded_len();
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(payload_len(tag, size)),
+                Self::Write(buf) => {
+                    write_header(tag, size, buf);
+                    message.encode(*buf).ok()?;
+                }
+            }
+            Some(())
+        }
+
+        fn put_field(&mut self, table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> Option<()> {
+            match self {
+                Self::Measure(len) => {
+                    let (put_len, ..) = put_effect_body_len(table, valid, cells)?;
+                    **len = len.saturating_add(wire_step::put_field_len(put_len));
+                }
+                Self::Write(buf) => write_put_effect(table, valid, cells, buf)?,
+            }
+            Some(())
+        }
+
+        fn value_fields(&mut self, value: &Value) -> Option<()> {
+            match value {
+                Value::Undefined => self.payload_field(1, &[]),
+                Value::Null => self.payload_field(2, &[]),
+                Value::Bool(b) => self.number_field(3, u64::from(*b)),
+                Value::I64(n) => self.signed_field(7, *n),
+                other => return self.data_fields(other),
+            }
+            Some(())
+        }
+
+        fn data_fields(&mut self, value: &Value) -> Option<()> {
+            match value {
+                Value::F64(v) => self.float_field(*v),
+                Value::Utf8(s) => self.payload_field(15, s.as_bytes()),
+                Value::Binary(b) => self.payload_field(16, b),
+                Value::FixedSizeBinary(b) => self.payload_field(17, b),
+                other => return self.composite_fields(other),
+            }
+            Some(())
+        }
+
+        fn float_field(&mut self, value: f64) {
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(key_len(14) + 8),
+                Self::Write(buf) => {
+                    encode_key(14, WireType::SixtyFourBit, *buf);
+                    buf.extend_from_slice(&value.to_bits().to_le_bytes());
+                }
+            }
+        }
+
+        fn composite_fields(&mut self, value: &Value) -> Option<()> {
+            match value {
+                Value::Timestamp { value, unit, timezone, .. } => {
+                    self.timestamp_field(*value, time_unit_code(*unit), timezone.as_deref());
+                    Some(())
+                }
+                Value::List(list) if is_all_binary_list(list) => self.binary_list_field(list),
+                other => self.generated_value(other),
+            }
+        }
+
+        fn generated_value(&mut self, value: &Value) -> Option<()> {
+            let message = family::value_of(value);
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(message.encoded_len()),
+                Self::Write(buf) => message.encode(*buf).ok()?,
+            }
+            Some(())
+        }
+
+        fn timestamp_field(&mut self, value: i64, unit: u64, zone: Option<&str>) {
+            let inner = timestamp_len(value, unit, zone.map(str::len));
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(payload_len(23, inner)),
+                Self::Write(buf) => {
+                    write_header(23, inner, buf);
+                    write_signed(1, value, buf);
+                    write_number(2, unit, buf);
+                    if let Some(tz) = zone { write_payload(3, tz.as_bytes(), buf); }
+                }
+            }
+        }
+
+        fn binary_list_field(&mut self, list: &rtdb_storage_encoding::list_value::ListValue) -> Option<()> {
+            let view = list.view();
+            let inner = (0..list.len()).try_fold(0usize, |len, i| {
+                Some(len.saturating_add(wire_step::binary_item_len(view.binary(i)?.len())))
+            })?;
+            match self {
+                Self::Measure(len) => **len = len.saturating_add(payload_len(35, inner)),
+                Self::Write(buf) => {
+                    write_header(35, inner, buf);
+                    for i in 0..list.len() {
+                        let bytes = view.binary(i)?;
+                        write_header(1, payload_len(16, bytes.len()), buf);
+                        write_payload(16, bytes, buf);
                     }
                 }
-                payload_len(35, inner)
             }
-            other => family::value_of(other).encoded_len(),
+            Some(())
         }
     }
 
-    fn write_value_body(value: &Value, buf: &mut Vec<u8>) {
-        match value {
-            Value::Undefined => write_header(1, 0, buf),
-            Value::Null => write_header(2, 0, buf),
-            Value::Bool(b) => write_number(3, u64::from(*b), buf),
-            Value::I64(v) => write_signed(7, *v, buf),
-            Value::F64(v) => {
-                encode_key(14, WireType::SixtyFourBit, buf);
-                buf.extend_from_slice(&v.to_bits().to_le_bytes());
-            }
-            Value::Utf8(s) => write_payload(15, s.as_bytes(), buf),
-            Value::Binary(b) => write_payload(16, b, buf),
-            Value::FixedSizeBinary(b) => write_payload(17, b, buf),
-            Value::Timestamp { value, unit, timezone, .. } => {
-                let inner = timestamp_len(*value, time_unit_code(*unit), timezone.as_ref().map(|tz| tz.len()));
-                write_header(23, inner, buf);
-                write_signed(1, *value, buf);
-                write_number(2, time_unit_code(*unit), buf);
-                if let Some(tz) = timezone {
-                    write_payload(3, tz.as_bytes(), buf);
-                }
-            }
-            Value::List(list) if is_all_binary_list(list) => {
-                let view = list.view();
-                let mut inner = 0usize;
-                for i in 0..list.len() {
-                    if let Some(b) = view.binary(i) {
-                        let elem_len = payload_len(16, b.len());
-                        inner += payload_len(1, elem_len);
-                    }
-                }
-                write_header(35, inner, buf);
-                for i in 0..list.len() {
-                    if let Some(b) = view.binary(i) {
-                        let elem_len = payload_len(16, b.len());
-                        write_header(1, elem_len, buf);
-                        write_payload(16, b, buf);
-                    }
-                }
-            }
-            other => {
-                let _ = family::value_of(other).encode(buf);
-            }
-        }
+    fn value_body_len(value: &Value) -> Option<usize> {
+        let mut len = 0;
+        Output::Measure(&mut len).value_fields(value)?;
+        Some(len)
     }
 
-    fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> (usize, usize, usize, usize) {
-        let table_len = payload_len(1, table.schema.len()) + payload_len(2, table.table.len());
+    fn write_value_body(value: &Value, buf: &mut Vec<u8>) -> Option<()> {
+        Output::Write(buf).value_fields(value)
+    }
+
+    fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> Option<(usize, usize, usize, usize)> {
+        let table_len = payload_len(1, table.schema.len()).saturating_add(payload_len(2, table.table.len()));
         let valid_len = signed_len(1, valid.lower().0) + signed_len(2, valid.upper().0);
         let mut fields_len = 0usize;
         for (name, val) in cells {
-            let v_len = value_body_len(val);
+            let v_len = value_body_len(val)?;
             let f_len = entry_len(name.len(), v_len);
-            fields_len += payload_len(1, f_len);
+            fields_len = fields_len.saturating_add(payload_len(1, f_len));
         }
-        let put_len = payload_len(1, table_len) + payload_len(2, valid_len) + payload_len(3, fields_len);
-        (put_len, table_len, valid_len, fields_len)
+        let put_len = wire_step::put_body_len(table_len, valid_len, fields_len);
+        Some((put_len, table_len, valid_len, fields_len))
     }
 
-    fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut Vec<u8>) {
-        let (put_len, table_len, valid_len, fields_len) = put_effect_body_len(table, valid, cells);
+    fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut Vec<u8>) -> Option<()> {
+        let (put_len, table_len, valid_len, fields_len) = put_effect_body_len(table, valid, cells)?;
         let effect_len = payload_len(1, put_len);
         write_header(4, effect_len, buf);
         write_header(1, put_len, buf);
@@ -340,13 +430,69 @@ mod wire_encode {
         write_signed(2, valid.upper().0, buf);
         write_header(3, fields_len, buf);
         for (name, val) in cells {
-            let v_len = value_body_len(val);
+            let v_len = value_body_len(val)?;
             let f_len = entry_len(name.len(), v_len);
             write_header(1, f_len, buf);
             write_payload(1, name.as_bytes(), buf);
             write_header(2, v_len, buf);
-            write_value_body(val, buf);
+            write_value_body(val, buf)?;
         }
+        Some(())
+    }
+
+    struct Tail<'a> {
+        tx: &'a ResolvedTransact,
+        request: &'a [u8],
+        metadata: Option<proto::TransactionMetadata>,
+        dated: Vec<proto::DatedUnitAdmission>,
+        other: Vec<proto::Effect>,
+    }
+
+    impl Tail<'_> {
+        fn visit(&self, out: &mut Output<'_>) -> Option<()> {
+            if let Some(meta) = &self.metadata { out.message_field(3, meta)?; }
+            self.effect_fields(out)?;
+            if let Some(ns) = &self.tx.receipt_namespace { out.payload_field(5, ns); }
+            out.signed_field(6, self.tx.admitted_at.0);
+            out.signed_field(7, self.tx.census_moment.0);
+            if let Some(frame) = &self.tx.adapter_frame { out.payload_field(9, frame); }
+            self.unit_fields(out)
+        }
+
+        fn effect_fields(&self, out: &mut Output<'_>) -> Option<()> {
+            let mut other = self.other.iter();
+            for entry in &self.tx.effects {
+                if let Effect::Put { table, valid, cells } = entry {
+                    out.put_field(table, *valid, cells)?;
+                } else {
+                    out.message_field(4, other.next()?)?;
+                }
+            }
+            wire_step::consumed_effects(other.len()).then_some(())
+        }
+
+        fn unit_fields(&self, out: &mut Output<'_>) -> Option<()> {
+            for unit in &self.dated { out.message_field(14, unit)?; }
+            for unit in &self.tx.receipt_units { out.payload_field(15, unit); }
+            for label in &self.tx.ended_labels { out.payload_field(16, label); }
+            out.payload_field(17, self.request);
+            self.count_fields(out);
+            Some(())
+        }
+
+        fn count_fields(&self, out: &mut Output<'_>) {
+            if let Some(n) = outcome_step::declared_count(self.tx.receipt_units.len()) { out.number_field(19, n); }
+            if let Some(n) = outcome_step::declared_count(self.tx.ended_labels.len()) { out.number_field(20, n); }
+        }
+    }
+
+    fn indirect_effect(entry: &Effect) -> Option<proto::Effect> {
+        if let Effect::Put { .. } = entry { return None; }
+        Some(effect(entry))
+    }
+
+    fn transaction_length_error() -> Anomaly {
+        Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length")
     }
 
     pub(super) fn encode_tx_direct(tx: &ResolvedTransact) -> Result<Vec<u8>> {
@@ -354,104 +500,18 @@ mod wire_encode {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its request"));
         };
         tx.check_unit_mints(tx.dated_units())?;
-        let metadata = tx.metadata.message()?;
-        let dated_units: Vec<_> = if tx.dated_units().is_empty() {
-            Vec::new()
-        } else {
-            tx.dated_units().iter().map(dated_work::unit_message).collect()
+        let tail = Tail {
+            tx, request: request.as_bytes(), metadata: tx.metadata.message()?,
+            dated: tx.dated_units().iter().map(dated_work::unit_message).collect(),
+            other: tx.effects.iter().filter_map(indirect_effect).collect(),
         };
-        let other_effects: Vec<(usize, proto::Effect)> = tx.effects.iter().enumerate()
-            .filter_map(|(i, e)| (!matches!(e, Effect::Put { .. })).then(|| (i, effect(e))))
-            .collect();
-        let receipt_units_count = outcome_step::declared_count(tx.receipt_units.len());
-        let ended_labels_count = outcome_step::declared_count(tx.ended_labels.len());
-
-        let mut tail_len = 0usize;
-        if let Some(meta) = &metadata {
-            tail_len += payload_len(3, meta.encoded_len());
-        }
-        let mut other_idx = 0usize;
-        for (i, eff) in tx.effects.iter().enumerate() {
-            if let Effect::Put { table, valid, cells } = eff {
-                let (put_len, ..) = put_effect_body_len(table, *valid, cells);
-                let eff_len = payload_len(1, put_len);
-                tail_len += payload_len(4, eff_len);
-            } else {
-                let proto_eff = &other_effects[other_idx].1;
-                debug_assert_eq!(other_effects[other_idx].0, i);
-                other_idx += 1;
-                tail_len += payload_len(4, proto_eff.encoded_len());
-            }
-        }
-        if let Some(ns) = &tx.receipt_namespace {
-            tail_len += payload_len(5, ns.len());
-        }
-        tail_len += signed_len(6, tx.admitted_at.0);
-        tail_len += signed_len(7, tx.census_moment.0);
-        if let Some(frame) = &tx.adapter_frame {
-            tail_len += payload_len(9, frame.len());
-        }
-        for unit in &dated_units {
-            tail_len += payload_len(14, unit.encoded_len());
-        }
-        for unit in &tx.receipt_units {
-            tail_len += payload_len(15, unit.len());
-        }
-        for label in &tx.ended_labels {
-            tail_len += payload_len(16, label.len());
-        }
-        tail_len += payload_len(17, request.as_bytes().len());
-        if let Some(count) = receipt_units_count {
-            tail_len += number_len(19, count);
-        }
-        if let Some(count) = ended_labels_count {
-            tail_len += number_len(20, count);
-        }
-
+        let mut tail_len = 0;
+        tail.visit(&mut Output::Measure(&mut tail_len)).ok_or_else(transaction_length_error)?;
         let (length, write) = receipt_writer(&tx.receipt, false)?;
         recorded::encode_record(&tx.fingerprint, length, tail_len, write, |mut bytes| {
-            if let Some(meta) = &metadata {
-                write_header(3, meta.encoded_len(), &mut bytes);
-                meta.encode(&mut bytes).ok()?;
-            }
-            let mut other_idx = 0usize;
-            for eff in &tx.effects {
-                if let Effect::Put { table, valid, cells } = eff {
-                    write_put_effect(table, *valid, cells, &mut bytes);
-                } else {
-                    let proto_eff = &other_effects[other_idx].1;
-                    other_idx += 1;
-                    write_header(4, proto_eff.encoded_len(), &mut bytes);
-                    proto_eff.encode(&mut bytes).ok()?;
-                }
-            }
-            if let Some(ns) = &tx.receipt_namespace {
-                write_payload(5, ns, &mut bytes);
-            }
-            write_signed(6, tx.admitted_at.0, &mut bytes);
-            write_signed(7, tx.census_moment.0, &mut bytes);
-            if let Some(frame) = &tx.adapter_frame {
-                write_payload(9, frame, &mut bytes);
-            }
-            for unit in &dated_units {
-                write_header(14, unit.encoded_len(), &mut bytes);
-                unit.encode(&mut bytes).ok()?;
-            }
-            for unit in &tx.receipt_units {
-                write_payload(15, unit, &mut bytes);
-            }
-            for label in &tx.ended_labels {
-                write_payload(16, label, &mut bytes);
-            }
-            write_payload(17, request.as_bytes(), &mut bytes);
-            if let Some(count) = receipt_units_count {
-                write_number(19, count, &mut bytes);
-            }
-            if let Some(count) = ended_labels_count {
-                write_number(20, count, &mut bytes);
-            }
+            tail.visit(&mut Output::Write(&mut bytes))?;
             Some(bytes)
-        }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length"))
+        }).ok_or_else(transaction_length_error)
     }
 }
 
@@ -508,14 +568,23 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
 // story. Reject contradictions before encoding drops the redundant head
 // or a reader projects the adapter answer without the native outcome.
 pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
-    use answer::Adapter;
     if receipt.is_request_local() { return Err(invalid_record().with_prior_use_unknown()); }
     let Some(answer) = &receipt.adapter else { return Ok(()) };
+    check_recorded_answer(receipt, answer)
+}
+
+fn check_recorded_answer(receipt: &Receipt, answer: &Evidence) -> Result<()> {
+    use answer::Adapter;
     let evidence = match answer {
         Evidence::Applied { .. } => Adapter::Applied(answer),
         Evidence::Refused(cause) => Adapter::Refused(cause),
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => return Err(invalid_record().with_prior_use_unknown()),
     };
+    check_answer_pair(receipt, evidence)
+}
+
+fn check_answer_pair(receipt: &Receipt, evidence: answer::Adapter<&Evidence, &rtdb_submit::submit::Refusal>) -> Result<()> {
+    use answer::Adapter;
     let agrees = match receipt.outcome.paired(evidence) {
         Some(Adapter::Applied(applied)) => applied.matches_recorded_head(evidence_head(receipt.timed_cut())),
         Some(Adapter::Refused((error, cause))) => outcome_step::consistent_refusal(
@@ -612,21 +681,30 @@ fn encode_refusal(error: &Anomaly) -> Result<(i32, Vec<u8>)> {
     Ok((code, details))
 }
 
+fn reserved_detail(error: &Anomaly) -> bool {
+    wire_step::reserved_refusal(
+        error.code.detail.is_some(), REFUSAL_CODES.iter().any(|(_, declared)| declared.detail == error.code.detail),
+    )
+}
+
 fn decode_refusal(code: i32, details: &[u8]) -> Result<Anomaly> {
     let wire_code = proto::RecordedRefusalCode::try_from(code).map_err(|_| invalid_record())?;
     let mut error: Anomaly = serde_json::from_slice(details).map_err(|_| invalid_record())?;
+    restore_refusal_label(&mut error, code, wire_code)?;
+    refusal_code(&error, Some(code)).ok_or_else(invalid_record)?;
+    Ok(error)
+}
+
+fn restore_refusal_label(error: &mut Anomaly, code: i32, wire_code: proto::RecordedRefusalCode) -> Result<()> {
     if let Some(declared) = refusal_label::lookup(REFUSAL_CODES, code) {
         if error.code.detail != declared.detail { return Err(invalid_record()); }
         error.code = declared.clone();
     } else if wire_code == proto::RecordedRefusalCode::ErasedUnit {
         error.code = rtdb_value::error::Code::new(rtdb_value::error::ERASED_UNIT, error.kind.clone());
-    } else if error.code.detail.is_some()
-        && REFUSAL_CODES.iter().any(|(_, declared)| declared.detail == error.code.detail)
-    {
+    } else if reserved_detail(error) {
         return Err(invalid_record());
     }
-    refusal_code(&error, Some(code)).ok_or_else(invalid_record)?;
-    Ok(error)
+    Ok(())
 }
 
 pub(super) fn record_plain_refusal(error: &Anomaly) -> Result<Outcome> {
@@ -789,16 +867,24 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             table: Some(table_ref(table)), id: Some(entity_id(id)), valid: Some(interval(*valid)), units: family::typed::set(units),
             units_count: Some(units.len() as u64),
         }),
-        Effect::Erase { table, id } => Kind::Erase(message::Erase { table: Some(table_ref(table)), id: Some(entity_id(id)) }),
-        Effect::CountGroup { group, count } => Kind::CountGroup(count_group_message(group, count)),
-        Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
         Effect::DeletePlaced { table, id, iid: placed, valid, units } => Kind::DeletePlaced(message::DeletePlaced {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)), units: family::typed::set(units),
             units_count: Some(units.len() as u64),
         }),
-        effect => return proto::Effect { kind: erase_kind(effect) },
+        effect => return proto::Effect { kind: summary_kind(effect) },
     };
     proto::Effect { kind: Some(kind) }
+}
+
+fn summary_kind(effect: &Effect) -> Option<proto::effect::Kind> {
+    use proto::effect::{self as message, Kind};
+    Some(match effect {
+        Effect::Erase { table, id } => Kind::Erase(message::Erase { table: Some(table_ref(table)), id: Some(entity_id(id)) }),
+        Effect::CountGroup { group, count } => Kind::CountGroup(count_group_message(group, count)),
+        Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
+        Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
+        effect => return erase_kind(effect),
+    })
 }
 
 /// An effect of an erase, or one that [`bound_kind`] writes.
@@ -819,7 +905,6 @@ fn erase_kind(effect: &Effect) -> Option<proto::effect::Kind> {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
             units_count: Some(units.len() as u64), part: Some(*part), more: Some(*more),
         }),
-        Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
         effect => return bound_kind(effect),
     })
 }
@@ -872,12 +957,20 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
         Kind::Delete(delete) => Effect::Delete {
             table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
         },
-        Kind::Erase(erase) => Effect::Erase { table: table_of(erase.table)?, id: entity_id_of(erase.id)? },
-        Kind::CountGroup(count) => count_group_of(count)?,
-        Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
         Kind::DeletePlaced(delete) => Effect::DeletePlaced {
             table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(family::listed(delete.units_count, delete.units, "a delete's units")?, "a delete's units")?,
         },
+        kind => return summary_effect_of(kind),
+    })
+}
+
+fn summary_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
+    use proto::effect::Kind;
+    Ok(match kind {
+        Kind::Erase(erase) => Effect::Erase { table: table_of(erase.table)?, id: entity_id_of(erase.id)? },
+        Kind::CountGroup(count) => count_group_of(count)?,
+        Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
+        Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
         kind => return erase_effect_of(kind),
     })
 }
@@ -895,7 +988,6 @@ fn erase_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
             part: required(family.part, "the part of a family erase")?,
             more: required(family.more, "whether a later record names the rest of a family erase")?,
         },
-        Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
         kind => return bound_effect_of(kind),
     })
 }
