@@ -109,8 +109,9 @@ impl PageDirectory {
     fn capture_bytes_and_decoder(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Self, PageDecoder)> {
         let place = footer_in(data).map_err(invalid)?;
         let charge = memory.reserve(allocation_bound(place.len())?)?;
-        let footer = data.get(place.clone()).ok_or_else(|| invalid("Arrow footer passes its file"))?;
-        Self::from_footer(place.start as u64, Bytes::copy_from_slice(footer), charge, |range| {
+        let footer_start = page_directory_step::data_end(&place);
+        let footer = data.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?;
+        Self::from_footer(footer_start, Bytes::copy_from_slice(footer), charge, |range| {
             let start = usize::try_from(range.start).map_err(invalid)?;
             let end = usize::try_from(range.end).map_err(invalid)?;
             let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;

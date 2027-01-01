@@ -134,16 +134,17 @@ fn inspect_buffer(bytes: &[u8], projection: Option<Vec<usize>>) -> Result<(PageD
     let footer = rtdb_arrow_ipc::root_as_footer(within(bytes, place.clone())?).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let mut layout = FileLayout::empty(place.len());
+    let data_end = crate::page_directory_step::data_end(&place);
     let mut reader = Cursor::new(bytes);
     for (block, dictionary) in footer_blocks(&footer) {
-        let extent = data_block(block, place.start as u64)?;
+        let extent = data_block(block, data_end)?;
         let (metadata, _) = extent.within(place.start).ok_or_else(|| invalid("Arrow block passes its file"))?;
         let metadata = within(bytes, metadata)?;
         let header = block_header(metadata)?;
         let message = rtdb_arrow_ipc::root_as_message(within(metadata, header.clone())?).map_err(invalid)?;
         layout.add_block(&mut reader, extent, header.end, dictionary, &message)?;
     }
-    let pages = PageDecoder::from_parsed_footer(footer, place.start as u64, projection)?;
+    let pages = PageDecoder::from_parsed_footer(footer, data_end, projection)?;
     Ok((pages, layout))
 }
 
@@ -235,7 +236,8 @@ impl ArrowFile {
 
     pub fn from_inspected_buffer(buffer: Buffer, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
         let place = footer_in(buffer.as_slice()).map_err(invalid)?;
-        let pages = PageDecoder::from_footer(within(buffer.as_slice(), place.clone())?, place.start as u64, projection)?;
+        let data_end = crate::page_directory_step::data_end(&place);
+        let pages = PageDecoder::from_footer(within(buffer.as_slice(), place)?, data_end, projection)?;
         Self::open_pages(Box::new(BufferedReader { buffer, position: 0 }), pages, layout)
     }
 

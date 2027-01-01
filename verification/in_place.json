@@ -88306,6 +88306,7 @@
         "rtdb_format::page_bounds::with_number": "rust/crates/format/src/page_bounds.rs",
         "rtdb_format::page_directory_step::at_boundary": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::covers_file": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::page_directory_step::data_end": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::extends_run": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::file_offset": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::same_frame": "rust/crates/format/src/page_directory_step.rs",
@@ -94582,6 +94583,13 @@
           "find": "    next == through\n}",
           "replace": "    next >= through\n}",
           "defect": "Read across a gap between frames"
+        },
+        "format_directory_data_end": {
+          "function": "rtdb_format::page_directory_step::data_end",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    footer.start as u64",
+          "replace": "    footer.end as u64",
+          "defect": "Include footer bytes in the region available to Arrow data blocks."
         },
         "format_directory_file_offset": {
           "function": "rtdb_format::page_directory_step::file_offset",

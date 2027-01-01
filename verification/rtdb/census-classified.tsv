@@ -19692,8 +19692,10 @@ rust/crates/format/src/ipc/file.rs	from_footer	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	from_inspected_buffer	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	from_inspected_reader	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	from_inspected_reader_with_retained_ranges	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	from_parsed_footer	shell	Builds FilePages and applies retired-field validation when file_step::has_event_markers recognizes both schema markers.
 rust/crates/format/src/ipc/file.rs	from_reader	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	hold_frames	shell	Reserves and copies the frame digests after directory_matches_footer accepts the layout.
+rust/crates/format/src/ipc/file.rs	inspect_buffer	shell	Walks borrowed Arrow messages through FileLayout::add_block with footer_in, footer_reserve_bound and page_directory_step::data_end bounding the inspection.
 rust/crates/format/src/ipc/file.rs	leg_narrows_put	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	load_dictionary	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	narrow_put_projection	shell	read_step decides
@@ -19986,6 +19988,7 @@ rust/crates/format/src/metadata/run_encoding.rs	recency_branch	shell	writes the 
 rust/crates/format/src/page_directory.rs	allocation_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	capture	shell	reads trailer and footer and streams frames through the digest callback
 rust/crates/format/src/page_directory.rs	capture_bytes	shell	borrows frame slices for the directory digest builder
+rust/crates/format/src/page_directory.rs	capture_bytes_and_decoder	shell	Reserves the footer copy and hashes borrowed frame slices using footer_in and page_directory_step::{allocation_bytes, data_end} for sizing and placement.
 rust/crates/format/src/page_directory.rs	capture_bytes_with_zone_maps	shell	decodes Arrow frames and builds the per-page index
 rust/crates/format/src/page_directory.rs	capture_with	shell	reads trailer and footer and streams frames through the digest callback
 rust/crates/format/src/page_directory.rs	compile_zone_map_query	shell	compiles the query against the optional index

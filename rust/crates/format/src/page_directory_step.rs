@@ -12,6 +12,21 @@ verus! {
     pub open spec fn in_directory(page: usize, pages: usize) -> bool { page < pages }
 }
 
+/// The first footer byte is the exclusive end of the Arrow data blocks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == footer.start as int,
+))]
+pub(crate) fn data_end(footer: &std::ops::Range<usize>) -> u64 {
+    footer.start as u64
+}
+
+#[cfg(test)]
+#[test]
+fn data_ends_at_the_first_footer_byte() {
+    assert_eq!(data_end(&(0..10)), 0);
+    assert_eq!(data_end(&(usize::MAX - 1..usize::MAX)), (usize::MAX - 1) as u64);
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == covers(entries, pages),
 ))]
