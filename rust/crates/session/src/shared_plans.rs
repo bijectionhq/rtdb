@@ -1,6 +1,4 @@
-#![allow(clippy::disallowed_types, reason = "the index is looked up by SQL text and never walked; eviction follows the list")]
-
-use std::{collections::{BTreeMap, HashMap}, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryReservation;
@@ -78,12 +76,12 @@ struct SyntaxSlot {
     next: Option<usize>,
 }
 
-/// Bounded O(1) LRU cache for immutable parsed read-query ASTs, keyed by exact SQL text.
+/// Bounded LRU cache for immutable parsed read-query ASTs, keyed by exact SQL text.
 #[derive(Default)]
 struct SyntaxLru {
     slots: Vec<Option<SyntaxSlot>>,
     free: Vec<usize>,
-    index: HashMap<Arc<str>, usize>,
+    index: BTreeMap<Arc<str>, usize>,
     head: Option<usize>, // oldest (LRU)
     tail: Option<usize>, // newest (MRU)
 }

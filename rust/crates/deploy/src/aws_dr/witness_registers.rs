@@ -7,14 +7,12 @@
 //! A failed condition is a definitive refusal. Every other write failure, including `ReplicatedWriteConflictException`
 //! from a concurrent write in another region, leaves the outcome unknown for the protocol to settle by reading.
 
-#![allow(clippy::disallowed_types, reason = "DynamoDB returns a hash map. Admission reads named fields and the count only.")]
-
 #[path = "witness_registers_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_registers_step;
 use witness_registers_step as step;
 
-use std::{collections::HashMap, num::NonZeroU64};
+use std::num::NonZeroU64;
 
 use async_trait::async_trait;
 use aws_sdk_dynamodb::{Client, operation::put_item::PutItemError, primitives::Blob, types::AttributeValue};
@@ -50,7 +48,7 @@ impl WitnessRegisters for DynamoWitnessRegisters {
             .send()
             .await
             .map_err(|error| Anomaly::from_code(errors::WITNESS, format!("Witness read failed: {error}")))?;
-        output.item().map(|item| decode_item(key.as_str(), item)).transpose()
+        output.item().map(|item| decode_item(key.as_str(), item.len(), |name| item.get(name))).transpose()
     }
 
     async fn put(&self, key: &WitnessKey, expected: Option<NonZeroU64>, value: &[u8]) -> Result<Put> {
@@ -93,25 +91,32 @@ fn item_version(field: Option<&AttributeValue>) -> Option<NonZeroU64> {
 }
 
 /// Decode one item the witness wrote: its own key, a positive decimal version and a binary value.
-fn decode_item(key: &str, item: &HashMap<String, AttributeValue>) -> Result<Stored> {
+/// The item has `attributes` attributes, and `attribute` looks one up by its name.
+fn decode_item<'a>(key: &str, attributes: usize, attribute: impl Fn(&str) -> Option<&'a AttributeValue>) -> Result<Stored> {
     let answer = |message: &'static str| Anomaly::from_code(errors::WITNESS_ANSWER, message);
-    let stored_key = item.get(KEY).and_then(|stored| stored.as_s().ok()).map(String::as_str);
-    if !step::shape(item.len(), stored_key == Some(key)) {
+    let stored_key = attribute(KEY).and_then(|stored| stored.as_s().ok()).map(String::as_str);
+    if !step::shape(attributes, stored_key == Some(key)) {
         return Err(answer("A witness item has another key or unknown attributes"));
     }
-    let version = item_version(item.get(VERSION))
+    let version = item_version(attribute(VERSION))
         .ok_or_else(|| answer("A witness item has no positive version"))?;
-    let value = step::binary(item.get(VALUE).and_then(|stored| stored.as_b().ok()))
+    let value = step::binary(attribute(VALUE).and_then(|stored| stored.as_b().ok()))
         .map_err(|()| answer("A witness item has no binary value"))?;
     Ok(Stored { version, value: value.as_ref().to_vec() })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
-    fn item(key: &str, version: &str) -> HashMap<String, AttributeValue> {
-        HashMap::from([
+    fn decode(key: &str, item: &BTreeMap<String, AttributeValue>) -> Result<Stored> {
+        decode_item(key, item.len(), |name| item.get(name))
+    }
+
+    fn item(key: &str, version: &str) -> BTreeMap<String, AttributeValue> {
+        BTreeMap::from([
             (KEY.to_owned(), AttributeValue::S(key.to_owned())),
             (VERSION.to_owned(), AttributeValue::N(version.to_owned())),
             (VALUE.to_owned(), AttributeValue::B(Blob::new(b"record".to_vec()))),
@@ -121,14 +126,14 @@ mod tests {
     #[test]
     fn only_the_exact_witness_item_shape_decodes() {
         let key = "cell/00";
-        assert_eq!(decode_item(key, &item("cell/00", "7")).unwrap(), Stored {
+        assert_eq!(decode(key, &item("cell/00", "7")).unwrap(), Stored {
             version: NonZeroU64::new(7).unwrap(), value: b"record".to_vec(),
         });
         for (stored_key, version) in [("cell/01", "7"), ("cell/00", "0"), ("cell/00", "07"), ("cell/00", "-1"), ("cell/00", "1.5")] {
-            assert!(decode_item(key, &item(stored_key, version)).is_err());
+            assert!(decode(key, &item(stored_key, version)).is_err());
         }
         let mut extra = item("cell/00", "7");
         extra.insert("ttl".to_owned(), AttributeValue::N("1".to_owned()));
-        assert!(decode_item(key, &extra).is_err());
+        assert!(decode(key, &extra).is_err());
     }
 }

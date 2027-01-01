@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, io::{self, Write}, mem::size_of, op
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_buffer::Buffer;
 use rtdb_arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
-use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
+use arrow_schema::{ArrowError, DataType, Field as ArrowField, Fields, Metadata, Schema as ArrowSchema};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_ipc::fragment::FragmentBytes;
@@ -169,10 +169,10 @@ pub struct SchemaRegistry {
 }
 
 #[derive(Default)]
-#[allow(clippy::disallowed_types, reason = "a schema has no order; schemas are looked up whole and never walked")]
 struct RegistryState {
     by_id: BTreeMap<SchemaId, Arc<RegisteredSchema>>,
-    by_schema: std::collections::HashMap<ArrowSchema, Arc<RegisteredSchema>>,
+    /// By the two parts of a wire schema, which are ordered where the whole is not.
+    by_schema: BTreeMap<Fields, BTreeMap<Metadata, Arc<RegisteredSchema>>>,
     by_table: BTreeMap<(u64, u64), Arc<RegisteredSchema>>,
 }
 
@@ -182,7 +182,7 @@ impl SchemaRegistry {
     /// Registers a canonical wire schema (fast-path cache hit skips Flatbuffers encoding completely).
     pub fn register_wire_schema(&self, wire_schema: &Arc<ArrowSchema>) -> Result<Arc<RegisteredSchema>> {
         if let Ok(state) = self.inner.read()
-            && let Some(existing) = state.by_schema.get(wire_schema.as_ref())
+            && let Some(existing) = state.by_schema.get(&wire_schema.fields).and_then(|by_metadata| by_metadata.get(&wire_schema.metadata))
         {
             return Ok(Arc::clone(existing));
         }
@@ -190,7 +190,8 @@ impl SchemaRegistry {
         let mut state = self.inner.write().map_err(|_| invalid(crate::errors::FRAGMENT_ENCODE, "Schema registry lock poisoned"))?;
         let canonical = state.by_id.entry(registered.id).or_insert_with(|| Arc::clone(&registered));
         let canonical = Arc::clone(canonical);
-        state.by_schema.entry(wire_schema.as_ref().clone()).or_insert_with(|| Arc::clone(&canonical));
+        state.by_schema.entry(wire_schema.fields.clone()).or_default()
+            .entry(wire_schema.metadata.clone()).or_insert_with(|| Arc::clone(&canonical));
         Ok(canonical)
     }
 
@@ -216,7 +217,8 @@ impl SchemaRegistry {
         }
         if let Ok(mut state) = self.inner.write() {
             let canonical = Arc::clone(state.by_id.entry(schema.id).or_insert_with(|| Arc::clone(&schema)));
-            state.by_schema.entry(canonical.wire_schema.as_ref().clone()).or_insert(canonical);
+            state.by_schema.entry(canonical.wire_schema.fields.clone()).or_default()
+                .entry(canonical.wire_schema.metadata.clone()).or_insert(canonical);
         }
     }
 

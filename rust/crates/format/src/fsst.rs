@@ -1,8 +1,7 @@
 //! In-memory FSST-style byte columns. Only the encoder constructs streams,
 //! so every row has a canonical representation under its own table.
-#![allow(clippy::disallowed_types, reason = "codes are looked up by symbol, and the counts are ranked by score and content before anything is taken from them")]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "fsst_step.rs"]
@@ -15,15 +14,15 @@ use stream::{ESC, Symbol, WIDTH};
 #[derive(Debug)]
 pub struct FsstSymbolTable {
     symbols: Vec<Symbol>,
-    codes: HashMap<Symbol, u8>,
+    codes: BTreeMap<Symbol, u8>,
     lengths: [u8; 256],
 }
 
 impl FsstSymbolTable {
     /// Count overlapping candidates in a bounded sample.
     #[allow(clippy::indexing_slicing, reason = "sample_size never exceeds the length of the row.")]
-    fn sample_counts(rows: &[impl AsRef<[u8]>]) -> HashMap<Symbol, usize> {
-        let mut counts = HashMap::<Symbol, usize>::new();
+    fn sample_counts(rows: &[impl AsRef<[u8]>]) -> BTreeMap<Symbol, usize> {
+        let mut counts = BTreeMap::<Symbol, usize>::new();
         let mut budget = fsst_step::SAMPLE;
         for row in rows {
             let bytes = row.as_ref();
@@ -39,7 +38,7 @@ impl FsstSymbolTable {
         counts
     }
 
-    /// Break score ties by symbol contents, independently of the hash seed and iteration order.
+    /// Break score ties by symbol contents.
     pub fn train(rows: &[impl AsRef<[u8]>]) -> Self {
         let counts = Self::sample_counts(rows);
         let mut ranked: Vec<_> = counts.into_iter()
@@ -47,7 +46,7 @@ impl FsstSymbolTable {
         ranked.sort_unstable_by(|a, b| b.cmp(a));
         let symbols: Vec<_> = ranked.into_iter().take(ESC as usize).map(|(_, s)| s).collect();
         let mut lengths = [0; 256];
-        let mut codes = HashMap::new();
+        let mut codes = BTreeMap::new();
         for (code, &symbol) in (0..ESC).zip(&symbols) {
             codes.insert(symbol, code);
             fsst_step::register(&mut lengths, &symbol);

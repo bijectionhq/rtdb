@@ -2978,7 +2978,7 @@ rust/crates/deploy/src/aws_dr/acts.rs	describe_key	shell	starts the one SDK requ
 rust/crates/deploy/src/aws_dr/acts.rs	encrypt	shell	starts the one SDK request of its name
 rust/crates/deploy/src/aws_dr/acts.rs	get_item	shell	starts the one SDK request of its name
 rust/crates/deploy/src/aws_dr/acts.rs	put_item	shell	starts the one SDK request of its name
-rust/crates/deploy/src/aws_dr/key_bucket.rs	context	shell	copies the wrap context into the map of the SDK
+rust/crates/deploy/src/aws_dr/key_bucket.rs	context	shell	copies the pairs of the wrap context for the map of the SDK
 rust/crates/deploy/src/aws_dr/key_bucket.rs	posture	shell	one call of KMS; posture_of reads its answer
 rust/crates/deploy/src/aws_dr/key_bucket.rs	posture_of	shell	copies the answer of KMS; spans_regions, serves and is_symmetric decide
 rust/crates/deploy/src/aws_dr/key_bucket.rs	region_of	shell	cuts the ARN at region_span

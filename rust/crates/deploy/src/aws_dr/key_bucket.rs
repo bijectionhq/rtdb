@@ -1,8 +1,6 @@
 //! AWS KMS multi-Region domain keys (Pass L §3.1, §4).
 
-#![allow(clippy::disallowed_types, reason = "The KMS request requires a hash map for its encryption context. RTDB only constructs it.")]
-
-use std::{collections::HashMap, fmt};
+use std::fmt;
 
 use async_trait::async_trait;
 use aws_sdk_kms::{
@@ -56,11 +54,11 @@ impl KmsKeystore {
         }
     }
 
-    fn context(context: &WrapContext) -> HashMap<String, String> {
+    /// The pairs of `context`, for the map that a KMS request takes.
+    fn context(context: &WrapContext) -> impl Iterator<Item = (String, String)> {
         context
             .iter()
             .map(|(key, value)| ((*key).to_owned(), value.clone()))
-            .collect()
     }
 }
 
@@ -82,7 +80,7 @@ impl Keystore for KmsKeystore {
         let output = acts::encrypt(&self.client)
             .key_id(&self.key_arn)
             .plaintext(Blob::new(key.to_vec()))
-            .set_encryption_context(Some(Self::context(context)))
+            .set_encryption_context(Some(Self::context(context).collect()))
             .send()
             .await
             .map_err(|error| unavailable(errors::DOMAIN_KEY, error))?;
@@ -96,7 +94,7 @@ impl Keystore for KmsKeystore {
         let output = acts::decrypt(&self.client)
             .key_id(&self.key_arn)
             .ciphertext_blob(Blob::new(wrapped.to_vec()))
-            .set_encryption_context(Some(Self::context(context)))
+            .set_encryption_context(Some(Self::context(context).collect()))
             .send()
             .await
             .map_err(|error| KeyFailure::Unavailable(unavailable(errors::DOMAIN_KEY, error)))?;
