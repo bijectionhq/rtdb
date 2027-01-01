@@ -19,7 +19,8 @@
 
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
-use rtdb_storage_encoding::id::{Iid, KEY_PREFIX_COLUMN, Place, PlacementClass, RowIids};
+use rtdb_storage_encoding::id::{Iid, Place, PlacementClass};
+use rtdb_storage_encoding::index_key::{skip_ordered_component, split_ordered_component_cow};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 use rtdb_domain::cell::Cell;
 
@@ -51,10 +52,15 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
     }
 }
 
-/// The cell of a typed storage key under an explicitly chosen placement declaration.
-pub fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Cell {
-    let Some((name, _)) = rtdb_storage_encoding::row_key::split_key(key) else { return Cell::Home; };
-    cell_in(keys, table, place_in(keys, class, &name), key)
+fn key_place(keys: &LineageKeys, class: &PlacementClass, key: &[u8]) -> Option<Place> {
+    let (name, _) = split_ordered_component_cow(key)?;
+    Some(keys.place_binary(class, &name))
+}
+
+/// The cell of a well-formed storage key under the publication's placement declaration.
+pub(crate) fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Option<Cell> {
+    if class.is_home() { return skip_ordered_component(key).map(|_| Cell::Home); }
+    Some(cell_in(keys, table, key_place(keys, class, key)?, key))
 }
 
 /// The cell of the typed row stored at `key` of `table` lying at `place`: `Home` at `Home`, otherwise `place` and the row's
@@ -105,10 +111,9 @@ pub fn row_iid(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key
             Ok(keys.binary_iid_at(table, place, key))
         }
         rtdb_storage_encoding::id::PlacedBy::Column => {
-            let (locality, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(|| Anomaly::from_code(
+            let place = key_place(keys, class, key).ok_or_else(|| Anomaly::from_code(
                 rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!("A row of {table} keyed without a place cannot be located"),
             ))?;
-            let place = keys.place_binary(class, &locality);
             Ok(keys.binary_iid_at(table, place, key))
         }
     }
@@ -130,7 +135,7 @@ impl Locator {
     /// The cell of the row stored at `key` of `table`, at the place this placer gives its key's logical place: the cell its
     /// derived entries lie at too (SHARD-v2 R57 §1). A key that names no place lies at `Home`.
     pub fn cell(&self, table: &TableRef, key: &[u8]) -> Cell {
-        match rtdb_storage_encoding::row_key::split_key(key) {
+        match split_ordered_component_cow(key) {
             Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, &name), key),
             None => Cell::Home,
         }
@@ -146,7 +151,7 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::live::sql_place_key;
 
-    use rtdb_storage_encoding::{ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{id::KEY_PREFIX_COLUMN, ordered::StructFields, value::Value};
 
     const KEYS_SECRET: [u8; 32] = [0x5a; 32];
 
@@ -257,6 +262,24 @@ mod tests {
         assert_ne!(cell_in(&keys, &table, place, &other), cell_in(&keys, &table, place, &key), "and, by their digests, at their own");
         let held = Iid::derived(&iid, &[7; 12]);
         assert_eq!(Cell::of(place, &held), Cell::of(place, &iid), "a derived row routes to its base row's owner");
+    }
+
+    #[test]
+    fn row_and_publication_agree_for_borrowed_and_escaped_places() {
+        let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
+        let table = TableRef::new("app", "items");
+        let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
+        for prefix in [b"alpha".as_slice(), b"a\0b\0", b""] {
+            let key = rtdb_storage_encoding::row_key::row_key(prefix, b"row\0id");
+            let place = place_in(&keys, &class, prefix);
+            let iid = keys.table(&table).at(place, &EntityId::Binary(key.clone()));
+            assert_eq!(row_iid(&keys, &class, &table, &key).unwrap(), iid);
+            assert_eq!(cell_for_key(&keys, &class, &table, &key), Some(Cell::At(iid.cell())));
+            assert_eq!(cell_for_key(&keys, &PlacementClass::Home, &table, &key), Some(Cell::Home));
+        }
+        assert_eq!(cell_for_key(&keys, &class, &table, b"a\0\x02"), None);
+        assert_eq!(cell_for_key(&keys, &PlacementClass::Home, &table, b"a\0\x02"), None);
+        assert!(row_iid(&keys, &class, &table, b"a\0\x02").is_err());
     }
 
     #[test]

@@ -186,8 +186,10 @@ impl Part {
 
     /// Validate all operations before admitting durable bytes.
     pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
-        let placed = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
-        Self::check_cell(snapshot, scope, self.ops(), |table| stage_class(snapshot, scope, table, &placed))
+        static PLACED: std::sync::LazyLock<PlacementClass> = std::sync::LazyLock::new(|| {
+            PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() }
+        });
+        self.check_cell(snapshot, scope, |table| stage_class(snapshot, scope, table, &PLACED))
     }
 
     /// Validate a Stage and locate every unit it can carry.
@@ -204,16 +206,16 @@ impl Part {
 
     /// Recheck a durable part under the complete publication's catalog declarations.
     pub fn validate_publish_cell(&self, snapshot: &Snapshot, scope: PartCell, placements: &PublicationPlacements) -> Result<(), PartError> {
-        Self::check_cell(snapshot, scope, &self.primary, |table| {
+        self.check_cell(snapshot, scope, |table| {
             publication_step::placement(placements.primary.get(table), snapshot.placement(table))
         })
     }
 
     fn check_cell<'a>(
-        snapshot: &Snapshot, scope: PartCell, ops: impl IntoIterator<Item = &'a Mutation>,
+        &self, snapshot: &Snapshot, scope: PartCell,
         class: impl Fn(&TableRef) -> &'a PlacementClass,
     ) -> Result<(), PartError> {
-        let ops: Vec<_> = ops.into_iter().collect();
+        let ops = &self.primary;
         if publication_step::refuses_home_only(scope == PartCell::HOME, ops.iter().any(|op| is_home_only(op))) {
             return Err(PartError::CellMismatch);
         }
@@ -235,8 +237,8 @@ fn is_home_only(op: &Mutation) -> bool {
 fn check_address(
     snapshot: &Snapshot, scope: PartCell, table: &TableRef, class: &PlacementClass, key: &[u8],
 ) -> Result<(), PartError> {
-    rtdb_storage_encoding::row_key::split_key(key).ok_or(PartError::InvalidEncoding)?;
-    let cell = crate::typed::placer::cell_for_key(snapshot.lineage_keys(), class, table, key);
+    let cell = crate::typed::placer::cell_for_key(snapshot.lineage_keys(), class, table, key)
+        .ok_or(PartError::InvalidEncoding)?;
     if !scope.contains(cell) {
         return Err(PartError::CellMismatch);
     }
