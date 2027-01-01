@@ -136,12 +136,19 @@ async fn catalog(
     for relation in relations {
         let table = name(relation)?;
         if schema.contains_key(&table) { continue; }
-        let def = db.describe(&table, at).await?;
-        if !step::streams_edits(def.valid_mode == ValidMode::Instant, def.expires) { return Err(Refusal::InvalidHistory); }
-        charge(&mut limit, encoded_size(&def)?)?;
+        let def = description(db, &table, at, &mut limit).await?;
         schema.insert(table, def);
     }
     Ok(schema.into_values().collect())
+}
+
+async fn description(
+    db: &impl Capture, table: &TableName, at: u64, limit: &mut usize,
+) -> Result<TableDef, Refusal> {
+    let def = db.describe(table, at).await?;
+    if !step::streams_edits(def.valid_mode == ValidMode::Instant, def.expires) { return Err(Refusal::InvalidHistory); }
+    charge(limit, encoded_size(&def)?)?;
+    Ok(def)
 }
 
 async fn tip(
@@ -721,7 +728,8 @@ async fn replay(
     db: &impl Capture, prior: SourceTip, schema: Vec<TableDef>, through: u64, budget: usize,
 ) -> Result<Advancement, Refusal> {
     let SourceTip { relations, dependencies, position: start, .. } = prior;
-    let mut replay = Replay { db, relations: &relations, budget, remaining: budget, dependencies };
+    let tables = replay_tables(&relations)?;
+    let mut replay = Replay { db, tables, next: Vec::new(), budget, remaining: budget, dependencies };
     let mut catalog = TurnCatalog::Opened(schema);
     let mut turns = Vec::new();
     for position in start + 1..=through {
@@ -731,7 +739,8 @@ async fn replay(
         if turn.schema.is_some() { catalog = TurnCatalog::Replacement(turns.len()); }
         turns.push(turn);
     }
-    let Replay { dependencies, .. } = replay;
+    let Replay { dependencies, tables, next, .. } = replay;
+    drop((tables, next));
     let closed = db.closed(&dependencies)?;
     if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
     let tip = tip(db, relations, through, catalog.current(&turns)?, dependencies).await?;
@@ -746,22 +755,51 @@ fn within_budget<T>(read: Result<T, Refusal>) -> Result<Option<T>, Refusal> {
     }
 }
 
+/// Opening checked each relation and the frontier admitted their strict order.
+/// The separator sorts before every declared identifier byte, so this is also TableName order.
+struct ReplayTable<'a> {
+    table: TableName,
+    places: &'a [Relation],
+}
+
+fn replay_tables(relations: &[Relation]) -> Result<Vec<ReplayTable<'_>>, Refusal> {
+    relations.chunk_by(|a, b| a.table == b.table).map(|places| {
+        let table = name(places.first().ok_or(Refusal::InvalidHistory)?)?;
+        Ok(ReplayTable { table, places })
+    }).collect()
+}
+
 /// The state that the turns after a predecessor are read under.
 struct Replay<'a, C> {
     db: &'a C,
-    relations: &'a [Relation],
+    tables: Vec<ReplayTable<'a>>,
+    next: Vec<TableDef>,
     budget: usize,
     remaining: usize,
     dependencies: BTreeSet<Digest>,
 }
 
 impl<C: Capture> Replay<'_, C> {
+    async fn replacement(&mut self, position: u64, previous: &[TableDef]) -> Result<Option<Vec<TableDef>>, Refusal> {
+        let mut limit = self.budget;
+        let mut next = std::mem::take(&mut self.next);
+        next.reserve_exact(self.tables.len());
+        for selected in &self.tables {
+            next.push(description(self.db, &selected.table, position, &mut limit).await?);
+        }
+        if next.as_slice() == previous {
+            next.clear();
+            self.next = next;
+            return Ok(None);
+        }
+        Ok(Some(next))
+    }
+
     /// The turn at `position`, or None where it does not fit in the budget.
     async fn turn(&mut self, position: u64, previous: &[TableDef]) -> Result<Option<Turn>, Refusal> {
         let cut = self.db.stamp(position).await?;
         let timestamp_us = u64::try_from(cut.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
-        let Some(next) = within_budget(catalog(self.db, self.relations, position, self.budget).await)? else { return Ok(None) };
-        let schema = (next.as_slice() != previous).then_some(next);
+        let Some(schema) = within_budget(self.replacement(position, previous).await)? else { return Ok(None) };
         let Some(edits) = within_budget(self.edits(position).await)? else { return Ok(None) };
         if let Some(replacement) = &schema {
             let size = encoded_size(replacement)?;
@@ -773,13 +811,14 @@ impl<C: Capture> Replay<'_, C> {
 
     async fn edits(&mut self, position: u64) -> Result<Vec<Edit>, Refusal> {
         let mut edits = Vec::new();
-        for relation in self.relations {
-            let table = name(relation)?;
-            let ids = self.db.changed_addresses(&table, &relation.place, position);
-            if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
-            let ids = ids.as_ref().filter(|ids| step::within(ids.len(), MAX_NAMED_IDS));
-            let selection = Selection { table: &table, place: &relation.place, ids };
-            selection.append_edits(self.db, position, &mut self.remaining, &mut edits).await?;
+        for ReplayTable { table, places } in &self.tables {
+            for relation in *places {
+                let ids = self.db.changed_addresses(table, &relation.place, position);
+                if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
+                let ids = ids.as_ref().filter(|ids| step::within(ids.len(), MAX_NAMED_IDS));
+                let selection = Selection { table, place: &relation.place, ids };
+                selection.append_edits(self.db, position, &mut self.remaining, &mut edits).await?;
+            }
         }
         Ok(edits)
     }
@@ -909,6 +948,7 @@ mod tests {
         rows: BTreeMap<u64, Vec<TypedRow>>,
         closed: BTreeSet<Digest>,
         additions: BTreeMap<u64, String>,
+        selections: std::sync::Mutex<Vec<Relation>>,
     }
 
     impl Capture for Pages {
@@ -950,6 +990,11 @@ mod tests {
             let start = population.after.copied().unwrap_or_default();
             let page = rows.get(start).cloned().into_iter().collect();
             Ok((page, (start + 1 < rows.len()).then_some(start + 1)))
+        }
+
+        fn changed_addresses(&self, table: &TableName, place: &[u8], _: u64) -> Option<BTreeSet<Vec<u8>>> {
+            self.selections.lock().unwrap().push(relation(table, place));
+            None
         }
     }
 
@@ -1153,6 +1198,38 @@ mod tests {
         assert_eq!(turns.iter().map(|turn| turn.position).collect::<Vec<_>>(), [6, 7]);
         assert!(turns.iter().all(|turn| turn.edits.is_empty() && turn.schema.is_none()));
         assert_eq!(next, ready(baseline_tracking(&db, expected.relations, expected.dependencies, MAX_BYTES)).unwrap().0);
+    }
+
+    #[test]
+    fn replay_groups_places_once_and_reuses_the_catalog_buffer_until_a_replacement() {
+        let db = Pages { head: 4, additions: [(4, "amount".into())].into(), ..Pages::default() };
+        let mut relations = Vec::new();
+        for qualified in ["a0.b", "a.z", "a_.a", "a.zz", "aa.a"] {
+            let table = TableName::try_from(qualified.to_owned()).unwrap();
+            for place in (0..32).rev() { relations.push(relation(&table, &[place])); }
+        }
+        admit(&mut relations, &BTreeSet::new()).unwrap();
+        let initial = ready(catalog(&db, &relations, 1, MAX_BYTES)).unwrap();
+        let tables = replay_tables(&relations).unwrap();
+        assert_eq!(tables.len(), 5);
+        assert!(tables.iter().all(|table| table.places.len() == 32));
+        assert!(tables.iter().map(|table| &table.table).eq(initial.iter().map(|def| &def.table)));
+        let mut replay = Replay {
+            db: &db, tables, next: Vec::new(), budget: MAX_BYTES, remaining: MAX_BYTES, dependencies: BTreeSet::new(),
+        };
+        assert!(ready(replay.replacement(2, &initial)).unwrap().is_none());
+        let allocation = replay.next.as_ptr();
+        assert!(ready(replay.replacement(3, &initial)).unwrap().is_none());
+        assert_eq!(allocation, replay.next.as_ptr());
+        assert!(ready(replay.edits(3)).unwrap().is_empty());
+        assert_eq!(*db.selections.lock().unwrap(), relations);
+        let replacement = ready(replay.replacement(4, &initial)).unwrap().unwrap();
+        assert_eq!(replacement.as_ptr(), allocation);
+        assert_eq!(replacement, ready(catalog(&db, &relations, 4, MAX_BYTES)).unwrap());
+        replay.budget = encoded_size(&initial[0]).unwrap();
+        assert_eq!(ready(replay.replacement(3, &initial)), Err(Refusal::TooLarge));
+        replay.budget = MAX_BYTES;
+        assert!(ready(replay.replacement(3, &initial)).unwrap().is_none());
     }
 
     #[test]
