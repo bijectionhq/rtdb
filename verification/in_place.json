@@ -65335,7 +65335,8 @@
         "rtdb_eval::run_step::conjunct_value": "rust/crates/eval/src/run_step.rs",
         "rtdb_eval::run_step::needs_pattern": "rust/crates/eval/src/run_step.rs",
         "rtdb_eval::run_step::payload_limit": "rust/crates/eval/src/run_step.rs",
-        "rtdb_eval::run_step::reads_patch_member": "rust/crates/eval/src/run_step.rs"
+        "rtdb_eval::run_step::reads_patch_member": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run::arrays::array_step::checks_trim_source": "rust/crates/eval/src/run/arrays/array_step.rs"
       },
       "controls": {
         "either_bit_is_lowered_to_one_of_them": {
@@ -66307,6 +66308,13 @@
           "find": "    named || !list\n}",
           "replace": "    !list\n}",
           "defect": "Reject incorrect reads patch member"
+        },
+        "eval_checks_trim_source": {
+          "function": "rtdb_eval::run::arrays::array_step::checks_trim_source",
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    materialize && len > i32::MAX as usize\n}",
+          "replace": "    len > i32::MAX as usize\n}",
+          "defect": "Reject incorrect checks trim source"
         }
       }
     },

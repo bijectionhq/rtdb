@@ -14220,32 +14220,43 @@ rust/crates/eval/src/run.rs	unknown_as_written	shell	thin expression evaluator c
 rust/crates/eval/src/run.rs	unwrap_run_const	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	value_at	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	with_builtins	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run/arrays.rs	array_dimension	shell	Reads dimension operands and invokes the requested array bound rule.
 rust/crates/eval/src/run/arrays.rs	array_element	shell	reads the element at a place that array_step::has_place admits
 rust/crates/eval/src/run/arrays.rs	array_operand	shell	evaluates one row of an operand and takes its value
 rust/crates/eval/src/run/arrays.rs	array_row	shell	sends one row of a call to the reader of its access and arity
 rust/crates/eval/src/run/arrays.rs	bound_operands	shell	evaluates an array and then its dimension
+rust/crates/eval/src/run/arrays.rs	cardinality	shell	Returns null or the checked signed length.
 rust/crates/eval/src/run/arrays.rs	cast_element	shell	casts one element as a list of one and takes it out again
 rust/crates/eval/src/run/arrays.rs	checked_length	shell	words the overflow of a length that array_step::signed_length refuses
 rust/crates/eval/src/run/arrays.rs	coalesced_count	shell	gives the overflow at the first candidate that is not null
+rust/crates/eval/src/run/arrays.rs	construct_prefix	shell	Reserves and evaluates the requested constructed prefix.
+rust/crates/eval/src/run/arrays.rs	constructed_item	shell	Evaluates the requested item of a constructed list.
 rust/crates/eval/src/run/arrays.rs	deferred_array	shell	reads the kind of an operand and gives a call to array_step::defers_call
+rust/crates/eval/src/run/arrays.rs	element_at	shell	Reads the admitted element through its storage representation.
 rust/crates/eval/src/run/arrays.rs	element_place	shell	takes the integer out of an index and gives it to array_step::place_of
 rust/crates/eval/src/run/arrays.rs	element_row	shell	evaluates an index and reads the element at the place that it names
 rust/crates/eval/src/run/arrays.rs	eval_array_call	shell	evaluates each row of a call that array_step::reads_shape admits
 rust/crates/eval/src/run/arrays.rs	invalid_arity	shell	words one error
 rust/crates/eval/src/run/arrays.rs	is_range_bins	shell	compares the function of a call with RangeBins
+rust/crates/eval/src/run/arrays.rs	length_overflow	shell	Constructs the typed array length overflow anomaly.
 rust/crates/eval/src/run/arrays.rs	list_cast	shell	asks whether a cast is from lists or nulls to a list
 rust/crates/eval/src/run/arrays.rs	list_operand	shell	takes the list out of a value, none for a null, and words the error of any other value
 rust/crates/eval/src/run/arrays.rs	list_prefix	shell	takes the whole list, a slice or a copy by array_step::takes_all
 rust/crates/eval/src/run/arrays.rs	materialize_array	shell	takes array_step::taken_length elements from each kind of array and pads by array_step::is_padded
+rust/crates/eval/src/run/arrays.rs	materialized_item	shell	Owns a borrowed list element and maps absence to NULL.
 rust/crates/eval/src/run/arrays.rs	not_a_list	shell	words one error
 rust/crates/eval/src/run/arrays.rs	null_count	shell	gives a null for a null count and the overflow for any other
+rust/crates/eval/src/run/arrays.rs	pad_prefix	shell	Pads only when is_padded requires more elements.
 rust/crates/eval/src/run/arrays.rs	padded_list	shell	charges and fills up a list with nulls
 rust/crates/eval/src/run/arrays.rs	prepare_array	shell	keeps the shape of a constructed or cast list and evaluates any other operand
+rust/crates/eval/src/run/arrays.rs	prepare_array_value	shell	Evaluates a call or reads the materialized list.
 rust/crates/eval/src/run/arrays.rs	prepare_call	shell	keeps the shape of a trim and evaluates any other call
 rust/crates/eval/src/run/arrays.rs	prepare_trim	shell	evaluates an array and its count and gives both to the length rule of the trim
 rust/crates/eval/src/run/arrays.rs	reserve_values	shell	charges the memory of so many values
+rust/crates/eval/src/run/arrays.rs	terminal_count	shell	Probes nullable count values before propagating overflow.
 rust/crates/eval/src/run/arrays.rs	trim_access	shell	reads from the policy of a call which trim it is
 rust/crates/eval/src/run/arrays.rs	trim_count_before_overflow	shell	follows the selected count until a null or the overflow of the source settles it
+rust/crates/eval/src/run/arrays.rs	trim_input	shell	Applies the requested trim length rule after null propagation.
 rust/crates/eval/src/run/arrays.rs	trimmed_row	shell	materializes a prepared trim, or gives a null
 rust/crates/eval/src/run/column.rs	apply_vector_cast	shell	Runs the Arrow cast or applies the plan per row.
 rust/crates/eval/src/run/column.rs	arrow_comparable	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
@@ -14361,11 +14372,14 @@ rust/crates/eval/src/run/column/nested.rs	eval_vector_list	shell	evaluates one v
 rust/crates/eval/src/run/column/nested.rs	eval_vector_row_copy	shell	reads one vector for each column and builds the struct column
 rust/crates/eval/src/run/column/nested.rs	eval_vector_struct	shell	evaluates one vector for each field and builds the struct column
 rust/crates/eval/src/run/column/nested.rs	eval_vector_subscript	shell	subscript_is_null decides; hands the operands to the list or the row reader
+rust/crates/eval/src/run/column/nested.rs	finish_list	shell	Builds list offsets and charges the Arrow result.
 rust/crates/eval/src/run/column/nested.rs	holds_scalars	shell	projects the three classes for admits_element
 rust/crates/eval/src/run/column/nested.rs	list_column	shell	offsets_fit and is_empty_list decide; reserves the scratch and builds the list array
 rust/crates/eval/src/run/column/nested.rs	list_scratch	shell	passes the element and offset widths to the checked sizes
+rust/crates/eval/src/run/column/nested.rs	list_storage	shell	Downcasts the list storage according to its declared kind.
 rust/crates/eval/src/run/column/nested.rs	list_values	shell	pick_of places the elements; one bounded interleave
 rust/crates/eval/src/run/column/nested.rs	patches_fields	shell	asks the evaluation policy of the call
+rust/crates/eval/src/run/column/nested.rs	project_field	shell	Projects a shared struct child or reads the selected field by row.
 rust/crates/eval/src/run/column/nested.rs	scalar_list	shell	holds_scalars decides; downcasts by the kind of the list
 rust/crates/eval/src/run/column/nested.rs	struct_child	shell	struct_record chooses the column; projects the child and its logical type
 rust/crates/eval/src/run/column/nested.rs	struct_column	shell	maps the children to one struct array under its declared field
@@ -14374,11 +14388,13 @@ rust/crates/eval/src/run/column/nested.rs	subscript_list	shell	reserves the plac
 rust/crates/eval/src/run/column/nested.rs	subscript_place	shell	subscript_index and list_place decide for one row that is not null
 rust/crates/eval/src/run/column/nested.rs	values	shell	projects the elements of either layout
 rust/crates/eval/src/run/column/nested.rs	without_maybe	shell	unwraps an optional type
+rust/crates/eval/src/run/column/scalars.rs	evaluate_byte_rows	shell	Selects the funded builder for UTF8 or binary values.
 rust/crates/eval/src/run/column/scalars.rs	evaluate_integer_rows	shell	names the funded builder of each signed integer; every other type goes to the chunked evaluation
 rust/crates/eval/src/run/column/scalars.rs	evaluate_rows	shell	looks through one Maybe, opens the credit and returns what it did not use
 rust/crates/eval/src/run/column/scalars.rs	evaluate_scalar_rows	shell	names the funded builder of each scalar type that has one, the signed integers apart
 rust/crates/eval/src/run/column/scalars.rs	evaluate_typed_rows	shell	read_vector_cancel_due paces the cancellation check and carries_prefix keeps the rows before the one that widens
 rust/crates/eval/src/run/column/scalars.rs	typed_vector	shell	field_is_nullable decides whether the type admits a null
+rust/crates/eval/src/run/column/scalars.rs	widened_prefix	shell	Finishes the typed prefix once when carries_prefix requests it.
 rust/crates/eval/src/run/column/selection.rs	beside_failure	shell	reads the other operand where the left one failed, row by row
 rust/crates/eval/src/run/column/selection.rs	branch_truths	shell	compares the operand of a CASE or evaluates its condition
 rust/crates/eval/src/run/column/selection.rs	case_truth	shell	reads the condition of a CASE as a truth

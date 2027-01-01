@@ -82,12 +82,16 @@ impl ProgramRun<'_> {
             return build_values(ty, &values, ctx).map(BatchValue::Array);
         }
         let input = self.eval_vector(input, batch, mask, ctx)?;
-        if let Some(child) = struct_child(&input, name)? {
+        Self::project_field(&input, name, ty, mask.len(), ctx)
+    }
+
+    fn project_field(input: &BatchValue, name: &str, ty: &LogicalType, len: usize, ctx: &EvalContext<'_>) -> Result<BatchValue> {
+        if let Some(child) = struct_child(input, name)? {
             return Ok(child);
         }
-        evaluate_rows(ty, mask.len(), ctx, |row| {
+        evaluate_rows(ty, len, ctx, |row| {
             Ok(match input.read(row)? {
-                Value::Struct(fields) => fields.get(name).cloned().unwrap_or(Value::Null),
+                Value::Struct(fields) => fields.get(name).map_or(Value::Null, Clone::clone),
                 _ => Value::Null,
             })
         })
@@ -116,7 +120,8 @@ fn struct_child(input: &BatchValue, name: &str) -> Result<Option<BatchValue>> {
     let Some((position, field)) = record.fields().find(name) else {
         return Ok(Some(BatchValue::Scalar(Value::Null)));
     };
-    let logical = fields.get(name).cloned().unwrap_or(rtdb_columnar::from_field(field)?);
+    let physical = rtdb_columnar::from_field(field)?;
+    let logical = fields.get(name).map_or(physical, Clone::clone);
     let column = ChargedColumn::shared(Arc::clone(record.column(position)));
     Ok(Some(BatchValue::Array(Vector { column, field: field.clone(), logical })))
 }
@@ -150,9 +155,15 @@ fn list_column(vectors: Vec<Vector>, element: &LogicalType, rows: usize, ctx: &E
     } else {
         list_values(vectors, element, cells, ctx)?
     };
+    finish_list(rows, items, Arc::clone(child), values, list_type, ctx)
+}
+
+fn finish_list(
+    rows: usize, items: usize, child: Arc<Field>, values: ArrayRef, list_type: LogicalType, ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
     let offsets = (0..=rows).map(|row| nested_step::list_offset(row, items)).collect::<Vec<_>>();
     let offsets = OffsetBuffer::new(ScalarBuffer::from(offsets));
-    let array = ListArray::try_new(Arc::clone(child), offsets, values, None).map_err(rtdb_columnar::arrow_error)?;
+    let array = ListArray::try_new(child, offsets, values, None).map_err(rtdb_columnar::arrow_error)?;
     Vector::new(ChargedColumn::built(Arc::new(array), ctx.budget)?, list_type).map(BatchValue::Array)
 }
 
@@ -307,7 +318,7 @@ fn without_maybe(logical: LogicalType) -> LogicalType {
 fn holds_scalars(element: &LogicalType) -> bool {
     nested_step::admits_element(
         matches!(element, LogicalType::Scalar(_)),
-        matches!(element, LogicalType::Null),
+        *element == LogicalType::Null,
         matches!(element, LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_))),
     )
 }
@@ -319,11 +330,15 @@ fn scalar_list(vector: &Vector) -> Option<(ListVector<'_>, LogicalType)> {
     if !holds_scalars(&element) {
         return None;
     }
+    Some((list_storage(vector, kind)?, *element))
+}
+
+fn list_storage(vector: &Vector, kind: ListKind) -> Option<ListVector<'_>> {
     let array = vector.column.array().as_any();
     let array = match kind {
         ListKind::List => ListVector::Variable(array.downcast_ref()?),
         ListKind::FixedSizeList(_) => ListVector::Fixed(array.downcast_ref()?),
         _ => return None,
     };
-    Some((array, *element))
+    Some(array)
 }

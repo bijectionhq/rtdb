@@ -90,3 +90,10 @@ mod tests {
         assert!(is_padded(3, 2) && !is_padded(2, 2));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (materialize && len > i32::MAX),
+))]
+pub(crate) fn checks_trim_source(materialize: bool, len: usize) -> bool {
+    materialize && len > i32::MAX as usize
+}

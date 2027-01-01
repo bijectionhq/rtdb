@@ -58,12 +58,11 @@ fn deferred_array(node: &ProgramNode) -> bool {
 }
 
 fn checked_length(len: usize) -> Result<i32> {
-    array_step::signed_length(len).ok_or_else(|| {
-        Anomaly::from_code(
-            OVERFLOW_ERROR,
-            "data exception - overflow error",
-        )
-    })
+    array_step::signed_length(len).ok_or_else(length_overflow)
+}
+
+fn length_overflow() -> Anomaly {
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 fn not_a_list() -> Anomaly {
@@ -190,11 +189,30 @@ impl ProgramRun<'_> {
         use ArrayAccess as A;
         match (access, rest) {
             (A::Trim | A::SqlTrim, [count]) => self.trimmed_row(access, array, count, input, row, ctx),
-            (A::Cardinality, []) => self
-                .prepare_array(array, input, row, ctx)?
-                .map_or(Ok(Value::Null), |array| {
-                    checked_length(array.len).map(Value::I32)
-                }),
+            (A::Cardinality, []) => Self::cardinality(self.prepare_array(array, input, row, ctx)?),
+            (A::Element, [index]) => self.element_row(array, index, input, row, ctx),
+            _ => self.array_dimension(access, array, rest, input, row, ctx),
+        }
+    }
+
+    fn cardinality(array: Option<ArrayInput<'_>>) -> Result<Value> {
+        match array {
+            None => Ok(Value::Null),
+            Some(array) => checked_length(array.len).map(Value::I32),
+        }
+    }
+
+    fn array_dimension(
+        &mut self,
+        access: ArrayAccess,
+        array: &ProgramNode,
+        rest: &[ProgramNode],
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        use ArrayAccess as A;
+        match (access, rest) {
             (A::Length | A::Lower | A::Upper, [dimension]) => {
                 let (len, dimension) = self.bound_operands(array, dimension, input, row, ctx)?;
                 array_bound_value(len, &dimension, access == A::Lower)
@@ -203,7 +221,6 @@ impl ProgramRun<'_> {
                 let (len, dimension) = self.bound_operands(array, dimension, input, row, ctx)?;
                 sql_array_bound_value(len, &dimension, access == A::SqlLower)
             }
-            (A::Element, [index]) => self.element_row(array, index, input, row, ctx),
             _ => Err(invalid_arity()),
         }
     }
@@ -293,6 +310,18 @@ impl ProgramRun<'_> {
                         plan,
                     },
                 })),
+            _ => self.prepare_array_value(node, input, row, ctx),
+        }
+    }
+
+    fn prepare_array_value<'a>(
+        &mut self,
+        node: &'a ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<ArrayInput<'a>>> {
+        match unwrap_run_const(node) {
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, result_type })
             | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type }) => {
                 self.prepare_call(node, (dispatch, args.as_slice(), result_type), input, row, ctx)
@@ -337,14 +366,16 @@ impl ProgramRun<'_> {
         materialize: bool,
     ) -> Result<Option<ArrayInput<'a>>> {
         let array = self.prepare_array(array, input, row, ctx)?;
-        let count = if let Some(array) = &array
-            && materialize
-            && let Err(overflow) = checked_length(array.len)
-        {
-            self.trim_count_before_overflow(count, input, row, ctx, overflow)?
+        let oversized = array.as_ref().is_some_and(|array| array_step::checks_trim_source(materialize, array.len));
+        let count = if oversized {
+            self.trim_count_before_overflow(count, input, row, ctx, length_overflow())?
         } else {
             self.array_operand(count, input, row, ctx)?
         };
+        Self::trim_input(trim, array, count)
+    }
+
+    fn trim_input<'a>(trim: ArrayAccess, array: Option<ArrayInput<'a>>, count: Value) -> Result<Option<ArrayInput<'a>>> {
         let Some(array) = array.filter(|_| !is_null(&count)) else {
             return Ok(None);
         };
@@ -383,9 +414,14 @@ impl ProgramRun<'_> {
             ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Coalesce {
                 items, ..
             })) => self.coalesced_count(items, input, row, ctx, overflow),
-            _ if count.data_type().nullable() => self.null_count(count, input, row, ctx, overflow),
-            _ => Err(overflow),
+            _ => self.terminal_count(count, input, row, ctx, overflow),
         }
+    }
+
+    fn terminal_count(
+        &mut self, count: &ProgramNode, input: EvalInput<'_>, row: &RowMask, ctx: &EvalContext<'_>, overflow: Anomaly,
+    ) -> Result<Value> {
+        if count.data_type().nullable() { self.null_count(count, input, row, ctx, overflow) } else { Err(overflow) }
     }
 
     /// A count that is not null needs the source, which overflows.
@@ -424,6 +460,18 @@ impl ProgramRun<'_> {
         self.trim_count_before_overflow(last, input, row, ctx, overflow)
     }
 
+    fn construct_prefix(
+        &mut self, items: &[ProgramNode], len: usize, input: EvalInput<'_>, row: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        reserve_values(len, ctx)?;
+        let items = items
+            .iter()
+            .take(len)
+            .map(|item| self.array_operand(item, input, row, ctx))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Value::list(items))
+    }
+
     fn materialize_array(
         &mut self,
         array: ArrayInput<'_>,
@@ -437,13 +485,7 @@ impl ProgramRun<'_> {
         match array.contents {
             ArrayContents::Materialized(list) => list_prefix(list, len, ctx),
             ArrayContents::Constructed(items) => {
-                reserve_values(len, ctx)?;
-                let items = items
-                    .iter()
-                    .take(len)
-                    .map(|item| self.array_operand(item, input, row, ctx))
-                    .collect::<Result<Vec<_>>>()?;
-                Ok(Value::list(items))
+                self.construct_prefix(items, len, input, row, ctx)
             }
             ArrayContents::Cast { source, plan } => {
                 let prefix = self.materialize_array(*source, len, input, row, ctx)?;
@@ -452,12 +494,16 @@ impl ProgramRun<'_> {
             ArrayContents::Trimmed(source) => {
                 let source_len = source.len;
                 let value = self.materialize_array(*source, len, input, row, ctx)?;
-                if array_step::is_padded(len, source_len) {
-                    padded_list(value, len, ctx)
-                } else {
-                    Ok(value)
-                }
+                Self::pad_prefix(value, len, source_len, ctx)
             }
+        }
+    }
+
+    fn pad_prefix(value: Value, len: usize, source_len: usize, ctx: &EvalContext<'_>) -> Result<Value> {
+        if array_step::is_padded(len, source_len) {
+            padded_list(value, len, ctx)
+        } else {
+            Ok(value)
         }
     }
 
@@ -472,14 +518,28 @@ impl ProgramRun<'_> {
         if !array_step::has_place(index, array.len) {
             return Ok(Value::Null);
         }
-        match array.contents {
-            ArrayContents::Constructed(items) => match items.get(index) {
-                Some(item) => self.array_operand(item, input, row, ctx),
-                None => Ok(Value::Null),
-            },
-            ArrayContents::Materialized(items) => {
-                Ok(items.get(index).map_or(Value::Null, Cow::into_owned))
-            }
+        self.element_at(array.contents, index, input, row, ctx)
+    }
+
+    fn materialized_item(items: &ListValue, index: usize) -> Value {
+        items.get(index).map_or(Value::Null, Cow::into_owned)
+    }
+
+    fn constructed_item(
+        &mut self, items: &[ProgramNode], index: usize, input: EvalInput<'_>, row: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        match items.get(index) {
+            Some(item) => self.array_operand(item, input, row, ctx),
+            None => Ok(Value::Null),
+        }
+    }
+
+    fn element_at(
+        &mut self, contents: ArrayContents<'_>, index: usize, input: EvalInput<'_>, row: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        match contents {
+            ArrayContents::Constructed(items) => self.constructed_item(items, index, input, row, ctx),
+            ArrayContents::Materialized(items) => Ok(Self::materialized_item(&items, index)),
             ArrayContents::Trimmed(source) => self.array_element(*source, index, input, row, ctx),
             ArrayContents::Cast { source, plan } => {
                 let value = self.array_element(*source, index, input, row, ctx)?;

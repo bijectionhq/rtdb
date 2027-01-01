@@ -60,6 +60,19 @@ fn evaluate_scalar_rows(
         ScalarType::Bool => typed!(FundedBooleanBuilder::new(credit), Bool, ty, len, ctx, evaluate),
         ScalarType::F32 => typed!(FundedPrimitiveBuilder::<Float32Type>::new(credit), F32, ty, len, ctx, evaluate),
         ScalarType::F64 => typed!(FundedPrimitiveBuilder::<Float64Type>::new(credit), F64, ty, len, ctx, evaluate),
+        _ => evaluate_byte_rows(scalar, ty, len, ctx, evaluate, credit),
+    }
+}
+
+fn evaluate_byte_rows(
+    scalar: &ScalarType,
+    ty: &LogicalType,
+    len: usize,
+    ctx: &EvalContext<'_>,
+    evaluate: impl FnMut(usize) -> Result<Value>,
+    credit: &Credit,
+) -> Result<BatchValue> {
+    match scalar {
         ScalarType::Utf8 => typed!(FundedGenericByteBuilder::<Utf8Type>::new(credit), Utf8, ty, len, ctx, evaluate),
         ScalarType::Binary => typed!(FundedGenericByteBuilder::<BinaryType>::new(credit), Binary, ty, len, ctx, evaluate),
         _ => evaluate_integer_rows(scalar, ty, len, ctx, evaluate, credit),
@@ -100,15 +113,19 @@ fn evaluate_typed_rows<B: FundedColumnBuilder>(
         // A kernel can widen at runtime. Transfer the already evaluated prefix and
         // continue at the widening row without rerunning any argument or kernel.
         if let Some(value) = append(&mut builder, value)? {
-            let prefix = if scalars_step::carries_prefix(row) {
-                vec![typed_vector(builder.finish()?, ty, ctx)?]
-            } else {
-                Vec::new()
-            };
+            let prefix = widened_prefix(builder, row, ty, ctx)?;
             return evaluate_chunked(ty, row, len, ctx, evaluate, prefix, Some(value));
         }
     }
     typed_vector(builder.finish()?, ty, ctx).map(BatchValue::Array)
+}
+
+fn widened_prefix<B: FundedColumnBuilder>(builder: B, row: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<Vec<Vector>> {
+    if scalars_step::carries_prefix(row) {
+        Ok(vec![typed_vector(builder.finish()?, ty, ctx)?])
+    } else {
+        Ok(Vec::new())
+    }
 }
 
 fn typed_vector(column: FundedColumn, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<Vector> {
