@@ -1317,11 +1317,15 @@ struct Run<I: Iterator> {
 
 impl<I: DoubleEndedIterator> Run<I> {
     fn new(mut rest: I, direction: ScanDirection) -> Option<Self> {
-        let head = match direction {
+        let head = Self::pull(&mut rest, direction)?;
+        Some(Self { head, rest, direction })
+    }
+
+    fn pull(rest: &mut I, direction: ScanDirection) -> Option<I::Item> {
+        match direction {
             ScanDirection::Forward => rest.next(),
             ScanDirection::Reverse => rest.next_back(),
-        }?;
-        Some(Self { head, rest, direction })
+        }
     }
 }
 
@@ -1349,13 +1353,26 @@ impl<I: Iterator<Item: Borrow<SignedEntry>>> PartialEq for Run<I> {
 impl<I: Iterator<Item: Borrow<SignedEntry>>> Eq for Run<I> {}
 
 struct MergedRuns<I: Iterator> {
-    runs: BinaryHeap<Run<I>>,
-    direction: ScanDirection,
+    first: Option<Run<I>>,
+    others: BinaryHeap<Run<I>>,
 }
 
 impl<I: DoubleEndedIterator<Item: Borrow<SignedEntry>>> MergedRuns<I> {
     fn new(runs: impl IntoIterator<Item = I>, direction: ScanDirection) -> Self {
-        Self { runs: runs.into_iter().filter_map(|run| Run::new(run, direction)).collect(), direction }
+        let mut runs = runs.into_iter().filter_map(|run| Run::new(run, direction));
+        let Some(mut first) = runs.next() else { return Self { first: None, others: BinaryHeap::new() }; };
+        let mut others = runs.collect();
+        Self::order(&mut first, &mut others);
+        Self { first: Some(first), others }
+    }
+
+    /// Keep the leading run out of the heap. Only a change of lead needs a sift.
+    fn order(first: &mut Run<I>, others: &mut BinaryHeap<Run<I>>) {
+        if let Some(mut next) = others.peek_mut()
+            && *next > *first
+        {
+            std::mem::swap(first, &mut *next);
+        }
     }
 }
 
@@ -1363,11 +1380,15 @@ impl<I: DoubleEndedIterator<Item: Borrow<SignedEntry>>> Iterator for MergedRuns<
     type Item = I::Item;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let Run { head, rest, .. } = self.runs.pop()?;
-        if let Some(run) = Run::new(rest, self.direction) {
-            self.runs.push(run);
+        let first = self.first.as_mut()?;
+        match Run::pull(&mut first.rest, first.direction) {
+            Some(next) => {
+                let head = std::mem::replace(&mut first.head, next);
+                Self::order(first, &mut self.others);
+                Some(head)
+            }
+            None => std::mem::replace(&mut self.first, self.others.pop()).map(|run| run.head),
         }
-        Some(head)
     }
 }
 
@@ -1747,6 +1768,39 @@ mod tests {
         assert_eq!(read(&sections, 9, &mask).scan(&all).iter().map(|entry| entry.key.clone()).collect::<Vec<_>>(), [b"a2".to_vec()]);
         assert_eq!(read(&sections, 6, &mask).summary(&all, 1), Summary { rows: 1, length: 0, sums: vec![10] }.widen());
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), Summary { rows: 1, length: 0, sums: vec![3] }.widen());
+    }
+
+    #[test]
+    fn a_single_nonempty_range_needs_no_heap_and_multiple_runs_match_the_full_order() {
+        let empty = Section::default();
+        let single = Section::new(vec![entry(b"x", 1, 2, Sign::Minus, 7), entry(b"x", 1, 1, Sign::Plus, 7)]);
+        for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+            let runs = [&empty, &single, &empty].into_iter().map(|section| section.entries().iter());
+            let mut merged = MergedRuns::new(runs, direction);
+            assert_eq!(merged.others.capacity(), 0);
+            assert_eq!(merged.by_ref().count(), 2);
+            assert!(merged.next().is_none());
+            assert_eq!(merged.others.capacity(), 0);
+        }
+
+        let mut sections = Vec::new();
+        for lane in 0..11u8 {
+            let mut items: Vec<_> = (0..lane * 2).map(|key| {
+                let sign = if lane % 2 == 0 { Sign::Plus } else { Sign::Minus };
+                entry(&[key / 2], lane / 2, u64::from(key % 2), sign, 0)
+            }).collect();
+            items.push(entry(&[100 + lane], lane, 7, Sign::Plus, 1));
+            sections.push(Section::new(items));
+        }
+        let mut ordered: Vec<_> = sections.iter().flat_map(Section::entries).collect();
+        ordered.sort_by(|left, right| left.order().cmp(&right.order()));
+        for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+            if direction == ScanDirection::Reverse { ordered.reverse(); }
+            let borrowed = sections.iter().map(|section| section.entries().iter());
+            assert!(MergedRuns::new(borrowed, direction).eq(ordered.iter().copied()));
+            let owned = sections.iter().map(|section| section.entries().to_vec().into_iter());
+            assert!(MergedRuns::new(owned, direction).eq(ordered.iter().map(|entry| (**entry).clone())));
+        }
     }
 
     #[test]
