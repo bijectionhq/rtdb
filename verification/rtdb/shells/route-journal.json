@@ -454,7 +454,7 @@
         "rust/crates/cell-membership/src/pool_envelope.rs"
       ],
       "require": {
-        "placement weighs only current enumerated coverage and refuses to certify an unknown shortfall": "fn placement_capacity\\(&self, now: Millis\\) -> PlacementCapacity \\{\\s*if now >= self\\.refresh_by_millis \\{ return PlacementCapacity::Unknown; \\}\\s*let CensusCoverage::Enumerated\\(unreadable\\) = self\\.coverage else \\{ return PlacementCapacity::Unknown; \\};[\\s\\S]*?let saturated_bound = available_nodes \\+ unreadable as f64;[\\s\\S]*?self\\.free_node_capacity >= saturated_bound \\* ADMISSION_FREE_SHARE[\\s\\S]*?else if unreadable == 0 \\{\\s*PlacementCapacity::Insufficient\\s*\\} else \\{\\s*PlacementCapacity::Unknown"
+        "placement weighs only current enumerated coverage and refuses to certify an unknown shortfall": "fn placement_capacity\\(&self, now: Millis\\) -> PlacementCapacity \\{\\s*if now >= self\\.refresh_by_millis \\{ return PlacementCapacity::Unknown; \\}\\s*let CensusCoverage::Enumerated\\(unreadable\\) = self\\.coverage else \\{ return PlacementCapacity::Unknown; \\};\\s*self\\.enumerated_capacity\\(unreadable\\)\\s*\\}\\s*fn enumerated_capacity\\(&self, unreadable: u64\\) -> PlacementCapacity \\{\\s*let nodes = envelope_step::placeable_nodes\\(self\\.live_nodes, self\\.draining_nodes\\);\\s*let saturated_bound = f64::from\\(nodes\\) \\+ unreadable as f64;\\s*match envelope_step::placement\\(nodes, self\\.free_node_capacity >= saturated_bound \\* ADMISSION_FREE_SHARE, unreadable\\) \\{\\s*Some\\(true\\) => PlacementCapacity::Available\\(self\\.free_node_capacity\\),\\s*Some\\(false\\) => PlacementCapacity::Insufficient,\\s*None => PlacementCapacity::Unknown,\\s*\\}\\s*\\}"
       }
     },
     {

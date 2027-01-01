@@ -23,8 +23,8 @@
         "rust/crates/cell-membership/src/membership/gossip.rs"
       ],
       "require": {
-        "the gossip consumer checks expiry after decoding": "let followed = match \\(current, log\\)[\\s\\S]*?channel\\.check_live\\(\\)\\?;\\s*Ok\\(followed\\)",
-        "an unchanged reply also requires a live handshake": "MembershipReply::Unchanged if current\\.is_some_and\\(\\|view\\| view\\.is_fresh\\(now\\)\\) => \\{\\s*channel\\.check_live\\(\\)\\?;"
+        "the gossip consumer checks expiry after decoding": "let followed = receive_view\\(stream, current, tag, summary, log\\)\\.await\\?;\\s*channel\\.check_live\\(\\)\\?;\\s*Ok\\(followed\\)",
+        "an unchanged reply also requires a live handshake": "MembershipReply::Unchanged if step::unchanged_view\\(current\\.map\\(PoolView::refresh_by\\), now\\) => \\{\\s*channel\\.check_live\\(\\)\\?;"
       }
     },
     {

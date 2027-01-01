@@ -272,6 +272,14 @@ impl SeriesEndRun {
         ((u64::MAX - self.at) as nat,
             match self.step { Ending::First => 3, Ending::FirstEnd => 2, Ending::Walk => 1, Ending::WalkEnd => 0 })
     }
+
+    pub closed spec fn failed_step<E>(self, why: E) -> SeriesStep<E> {
+        if self.step is First {
+            Next::Ask(Ask::End(self.at), SeriesEndRun { at: self.at, step: Ending::FirstEnd })
+        } else {
+            Next::<Ask, SeriesEndRun, SeriesEnd<E>>::Done(Err(EndRefusal::Failed(why)))
+        }
+    }
 }
 
 /// The series is destroyed when generation 1 is, and every other up to the first that was absent. It fails only after the
@@ -322,11 +330,7 @@ impl<E> Law<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {}
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures answer matches Told::Failed(why) ==> out == if self.step is First {
-                Next::Ask(Ask::End(self.at), SeriesEndRun { at: self.at, step: Ending::FirstEnd })
-            } else {
-                Next::<Ask, SeriesEndRun, SeriesEnd<E>>::Done(Err(EndRefusal::Failed(why)))
-            },
+        ensures answer matches Told::Failed(why) ==> out == self.failed_step(why),
     ))]
     fn step(self, answer: Told<E>) -> SeriesStep<E> {
         let SeriesEndRun { at, step } = self;

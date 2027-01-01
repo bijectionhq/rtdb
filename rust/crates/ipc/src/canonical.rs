@@ -270,7 +270,7 @@ pub fn schema_message(schema: &Schema) -> Result<Vec<u8>> {
 
 fn validate_schema(schema: &Schema) -> Result<()> {
     fn validate(field: &Field) -> Result<()> {
-        for child in children(field.data_type()) {
+        for child in child_fields(field.data_type()) {
             validate(child)?;
         }
         decimal_field_parameters(field).map(drop)

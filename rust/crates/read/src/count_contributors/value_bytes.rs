@@ -17,37 +17,39 @@ use rtdb_value::{big_endian, float_bits};
 use {rtdb_scalar::lex, rtdb_scalar::{signed_bytes, text_order::{texts_are_ordered, texts_compare_by_their_bytes}}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}, utf8::{encode_utf8, encode_utf8_decode_utf8}};
+#[cfg(all(verus_keep_ghost, not(typed_area)))]
+use vstd::prelude::verus_spec;
 
 use super::frame::Frame;
 use rtdb_schema::model::{F32, Value};
 
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const NULL: u8 = 0;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const BOOL: u8 = 1;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const INT64: u8 = 2;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const FLOAT64: u8 = 3;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const TIMESTAMP: u8 = 4;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const DECIMAL: u8 = 5;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const POINT: u8 = 6;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const UTF8: u8 = 7;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const BINARY: u8 = 8;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const ID: u8 = 9;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const GEOMETRY: u8 = 10;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const VECTOR: u8 = 11;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const LIST: u8 = 12;
-#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const STRUCT: u8 = 13;
 
 #[cfg(all(verus_keep_ghost, typed_area))]

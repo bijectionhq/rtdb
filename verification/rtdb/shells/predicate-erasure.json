@@ -88,7 +88,7 @@
       ],
       "require": {
         "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time, masks, own_retired, ancestor_retired\\) =\\s*writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*basis\\.require_family_unchanged\\(&masks\\)\\?;",
-        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(&masks\\)\\?;\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};"
+        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(&masks\\)\\?;\\s*let deadline = crate::handle_step::delivery_deadline\\(own_deadline\\.map\\(\\|t\\| t\\.0\\), ledger\\.map\\(\\|t\\| t\\.0\\)\\);\\s*check_delivery_time\\(keeper_time\\.as_ref\\(\\), deadline\\.map\\(Timestamp\\)\\)\\.await\\?;\\s*database\\.require_region\\(\\)"
       }
     },
     {
@@ -144,7 +144,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};\\s*let witnessed = keeper_time\\.time_window\\(\\)\\.await;\\s*match witnessed \\{\\s*Ok\\(now\\) => \\{\\s*require_within\\(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened\\(now\\.upper\\(\\)\\)\\)\\?;\\s*database\\.require_region\\(\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)check_delivery_time\\(keeper_time\\.as_ref\\(\\), deadline\\.map\\(Timestamp\\)\\)\\.await\\?;\\s*database\\.require_region\\(\\).*?async fn check_delivery_time\\(keeper_time: &dyn RtdbLog, deadline: Option<Timestamp>\\) -> Result<\\(\\)> \\{\\s*let Some\\(deadline\\) = deadline else \\{ return Ok\\(\\(\\)\\) \\};\\s*let witnessed = keeper_time\\.time_window\\(\\)\\.await;\\s*match witnessed \\{\\s*Ok\\(now\\) => \\{\\s*require_within\\(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened\\(now\\.upper\\(\\)\\)\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
