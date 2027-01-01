@@ -22159,6 +22159,9 @@ rust/crates/index/src/projection.rs	vector_cell_prefix	shell	thin index projecti
 rust/crates/index/src/projection.rs	vector_flat_range	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	vector_generation_prefix	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	vector_generation_range	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
+rust/crates/index/src/projection.rs	binary_code_bytes	shell	streams eight-component chunks and feeds bounded bit positions and float signs to binary_code_bit
+rust/crates/index/src/projection.rs	place_prefix	shell	allocates the entry_capacity_hint buffer and delegates place encoding to ordered_bytes
+rust/crates/index/src/projection.rs	vector_posting	shell	reads row fields and materializes vector_input_routable and answer_rules::posting decisions as borrowed or owned cells and SQL exception tags
 rust/crates/storage-encoding/src/read_token.rs	from_body	shell	hashes the held answer under its domain and attaches the position
 rust/crates/storage-encoding/src/read_token.rs	from_bytes	shell	checks handle_width and decodes the stored handle
 rust/crates/storage-encoding/src/read_token.rs	invalid	shell	constructs or forwards the refusal for the token purpose

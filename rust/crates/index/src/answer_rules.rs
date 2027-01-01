@@ -86,10 +86,10 @@ pub(crate) fn entries_answer(needs: Needs) -> bool {
 /// The entry of a SQL row in a vector index of so many dimensions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        flat ==> !(out is Flat),
+        out is Flat <==> (!flat && !fits(operand, dimensions)),
         out is Cell <==> fits(operand, dimensions),
-        out is Null ==> operand is Null,
-        flat && operand is Null ==> out is Null,
+        out is Null <==> (flat && operand is Null),
+        out is Residual <==> (flat && !(operand is Null) && !fits(operand, dimensions)),
 ))]
 pub(crate) fn posting(operand: Operand, dimensions: usize, flat: bool) -> Posting {
     match operand {

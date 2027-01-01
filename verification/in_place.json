@@ -113625,7 +113625,8 @@
         "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs",
         "rtdb_index::router_step::node_header": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::leaf_admitted": "rust/crates/index/src/router_step.rs",
-        "rtdb_index::router_step::split_admitted": "rust/crates/index/src/router_step.rs"
+        "rtdb_index::router_step::split_admitted": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::projection::cell_bytes": "rust/crates/index/src/projection.rs"
       },
       "controls": {
         "index_l2_sum_shape_valid": {
@@ -114987,6 +114988,20 @@
           "find": "!(zero_norm || excess_norm || outside)",
           "replace": "!(zero_norm || excess_norm)",
           "defect": "Allows a split outside its direction bound."
+        },
+        "index_learned_residual": {
+          "function": "rtdb_index::answer_rules::posting",
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "_ if !flat => Posting::Flat,",
+          "replace": "_ if !flat => Posting::Residual,",
+          "defect": "Duplicates flat exceptions in a learned generation."
+        },
+        "index_cell_bytes_without_length": {
+          "function": "rtdb_index::projection::cell_bytes",
+          "file": "rust/crates/index/src/projection.rs",
+          "find": "        9 + 4 * path.len()",
+          "replace": "        8 + 4 * path.len()",
+          "defect": "Omits the path length byte from the cell prefix capacity."
         }
       }
     },

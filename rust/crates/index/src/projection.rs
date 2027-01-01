@@ -193,8 +193,19 @@ fn place_prefix(place: &[u8], tail: usize) -> Vec<u8> {
     prefix
 }
 
+/// Eight generation bytes, one path length byte and four bytes per cell.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        9 + 4 * (path.len() as int) <= usize::MAX ==> out == 9 + 4 * path.len(),
+        9 + 4 * (path.len() as int) > usize::MAX ==> out == usize::MAX,
+))]
 fn cell_bytes(path: &[u32]) -> usize {
-    (size_of::<u64>() + 1).saturating_add(size_of_val(path))
+    if path.len() <= (usize::MAX - 9) / 4 {
+        9 + 4 * path.len()
+    } else {
+        usize::MAX
+    }
 }
 
 fn append_cell_path(key: &mut Vec<u8>, path: &[u32]) {
@@ -620,8 +631,9 @@ fn vector_posting<'a>(
                     Some(VectorPosting::Cell { point: Cow::Owned(routing), exact })
                 }
                 (Posting::Flat, _) => None,
-                (exception, _) => {
-                    Some(VectorPosting::Exception(projection_step::sql_vector_exception_tag(exception == Posting::Null)))
+                (Posting::Null, _) => Some(VectorPosting::Exception(projection_step::sql_vector_exception_tag(true))),
+                (Posting::Residual, _) | (Posting::Cell, SqlVector::Null | SqlVector::Residual) => {
+                    Some(VectorPosting::Exception(projection_step::sql_vector_exception_tag(false)))
                 }
             }
         }
@@ -774,8 +786,8 @@ pub fn binary_code(vector: &[f32]) -> Vec<u8> {
 
 fn binary_code_bytes(vector: &[f32]) -> impl ExactSizeIterator<Item = u8> + '_ {
     vector.chunks(8).map(|components| {
-        components.iter().enumerate()
-            .fold(0_u8, |code, (index, component)| projection_step::binary_code_bit(code, index as u8, *component > 0.0))
+        (0u8..8).zip(components)
+            .fold(0_u8, |code, (index, component)| projection_step::binary_code_bit(code, index, *component > 0.0))
     })
 }
 
@@ -875,6 +887,17 @@ mod tests {
                 column: "v".into(), dimensions: 2, encoding, router: RouterScheme::LearnedPerPartition,
             })
         }
+    }
+
+    #[test]
+    fn cell_bytes_counts_generation_length_and_each_cell() {
+        assert_eq!(cell_bytes(&[]), 9);
+        assert_eq!(cell_bytes(&[0, u32::MAX]), 17);
+    }
+
+    #[test]
+    fn binary_code_restarts_at_the_high_bit_after_eight_components() {
+        assert_eq!(binary_code(&[1., 0., -1., 0., 0., 0., 0., 1., 1.]), vec![0x81, 0x80]);
     }
 
     #[test]
