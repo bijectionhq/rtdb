@@ -300,6 +300,63 @@ fn invalid_grant() -> Anomaly {
 mod tests {
     use super::cache_step::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn birth_extensions_need_the_signed_right_access_and_subject_under_a_fresh_lease() {
+        use super::{Arc, DatabaseToken, HeldSince, PolicyCache, PoolPolicy, PoolSigner, Timestamp, WallTime};
+        use crate::token::DatabaseClaims;
+        use rtdb_domain::{
+            names::{CellName, PoolName},
+            tenant::{ExtendedRights, KeyGrant, KeyGrants, PrincipalIdentity},
+        };
+        use rtdb_trust::{
+            access::{Access, AssignmentRoot}, acl::{Coverage, PoolCeiling}, policy::CellPolicySnapshot,
+            rights::{Right, RightSet},
+        };
+
+        let clock = Arc::new(rtdb_effects::deterministic::SuspendClock::default());
+        let cache = Arc::new(PolicyCache::new(clock.clone()));
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let pool = PoolName::try_from("pool".to_owned()).unwrap();
+        let signer = PoolSigner::new(1, &[1; 32]);
+        let root = AssignmentRoot::new(signer.slot().key().clone());
+        let policy = CellPolicySnapshot::genesis().with_issuer(&root).unwrap();
+        cache.install(PoolPolicy::new(cell.clone(), pool.clone(), policy, None), HeldSince::now(clock.as_ref()));
+        let now = WallTime::from_micros(10);
+        let id = [0xab; 16];
+        let subject = [3; 32];
+        let admit = |rights, access| {
+            let token = DatabaseToken::sign(&DatabaseClaims {
+                cell: cell.clone(), issued_at: Timestamp(10), expires_at: Timestamp(1_000_010), subject_key: subject,
+                pool_ceiling: PoolCeiling::only(pool.clone()), rights, access: Some(access),
+                coverage: Coverage::Database { id, birth_key: vec![1] },
+            }, &signer).unwrap();
+            let role = cache.admit(&token, subject, now).unwrap();
+            assert_eq!(role.signed_token(), token.as_cbor());
+            role
+        };
+        let grants = |key_digest| KeyGrants::try_from(vec![KeyGrant {
+            identity: PrincipalIdentity::CapabilityKey { cell: cell.clone(), key_digest },
+            rights: ExtendedRights { erase: true, export: true },
+        }]).unwrap();
+        let ordinary = RightSet::only(Right::Read).with(Right::Write);
+        let access = Access::READ.union(Access::WRITE).union(Access::RAISE_FLOOR).union(Access::ERASE);
+        let plain = admit(ordinary, access);
+        assert_eq!(plain.rights_at_birth(&grants(subject)), ordinary);
+        let role = admit(ordinary.with(Right::Erase).with(Right::Export), access);
+        assert_eq!(role.rights(), ordinary);
+        assert_eq!(role.rights_at_birth(&grants([4; 32])), ordinary);
+        assert_eq!(role.rights_at_birth(&grants(subject)), ordinary.with(Right::Erase));
+        let owner = "ab".repeat(16);
+        assert!(role.binds_name(&format!("{owner}.child")));
+        assert!(!role.binds_name(&format!("{owner}.")));
+        assert!(!role.binds_name(&format!("{}.child", owner.to_uppercase())));
+        assert!(role.admits_floor_request(id, now).unwrap());
+        assert!(!role.admits_floor_request([1; 16], now).unwrap());
+        assert!(!admit(ordinary, Access::RAISE_FLOOR).admits_floor_request(id, now).unwrap());
+        cache.mark_stale();
+        assert!(role.admits_floor_request(id, now).is_err());
+    }
+
     #[test]
     fn projection_rounds_up_saturates_and_keeps_the_anchor_on_ties() {
         assert_eq!(elapsed_micros(0), 0);

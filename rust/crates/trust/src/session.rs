@@ -113,6 +113,10 @@ impl DatabaseSession {
     /// The role's rights at a database birth with explicit `ceilings`, narrowed by its access: a birth-gated right
     /// applies only where the birth names this role's stable assigned key for it.
     pub fn rights_at_birth(&self, ceilings: &rtdb_domain::tenant::KeyGrants) -> RightSet {
+        // Only a signed, gated right can justify constructing a cell selector for the lookup.
+        if ceilings.is_empty() || self.role.rights.intersection(self.role_rights().gated).is_empty() {
+            return self.role_rights().at_birth(false, false);
+        }
         let extended = ceilings.rights_of(self.cell(), self.subject_key());
         self.role_rights().at_birth(extended.erase, extended.export)
     }
@@ -148,7 +152,7 @@ impl DatabaseSession {
         Ok(floor::raises_floor(
             self.admits_lifecycle(AccessVerb::RaiseFloor, now)?,
             self.may_cover_database(database),
-            self.reader_scope() == rtdb_domain::scope::ScopeFilter::Database,
+            rights.reader_scope() == rtdb_domain::scope::ScopeFilter::Database,
             rights.contains(Right::Read),
             rights.contains(Right::Write),
         ))
@@ -179,7 +183,9 @@ impl DatabaseSession {
     pub fn binds_name(&self, name: &str) -> bool {
         let under = match &self.role.coverage {
             Coverage::Database { id, .. } => {
-                Some(crate::access_step::is_name_under(uuid::Uuid::from_bytes(*id).simple().to_string().as_bytes(), name.as_bytes()))
+                let mut bytes = [0; uuid::fmt::Simple::LENGTH];
+                let owner = uuid::Uuid::from_bytes(*id).simple().encode_lower(&mut bytes);
+                Some(crate::access_step::is_name_under(owner.as_bytes(), name.as_bytes()))
             }
             Coverage::Cell | Coverage::KeyRanges { .. } => None,
         };
