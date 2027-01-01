@@ -31299,6 +31299,7 @@ rust/crates/tx/src/transact/db_writer.rs	declare_tables	shell	Coordinates metada
 rust/crates/tx/src/transact/db_writer.rs	effect_table_end	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	ended_tables	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	entity_iid	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	entry_iid	shell	gives the placement of the index table and its key to placer::row_iid
 rust/crates/tx/src/transact/db_writer.rs	erased_after	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	erased_standing	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	erases_typed_row_whole	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules

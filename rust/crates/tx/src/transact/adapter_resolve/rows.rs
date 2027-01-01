@@ -234,7 +234,7 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
         return Ok(BTreeSet::new());
     }
     let witnessed = all_read(candidates.into_iter().map(|(key, position, row)| {
-        let iid = view.reads.entity_iid(&changes, &entity_id(key))?;
+        let iid = view.reads.entry_iid(&changes, key)?;
         let events = view.reads.believed(&changes, iid, view.cut.system_time)?;
         Ok((position, row, events))
     }))?;

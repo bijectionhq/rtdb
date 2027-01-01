@@ -373,6 +373,11 @@ impl<'a> Reads<'a> {
         rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, id, None)
     }
 
+    /// The iid of the entry at `key` of `index`, an index table whose keys start with their row's place. It lies at that place.
+    pub(crate) fn entry_iid(&self, index: &TableRef, key: &[u8]) -> Result<Iid> {
+        crate::typed::placer::row_iid(&self.lineage_keys, self.catalog.placement(index), index, key)
+    }
+
     fn held(&self, key: ReadKey) -> Result<()> {
         if self.set.contains(&key) { return Ok(()); }
         self.misses.borrow_mut().insert(key);

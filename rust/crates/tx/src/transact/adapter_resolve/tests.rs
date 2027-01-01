@@ -1267,3 +1267,53 @@ async fn cached_registry_reuses_definitions_across_unrelated_commits_and_invalid
     assert!(crate::typed::derive::cached_registry(state.head()).is_none(), "writing sys.definitions invalidates cached registry");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_guard_sees_a_change_of_a_plain_and_of_a_placed_table() -> Result<()> {
+    use adapter::{Mutation, PutRow};
+    use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x0000000000004000800000000000000c).as_bytes());
+    for partition_by in [None, Some("_id".to_owned())] {
+        let store = rtdb_unit_store::memory::writer();
+        let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+        let head = HeadState::empty(
+            SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store, rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let mut state = TransactState::new(head, Arc::clone(&memory));
+        let submit = |tag: u8, guards: Vec<adapter::Guard>, ops: Vec<Mutation>| {
+            GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+                database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([tag; 16]).unwrap(),
+                guards, ops, blinding: None, within: None,
+            }, DecisionScope::unrestricted())
+        };
+        let put = |id: u8| Mutation::Put {
+            table: placed_table(),
+            row: PutRow {
+                key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] }, units: BTreeSet::new(),
+                columns: Default::default(), valid_from: None, valid_to: None, expires: None,
+            },
+        };
+        let unchanged = |since: u64| adapter::Guard::Unchanged {
+            since,
+            predicate: Predicate {
+                table: placed_table(), partition_in: [b"here".to_vec()].into(), partition_prefixes: Default::default(),
+                valid: rtdb_read::filter::ValidSelect::All, filter: None,
+            },
+        };
+        let define = Mutation::Define(TableDef { partition_by: partition_by.clone(), ..placed_def() });
+        for (tag, guards, op) in [(1, vec![], define), (2, vec![], put(1)), (3, vec![unchanged(2)], put(2))] {
+            let request = submit(tag, guards, vec![op]);
+            let Resolved::Decided(append) = crate::transact::tests::resolve_typed(&state, &buffers, &request, u64::from(tag), None).await?
+            else { panic!("write {tag} of {partition_by:?}") };
+            assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+        }
+        let stale = submit(4, vec![unchanged(2)], vec![put(3)]);
+        let Resolved::Answered(answer) = crate::transact::tests::resolve_typed(&state, &buffers, &stale, 4, None).await?
+        else { panic!("the guard missed the change of {partition_by:?}") };
+        assert!(matches!(answer.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::AssertFailed { .. }))), "{partition_by:?}");
+    }
+    Ok(())
+}
