@@ -42,6 +42,8 @@ impl Frontier {
     }
 
     fn affected(prior: &SourceTip, closures: BTreeSet<Digest>) -> BTreeSet<Digest> {
+        // A capture normally returns just the requested units. Keep its tree after confirming membership.
+        if closures.is_subset(&prior.dependencies) { return closures; }
         closures.intersection(&prior.dependencies).copied().collect()
     }
 
@@ -116,6 +118,27 @@ use replication_w33_step::{Advance, Retention, Stand};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalidation_reuses_a_selected_closure_but_excludes_foreign_units() {
+        let tip = SourceTip {
+            database: [1; 16], writer: [2; 32], incarnation: Some([3; 16]), ancestry: [4; 32],
+            position: 5, timestamp_us: 6, digest: [7; 32], dependencies: (0..=254u8).map(|id| [id; 32]).collect(),
+            relations: vec![crate::archive::Relation { table: "app.items".into(), place: vec![1] }],
+        };
+        let at = Frontier { database: tip.database, writer: tip.writer, incarnation: tip.incarnation, head: 9, floor: 5 };
+        for selected in [BTreeSet::from([[2; 32]]), tip.dependencies.clone()] {
+            let first = std::ptr::from_ref(selected.first().unwrap());
+            let expected = selected.clone();
+            let plan = at.plan(&tip, 9, 0, |_| Some(tip.ancestry), || Ok(()), || selected).unwrap();
+            let Continuation::Invalidated { closed } = plan else { panic!() };
+            assert_eq!(closed, expected);
+            assert_eq!(std::ptr::from_ref(closed.first().unwrap()), first);
+            let mut mixed = closed;
+            mixed.insert([255; 32]);
+            assert_eq!(at.reconcile(&tip, |_| Some(tip.ancestry), || mixed), Ok(expected));
+        }
+    }
 
     #[test]
     fn collected_rows_and_continuity_have_different_lifetimes() {
