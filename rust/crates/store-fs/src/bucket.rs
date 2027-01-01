@@ -103,11 +103,12 @@ pub(crate) fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     bucket_step::optional(result, missing)
 }
 
-fn read(media: &Publication<'_>, file: &Path) -> io::Result<Option<(Bytes, Tag)>> {
-    let Some(bytes) = if_present(fs::read(file))? else { return Ok(None) };
+fn current_tag(media: &Publication<'_>, file: &Path) -> io::Result<Option<Tag>> {
+    let Some(mut input) = if_present(File::open(file))? else { return Ok(None) };
+    let mut digest = Sha256::new();
+    io::copy(&mut input, &mut digest)?;
     media.sync_entry(file)?;
-    let current = tag(&bytes);
-    Ok(Some((Bytes::from(bytes), current)))
+    Ok(Some(Tag(format!("{:x}", digest.finalize()))))
 }
 
 fn walk(
@@ -151,7 +152,7 @@ impl FileBucket {
     }
 
     fn access<'a, T: Send + 'static>(
-        &'a self, work: impl FnOnce(Publication<'_>, &File) -> Result<T, RegisterError> + Send + 'static,
+        &'a self, work: impl FnOnce(Publication<'_>, File) -> Result<T, RegisterError> + Send + 'static,
     ) -> BoxFuture<'a, Result<T, RegisterError>> {
         let root = self.root.clone();
         let apple_sync = self.policy;
@@ -159,7 +160,7 @@ impl FileBucket {
             run_offloaded(self.clock.as_ref(), move || {
                 let exclusion = lock(&root).map_err(failed)?;
                 sync_entry(&root, apple_sync.into()).map_err(failed)?;
-                work(Publication { root: &root, apple_sync }, &exclusion)
+                work(Publication { root: &root, apple_sync }, exclusion)
             }).await
         })
     }
@@ -168,17 +169,24 @@ impl FileBucket {
 impl Objects for FileBucket {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         let path = relative(key);
-        self.access(move |media, _| read(&media, &media.root.join(path.map_err(failed)?)).map_err(failed))
+        self.access(move |media, lock| {
+            let live = media.root.join(path.map_err(failed)?);
+            let Some(bytes) = if_present(fs::read(&live)).map_err(failed)? else { return Ok(None) };
+            media.sync_entry(&live).map_err(failed)?;
+            drop(lock);
+            let current = tag(&bytes);
+            Ok(Some((Bytes::from(bytes), current)))
+        })
     }
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         let path = relative(key);
         self.access(move |media, lock| {
             let live = media.root.join(path.map_err(failed)?);
-            let current = read(&media, &live).map_err(failed)?;
-            bucket_rules::put(&condition, current.as_ref().map(|(_, tag)| tag))?;
+            let current = current_tag(&media, &live).map_err(failed)?;
+            let put = bucket_rules::put(&condition, current.as_ref())?;
             let parent = live.parent().ok_or_else(|| failed(invalid()))?;
-            fs::create_dir_all(parent).map_err(failed)?;
+            if put.needs_links() { fs::create_dir_all(parent).map_err(failed)?; }
             // The same staging name is reclaimed on every replacement, including a tombstone.
             let leaf = live.file_name().and_then(|s| s.to_str()).ok_or_else(|| failed(invalid()))?;
             let staged = parent.join(format!(".{leaf}.tmp"));
@@ -194,9 +202,10 @@ impl Objects for FileBucket {
             let mut write = Written::opened(media, staged, &live, file);
             write.file().write_all(&bytes).map_err(failed)?;
             let synced = write.sync().map_err(failed)?;
-            announce(lock).map_err(failed)?;
+            announce(&lock).map_err(failed)?;
             let published = synced.publish().map_err(|_| RegisterError::Ambiguous)?;
             published.settle().map_err(|_| RegisterError::Ambiguous)?;
+            drop(lock);
             Ok(tag(&bytes))
         })
     }
@@ -218,7 +227,7 @@ impl Bucket for FileBucket {
     ) -> BoxFuture<'a, Result<BucketListPage, RegisterError>> {
         let prefix = prefix.to_owned();
         let after = after.map(str::to_owned);
-        self.access(move |media, _| {
+        self.access(move |media, _lock| {
             bucket_rules::check_page(limit, "zero bucket page limit")?;
             let sought = bucket_rules::sought(limit);
             let mut entries = BTreeMap::new();
@@ -333,6 +342,24 @@ mod tests {
         fs::create_dir_all(media.root.join("keys/d/log")).unwrap();
         fs::write(media.root.join("keys/d/log/00.obj"), []).unwrap();
         assert_eq!(walk(&media, "other/", None, |_, _| {}).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn replacement_compares_the_entire_previous_body_before_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = FileBucket::new("test", dir.path(), AppleSync::Fsync, rtdb_effects::system::monotonic());
+        let key = "deep/nested/item";
+        let mut bytes = vec![7; 128 * 1024 + 1];
+        let stale = tag(&bytes);
+        *bytes.last_mut().unwrap() = 8;
+        let body = Bytes::from(bytes);
+        let current = bucket.put_if(key, body.clone(), Condition::Absent).await.unwrap();
+        assert_eq!(current, tag(&body));
+        assert!(matches!(bucket.put_if(key, Bytes::new(), Condition::Matches(stale)).await, Err(RegisterError::Lost)));
+        assert_eq!(bucket.get(key).await.unwrap(), Some((body, current.clone())));
+        let empty = bucket.put_if(key, Bytes::new(), Condition::Matches(current)).await.unwrap();
+        assert_eq!(empty, tag(&[]));
+        assert_eq!(bucket.put_if(key, Bytes::from_static(b"x"), Condition::Matches(empty)).await.unwrap(), tag(b"x"));
     }
 
     #[tokio::test]
