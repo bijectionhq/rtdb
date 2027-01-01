@@ -335,20 +335,33 @@ impl Extend<ObjectKey> for UploadReach<'_> {
     }
 }
 
-/// The names that a review commits to: of each claimed object, of each superseded one and of each stored page.
-fn stored_names(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>) -> BTreeSet<(u8, [u8; 32])> {
-    let name = |kind: u8, key: &ObjectKey| (kind, <[u8; 32]>::from(Sha256::digest(key.as_str().as_bytes())));
-    let claims = std::iter::once(&stored.claims).chain(&stored.inherited).flat_map(|claims| &claims.names);
-    claims.map(|&digest| (0, digest))
-        .chain(superseded.iter().map(|key| name(1, key)))
-        .chain(stored.pages.iter().map(|key| name(2, key)))
-        .collect()
+/// Delay allocation until the preceding kind has been consumed and released.
+fn sorted_digests(
+    kind: u8, count: usize, digests: impl Iterator<Item = [u8; 32]>,
+) -> impl Iterator<Item = (u8, [u8; 32])> {
+    std::iter::once_with(move || {
+        let mut names = Vec::with_capacity(count);
+        names.extend(digests);
+        names.sort_unstable();
+        names.dedup();
+        names
+    }).flatten().map(move |digest| (kind, digest))
+}
+
+/// The inventory orders by kind first, then digest. Equal digests of different kinds are distinct names.
+fn stored_names(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>) -> impl Iterator<Item = (u8, [u8; 32])> {
+    let name = |key: &ObjectKey| <[u8; 32]>::from(Sha256::digest(key.as_str().as_bytes()));
+    let claims = std::iter::once(&stored.claims).chain(&stored.inherited);
+    let count = claims.clone().map(|group| group.names.len()).sum();
+    sorted_digests(0, count, claims.flat_map(|group| group.names.iter().copied()))
+        .chain(sorted_digests(1, superseded.len(), superseded.iter().map(name)))
+        .chain(sorted_digests(2, stored.pages.len(), stored.pages.iter().map(name)))
 }
 
 /// One review commits to each retained image and each independently named upload, including inherited claims.
 /// Root digests bind inline samples even when compaction preserves the logical version.
 fn image_inventory(
-    member: Uuid, roots: &BTreeSet<(Uuid, u64, [u8; 32])>, names: BTreeSet<(u8, [u8; 32])>,
+    member: Uuid, roots: &BTreeSet<(Uuid, u64, [u8; 32])>, names: impl Iterator<Item = (u8, [u8; 32])>,
 ) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.erase.image-inventory.v1");
@@ -751,7 +764,7 @@ impl Collector {
         if disposal.lease_deadline.judge(now) != Verdict::Past { return Ok(Err(ImagesHeld::KeyLease)); }
         Ok(Ok(KeptImages {
             through: disposal.end, oldest: None, reflected_at: disposal.end,
-            inventory: image_inventory(member, &BTreeSet::new(), BTreeSet::new()), read: None,
+            inventory: image_inventory(member, &BTreeSet::new(), std::iter::empty()), read: None,
         }))
     }
 
@@ -1214,8 +1227,45 @@ mod tests {
     }
 
     #[test]
+    fn image_name_sorting_consumes_only_the_current_kind() {
+        let visits = std::cell::Cell::new(0);
+        let later = [[4; 32], [4; 32]].into_iter().inspect(|_| visits.set(visits.get() + 1));
+        let mut names = sorted_digests(0, 3, [[5; 32], [1; 32], [5; 32]].into_iter())
+            .chain(sorted_digests(1, 2, later));
+        assert_eq!(names.next(), Some((0, [1; 32])));
+        assert_eq!(names.next(), Some((0, [5; 32])));
+        assert_eq!(visits.get(), 0);
+        assert_eq!(names.next(), Some((1, [4; 32])));
+        assert_eq!(visits.get(), 2);
+        assert_eq!(names.next(), None);
+    }
+
+    #[tokio::test]
+    async fn the_image_inventory_keeps_the_ordered_set_of_exact_kind_and_digest_pairs() {
+        let store = rtdb_unit_store::memory::units();
+        let [a, b, c] = ["catalog/a", "catalog/b", "catalog/c"].map(|s| ObjectKey::new(s).unwrap());
+        let [da, db, dc] = [&a, &b, &c].map(|key| <[u8; 32]>::from(Sha256::digest(key.as_str().as_bytes())));
+        let claims = |names| ImageClaims { names, ..ImageClaims::default() };
+        let superseded = BTreeSet::from([a.clone(), b.clone()]);
+        let stored = StoredImages {
+            pages: vec![c, a.clone(), a],
+            claims: claims(vec![dc, da, dc]),
+            ancestors: BTreeSet::new(),
+            inherited: vec![claims(vec![db, da]), claims(vec![db])],
+            disposed: false,
+            judged_before: EraseEvidence::default(),
+            retained: current_roots_unbounded(&store, DATABASE, false).await.unwrap(),
+        };
+        let ordered = BTreeSet::from([(0, da), (0, db), (0, dc), (1, da), (1, db), (2, da), (2, dc)]);
+        assert!(stored_names(&stored, &superseded).eq(ordered.iter().copied()));
+        let roots = BTreeSet::from([(DATABASE, 7, da), (Uuid::from_u128(2), 3, dc)]);
+        assert_eq!(image_inventory(DATABASE, &roots, stored_names(&stored, &superseded)),
+            image_inventory(DATABASE, &roots, ordered.into_iter()));
+    }
+
+    #[test]
     fn equal_cut_and_count_do_not_identify_a_restored_image() {
-        let inventory = |digest| image_inventory(DATABASE, &[(DATABASE, 7, digest)].into(), BTreeSet::new());
+        let inventory = |digest| image_inventory(DATABASE, &[(DATABASE, 7, digest)].into(), std::iter::empty());
         assert_ne!(inventory([1; 32]), inventory([2; 32]));
     }
 
