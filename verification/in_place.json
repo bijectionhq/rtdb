@@ -210934,6 +210934,11 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::admit_parent": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::needs_index": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::next_slot": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::posting_width": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::removable_block": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::candidate_step::adapter_target": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::already_closed": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::check_ranges": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -211794,6 +211799,41 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_admit_parent_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::admit_parent",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+          "find": "    addressed && balanced && !duplicate\n",
+          "replace": "    addressed && balanced\n",
+          "defect": "Let a second parent replace the first."
+        },
+        "tx_needs_index_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::needs_index",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+          "find": "    requested && !present\n",
+          "replace": "    requested || !present\n",
+          "defect": "Materialize an unrequested index."
+        },
+        "tx_next_slot_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::next_slot",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+          "find": "if current == 3 { 0 } else { current + 1 }",
+          "replace": "if current == 3 { 1 } else { current + 1 }",
+          "defect": "Skip slot zero after wraparound."
+        },
+        "tx_posting_width_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::posting_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+          "find": "    if placed { 4 } else { 3 }\n",
+          "replace": "    if placed { 3 } else { 4 }\n",
+          "defect": "Reverse the placement cell allowance."
+        },
+        "tx_removable_block_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::removable_block",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+          "find": "    bare && zero\n",
+          "replace": "    bare || zero\n",
+          "defect": "Delete a block with an outstanding grant."
+        },
         "tx_adapter_target_mutant": {
           "function": "rtdb_tx::transact::candidate_step::adapter_target",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",

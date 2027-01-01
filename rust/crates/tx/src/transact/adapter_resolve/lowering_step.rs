@@ -82,3 +82,63 @@ pub(crate) fn zero_grant(grant: Option<u64>) -> bool {
 pub(crate) fn has_effects(count: usize) -> bool {
     count != 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (requested && !present),
+))]
+pub(super) fn needs_index(requested: bool, present: bool) -> bool {
+    requested && !present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (addressed && balanced && !duplicate),
+))]
+pub(super) fn admit_parent(addressed: bool, balanced: bool, duplicate: bool) -> bool {
+    addressed && balanced && !duplicate
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bare && zero),
+))]
+pub(super) fn removable_block(bare: bool, zero: bool) -> bool {
+    bare && zero
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires current < 4,
+    ensures out < 4, out == (current + 1) % 4,
+))]
+pub(super) fn next_slot(current: usize) -> usize {
+    if current == 3 { 0 } else { current + 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if placed { 4int } else { 3int },
+))]
+pub(super) fn posting_width(placed: bool) -> usize {
+    if placed { 4 } else { 3 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_cycles_through_all_slots() {
+        assert_eq!([0, 1, 2, 3].map(next_slot), [1, 2, 3, 0]);
+        assert!(needs_index(true, false));
+        assert!(!needs_index(false, false));
+        assert!(!needs_index(true, true));
+        assert_eq!(posting_width(true), 4);
+        assert_eq!(posting_width(false), 3);
+    }
+
+    #[test]
+    fn a_refusal_cannot_replace_a_parent_or_remove_a_live_grant() {
+        assert!(admit_parent(true, true, false));
+        assert!(!admit_parent(true, true, true));
+        assert!(!admit_parent(true, false, false));
+        assert!(!removable_block(true, false));
+        assert!(!removable_block(false, true));
+    }
+}

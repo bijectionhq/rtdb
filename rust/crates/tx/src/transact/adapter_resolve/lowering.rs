@@ -32,15 +32,20 @@ impl BoundRow {
 
 /// An operation of a typed batch that changes no row of an indexed table: none of them can name one.
 pub(in crate::transact) enum EngineOp {
+    Table(TableOp),
+    Bound { row: BoundRow, edit: RowEdit, placed: bool },
+    CloseUnits(BTreeSet<Vec<u8>>),
+    FoldExpired { table: TableName, place: Vec<u8>, projection: [u8; 32], events: BTreeSet<ExpiredEvent> },
+}
+
+/// A table definition and its ordered catalog and registry effects.
+pub(in crate::transact) enum TableOp {
     Catalog(CatalogEffect),
     TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
     /// Records a table's definition in the registry.
     Define { id: Vec<u8>, cells: StructFields<Value> },
     /// Ends a table's definition in the registry.
     Undefine { id: Vec<u8> },
-    Bound { row: BoundRow, edit: RowEdit, placed: bool },
-    CloseUnits(BTreeSet<Vec<u8>>),
-    FoldExpired { table: TableName, place: Vec<u8>, projection: [u8; 32], events: BTreeSet<ExpiredEvent> },
 }
 
 /// How a row and its index entries are written.
@@ -161,30 +166,42 @@ struct CachedIndexes {
     expires: Option<TableRef>,
 }
 
+impl CachedIndexes {
+    fn post(&self, batch: TypedBatch, row: &typed::Row, edit: RowEdit) -> Result<TypedBatch> {
+        let note = Placing { placed: self.is_placed };
+        rtdb_query::sections::seek::put_row_with_tables(
+            batch, &self.table, &self.changes, &self.places,
+            self.units.as_ref().filter(|_| !row.units.is_empty()),
+            self.expires.as_ref().filter(|_| row.expires.is_some()),
+            row, edit, note, self.is_placed,
+        ).ok_or_else(invalid_record)
+    }
+
+    fn request(&mut self, units: bool, expires: bool) {
+        if step::needs_index(units, self.units.is_some()) { self.units = Some(Index::Units.of(&self.table)); }
+        if step::needs_index(expires, self.expires.is_some()) { self.expires = Some(Index::Expires.of(&self.table)); }
+    }
+}
+
 impl Lowering<'_> {
-    fn index_tables(&mut self, table: &TableName, need_units: bool, need_expires: bool) -> &CachedIndexes {
-        if let Some(pos) = self.cached_indexes.iter().position(|slot| slot.as_ref().is_some_and(|c| &c.table == table)) {
-            let cached = self.cached_indexes[pos].as_mut().unwrap();
-            if need_units && cached.units.is_none() {
-                cached.units = Some(Index::Units.of(table));
-            }
-            if need_expires && cached.expires.is_none() {
-                cached.expires = Some(Index::Expires.of(table));
-            }
-            return self.cached_indexes[pos].as_ref().unwrap();
-        }
+    fn index_tables(&mut self, table: &TableName, need_units: bool, need_expires: bool) -> Result<&CachedIndexes> {
+        let indexes = match self.cached_indexes.iter().position(|slot| slot.as_ref().is_some_and(|c| &c.table == table)) {
+            Some(pos) => self.cached_indexes.get_mut(pos).and_then(Option::as_mut).ok_or_else(invalid_record)?,
+            None => self.cache_table(table)?,
+        };
+        indexes.request(need_units, need_expires);
+        Ok(indexes)
+    }
+
+    fn cache_table(&mut self, table: &TableName) -> Result<&mut CachedIndexes> {
         let is_placed = self.is_placed(table);
-        let slot = self.next_cache_slot;
-        self.next_cache_slot = (self.next_cache_slot + 1) % self.cached_indexes.len();
-        self.cached_indexes[slot] = Some(CachedIndexes {
-            table: table.clone(),
-            is_placed,
-            changes: Index::Changes.of(table),
-            places: Index::Places.of(table),
-            units: need_units.then(|| Index::Units.of(table)),
-            expires: need_expires.then(|| Index::Expires.of(table)),
-        });
-        self.cached_indexes[slot].as_ref().unwrap()
+        let slot = self.cached_indexes.get_mut(self.next_cache_slot).ok_or_else(invalid_record)?;
+        self.next_cache_slot = step::next_slot(self.next_cache_slot);
+        Ok(slot.insert(CachedIndexes {
+            table: table.clone(), is_placed,
+            changes: Index::Changes.of(table), places: Index::Places.of(table),
+            units: None, expires: None,
+        }))
     }
 
     fn is_placed(&self, table: &TableName) -> bool {
@@ -201,16 +218,22 @@ impl Lowering<'_> {
             adapter::Write::Define { def, lineage, visibility, uncovered_fields } =>
                 self.lower_definition(batch, def, lineage, visibility.as_ref(), uncovered_fields),
             adapter::Write::Drop(table) => Ok(Self::lower_drop(batch, table)),
+            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => Ok(batch),
+            adapter::Write::FoldExpired { table, place, projection, events } =>
+                Ok(batch.other(fold_op(table, place, *projection, events))),
+            other => self.lower_row_write(batch, other),
+        }
+    }
+
+    fn lower_row_write(&mut self, batch: TypedBatch, write: &adapter::Write) -> Result<TypedBatch> {
+        match write {
             adapter::Write::Put { table, row } => self.lower_put(batch, table, row),
             adapter::Write::Delete { table, key, valid, units } => self.lower_delete(batch, table, key, valid, units),
             adapter::Write::Erase { table, key, units, versions, ends_visible, expiries } =>
                 erase_posted(batch, table, key, units.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0),
                     versions, expiries, *ends_visible, self.is_placed(table)),
-            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => Ok(batch),
             adapter::Write::EndExpiries { table, key, expiries } => Ok(self.lower_expiries(batch, table, key, expiries)),
-            adapter::Write::FoldExpired { table, place, projection, events } => Ok(batch.other(EngineOp::FoldExpired {
-                table: table.clone(), place: place.clone(), projection: *projection, events: events.clone(),
-            })),
+            _ => Err(invalid_record()),
         }
     }
 
@@ -238,62 +261,63 @@ impl Lowering<'_> {
         let placement = lowering_w35_step::table_placement((self.placed)(&table), declared);
         let class = Self::placement_class(placement);
         let places_entries = class.is_some();
-        if let Some(class) = class {
-            for placed_table in std::iter::once(table.clone()).chain(Index::ALL.map(|kind| kind.of(&def.table))) {
-                batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
-            }
-        }
-        if declared {
-            self.defined_placed.insert(table.clone());
-            for slot in &mut self.cached_indexes {
-                if let Some(cached) = slot.as_mut() && cached.table == def.table {
-                    cached.is_placed = true;
-                }
-            }
-        }
-        batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema() });
-        if let Some(visibility) = visibility {
-            batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
-                table, change: Declaration::Visibility(visibility.clone()),
-            }));
-        }
-        for kind in Index::ALL {
-            batch = batch.other(EngineOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
-        }
+        if let Some(class) = class { batch = Self::place_tables(batch, &def.table, class); }
+        if declared { self.note_placement(&def.table); }
+        batch = Self::define_storage(batch, &def.table, visibility, places_entries);
         let id = cells::definition_id(&def.table);
         let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
-        batch = batch.other(EngineOp::Define { id, cells: StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]) });
+        batch = batch.other(EngineOp::Table(TableOp::Define { id, cells: StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]) }));
         Ok(batch)
+    }
+
+    fn place_tables(
+        mut batch: TypedBatch, name: &TableName, class: rtdb_storage_encoding::id::PlacementClass,
+    ) -> TypedBatch {
+        for table in std::iter::once(name.table_ref()).chain(Index::ALL.map(|kind| kind.of(name))) {
+            batch = batch.other(EngineOp::Table(TableOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class.clone()) })));
+        }
+        batch
+    }
+
+    fn note_placement(&mut self, name: &TableName) {
+        self.defined_placed.insert(name.table_ref());
+        for cached in self.cached_indexes.iter_mut().flatten() {
+            if &cached.table == name { cached.is_placed = true; }
+        }
+    }
+
+    fn define_storage(
+        mut batch: TypedBatch, name: &TableName, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, placed: bool,
+    ) -> TypedBatch {
+        let table = name.table_ref();
+        batch = batch.other(EngineOp::Table(TableOp::TypedStorage { table: table.clone(), columns: system_schema() }));
+        if let Some(visibility) = visibility {
+            batch = batch.other(EngineOp::Table(TableOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(visibility.clone()) })));
+        }
+        for kind in Index::ALL {
+            batch = batch.other(EngineOp::Table(TableOp::TypedStorage { table: kind.of(name), columns: index_schema(placed) }));
+        }
+        batch
     }
 
     fn lower_drop(mut batch: TypedBatch, table: &TableName) -> TypedBatch {
         for dropped in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(table))) {
-            batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: dropped, change: Declaration::Drop }));
+            batch = batch.other(EngineOp::Table(TableOp::Catalog(CatalogEffect::Declare { table: dropped, change: Declaration::Drop })));
         }
-        batch.other(EngineOp::Undefine { id: cells::definition_id(table) })
+        batch.other(EngineOp::Table(TableOp::Undefine { id: cells::definition_id(table) }))
     }
 
     fn lower_put(&mut self, batch: TypedBatch, table: &TableName, row: &typed::Row) -> Result<TypedBatch> {
-        let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
         let stored = cells::cells(row)?;
-    if let Some(bound) = rtdb_bounds::bound::is_bound_table(table).then(|| BoundRow { table: table.clone(), key: row.key() }) {
-        let is_placed = self.is_placed(table);
-        Ok(batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed }))
-    } else {
+        if rtdb_bounds::bound::is_bound_table(table) {
+            let bound = BoundRow { table: table.clone(), key: row.key() };
+            let edit = RowEdit::Put { valid: Some(self.from_commit()?), cells: stored };
+            return Ok(batch.other(EngineOp::Bound { row: bound, edit, placed: self.is_placed(table) }));
+        }
         let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-        let need_units = !row.units.is_empty();
-        let need_expires = row.expires.is_some();
-        let cached = self.index_tables(table, need_units, need_expires);
-        let is_placed = cached.is_placed;
-        let note = Placing { placed: is_placed };
-        rtdb_query::sections::seek::put_row_with_tables(
-            batch, table, &cached.changes, &cached.places,
-            need_units.then_some(cached.units.as_ref()).flatten(),
-            need_expires.then_some(cached.expires.as_ref()).flatten(),
-            row, edit(valid, stored), note, is_placed,
-        )
-            .ok_or_else(invalid_record)
-    }
+        let edit = RowEdit::Put { valid: Some(valid), cells: stored };
+        let cached = self.index_tables(table, !row.units.is_empty(), row.expires.is_some())?;
+        cached.post(batch, row, edit)
     }
 
     fn lower_delete(
@@ -369,13 +393,23 @@ fn row_op_owned(table: TableName, key: Vec<u8>, edit: RowEdit, is_placed: bool) 
     }
 }
 
+fn fold_op(table: &TableName, place: &[u8], projection: [u8; 32], events: &BTreeSet<ExpiredEvent>) -> EngineOp {
+    EngineOp::FoldExpired { table: table.clone(), place: place.to_vec(), projection, events: events.clone() }
+}
+
+fn table_op(op: TableOp) -> LoweredOp {
+    match op {
+        TableOp::Catalog(effect) => LoweredOp::Catalog(effect),
+        TableOp::TypedStorage { table, columns } => LoweredOp::TypedStorage { table, columns },
+        TableOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: EntityId::Binary(id), valid: None, cells },
+        TableOp::Undefine { id } =>
+            LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![EntityId::Binary(id)], valid: None }),
+    }
+}
+
 fn engine_op(op: EngineOp) -> LoweredOp {
     match op {
-        EngineOp::Catalog(effect) => LoweredOp::Catalog(effect),
-        EngineOp::TypedStorage { table, columns } => LoweredOp::TypedStorage { table, columns },
-        EngineOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: EntityId::Binary(id), valid: None, cells },
-        EngineOp::Undefine { id } =>
-            LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![EntityId::Binary(id)], valid: None }),
+        EngineOp::Table(op) => table_op(op),
         EngineOp::Bound { row, edit, placed } => row_op_owned(row.table, row.key, edit, placed),
         EngineOp::CloseUnits(units) => LoweredOp::CloseUnits(units),
         EngineOp::FoldExpired { table, place, projection, events } => LoweredOp::FoldExpired { table, place, projection, events },
@@ -383,16 +417,18 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 }
 
 /// The write of one index entry. An entry of a placed table names the place of its row.
+fn entry_put(index: TableRef, key: Vec<u8>, row: Vec<u8>, place: Vec<u8>, placed: bool) -> LoweredOp {
+    let mut cells = StructFields::with_capacity(step::posting_width(placed));
+    cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
+    if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
+    LoweredOp::Put { table: index, id: EntityId::Binary(key), valid: None, cells }
+}
+
 fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<LoweredOp> {
     let Placing { placed } = note;
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: Vec<u8>, place: Vec<u8>| PlacedEntity { id: EntityId::Binary(id), locality: EntityId::Binary(place) };
-    let put_entry = |index, key: Vec<u8>, row, place| {
-        let mut cells = StructFields::with_capacity(if placed { 4 } else { 3 });
-        cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
-        if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
-        Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: EntityId::Binary(key), valid: None, cells })
-    };
+    let put_entry = |index, key, row, place| Ok(entry_put(index, key, row, place, placed));
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
         LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(key, place)] })
     } else {
@@ -410,16 +446,20 @@ fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<L
     entry.lower(put_entry, erase, end)
 }
 
+fn refusal_removal(valid: &adapter::DeleteValidTime) -> Change {
+    match valid {
+        adapter::DeleteValidTime::All => Change::RemoveAlways,
+        adapter::DeleteValidTime::FromCommit => Change::RemoveFromCommit,
+        adapter::DeleteValidTime::Interval(_) => Change::RemoveInterval,
+    }
+}
+
 /// Whether the record of a refusal may hold `write`: a move in the ledger of a bound, and no change that an operation of the
 /// refused arm asked for.
 fn settles_a_refusal(write: &adapter::Write) -> bool {
     let (table, change, bare) = match write {
         adapter::Write::Put { table, row } => (table, Change::Put, row.units.is_empty()),
-        adapter::Write::Delete { table, valid, units, .. } => (table, match valid {
-            adapter::DeleteValidTime::All => Change::RemoveAlways,
-            adapter::DeleteValidTime::FromCommit => Change::RemoveFromCommit,
-            adapter::DeleteValidTime::Interval(_) => Change::RemoveInterval,
-        }, units.is_empty()),
+        adapter::Write::Delete { table, valid, units, .. } => (table, refusal_removal(valid), units.is_empty()),
         _ => return false,
     };
     let owner = rtdb_bounds::client_write::owner(&table.schema, &table.name);
@@ -433,22 +473,26 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
     }
     if !writes.iter().all(settles_a_refusal) { return Err(invalid_record()); }
     let parents = bound::bounds_table().table;
-    let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
+    let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
     let accounts = refusal_accounts(writes, &parents)?;
     let blocks = bound::bound_blocks_table().table;
     let mut keys = BTreeSet::new();
-    writes.iter().map(|write| {
-        match write {
-            adapter::Write::Put { table, row } => {
-                let id = refusal_put_key(table, row, &parents, &blocks, &accounts, &mut keys)?;
-                refusal_put(table, row, &id, &cut, valid)
-            }
-            adapter::Write::Delete { table, key, valid: ends, units } => {
-                refusal_delete(table, key, ends, step::delete_block(*table == blocks, units.len()), &accounts, &mut keys, valid)
-            }
-            _ => Err(invalid_record()),
+    writes.iter().map(|write| refusal_effect(write, &parents, &blocks, &accounts, &mut keys, &cut, valid)).collect()
+}
+
+fn refusal_effect(
+    write: &adapter::Write, parents: &TableName, blocks: &TableName, accounts: &Accounts,
+    keys: &mut BTreeSet<(TableName, Vec<u8>)>, cut: &Cut, valid: Interval,
+) -> Result<Effect> {
+    match write {
+        adapter::Write::Put { table, row } => {
+            let id = refusal_put_key(table, row, parents, blocks, accounts, keys)?;
+            refusal_put(table, row, &id, cut, valid)
         }
-    }).collect()
+        adapter::Write::Delete { table, key, valid: ends, units } =>
+            refusal_delete(table, key, ends, step::delete_block(table == blocks, units.len()), accounts, keys, valid),
+        _ => Err(invalid_record()),
+    }
 }
 
 type Accounts = BTreeMap<bound::BoundId, bound::ledger::BoundRow>;
@@ -457,23 +501,30 @@ fn refusal_accounts(writes: &[adapter::Write], parents: &TableName) -> Result<Ac
     let mut accounts = BTreeMap::new();
     for write in writes {
         if let adapter::Write::Put { table, row } = write && table == parents {
-            let key = bound::read_parent_key(row).ok_or_else(invalid_record)?;
-            let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
-            if !step::parent_key(row.key() == key.parent_key(), bound::block_bound(row) == Some(key.id()))
-                || !step::balanced(parent.mode == bound::ledger::Mode::Exact, parent.accounts().map(|a| a.conserved()))
-                || accounts.insert(key.id(), parent).is_some()
-            {
-                return Err(invalid_record());
-            }
+            register_parent(&mut accounts, row)?;
         }
     }
     Ok(accounts)
 }
 
+fn register_parent(accounts: &mut Accounts, row: &typed::Row) -> Result<()> {
+    let key = bound::read_parent_key(row).ok_or_else(invalid_record)?;
+    let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
+    let addressed = step::parent_key(row.key() == key.parent_key(), bound::block_bound(row) == Some(key.id()));
+    let balanced = step::balanced(parent.mode == bound::ledger::Mode::Exact, parent.accounts().map(|a| a.conserved()));
+    if !step::admit_parent(addressed, balanced, accounts.contains_key(&key.id())) { return Err(invalid_record()); }
+    accounts.insert(key.id(), parent);
+    Ok(())
+}
+
+fn account_owner(place: &[u8]) -> Option<u64> {
+    let owner = u64::from_be_bytes(place.try_into().ok()?);
+    step::legal_owner(owner).then_some(owner)
+}
+
 fn account(key: &[u8], accounts: &Accounts) -> Option<(bound::BoundId, u64, u64)> {
     let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
-    let owner = u64::from_be_bytes(place.try_into().ok()?);
-    if !step::legal_owner(owner) { return None; }
+    let owner = account_owner(place)?;
     let id = bound::BoundId::try_from(id).ok()?;
     Some((id, owner, accounts.get(&id)?.granted(owner)))
 }
@@ -515,17 +566,21 @@ fn refusal_delete(
     table: &TableName, key: &[u8], ends: &adapter::DeleteValidTime, bare_block: bool,
     accounts: &Accounts, keys: &mut BTreeSet<(TableName, Vec<u8>)>, valid: rtdb_value::time::Interval,
 ) -> Result<Effect> {
-    if !bare_block || !step::zero_grant(account(key, accounts).map(|(_, _, granted)| granted))
-        || !keys.insert((table.clone(), key.to_vec()))
+    let zero = step::zero_grant(account(key, accounts).map(|(_, _, granted)| granted));
+    if !step::removable_block(bare_block, zero) || !keys.insert((table.clone(), key.to_vec()))
     {
         return Err(invalid_record());
     }
-    let valid = match ends {
+    let valid = refusal_interval(ends, valid)?;
+    Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
+}
+
+fn refusal_interval(ends: &adapter::DeleteValidTime, valid: Interval) -> Result<Interval> {
+    Ok(match ends {
         adapter::DeleteValidTime::All => rtdb_value::time::Interval::ALL,
         adapter::DeleteValidTime::FromCommit => valid,
         adapter::DeleteValidTime::Interval(_) => return Err(invalid_record()),
-    };
-    Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
+    })
 }
 
 /// The system columns every typed table declares, which redeclare a dropped table.

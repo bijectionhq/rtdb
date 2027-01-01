@@ -31515,7 +31515,7 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	engine_op	shell	maps eac
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	entry_op	shell	Supplies the placed and unplaced writer operations for index puts, erases and expiry ends to entry.lower.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	Projects version coordinates to EraseMark and forwards the erase to remove_posted, rejecting a missing batch
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_schema	shell	assembles the row reference and optional place column
-rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_tables	shell	Reuses the cached index names of the same table, or names them with Index::of, and adds the units and expires names on first need.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_tables	shell	Looks up an inline slot and requests lazy indexes.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	is_placed	shell	Passes the head placement and the batch's prior definitions to names_place.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower	shell	prepends unit closure and delegates to lower_onto and lowered
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_definition	shell	Submit the checked placement for the table and indexes before their storage, record visibility and encode the definition at the batch position.
@@ -31538,6 +31538,21 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	row_op_owned	shell	Maps 
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	settles_a_refusal	shell	passes the row change and owner to licensed for the refusal verdict
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	system_schema	shell	constructs the fixed binary place schema
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	from_commit	shell	Builds the interval from the commit time without an end; Interval::new refuses bounds in the wrong order.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	account_owner	shell	Decodes and checks an eight-byte owner through legal_owner.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	cache_table	shell	Checks the slot before advancing it through next_slot.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	define_storage	shell	Declares system storage, visibility and index schemas in order.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	entry_put	shell	Builds the row link and optional placement cell using posting_width.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	fold_op	shell	Copies the ordered fold into the engine batch.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower_row_write	shell	Routes row mutations to posting and removal operations.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	note_placement	shell	Updates the batch placement set and matching cached names.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	place_tables	shell	Emits the table and index placement declarations in catalog order.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	post	shell	Passes only the indexes requested by this row to put_row_with_tables.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_effect	shell	Maps a ledger write to a checked put or delete.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_interval	shell	Resolves the all-time or commit-relative interval for a refusal.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_removal	shell	Projects the removal interval onto a licensing change.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	register_parent	shell	Decodes a parent and applies admit_parent before inserting it.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	request	shell	Materializes missing index names selected by needs_index.
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	table_op	shell	Maps table operations to catalog, storage and registry operations.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_read_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_rows_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	answer_conflict	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
