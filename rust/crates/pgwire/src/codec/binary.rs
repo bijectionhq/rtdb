@@ -5,8 +5,9 @@ mod binary_step;
 use std::{io::Write, sync::Arc};
 
 use arrow_array::{ArrayRef, Int32Array, Int64Array, builder::StringBuilder};
+use arrow_buffer::i256;
 use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::Zero;
 use {rtdb_storage_encoding::{byte_reader::{Misread, Reader}, logical::TimeUnit, value::Value}, rtdb_value::error::{Anomaly, Result}};
 use super::PgType;
 use super::{arrays::visit_binary, codec_step};
@@ -169,30 +170,56 @@ pub(crate) fn write_numeric(unscaled: &[u8], scale: i32, output: &mut impl Write
     NumericPayload::new(unscaled, scale)?.write_to(output)
 }
 
-/// The base-10000 digits of a coefficient, the lowest first.
-fn digit_groups(mut coefficient: BigInt, scale: i32) -> Result<Vec<u16>> {
-    let mut digits = Vec::new();
-    match step::leading(scale) {
-        Leading::Split { low, lift } => {
-            let factor = BigInt::from(10).pow(low);
-            digits.push(digit_group((&coefficient % &factor) * BigInt::from(10).pow(lift))?);
-            coefficient /= factor;
-        }
-        Leading::Raise(places) => coefficient *= BigInt::from(10).pow(places),
-        Leading::Whole => {}
-    }
-    while !coefficient.is_zero() {
-        digits.push(digit_group(&coefficient % 10000u32)?);
-        coefficient /= 10000u32;
-    }
-    Ok(digits)
+fn numeric_coefficient(unscaled: &[u8]) -> Result<i256> {
+    let sign = if unscaled.first().is_some_and(|byte| *byte >= 128) { 0xff } else { 0 };
+    let mut bytes = [sign; 32];
+    let start = bytes.len().checked_sub(unscaled.len()).ok_or_else(|| invalid("Numeric coefficient exceeds 256 bits"))?;
+    bytes.get_mut(start..).ok_or_else(size_error)?.copy_from_slice(unscaled);
+    Ok(i256::from_be_bytes(bytes))
 }
 
-fn digit_group(group: BigInt) -> Result<u16> { group.to_u16().ok_or_else(|| invalid("Numeric digit overflow")) }
+fn prepend_word(room: &mut [u8], word: [u8; 2]) -> Result<&mut [u8]> {
+    let (rest, place) = room.split_last_chunk_mut::<2>().ok_or_else(size_error)?;
+    *place = word;
+    Ok(rest)
+}
+
+/// Write the lowest group at the end of the buffer, returning the space still free for the header.
+/// Divide signed values toward zero so even the minimum coefficient never needs a positive counterpart.
+fn digit_groups(mut room: &mut [u8], mut coefficient: i256, scale: i32) -> Result<&mut [u8]> {
+    let partial = match step::leading(scale) {
+        Leading::Split { low, lift } => Some((low, lift)),
+        Leading::Raise(places) if places != 0 && coefficient != i256::ZERO => Some((4 - places, places)),
+        Leading::Raise(_) | Leading::Whole => None,
+    };
+    if let Some((low, lift)) = partial {
+        let divisor = i256::from_i128(10i128.pow(low));
+        let (whole, last) = coefficient.checked_div_rem(divisor).ok_or_else(size_error)?;
+        let group = u16::try_from(last.as_i128().unsigned_abs() * 10u128.pow(lift)).map_err(invalid)?;
+        room = prepend_word(room, group.to_be_bytes())?;
+        coefficient = whole;
+    }
+    // Take four base-10000 groups per wide division. Only the leading block may omit zeros.
+    let divisor = i256::from_i128(10_000_000_000_000_000);
+    while coefficient != i256::ZERO {
+        let (whole, last) = coefficient.checked_div_rem(divisor).ok_or_else(size_error)?;
+        let mut block = u64::try_from(last.as_i128().unsigned_abs()).map_err(invalid)?;
+        for _ in 0..4 {
+            room = prepend_word(room, ((block % 10_000) as u16).to_be_bytes())?;
+            block /= 10_000;
+            if whole == i256::ZERO && block == 0 { break; }
+        }
+        coefficient = whole;
+    }
+    Ok(room)
+}
+
+/// Four header words and at most twenty groups for 77 coefficient digits and up to three alignment zeros.
+const NUMERIC_PREFIX: usize = 8 + 20 * 2;
 
 struct NumericPayload {
-    header: [i16; 4],
-    digits: Vec<u16>,
+    prefix: [u8; NUMERIC_PREFIX],
+    start: usize,
     zero_groups: usize,
     len: usize,
 }
@@ -200,31 +227,30 @@ struct NumericPayload {
 impl NumericPayload {
     fn new(unscaled: &[u8], scale: i32) -> Result<Self> {
         numeric_allocation_bound(unscaled, scale)?;
-        let signed = BigInt::from_signed_bytes_be(unscaled);
-        let sign = step::sign_word(signed.is_positive());
+        let signed = numeric_coefficient(unscaled)?;
+        let sign = step::sign_word(signed > i256::ZERO);
         let fraction_groups = step::fraction_groups(scale)
             .ok_or_else(|| numeric_overflow("PostgreSQL binary numeric scale overflow"))?;
-        let zero_groups = step::zero_groups(scale, signed.is_zero());
-        let digits = digit_groups(signed.abs(), scale)?;
-        let (groups, len) = step::payload_size(digits.len(), zero_groups).ok_or_else(size_error)?;
+        let zero_groups = step::zero_groups(scale, signed == i256::ZERO);
+        let mut prefix = [0; NUMERIC_PREFIX];
+        let mut room = digit_groups(&mut prefix, signed, scale)?;
+        let digits = (NUMERIC_PREFIX - room.len()) / 2;
+        let (groups, len) = step::payload_size(digits, zero_groups).ok_or_else(size_error)?;
         let count = step::count_word(groups)
             .ok_or_else(|| numeric_overflow("PostgreSQL binary numeric digit count exceeds i16"))?;
         let dscale = step::scale_word(scale)
             .ok_or_else(|| numeric_overflow("PostgreSQL binary numeric scale exceeds i16"))?;
         let weight = step::weight_word(count, fraction_groups)
             .ok_or_else(|| numeric_overflow("PostgreSQL binary numeric weight exceeds i16"))?;
-        Ok(Self { header: [count, weight, sign, dscale], digits, zero_groups, len })
+        for word in [dscale, sign, weight, count] {
+            room = prepend_word(room, word.to_be_bytes())?;
+        }
+        let start = room.len();
+        Ok(Self { prefix, start, zero_groups, len })
     }
 
     fn write_to(&self, output: &mut impl Write) -> Result<()> {
-        let mut header = [0; 8];
-        for (word, bytes) in self.header.into_iter().zip(header.chunks_exact_mut(2)) {
-            bytes.copy_from_slice(&word.to_be_bytes());
-        }
-        write_bytes(output, &header)?;
-        for digit in self.digits.iter().rev() {
-            write_bytes(output, &digit.to_be_bytes())?;
-        }
+        write_bytes(output, self.prefix.get(self.start..).ok_or_else(size_error)?)?;
         const ZERO_BYTES: [u8; 2048] = [0; 2048];
         let mut remaining = self.zero_groups * 2;
         while remaining != 0 {
@@ -284,5 +310,75 @@ impl<'a> Input<'a> {
 
     pub(super) fn uuid(&mut self) -> Result<[u8; 16]> {
         self.0.array().map_err(misread)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_numerics_fit_the_significant_groups_of_every_width_and_alignment() {
+        for bytes in [
+            0i32.to_be_bytes().to_vec(),
+            i32::MIN.to_be_bytes().to_vec(),
+            i64::MAX.to_be_bytes().to_vec(),
+            i128::MIN.to_be_bytes().to_vec(),
+            100_000_000_000_000_000_000_000_000_000_001i128.to_be_bytes().to_vec(),
+            i256::MAX.to_be_bytes().to_vec(),
+            i256::MIN.to_be_bytes().to_vec(),
+        ] {
+            let signed = BigInt::from_signed_bytes_be(&bytes);
+            for scale in [-17i32, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 129, 32_767] {
+                let encoded = numeric_write(&bytes, scale).unwrap();
+                let words = encoded.chunks_exact(2)
+                    .map(|pair| i16::from_be_bytes(pair.try_into().unwrap())).collect::<Vec<_>>();
+                let [count, weight, sign, dscale, digits @ ..] = words.as_slice() else { panic!("short header") };
+                let fraction = (scale.max(0) + 3) / 4;
+                let padding = (4 * fraction - scale) as u32;
+                let magnitude = signed.magnitude() * num_bigint::BigUint::from(10u8).pow(padding);
+                let expected = if signed.is_zero() {
+                    usize::from(scale > 0 && scale % 4 != 0)
+                } else {
+                    magnitude.to_str_radix(10).len().div_ceil(4)
+                };
+                assert_eq!(digits.len(), expected, "{signed} at scale {scale}");
+                assert_eq!(usize::try_from(*count).unwrap(), expected);
+                assert_eq!(i32::from(*weight), i32::from(*count) - fraction - 1);
+                assert_eq!(*sign, if signed > BigInt::zero() { 0 } else { 0x4000 });
+                assert_eq!(i32::from(*dscale), scale.max(0));
+                let actual = digits.iter().fold(num_bigint::BigUint::zero(), |value, &digit| {
+                    assert!((0..10_000).contains(&digit));
+                    value * 10_000u32 + digit as u32
+                });
+                assert_eq!(actual, magnitude, "{signed} at scale {scale}");
+                assert!(encoded.len() <= numeric_allocation_bound(&bytes, scale).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn numeric_prefix_keeps_all_significant_groups_in_one_write_and_streams_the_zero_tail() {
+        #[derive(Default)]
+        struct Writes(Vec<usize>);
+        impl Write for Writes {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                if !self.0.is_empty() { assert!(data.iter().all(|&byte| byte == 0)); }
+                self.0.push(data.len());
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let mut writes = Writes::default();
+        write_numeric(&i256::MIN.to_be_bytes(), -3, &mut writes).unwrap();
+        assert_eq!(writes.0, [48]);
+        let mut writes = Writes::default();
+        write_numeric(&(-1i32).to_be_bytes(), -4101, &mut writes).unwrap();
+        assert_eq!(writes.0, [10, 2048, 2]);
+        let mut writes = Writes::default();
+        for scale in [i32::MIN, -131_072, 32_768, i32::MAX] {
+            assert!(write_numeric(&1i32.to_be_bytes(), scale, &mut writes).is_err());
+            assert!(writes.0.is_empty());
+        }
     }
 }
