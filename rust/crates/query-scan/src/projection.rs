@@ -3,7 +3,7 @@
 mod projection_step;
 
 use crate::invalid;
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, UnionArray, builder::BinaryBuilder};
 use arrow_schema::{DataType, Field as ArrowField};
@@ -11,7 +11,7 @@ use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
-use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, nested_layout, times};
+use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, gather_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_storage_encoding::time::EventPosition;
@@ -26,6 +26,11 @@ struct Source<'a> {
     batch: &'a IndexBatch,
     put: &'a StructArray,
     custody: Arc<MemoryReservation>,
+}
+
+enum PutCells<'a> {
+    Span(Source<'a>, Range<usize>),
+    Picks { sources: Vec<Source<'a>>, cells: Arc<Vec<(usize, usize)>> },
 }
 
 /// Gathers the scan's columns for rows that name their batch by its place in `sources`, in the order given.
@@ -64,10 +69,10 @@ fn resolve_cell<'a>(
 
 fn project(
     name: &str, rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>],
-    sources: &[Source<'_>], cells: &Arc<Vec<(usize, usize)>>, memory: &Arc<MemoryBudget>,
+    cells: &PutCells<'_>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     if let Some(column) = temporal_column(name, rows) { return Ok((column, None)); }
-    if name != "_iid" { return stored(sources, cells, name, memory); }
+    if name != "_iid" { return stored(cells, name, memory); }
     let iids = rows.iter().map(|row| sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
     let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error.to_string()))?;
     Ok((Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
@@ -105,12 +110,13 @@ fn fund_column(
 
 fn resolve_sources<'a>(
     rows: &[ResolvedRow<(u32, u32)>], sources_in: &'a [Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
-) -> Result<(Vec<Source<'a>>, Vec<(usize, usize)>)> {
+) -> Result<PutCells<'a>> {
     let mut sources = Vec::new();
     // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
     let mut batches = Vec::new();
     let mut index = vec![None; sources_in.len()];
-    let mut cells = Vec::with_capacity(rows.len());
+    let mut span = 0..0;
+    let mut picks = Vec::new();
     for row in rows {
         let (handle, position) = (row.source.0 as usize, row.source.1 as usize);
         let (row_batch, known) = sources_in.get(handle).zip(index.get_mut(handle)).ok_or_else(no_batch)?;
@@ -128,16 +134,29 @@ fn resolve_sources<'a>(
             Some(batch) => batch,
         };
         let batch = batches.get_mut(batch).ok_or_else(no_batch)?;
-        cells.push(resolve_cell(batch, row_batch, &mut sources, position)?);
+        let (source, offset) = resolve_cell(batch, row_batch, &mut sources, position)?;
+        // Dense union offsets can be contiguous even when the event positions are not.
+        if picks.is_empty() && source == 0 && (span.is_empty() || span.end == offset) {
+            if span.is_empty() { span.start = offset; }
+            span.end = offset.checked_add(1).ok_or_else(size_error)?;
+        } else {
+            if picks.is_empty() {
+                picks.reserve_exact(rows.len());
+                picks.extend(span.clone().map(|row| (0, row)));
+            }
+            picks.push((source, offset));
+        }
     }
-    Ok((sources, cells))
+    if picks.is_empty() && !span.is_empty() {
+        return Ok(PutCells::Span(sources.pop().ok_or_else(no_batch)?, span));
+    }
+    Ok(PutCells::Picks { sources, cells: Arc::new(picks) })
 }
 
 pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field],
     memory: &Arc<MemoryBudget>,
     mut derived: impl FnMut(usize) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>>) -> Result<ColumnBatch> {
-    let (sources, cells) = resolve_sources(rows, sources_in, memory)?;
-    let cells = Arc::new(cells);
+    let cells = resolve_sources(rows, sources_in, memory)?;
     let base = projection_step::reserve_bytes(columns.len(), size_of::<Column>(), 256).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(base)?;
     let mut output = Vec::with_capacity(columns.len());
@@ -146,7 +165,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
         let (column, charge) = if let Some(derived) = derived(position)? {
             derived
         } else {
-            project(&field.name, rows, sources_in, &sources, &cells, memory)?
+            project(&field.name, rows, sources_in, &cells, memory)?
         };
         let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         fund_column(&column, charge, columns.len(), position, lease, &mut appended, memory)?;
@@ -155,16 +174,12 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     Ok(ColumnBatch::from_funded_parts(output, rows.len(), reservation, appended))
 }
 
-fn stored_child(source: &Source<'_>, name: &str) -> Option<StoredVector> {
-    let DataType::Struct(fields) = source.put.data_type() else { return None };
-    let (index, field) = fields.iter().enumerate().find(|(_, field)| field.name() == name)?;
-    Some((Arc::clone(source.put.column(index)), Arc::clone(field), source.batch.put_field_type(index).cloned(),
-        Some(Arc::clone(&source.custody))))
-}
-
-fn slice_rows(cells: &[(usize, usize)], len: usize) -> Option<std::ops::Range<usize>> {
-    let (source, rows) = rtdb_columnar::picks::run_of(cells)?;
-    projection_step::can_slice(source, rows.end, len).then_some(rows)
+fn stored_child(source: &Source<'_>, name: &str) -> Option<ArrowVector> {
+    let fields = source.put.fields();
+    let index = source.batch.put_types().get_index_of(name)
+        .filter(|&i| fields.get(i).is_some_and(|field| field.name() == name))
+        .or_else(|| fields.iter().position(|field| field.name() == name))?;
+    Some((Arc::clone(source.put.column(index)), Arc::clone(fields.get(index)?), source.batch.put_field_type(index).cloned()))
 }
 
 fn slice_bytes(headers: usize, logical: Option<&LogicalType>) -> Result<usize> {
@@ -172,26 +187,38 @@ fn slice_bytes(headers: usize, logical: Option<&LogicalType>) -> Result<usize> {
     projection_step::retained(headers, 0, logical_bytes).ok_or_else(size_error)
 }
 
-fn stored(sources: &[Source<'_>], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>)
-    -> Result<(Column, Option<Arc<MemoryReservation>>)> {
-    let children: Vec<_> = sources.iter().map(|source| stored_child(source, name)).collect();
-    // A contiguous slice retains the source allocation. Keep its original
-    // reservation attached even when the query runs under a smaller budget.
-    if let [Some((array, field, logical, Some(owner)))] = children.as_slice()
-        && let Some(rows) = slice_rows(cells, array.len())
-    {
-        // Keep the source row range for nested arrays so fragment encoding can
-        // skip children that the selected rows do not reference.
-        if nested_layout(field.data_type()) {
-            return Ok((Column::Selected(SelectedColumn::new(children, Arc::clone(cells))), None));
+fn stored(cells: &PutCells<'_>, name: &str, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
+    let (source, rows) = match cells {
+        PutCells::Span(source, rows) => (source, rows),
+        PutCells::Picks { sources, cells } => {
+            let children = sources.iter().map(|source| {
+                let (array, field, logical) = stored_child(source, name)?;
+                Some((array, field, logical, Some(Arc::clone(&source.custody))))
+            }).collect();
+            return Ok((gather_cells(children, cells, name)?, None));
         }
-        let headers = projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
-        let bytes = slice_bytes(headers, logical.as_ref())?;
-        let charge = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(owner)))?;
-        let column = Column::Arrow { array: array.slice(rows.start, rows.len()), field: Arc::clone(field), logical: logical.clone() };
-        return Ok((column, Some(charge)));
+    };
+    let Some((array, field, logical)) = stored_child(source, name) else {
+        return Ok((Column::Arrow {
+            array: Arc::new(arrow_array::NullArray::new(rows.len())), field: Arc::new(ArrowField::new(name, DataType::Null, true)),
+            logical: Some(LogicalType::Null),
+        }, None));
+    };
+    if !projection_step::can_slice(0, rows.end, array.len()) {
+        return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its child column"));
     }
-    Ok((gather_cells(children, cells, name)?, None))
+    let owner = Arc::clone(&source.custody);
+    // Fragment encoding needs the original parent range to skip unreferenced children.
+    if nested_layout(field.data_type()) {
+        let sources = Arc::new(vec![Some((array, field, logical, Some(owner)))]);
+        return Ok((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows.clone()) }), None));
+    }
+    let whole = rows.start == 0 && rows.end == array.len();
+    let headers = if whole { 0 } else { projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size()) };
+    let bytes = slice_bytes(headers, logical.as_ref())?;
+    let charge = memory.reserve_with_backing(bytes, std::iter::once(owner))?;
+    let array = if whole { array } else { array.slice(rows.start, rows.len()) };
+    Ok((Column::Arrow { array, field, logical }, Some(charge)))
 }
 
 pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
@@ -319,14 +346,19 @@ mod tests {
                 system_time: Interval::ALL,
             });
             let owners = Arc::strong_count(put.column(0));
-            let (sources, _) = resolve_sources(&rows, std::slice::from_ref(&source), &memory).unwrap();
-            assert!(std::ptr::eq(sources[0].put, put));
+            let cells = resolve_sources(&rows, std::slice::from_ref(&source), &memory).unwrap();
+            let leg = match &cells {
+                PutCells::Span(source, _) => source,
+                PutCells::Picks { sources, .. } => &sources[0],
+            };
+            assert!(std::ptr::eq(leg.put, put));
             assert_eq!(Arc::strong_count(put.column(0)), owners);
-            drop(sources);
+            drop(cells);
             let batch = gather(&rows, std::slice::from_ref(&source), std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap();
             let column = &batch.columns[0];
             if selection == [0, 1] {
                 let Column::Selected(selected) = column else { panic!("Expected a retained list range") };
+                assert!(matches!(&selected.cells, SelectedRows::Span(rows) if *rows == (0..2)));
                 let ((array, _, _), span) = selected.fragment_source(0..2).unwrap();
                 assert_eq!(span, 0..2);
                 let output = array.as_any().downcast_ref::<ListArray>().unwrap();
@@ -340,6 +372,39 @@ mod tests {
                 assert_eq!(column.value(index).unwrap(), Value::list(vec![Value::I64(i64::from(value))]));
             }
         }
+    }
+
+    #[test]
+    fn dense_put_offsets_lend_the_array_and_a_repeated_offset_preserves_the_prefix() {
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_storage_encoding::{id::Iid, logical::ScalarType, ordered::StructFields};
+        use rtdb_value::time::Interval;
+
+        let memory = MemoryBudget::new(1 << 22);
+        let field = Field { id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
+            qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
+        let events = (0..4).map(|row| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([row; 16]),
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(i64::from(row)))])),
+        }).collect::<Vec<_>>();
+        let schema = StructFields::from([("v".into(), field.data_type.clone())]);
+        let source = IndexBatch::copy_events_with_put_schema(&events, &schema, &memory).unwrap();
+        let child = source.view().put_document().unwrap().unwrap().column(0);
+        let project = |selection: [u32; 4]| {
+            let rows = selection.map(|row| ResolvedRow { source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL });
+            gather(&rows, std::slice::from_ref(&source), std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap()
+        };
+        let complete = project([0, 1, 2, 3]);
+        let repeated = project([1, 2, 2, 0]);
+        assert!(matches!(&complete.columns[0], Column::Arrow { array, .. } if Arc::ptr_eq(array, child)));
+        drop(source);
+        for (i, value) in [1, 2, 2, 0].into_iter().enumerate() {
+            assert_eq!(repeated.columns[0].value(i).unwrap(), Value::I64(value));
+            assert_eq!(complete.columns[0].value(i).unwrap(), Value::I64(i as i64));
+        }
+        drop((complete, repeated));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
@@ -380,7 +445,8 @@ mod tests {
     #[test]
     fn a_projection_absent_from_every_page_is_an_arrow_null_array() {
         let memory = MemoryBudget::new(1 << 20);
-        let (column, charge) = stored(&[], &Arc::new(vec![(0, 0), (0, 1)]), "missing", &memory).unwrap();
+        let cells = PutCells::Picks { sources: Vec::new(), cells: Arc::new(vec![(0, 0), (0, 1)]) };
+        let (column, charge) = stored(&cells, "missing", &memory).unwrap();
         assert!(charge.is_none());
         assert!(matches!(&column, Column::Arrow { array, .. } if array.data_type() == &DataType::Null && array.len() == 2));
         assert_eq!(column.value(0).unwrap(), Value::Null);
