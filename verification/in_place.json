@@ -231787,6 +231787,20 @@
         "rtdb_tx_derive::typed::derive_step::typed_key": "rust/crates/tx-derive/src/typed/derive_step.rs"
       },
       "controls": {
+        "tx_derive_family_request_recorded_encode_typed_value_mutant": {
+          "function": "rtdb_tx_derive::family::request::recorded::encode_typed_value",
+          "file": "rust/crates/tx-derive/src/family/request/recorded.rs",
+          "find": "Value::Null => encode_bytes_field(1, &[], out),",
+          "replace": "Value::Null => encode_bytes_field(2, &[], out),",
+          "defect": "Give null the boolean field number."
+        },
+        "tx_derive_adapter_frame_encode_write_entry_mutant": {
+          "function": "rtdb_tx_derive::adapter::frame::encode_write_entry",
+          "file": "rust/crates/tx-derive/src/adapter/frame.rs",
+          "find": "Write::Drop(table) => write_submessage(2, out",
+          "replace": "Write::Drop(table) => write_submessage(3, out",
+          "defect": "Emit a drop as field three instead of a write entry."
+        },
         "an_unreadable_put_names_a_key": {
           "function": "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row",
           "file": "rust/crates/tx-derive/src/record_effect/kind.rs",

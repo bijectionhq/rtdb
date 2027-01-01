@@ -1,3 +1,6 @@
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use prost::Message as _;
 use rtdb_storage_encoding::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -426,6 +429,12 @@ fn encode_applied(writes: &[Write], adds: &[AddResult], erasures: &[[u8; 16]], o
     for id in erasures { encode_bytes_field(5, id, out); }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(out)@.len() >= old(out)@.len() + 2,
+        final(out)@.take(old(out)@.len() as int) == old(out)@,
+        final(out)@[old(out)@.len()] == 18u8,
+))]
 fn encode_write_entry(write: &Write, out: &mut Vec<u8>) {
     use crate::family::request::recorded::{
         encode_byte_set, encode_bytes_field, encode_length_delimited_msg, encode_set_global, encode_table,

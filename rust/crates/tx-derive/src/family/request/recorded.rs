@@ -9,6 +9,9 @@
 //! reads the closed units of an arm, before it settles the bounds the arm spends from, at the
 //! same position.
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use prost::Message as _;
 use rtdb_bounds::owner_counter::CounterActor;
 use rtdb_scalar::varint::zigzag;
@@ -284,6 +287,12 @@ pub(crate) fn encode_varint_field(tag: u32, value: u64, out: &mut Vec<u8>) {
 }
 
 /// The same TypedValue for a mutation, a guard operand and the corresponding applied row.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(out)@.len() >= old(out)@.len() + 2,
+        final(out)@.take(old(out)@.len() as int) == old(out)@,
+        value matches rtdb_schema::model::Value::Null ==> final(out)@[old(out)@.len()] == 10u8,
+))]
 fn encode_typed_value(value: &rtdb_schema::model::Value, out: &mut Vec<u8>) {
     use rtdb_schema::model::Value;
     match value {

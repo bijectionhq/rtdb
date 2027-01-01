@@ -44699,6 +44699,7 @@ rust/crates/tx-derive/src/adapter/frame.rs	denies_bound	shell	asks for a denial 
 rust/crates/tx-derive/src/adapter/frame.rs	digest	shell	refuses another length than 32 bytes
 rust/crates/tx-derive/src/adapter/frame.rs	each	shell	reads every element of a list
 rust/crates/tx-derive/src/adapter/frame.rs	encode	shell	gives each field its wire field
+rust/crates/tx-derive/src/adapter/frame.rs	encode_packed_expiries	shell	Writes a packed submessage only for nonempty expiries, using scalar zigzag and prost varints.
 rust/crates/tx-derive/src/adapter/frame.rs	evidence	shell	gives each part of the outcome its field in the receipt
 rust/crates/tx-derive/src/adapter/frame.rs	invalid_frame	shell	gives the refusal
 rust/crates/tx-derive/src/adapter/frame.rs	is_applied	shell	asks for the variant
@@ -44847,9 +44848,15 @@ rust/crates/tx-derive/src/family/request/recorded.rs	commitments	shell	takes the
 rust/crates/tx-derive/src/family/request/recorded.rs	commitments_and_arm	shell	hashes the encoded guards, where there are any, and the encoded operations in order, each part under its own blinding
 rust/crates/tx-derive/src/family/request/recorded.rs	decode	shell	Opens the retained body and checks its canonical re-encoding against the original bytes.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode	shell	puts each value in the field that names it
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_byte_set	shell	Iterates the ordered keys through encode_bytes_field.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_filter_operand	shell	Writes the column first and delegates each operand to encode_typed_value.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_history_window	shell	appends the encoding of the window message
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_instant	shell	exhaustive table of the two instant fields; a test holds the bytes to those of prost
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_mutation_entry	shell	try_encode_put_mutation tells whether a put was written directly; every other mutation is encoded from its message
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_named_mutation	shell	Writes the table submessage before invoking the supplied body encoder.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_set_global	shell	Writes key then digest through the common submessage writer.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_typed_field	shell	Wraps the field name and the typed value in their respective submessages.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_versions	shell	Forwards each version in slice order to the typed version encoder.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_with_arm	shell	Hands a typed submission to SubmissionFields::record and writes the key and the commitment of an ordinary request.
 rust/crates/tx-derive/src/family/request/recorded.rs	kept_actor	shell	Projects counter additions from the kept operations and passes the actor to counter_actor_for.
 rust/crates/tx-derive/src/family/request/recorded.rs	kind	shell	kept_arm::kind_of decides
