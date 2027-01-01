@@ -17,16 +17,16 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, census_shape, corrupt, decode, encode, page_names::PageNames, sha256};
+use super::{PageRef, PageStore, census_shape, corrupt, decode_census as decode, encode_census as encode, page_names::PageNames, sha256};
 #[cfg(any(test, feature = "test-support"))]
-use super::{delta_page, walk};
+use super::{delta_bytes, walk};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "census_pages_step.rs"]
 mod census_pages_step;
 use census_pages_step::{LeafEdit, Renaming, Revision};
 
-const SNAPSHOT_FORMAT: u32 = 6;
+const SNAPSHOT_FORMAT: u32 = 7;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {
@@ -43,9 +43,41 @@ struct Node {
     children: BTreeMap<u8, Arc<Node>>,
 }
 
+/// Leaves are ordered by (table, row). An absent table or timeline
+/// repeats the preceding one. A leaf is self-contained.
+mod leaf {
+    use super::{Row, RowId};
+    use rtdb_storage_encoding::id::Iid;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+
+    pub(super) fn serialize<S: Serializer>(rows: &[(RowId, Row)], output: S) -> Result<S::Ok, S::Error> {
+        let mut last_table = None;
+        let mut last_row = None;
+        output.collect_seq(rows.iter().map(|((table, iid), row)| {
+            let new_table = last_table.replace(table) != Some(table);
+            let new_row = last_row.replace(row) != Some(row);
+            (new_table.then_some(table), iid, new_row.then_some(row))
+        }))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<(RowId, Row)>, D::Error> {
+        let entries = Vec::<(Option<Iid>, Iid, Option<Row>)>::deserialize(input)?;
+        let mut rows: Vec<(RowId, Row)> = Vec::with_capacity(entries.len());
+        for (table, iid, row) in entries {
+            let prev = rows.last();
+            let table = table.or_else(|| prev.map(|((table, _), _)| *table))
+                .ok_or_else(|| D::Error::custom("A census leaf starts without a table"))?;
+            let row = row.or_else(|| prev.map(|(_, row)| row.clone()))
+                .ok_or_else(|| D::Error::custom("A census leaf starts without a timeline"))?;
+            rows.push(((table, iid), row));
+        }
+        Ok(rows)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) enum CensusPage {
-    Leaf(Vec<(RowId, Row)>),
+    Leaf(#[serde(with = "leaf")] Vec<(RowId, Row)>),
     Branch(Vec<(u8, PageRef)>),
 }
 
@@ -127,7 +159,8 @@ impl CensusPages {
     ) -> Result<()> {
         let mut pending = vec![(walk::Task::Census(walk::KEY_BYTES), page)];
         while let Some((task, page)) = pending.pop() {
-            let Some(node): Option<CensusPage> = delta_page(pages, page)? else { continue; };
+            let Some(bytes) = delta_bytes(pages, page)? else { continue; };
+            let node: CensusPage = decode(bytes)?;
             let children = node.children(page)?;
             if edges.insert(page.name, children.iter().map(|&(_, page)| page.edge()).collect()).is_some() {
                 return Err(corrupt("The census continuation repeats a page"));
@@ -339,7 +372,7 @@ fn take_leaf(leaf: Vec<(RowId, Row)>, path: &[u8], rows: &mut OrdMap<RowId, Row>
 
 #[derive(Serialize, Deserialize)]
 enum SnapshotPage {
-    Leaf(Vec<(RowId, Row)>),
+    Leaf(#[serde(with = "leaf")] Vec<(RowId, Row)>),
     Branch(Vec<(u8, Digest)>),
     Root {
         format: u32,

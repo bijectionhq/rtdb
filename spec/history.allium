@@ -1605,6 +1605,8 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A census revision applies every change to a page before naming it. Unchanged paths keep their pages and removed subtrees need no new name.
     -- Catalog images and census snapshots share a 16-way tree over the row IID followed by the table IID, high nibble first.
     -- Each leaf holds at most 512 rows and scheduled changes in total, except that a single timeline always stays intact.
+    -- The census uses variable-width integers. In (table, row) order, a leaf spells the first table and timeline in full,
+    -- then omits each of those two fields exactly when it equals the preceding row's field. Reuse never crosses a page.
     -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
     -- A protected part's directory leaf names every sealed payload page in order.
     -- Exactly the protected alternative owns a nonempty set of unit digests.

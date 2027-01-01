@@ -143,6 +143,50 @@ async fn scheduled_census_changes_split_a_page_even_at_the_last_table_digit() ->
     Ok(())
 }
 
+#[test]
+fn compact_census_leaves_repeat_only_the_immediately_preceding_fields() -> Result<()> {
+    use crate::census::{CensusFold, Row, RowSize};
+    use census_pages::CensusPage;
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
+
+    #[derive(serde::Serialize)]
+    enum Wire {
+        Leaf(Vec<(Option<Iid>, Iid, Option<Row>)>),
+    }
+
+    let at = Timestamp(10);
+    let valid = Interval::new(at, Timestamp::MAX)?;
+    let mut census = CensusFold::empty();
+    let (a, b) = (Iid([1; 16]), Iid([2; 16]));
+    for (id, value_bytes) in [((a, a), 17), ((a, b), 17), ((b, a), 17), ((b, b), 80_000)] {
+        census.put(id, at, valid, RowSize { key_bytes: 8, value_bytes, index_bytes: 0 })?;
+    }
+    let rows: Vec<_> = census.rows().iter().map(|(&id, row)| (id, row.clone())).collect();
+    let encoded = encode_census(&CensusPage::Leaf(rows.clone()))?;
+    let fields = vec![
+        (Some(a), a, Some(rows[0].1.clone())), (None, b, None),
+        (Some(b), a, None), (None, b, Some(rows[3].1.clone())),
+    ];
+    assert_eq!(encoded, encode_census(&Wire::Leaf(fields.clone()))?);
+    let CensusPage::Leaf(restored) = decode_census(&encoded)? else { panic!("expected leaf") };
+    assert_eq!(restored, rows);
+
+    for (index, table, row) in [
+        (0, None, Some(rows[0].1.clone())), (0, Some(a), None),
+        (1, Some(a), None), (1, None, Some(rows[0].1.clone())),
+    ] {
+        let mut bad = fields.clone();
+        bad[index] = (table, fields[index].1, row);
+        assert!(decode_census::<CensusPage>(&encode_census(&Wire::Leaf(bad))?).is_err());
+    }
+    let mut extra = encoded.to_vec();
+    extra.push(0);
+    assert!(decode_census::<CensusPage>(&extra).is_err());
+    assert!(decode_census::<CensusPage>(&encoded[..encoded.len() - 1]).is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats() -> Result<()> {
     use crate::census::{CensusFold, RowSize};
@@ -175,7 +219,9 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
 
     let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&digest))))?;
     let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
-    wrong[4] = 5;
+    // The root variant and format each occupy one byte in the compact encoding.
+    assert_eq!(&wrong[..2], &[2, 7]);
+    wrong[1] = 6;
     let wrong_digest = sha256(&wrong);
     let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
     put_unit(&raw_store, &wrong_key, Bytes::from(wrong)).await;

@@ -15734,6 +15734,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	changes	shell
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	checked	shell	refuses an empty branch or a label outside the census radix; the order and the names of its children are for `require_directory`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	children	shell	gives the children of a checked branch, and none for a leaf
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	cut	shell	groups rows or edits by the label of `key_at` with `push_under`
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	deserialize	shell	Expands a missing table or timeline from the previous row of the leaf and refuses absence on the first row.
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	edited	shell	routes the map difference together and keeps the tree when it is empty
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	encode_snapshot	shell	packs the rows of a census and emits its root page
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	fits_leaf	shell	applies census_shape::is_leaf to the row and scheduled change counts
@@ -15746,6 +15747,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	read_snapshot
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	read_snapshot_rows	shell	reads a snapshot branch by branch; census_pages_step::admits_page judges each
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	record	shell	encodes and names one page
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	revised	shell	census_pages_step::revision decides between no tree, a new one and an edited one
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	serialize	shell	Omits a table or timeline only on equality with the previous row of the leaf.
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	shift_fresh	shell	passes the root to its node; census_pages_step::shifting decides there
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	snapshot_key	shell	one address in the object space of the catalog
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	take_leaf	shell	admits rows by census_pages_step::admits_page and admits_row
@@ -15758,6 +15760,8 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write_snapsho
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	counts_anything	shell	projects the count and sketch state into statistics_present
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode	shell	deserializes with bincode and delegates byte acceptance to canonical
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_census	shell	Decodes variable-width census pages under the same bounds and canonical byte check as other catalog pages.
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_page	shell	Refuses trailing bytes and requires a canonical re-encoding with the same page codec.
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_schema	shell	reads placements only when has_tail finds a suffix and delegates exact byte acceptance to canonical
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_table	shell	reads the page, refuses what is left behind it, and hands the rest to `require_directory` and `canonical`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	decode_top	shell	Dispatches format_of, reads the positional page and tail, and maps the digest, head size, address and canonical checks to decode errors.
@@ -15768,6 +15772,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	delta_top	shell	give
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	dependencies	shell	projects register, census, schema, statistics, sketch and table references from the admitted top into the dependency walk
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	draw	shell	fills the salt from the entropy port and delegates validation to require
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_census	shell	Writes canonical census bytes with variable-width integers.
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_schema	shell	serializes the positional fields and writes the placement section selected by is_counted
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_table	shell	gives back what `encoded`, `encode` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	encode_top	shell	writes the positional fields then serializes the sections selected by catalog_tail
@@ -15778,6 +15783,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	named_edge	shell	the
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	of	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	read	shell	invokes the fixed-width bincode decoder bounded by the remaining slice and maps its error
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	read_top_tail	shell	Reads frontier, retired slots and pruning entries in order and maps anchor_fault to the typed refusal.
+rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	read_with	shell	Bounds the selected bincode decoder by the bytes remaining in the input.
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require	shell	refuses the one salt that says that there is none
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require_addresses	shell	enumerates the six child sources and delegates the high-water mark, space comparison and child checks to valid_count, same_digest and child
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	require_distinct_table_oids	shell	collects the distinct table identifiers and maps repeats to catalog corruption

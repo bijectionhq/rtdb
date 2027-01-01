@@ -155,7 +155,7 @@ impl PageStore {
                 return Ok(Some(Arc::new(edges.sketches.into_iter().collect())));
             }
             Task::Census(_) => {
-                let body: CensusPage = decode(&self.fetch(page).await?)?;
+                let body: CensusPage = super::decode_census(&self.fetch(page).await?)?;
                 if !walk::descend(pending, &body.children(page)?, task) {
                     return Err(corrupt("A census branch exceeds the row key width"));
                 }

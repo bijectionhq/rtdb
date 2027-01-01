@@ -936,7 +936,7 @@ async fn inherited_census_branches_cannot_restart_the_depth_budget() -> Result<(
     let name = |byte| ObjectName { space: SpaceId([byte; 32]).into(), seq: LEAF_PAGE_SEQ };
     let mut child = PageRef { name: name(4), digest: [0; 32] };
     for byte in 5..=69 {
-        let bytes = encode(&census_pages::CensusPage::Branch(vec![(0, child)]))?;
+        let bytes = encode_census(&census_pages::CensusPage::Branch(vec![(0, child)]))?;
         child = PageRef { name: name(byte), digest: sha256(&bytes) };
         delta.pages.push((child.name, bytes));
     }

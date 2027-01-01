@@ -1,6 +1,7 @@
 //! Descriptors for the persisted catalog pages and their canonical encodings.
 
 use super::{*, walk::TopDependencies};
+use bincode::Options as _;
 use rtdb_catalog::page_names::readback;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -313,6 +314,15 @@ pub(super) fn decode_top_at(bytes: &[u8], root: PageRef) -> Result<TopPage> {
     Ok(top)
 }
 
+/// Census timelines contain many small extents, ordinals and change counts.
+/// Stream the variable-width encoding once, including when checking canonical bytes.
+pub(super) fn encode_census<T: Serialize>(value: &T) -> Result<Bytes> {
+    let mut bytes = Vec::new();
+    bincode::DefaultOptions::new().with_varint_encoding().serialize_into(&mut bytes, value)
+        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))?;
+    Ok(bytes.into())
+}
+
 pub(super) fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
     bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))
 }
@@ -320,13 +330,25 @@ pub(super) fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
 /// The value in front of `rest`, which it takes. Bincode reserves the memory that a length claims before it reads that far,
 /// so no value here may claim more than the bytes that are left.
 fn read<T: serde::de::DeserializeOwned>(rest: &mut &[u8]) -> Result<T> {
-    use bincode::Options as _;
-    bincode::DefaultOptions::new().with_fixint_encoding().with_limit(rest.len() as u64)
-        .deserialize_from(rest).map_err(|error| corrupt(error.to_string()))
+    read_with(rest, bincode::DefaultOptions::new().with_fixint_encoding())
+}
+
+fn read_with<T: serde::de::DeserializeOwned>(rest: &mut &[u8], options: impl bincode::Options) -> Result<T> {
+    options.with_limit(rest.len() as u64).deserialize_from(rest).map_err(|error| corrupt(error.to_string()))
 }
 
 /// The page [`encode`] wrote as `bytes`, and no other bytes.
 pub(super) fn decode<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
+    decode_page(bytes, read, encode)
+}
+
+pub(super) fn decode_census<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
+    decode_page(bytes, |rest| read_with(rest, bincode::DefaultOptions::new().with_varint_encoding()), encode_census)
+}
+
+fn decode_page<T>(
+    bytes: &[u8], read: impl FnOnce(&mut &[u8]) -> Result<T>, encode: impl FnOnce(&T) -> Result<Bytes>,
+) -> Result<T> {
     // Bincode 1.3 replaces the limit with Infinite on its slice deserialize path.
     let mut rest = bytes;
     let page = read(&mut rest)?;
