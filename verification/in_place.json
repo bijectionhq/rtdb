@@ -166851,6 +166851,12 @@
         "execution"
       ],
       "required": {
+        "rtdb_series::bucket_step::observed_kind": "rust/crates/series/src/bucket_step.rs",
+        "rtdb_series::series_buckets::accumulation": "rust/crates/series/src/series_buckets.rs",
+        "rtdb_series::bucket_step::float_sample": "rust/crates/series/src/bucket_step.rs",
+        "rtdb_series::series_query::numeric::numeric_w40_step::decimal_header": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
+        "rtdb_series::series_query::numeric::numeric_w40_step::distinct_column": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
+        "rtdb_series::bucket_step::selects_later": "rust/crates/series/src/bucket_step.rs",
         "rtdb_series::series_query::series_query_w40_step::grid_cell": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_query::series_query_w40_step::pane_shape": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_query::series_query_w40_step::positive_limits": "rust/crates/series/src/series_query/series_query_w40_step.rs",
@@ -166951,6 +166957,48 @@
         "rtdb_series::series_resample::series_resample_step::valid_gap": "rust/crates/series/src/series_resample_step.rs"
       },
       "controls": {
+        "series_observed_kind_step": {
+          "function": "rtdb_series::bucket_step::observed_kind",
+          "file": "rust/crates/series/src/bucket_step.rs",
+          "find": "Some(kind) => Some(kind), None => incoming",
+          "replace": "Some(kind) => Some(kind), None => None",
+          "defect": "Forget the first observed numeric kind."
+        },
+        "series_accumulation_step": {
+          "function": "rtdb_series::series_buckets::accumulation",
+          "file": "rust/crates/series/src/series_buckets.rs",
+          "find": "SeriesMeasure::First(_) => Accumulation::Select(Selection::First)",
+          "replace": "SeriesMeasure::First(_) => Accumulation::Select(Selection::Last)",
+          "defect": "Use the last sample for a first measure."
+        },
+        "series_float_sample_step": {
+          "function": "rtdb_series::bucket_step::float_sample",
+          "file": "rust/crates/series/src/bucket_step.rs",
+          "find": "    if nan { None } else { Some(value) }\n}",
+          "replace": "    if nan { Some(value) } else { None }\n}",
+          "defect": "Keep only NaN samples."
+        },
+        "series_decimal_header_step": {
+          "function": "rtdb_series::series_query::numeric::numeric_w40_step::decimal_header",
+          "file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
+          "find": "value_tag(Stored::Decimal), scale",
+          "replace": "value_tag(Stored::Int64), scale",
+          "defect": "Encode a decimal with the integer tag."
+        },
+        "series_distinct_column_step": {
+          "function": "rtdb_series::series_query::numeric::numeric_w40_step::distinct_column",
+          "file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
+          "find": "    if replaced { None } else { Some(()) }\n}",
+          "replace": "    if replaced { Some(()) } else { None }\n}",
+          "defect": "Accept duplicate columns."
+        },
+        "series_selects_later_step": {
+          "function": "rtdb_series::bucket_step::selects_later",
+          "file": "rust/crates/series/src/bucket_step.rs",
+          "find": "Selection::First => false,",
+          "replace": "Selection::First => true,",
+          "defect": "Replace the first sample on a later arrival."
+        },
         "series_grid_cell_step": {
           "function": "rtdb_series::series_query::series_query_w40_step::grid_cell",
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",

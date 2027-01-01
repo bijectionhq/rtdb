@@ -159,3 +159,17 @@ pub(super) fn field_charge(entry: usize, name: usize) -> u64 {
 pub(super) fn column_charge(entry: usize, name: usize, samples: usize) -> u64 {
     plus(field_charge(entry, name), numbers_charge(samples))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if valid { Some((3u8, scale)) } else { None },
+))]
+pub(super) fn decimal_header(valid: bool, scale: u8) -> Option<(u8, u8)> {
+    if valid { Some((value_tag(Stored::Decimal), scale)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if replaced { None } else { Some(()) },
+))]
+pub(super) fn distinct_column(replaced: bool) -> Option<()> {
+    if replaced { None } else { Some(()) }
+}

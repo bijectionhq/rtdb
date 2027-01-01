@@ -36627,15 +36627,18 @@ rust/crates/series/src/series_buckets.rs	as_f64	shell	converts each kind of numb
 rust/crates/series/src/series_buckets.rs	charge_sample	shell	asks opens_pane and charges pane_charge or the growth
 rust/crates/series/src/series_buckets.rs	compare	shell	compares two numbers by their OrderKey
 rust/crates/series/src/series_buckets.rs	copied	shell	charges a state and clones it
+rust/crates/series/src/series_buckets.rs	count_value	shell	Converts the unsigned count into a nullable signed integer.
+rust/crates/series/src/series_buckets.rs	decimal	shell	Projects decimal scale and magnitude for decimal_fits and renders the numeric refusal.
 rust/crates/series/src/series_buckets.rs	edges	shell	gives each refusal of Cut::edges its anomaly
-rust/crates/series/src/series_buckets.rs	empty	shell	gives each measure its empty term
+rust/crates/series/src/series_buckets.rs	empty	shell	Constructs the neutral term for the verified accumulation kind.
 rust/crates/series/src/series_buckets.rs	enter	shell	merges a pane into the newer part of the window
 rust/crates/series/src/series_buckets.rs	every	shell	gives each refusal of Cut::every its anomaly
+rust/crates/series/src/series_buckets.rs	exact_value	shell	Renders exact linear or decimal text as a nullable value.
 rust/crates/series/src/series_buckets.rs	field	shell	names the field of a measure
 rust/crates/series/src/series_buckets.rs	finish	shell	answers each term from its exact sum or its number, and picks the tumbling or the rolling run
 rust/crates/series/src/series_buckets.rs	finish_rolling	shell	moves the panes that enters and left_behind name through the window and answers each
 rust/crates/series/src/series_buckets.rs	finish_tumbling	shell	answers each pane in order and releases it
-rust/crates/series/src/series_buckets.rs	fold	shell	finds the pane, asks follows, and pushes the numbers into their terms
+rust/crates/series/src/series_buckets.rs	fold	shell	Checks pane and sample order before charging and handing the numbers to push_numbers.
 rust/crates/series/src/series_buckets.rs	growth	shell	names the exact state that a number begins, for first_bytes
 rust/crates/series/src/series_buckets.rs	held	shell	adds up the bytes that sums and panes hold
 rust/crates/series/src/series_buckets.rs	held_bytes	shell	pane_charge counts a pane with its state; adds up the panes of a fold
@@ -36646,18 +36649,20 @@ rust/crates/series/src/series_buckets.rs	is_exact	shell	names the two measures t
 rust/crates/series/src/series_buckets.rs	leave	shell	pops the panes that left_behind names and releases them
 rust/crates/series/src/series_buckets.rs	merge	shell	merges two parts of one kind through their exact sums or takes_extremum
 rust/crates/series/src/series_buckets.rs	merged	shell	merges the older and the newer part of the window into one state
-rust/crates/series/src/series_buckets.rs	of	shell	reads the number of a value, with decimal_fits for a decimal
+rust/crates/series/src/series_buckets.rs	of	shell	Projects integers and decimals and discards NaN via float_sample.
 rust/crates/series/src/series_buckets.rs	order_key	shell	gives each kind of number its OrderKey
 rust/crates/series/src/series_buckets.rs	push	shell	hands a sample or a number to the sum or term of its kind
 rust/crates/series/src/series_buckets.rs	push_answer	shell	charges answer_charge, finishes the terms, and releases answer_release
+rust/crates/series/src/series_buckets.rs	push_decimal	shell	Initializes the decimal accumulator on first use and adds the projected coefficient.
 rust/crates/series/src/series_buckets.rs	push_number	shell	hands a number to the term of its kind, with takes_extremum for an extremum
+rust/crates/series/src/series_buckets.rs	push_numbers	shell	Stores observed_kind for each field before adding it to the pane.
 rust/crates/series/src/series_buckets.rs	push_sample	shell	reads the numbers of a frame and folds them
 rust/crates/series/src/series_buckets.rs	range	shell	names the first and the last edge of a range that has a pane
 rust/crates/series/src/series_buckets.rs	release	shell	returns the bytes of the folded panes to Admission
 rust/crates/series/src/series_buckets.rs	require_unmixed	shell	asks mixes about each measured field
 rust/crates/series/src/series_buckets.rs	rolling	shell	sets the span that span_fits admits
 rust/crates/series/src/series_buckets.rs	state_bytes	shell	adds up the bytes of the terms of a state
-rust/crates/series/src/series_buckets.rs	takes	shell	compares two numbers for takes_extremum
+rust/crates/series/src/series_buckets.rs	takes	shell	Passes the order to selects_later and admits the first value through takes_extremum.
 rust/crates/series/src/series_buckets.rs	too_many	shell	one fixed anomaly
 rust/crates/series/src/series_buckets.rs	turn	shell	moves the entered panes to the older stack, each merged with those after it
 rust/crates/series/src/series_buckets.rs	value	shell	gives each kind of number its value
@@ -36703,7 +36708,7 @@ rust/crates/series/src/series_query/numeric.rs	encode_frame	shell	passes the fra
 rust/crates/series/src/series_query/numeric.rs	encode_frame_with_attachment	shell	numeric_w40_step::spacing_tag and stored_count give the head; writes the columns
 rust/crates/series/src/series_query/numeric.rs	fields	shell	numeric_w40_step::field_charge gives the cost; reads each field and refuses a second of one name
 rust/crates/series/src/series_query/numeric.rs	fields_attachment	shell	hands on the attachment that split finds
-rust/crates/series/src/series_query/numeric.rs	frame	shell	frame_size_valid decides and numeric_w40_step::column_charge gives the cost; reads each column and refuses a second of one name
+rust/crates/series/src/series_query/numeric.rs	frame	shell	Checks frame size, charges each column and requires distinct_column before retaining the frame.
 rust/crates/series/src/series_query/numeric.rs	frame_attachment	shell	hands on the attachment that split finds
 rust/crates/series/src/series_query/numeric.rs	malformed	shell	words one refusal
 rust/crates/series/src/series_query/numeric.rs	name	shell	takes a length and that many bytes of text
@@ -36717,7 +36722,9 @@ rust/crates/series/src/series_query/numeric.rs	replace_frame_attachment	shell	pa
 rust/crates/series/src/series_query/numeric.rs	split	shell	divides the bytes at the length that the header names
 rust/crates/series/src/series_query/numeric.rs	take	shell	takes N bytes off the front
 rust/crates/series/src/series_query/numeric.rs	words	shell	reads as many words as it is told
+rust/crates/series/src/series_query/numeric.rs	write_decimal	shell	Writes the decimal_header selected by validation and the big-endian coefficient.
 rust/crates/series/src/series_query/numeric.rs	write_name	shell	numeric_w40_step::stored_count decides; writes the length and the text
+rust/crates/series/src/series_query/numeric.rs	write_spacing	shell	Writes the spacing_tag and the step or offset words.
 rust/crates/series/src/series_query/numeric.rs	write_value	shell	numeric_w40_step::value_tag gives the tag; writes the value of each kind
 rust/crates/series/src/series_resample.rs	every	shell	maps grid_plan refusals and wraps the grid_times output unchanged
 rust/crates/series/src/series_resample.rs	finish	shell	passes each remaining instant to reading with no next sample and propagates callback failure

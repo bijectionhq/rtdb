@@ -40,7 +40,7 @@ use rtdb_storage_encoding::order::{DecimalCoeff, Direction, OrderKey, TotalF64};
 #[cfg(feature = "execution")]
 use std::{cmp::Ordering, collections::BTreeMap, mem::{size_of, size_of_val}};
 
-use crate::bucket_step;
+use crate::bucket_step::{self, Accumulation, Selection};
 
 const _: () = assert!(bucket_step::DECIMAL_DIGITS == MAX_DECIMAL_PRECISION);
 
@@ -74,6 +74,31 @@ pub enum SeriesMeasure {
     First(String),
     /// The latest sample's number.
     Last(String),
+}
+
+#[cfg_attr(not(feature = "execution"), allow(dead_code))]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out =>
+    ensures
+        out is Count <==> (*measure) is Count,
+        out is Present <==> (*measure) is Present,
+        out is Sum <==> (*measure) is Sum || (*measure) is ExactSum,
+        out is Squares <==> (*measure) is SumSquares || (*measure) is ExactSumSquares,
+        out == Accumulation::Select(Selection::Min) <==> (*measure) is Min,
+        out == Accumulation::Select(Selection::Max) <==> (*measure) is Max,
+        out == Accumulation::Select(Selection::First) <==> (*measure) is First,
+        out == Accumulation::Select(Selection::Last) <==> (*measure) is Last,
+))]
+fn accumulation(measure: &SeriesMeasure) -> Accumulation {
+    match measure {
+        SeriesMeasure::Count => Accumulation::Count,
+        SeriesMeasure::Present(_) => Accumulation::Present,
+        SeriesMeasure::Sum(_) | SeriesMeasure::ExactSum(_) => Accumulation::Sum,
+        SeriesMeasure::SumSquares(_) | SeriesMeasure::ExactSumSquares(_) => Accumulation::Squares,
+        SeriesMeasure::Min(_) => Accumulation::Select(Selection::Min),
+        SeriesMeasure::Max(_) => Accumulation::Select(Selection::Max),
+        SeriesMeasure::First(_) => Accumulation::Select(Selection::First),
+        SeriesMeasure::Last(_) => Accumulation::Select(Selection::Last),
+    }
 }
 
 #[cfg(feature = "execution")]
@@ -165,16 +190,19 @@ impl Number {
     pub fn of(value: Option<&Value>) -> Result<Option<Self>> {
         match value {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Float64(F64(x))) if x.is_nan() => Ok(None),
-            Some(Value::Float64(F64(x))) => Ok(Some(Self::Float(*x))),
+            Some(Value::Float64(F64(x))) => Ok(bucket_step::float_sample(Self::Float(*x), x.is_nan())),
             Some(Value::Int64(n)) => Ok(Some(Self::Integer(*n))),
-            Some(Value::Decimal { scale, unscaled })
-                if bucket_step::decimal_fits(*scale, unscaled.unsigned_abs()) =>
-            {
-                Ok(Some(Self::Decimal { scale: *scale, unscaled: *unscaled }))
-            },
-            Some(_) => Err(incorrect("A series bucket measures a numeric field")),
+            Some(other) => Self::decimal(other).map(Some),
         }
+    }
+
+    fn decimal(value: &Value) -> Result<Self> {
+        if let Value::Decimal { scale, unscaled } = value
+            && bucket_step::decimal_fits(*scale, unscaled.unsigned_abs())
+        {
+            return Ok(Self::Decimal { scale: *scale, unscaled: *unscaled });
+        }
+        Err(incorrect("A series bucket measures a numeric field"))
     }
 
     pub(crate) fn as_f64(self) -> f64 {
@@ -207,9 +235,14 @@ impl Number {
         Direction::ASC_NULLS_LAST.compare_key(&self.order_key(), &other.order_key())
     }
 
-    /// Whether this number takes the place of the extremum `best`, where `beyond` is the side that the extremum is on.
-    fn takes(self, best: Option<Self>, beyond: Ordering) -> bool {
-        bucket_step::takes_extremum(best.map(|best| self.compare(best) == beyond))
+    fn takes(self, best: Option<Self>, selection: Selection) -> bool {
+        bucket_step::takes_extremum(best.map(|best| {
+            let order = match selection {
+                Selection::First | Selection::Last => Ordering::Equal,
+                Selection::Min | Selection::Max => self.compare(best),
+            };
+            bucket_step::selects_later(selection, order == Ordering::Less, order == Ordering::Greater)
+        }))
     }
 
     fn order_key(self) -> OrderKey<'static> {
@@ -232,33 +265,47 @@ enum SumTerm {
 
 #[cfg(feature = "execution")]
 impl SumTerm {
-    fn push(&mut self, number: Number) {
+    fn push(&mut self, number: Number) -> Result<()> {
         match (self, number) {
             (Self::Linear(sum), Number::Integer(n)) => sum.add_integer(n, 1),
             (Self::Linear(sum), Number::Float(x)) => sum.add_float(x, 1),
-            (Self::Decimal(dec), Number::Decimal { scale, unscaled }) => dec.add_decimal(unscaled, scale),
-            (Self::Decimal(_), Number::Integer(_) | Number::Float(_)) => {
-                #[allow(clippy::unreachable, reason = "`fold` refuses a field that mixes the two before it pushes a number.")]
-                unreachable!("decimal and binary numbers are rejected before push")
-            },
-            (sum, Number::Decimal { scale, unscaled }) => {
+            (sum, Number::Decimal { scale, unscaled }) => sum.push_decimal(scale, unscaled),
+            (Self::Decimal(_), Number::Integer(_) | Number::Float(_)) =>
+                return Err(incorrect("A series bucket does not mix decimal and binary numbers in one field")),
+        }
+        Ok(())
+    }
+
+    fn push_decimal(&mut self, scale: u8, unscaled: i128) {
+        match self {
+            Self::Decimal(dec) => dec.add_decimal(unscaled, scale),
+            Self::Linear(_) => {
                 let mut dec = Box::new(DecimalSum::default());
                 dec.add_decimal(unscaled, scale);
-                *sum = Self::Decimal(dec);
-            },
+                *self = Self::Decimal(dec);
+            }
         }
     }
 
     /// The sum's value, or its text where the measure is `exact`. An integer or decimal sum outside its domain finishes null
     /// beside a non-zero `Present`; the caller refuses it as an overflow, as it does for every typed sum.
     fn finish(self, exact: bool) -> Value {
-        match (self, exact) {
-            (Self::Linear(sum), true) => sum.exact_text().map_or(Value::Null, Value::Utf8),
-            (Self::Decimal(dec), true) => dec.exact_text().map_or(Value::Null, Value::Utf8),
-            (Self::Linear(sum), false) => crate::fresh_sum(sum.total()),
-            (Self::Decimal(dec), false) => dec.to_decimal_128()
+        if exact {
+            return self.exact_value();
+        }
+        match self {
+            Self::Linear(sum) => crate::fresh_sum(sum.total()),
+            Self::Decimal(dec) => dec.to_decimal_128()
                 .map_or(Value::Null, |(unscaled, scale)| Value::Decimal { scale, unscaled }),
         }
+    }
+
+    fn exact_value(self) -> Value {
+        let text = match self {
+            Self::Linear(sum) => sum.exact_text(),
+            Self::Decimal(dec) => dec.exact_text(),
+        };
+        text.map_or(Value::Null, Value::Utf8)
     }
 
     /// Add the sum of a later part. A part without a decimal is still linear, and holds nothing where another part has one.
@@ -273,9 +320,13 @@ impl SumTerm {
 }
 
 #[cfg(feature = "execution")]
-/// Puts `number` in the place of the extremum `best`, where it lies `beyond` it.
-fn improve(best: &mut Option<Number>, number: Option<Number>, beyond: Ordering) {
-    if let Some(number) = number && number.takes(*best, beyond) { *best = Some(number); }
+fn count_value(count: u64) -> Value {
+    i64::try_from(count).map_or(Value::Null, Value::Int64)
+}
+
+#[cfg(feature = "execution")]
+fn improve(best: &mut Option<Number>, number: Option<Number>, selection: Selection) {
+    if let Some(number) = number && number.takes(*best, selection) { *best = Some(number); }
 }
 
 #[cfg(feature = "execution")]
@@ -285,70 +336,58 @@ enum Term {
     Present(u64),
     Sum(SumTerm),
     Squares(LinearSum),
-    Min(Option<Number>),
-    Max(Option<Number>),
-    First(Option<Number>),
-    Last(Option<Number>),
+    Select(Selection, Option<Number>),
 }
 
 #[cfg(feature = "execution")]
 impl Term {
     fn empty(measure: &SeriesMeasure) -> Self {
-        match measure {
-            SeriesMeasure::Count => Self::Count(0),
-            SeriesMeasure::Present(_) => Self::Present(0),
-            SeriesMeasure::Sum(_) | SeriesMeasure::ExactSum(_) => Self::Sum(SumTerm::Linear(LinearSum::default())),
-            SeriesMeasure::SumSquares(_) | SeriesMeasure::ExactSumSquares(_) => Self::Squares(LinearSum::default()),
-            SeriesMeasure::Min(_) => Self::Min(None),
-            SeriesMeasure::Max(_) => Self::Max(None),
-            SeriesMeasure::First(_) => Self::First(None),
-            SeriesMeasure::Last(_) => Self::Last(None),
+        match accumulation(measure) {
+            Accumulation::Count => Self::Count(0),
+            Accumulation::Present => Self::Present(0),
+            Accumulation::Sum => Self::Sum(SumTerm::Linear(LinearSum::default())),
+            Accumulation::Squares => Self::Squares(LinearSum::default()),
+            Accumulation::Select(selection) => Self::Select(selection, None),
         }
     }
 
-    /// Fold one sample, whose field holds `number`. A sample without the field counts for `Count` alone.
-    fn push(&mut self, number: Option<Number>) {
+    fn push(&mut self, number: Option<Number>) -> Result<()> {
         match number {
-            Some(number) => self.push_number(number),
+            Some(number) => self.push_number(number)?,
             None => if let Self::Count(count) = self { *count += 1; },
         }
+        Ok(())
     }
 
-    fn push_number(&mut self, number: Number) {
+    fn push_number(&mut self, number: Number) -> Result<()> {
         match self {
             Self::Count(count) | Self::Present(count) => *count += 1,
-            Self::Sum(sum) => sum.push(number),
+            Self::Sum(sum) => sum.push(number)?,
             Self::Squares(sum) => { let x = number.as_f64(); sum.add_float(x * x, 1); },
-            Self::Min(best) => improve(best, Some(number), Ordering::Less),
-            Self::Max(best) => improve(best, Some(number), Ordering::Greater),
-            Self::First(first) => { first.get_or_insert(number); },
-            Self::Last(last) => *last = Some(number),
+            Self::Select(selection, best) => improve(best, Some(number), *selection),
         }
+        Ok(())
     }
 
     fn finish(self, measure: &SeriesMeasure) -> Value {
         match self {
-            Self::Count(count) | Self::Present(count) => i64::try_from(count).map_or(Value::Null, Value::Int64),
+            Self::Count(count) | Self::Present(count) => count_value(count),
             Self::Sum(sum) => sum.finish(measure.is_exact()),
             Self::Squares(sum) => SumTerm::Linear(sum).finish(measure.is_exact()),
-            Self::Min(number) | Self::Max(number) | Self::First(number) | Self::Last(number) =>
-                number.map_or(Value::Null, Number::value),
+            Self::Select(_, number) => number.map_or(Value::Null, Number::value),
         }
     }
 
-    /// Add the state of a later part of the window. `self` is the earlier part, so its extremum stands on a tie.
-    fn merge(&mut self, later: &Self) {
+    /// The earlier part stands on an extremum tie.
+    fn merge(&mut self, later: &Self) -> Result<()> {
         match (self, later) {
             (Self::Count(count), Self::Count(more)) | (Self::Present(count), Self::Present(more)) => *count += more,
             (Self::Sum(sum), Self::Sum(more)) => sum.merge(more),
             (Self::Squares(sum), Self::Squares(more)) => sum.merge(more),
-            (Self::Min(best), Self::Min(number)) => improve(best, *number, Ordering::Less),
-            (Self::Max(best), Self::Max(number)) => improve(best, *number, Ordering::Greater),
-            (Self::First(first), Self::First(number)) => *first = first.or(*number),
-            (Self::Last(last), Self::Last(number)) => *last = number.or(*last),
-            #[allow(clippy::unreachable, reason = "Every pane of one fold starts from the same measures.")]
-            _ => unreachable!("two parts of one window hold the same measures in the same order"),
+            (Self::Select(selection, best), Self::Select(_, number)) => improve(best, *number, *selection),
+            _ => return Err(incorrect("A series window requires matching measures")),
         }
+        Ok(())
     }
 
     /// Heap bytes beyond the inline term: a sum's exact floating or decimal state.
@@ -356,7 +395,7 @@ impl Term {
         match self {
             Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) => sum.retained_bytes(),
             Self::Sum(SumTerm::Decimal(_)) => size_of::<DecimalSum>(),
-            Self::Count(_) | Self::Present(_) | Self::Min(_) | Self::Max(_) | Self::First(_) | Self::Last(_) => 0,
+            Self::Count(_) | Self::Present(_) | Self::Select(..) => 0,
         }
     }
 
@@ -392,7 +431,7 @@ fn absorb(earlier: &mut [Term], later: &[Term], memory: &mut impl Admission) -> 
     let growth = earlier.iter().zip(later).map(|(earlier, later)| bucket_step::first_bytes(earlier.held(), later.held())).sum::<usize>();
     memory.charge(growth as u64)?;
     for (earlier, later) in earlier.iter_mut().zip(later) {
-        earlier.merge(later);
+        earlier.merge(later)?;
     }
     Ok(())
 }
@@ -413,6 +452,14 @@ struct Pane {
 
 #[cfg(feature = "execution")]
 impl Pane {
+    fn push_numbers(&mut self, kinds: &mut [Option<bool>], numbers: Vec<Option<Number>>) -> Result<()> {
+        for ((term, seen), number) in self.state.iter_mut().zip(kinds).zip(numbers) {
+            *seen = bucket_step::observed_kind(*seen, number.map(Number::is_decimal));
+            term.push(number)?;
+        }
+        Ok(())
+    }
+
     /// The bytes charged for the pane and its state.
     fn held_bytes(&self) -> u64 {
         bucket_step::pane_charge(PANE_BYTES, self.state.len(), size_of::<Term>(), self.state.iter().map(Term::held).sum())
@@ -463,14 +510,8 @@ impl<'a> BucketFold<'a> {
             .collect::<Result<Vec<_>>>()?;
         self.require_unmixed(&numbers)?;
         self.charge_sample(index, &numbers, memory)?;
-        #[allow(clippy::expect_used, reason = "`charge_sample` pushed the pane if there was none.")]
-        let pane = self.folded.last_mut().expect("the sample's pane was just ensured");
-        for ((term, seen), number) in pane.state.iter_mut().zip(&mut self.seen_decimal).zip(numbers) {
-            if let Some(num) = number {
-                seen.get_or_insert(num.is_decimal());
-            }
-            term.push(number);
-        }
+        let pane = self.folded.last_mut().ok_or_else(|| incorrect("A sample needs a charged pane"))?;
+        pane.push_numbers(&mut self.seen_decimal, numbers)?;
         self.latest = Some(at);
         self.samples += 1;
         Ok(())

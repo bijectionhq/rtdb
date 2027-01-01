@@ -74,15 +74,20 @@ fn write_name(bytes: &mut Vec<u8>, field: &str) -> Result<()> {
     Ok(())
 }
 
+fn write_decimal(bytes: &mut Vec<u8>, scale: u8, unscaled: i128) -> Result<()> {
+    let valid = Value::decimal(unscaled, u32::from(scale)).is_some();
+    let (tag, scale) = numeric_w40_step::decimal_header(valid, scale).ok_or_else(malformed)?;
+    bytes.extend([tag, scale]);
+    bytes.extend(unscaled.to_be_bytes());
+    Ok(())
+}
+
 fn write_value(bytes: &mut Vec<u8>, value: &Value) -> Result<()> {
     match value {
         Value::Null => bytes.push(value_tag(Stored::Null)),
         Value::Int64(n) => { bytes.push(value_tag(Stored::Int64)); bytes.extend(n.to_be_bytes()); }
         Value::Float64(F64(n)) => { bytes.push(value_tag(Stored::Float64)); bytes.extend(n.to_be_bytes()); }
-        Value::Decimal { scale, unscaled } if Value::decimal(*unscaled, u32::from(*scale)).is_some() => {
-            bytes.extend([value_tag(Stored::Decimal), *scale]);
-            bytes.extend(unscaled.to_be_bytes());
-        }
+        Value::Decimal { scale, unscaled } => write_decimal(bytes, *scale, *unscaled)?,
         _ => return Err(malformed()),
     }
     Ok(())
@@ -141,6 +146,16 @@ pub(super) fn fields(bytes: &[u8], memory: &mut impl Admission) -> Result<(BTree
     Ok((out, memory.retain()))
 }
 
+fn write_spacing(bytes: &mut Vec<u8>, spacing: &Spacing) {
+    match spacing {
+        Spacing::Step(step) => { bytes.push(spacing_tag(Spaced::Step)); bytes.extend(step.to_be_bytes()); }
+        Spacing::Offsets(offsets) => {
+            bytes.push(spacing_tag(Spaced::Offsets));
+            for offset in offsets { bytes.extend(offset.to_be_bytes()); }
+        }
+    }
+}
+
 pub fn encode_frame(at: i64, samples: usize, spacing: Spacing, columns: BTreeMap<String, Vec<f64>>) -> Result<Vec<u8>> {
     encode_frame_with_attachment(at, samples, spacing, columns, &[])
 }
@@ -152,13 +167,7 @@ pub fn encode_frame_with_attachment(
     let mut bytes = FRAME.to_vec();
     bytes.extend([0; 4]);
     bytes.extend(stored_count(samples).ok_or_else(malformed)?.to_be_bytes());
-    match &spacing {
-        Spacing::Step(step) => { bytes.push(spacing_tag(Spaced::Step)); bytes.extend(step.to_be_bytes()); }
-        Spacing::Offsets(offsets) => {
-            bytes.push(spacing_tag(Spaced::Offsets));
-            for offset in offsets { bytes.extend(offset.to_be_bytes()); }
-        }
-    }
+    write_spacing(&mut bytes, &spacing);
     for (field, values) in &columns {
         write_name(&mut bytes, field)?;
         for number in values { bytes.extend(number.to_be_bytes()); }
@@ -210,7 +219,7 @@ pub(super) fn frame(at: i64, bytes: &[u8], memory: &mut impl Admission) -> Resul
         let field = name(&mut bytes)?;
         memory.charge(numeric_w40_step::column_charge(entry_bytes::<String, Vec<f64>>(), field.len(), n))?;
         let column = words(&mut bytes, n, f64::from_be_bytes)?;
-        if columns.insert(field.to_owned(), column).is_some() { return Err(malformed()); }
+        numeric_w40_step::distinct_column(columns.insert(field.to_owned(), column).is_some()).ok_or_else(malformed)?;
     }
     Ok((Frame::new(at, n, spacing, columns)?, memory.retain()))
 }

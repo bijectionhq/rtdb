@@ -160,3 +160,34 @@ pub(super) fn answer_charge(bucket: usize, values: usize, value: usize, texts: u
     ensures out == held + (bound - written), out >= held,
 ))]
 pub(super) fn answer_release(held: u64, bound: usize, written: usize) -> u64 { held + (bound - written) as u64 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Selection { Min, Max, First, Last }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (selection is Last || (selection is Min && less) || (selection is Max && greater)),
+))]
+pub(super) fn selects_later(selection: Selection, less: bool, greater: bool) -> bool {
+    match selection {
+        Selection::Min => less,
+        Selection::Max => greater,
+        Selection::First => false,
+        Selection::Last => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if seen is Some { seen } else { incoming },
+))]
+pub(super) fn observed_kind(seen: Option<bool>, incoming: Option<bool>) -> Option<bool> {
+    match seen { Some(kind) => Some(kind), None => incoming }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if nan { None } else { Some(value) },
+))]
+pub(super) fn float_sample<T>(value: T, nan: bool) -> Option<T> {
+    if nan { None } else { Some(value) }
+}
+
+pub(super) enum Accumulation { Count, Present, Sum, Squares, Select(Selection) }
