@@ -99,6 +99,30 @@ impl PutMerge<'_> {
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
+    /// With identical extents and separated system starts, a valid-time range
+    /// at one system instant has at most one fragment per IID, just like a point.
+    pub(super) fn shared_valid_span(&self, active: &[&ActiveRows], left: &Head, right: &Head) -> bool {
+        if self.read.policy.range_event_positions || !self.read.bounds.system_time.is_point() { return false; }
+        let puts = |head: &Head| active.get(head.rank.5).and_then(|rows| rows.puts());
+        let (Some(a), Some(b)) = (puts(left), puts(right)) else { return false; };
+        a.overlap.is_none() && b.overlap.is_none() && a.newest.valid_time == b.newest.valid_time
+            && a.strict_times && b.strict_times
+            && (a.newest.system_from < b.oldest.system_from || b.newest.system_from < a.oldest.system_from)
+    }
+
+    /// The other page already passed the cut. A strictly ordered page of
+    /// unmasked puts wholly beyond it cannot change any of those winners.
+    pub(super) fn future_puts(&self, active: &[&ActiveRows], caps: &[PageHide], head: &Head) -> bool {
+        let read = &self.read;
+        if read.policy.range_event_positions || !read.bounds.system_time.is_point()
+            || caps.get(head.rank.5).is_none_or(|hide| hide.cap.is_some())
+        { return false; }
+        let Some(puts) = active.get(head.rank.5).and_then(|rows| rows.puts()) else { return false; };
+        puts.strict_times && puts.oldest.system_from >= read.bounds.system_time.upper()
+            && self.visibility.admits_every_winner()
+            && read.snapshot.admits_unmasked_puts_through(&read.scan.table.name.table, puts.through)
+    }
+
     pub(super) fn put_run<'a>(
         &self, active: &[&'a ActiveRows], caps: &[PageHide], head: &Head, upper: Iid,
     ) -> Result<Option<PutRun<'a>>> {

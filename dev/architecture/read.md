@@ -357,6 +357,8 @@ Other consumers still receive individual leaves, keeping a bound on the size of 
 With a requested prefix and a single live trie, a point-in-time scan without filters can stop locating later buckets once the admitted IID counts cover the prefix.
 It still resolves the requested rows normally and the caller enforces the limit.
 If exactly two pages have rows at a point in both times and both independently pass these checks, a merge walks their first puts in IID order.
+At one system instant the same merge works for a valid-time range if both pages have identical valid extents and their strictly ordered system starts are separated.
+If one page passes the cut and an unmasked page of strictly ordered puts starts entirely beyond it, the earlier page can resolve alone.
 On a shared IID the ordinary row rank chooses the winner, then both pages advance past every version of that IID.
 Each winner retains the interval and source group of its own page, and the scan can count winners without building row handles.
 For a projection of stored columns alone, the first location per IID can feed the Arrow gather directly without materializing per-row temporal fragments.

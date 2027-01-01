@@ -1640,24 +1640,30 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 return Ok(ResolvedScanTask::Projected(output));
             }
         }
-        let mut task = self.empty_groups(active.len(), reservation)?;
         let mut as_of = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)?;
-        if unrestricted && as_of.is_some() {
-            match heads.as_ref() {
-                [left, right] => {
-                    if let Some(left) = self.put_run(active, caps, left, range_upper)?
-                        && let Some(right) = self.put_run(active, caps, right, range_upper)?
-                    {
-                        return self.resolve_put_pair(left, right, task);
-                    }
+        if unrestricted && let [left, right] = heads.as_ref()
+            && (as_of.is_some() || self.shared_valid_span(active, left, right))
+        {
+            let a = self.put_run(active, caps, left, range_upper)?;
+            let b = self.put_run(active, caps, right, range_upper)?;
+            match (a, b) {
+                (Some(a), Some(b)) => {
+                    return self.resolve_put_pair(a, b, self.empty_groups(active.len(), reservation)?);
                 }
-                [_, _, _, ..] => {
-                    if let Some(merge) = self.put_merge(active, caps, &heads, range_upper)? {
-                        return self.resolve_put_merge(merge, task);
-                    }
+                (Some(run), None) if self.future_puts(active, caps, right) => {
+                    return self.resolve_put_run(run, active.len(), reservation);
+                }
+                (None, Some(run)) if self.future_puts(active, caps, left) => {
+                    return self.resolve_put_run(run, active.len(), reservation);
                 }
                 _ => {}
             }
+        }
+        let mut task = self.empty_groups(active.len(), reservation)?;
+        if unrestricted && as_of.is_some() && heads.len() > 2
+            && let Some(merge) = self.put_merge(active, caps, &heads, range_upper)?
+        {
+            return self.resolve_put_merge(merge, task);
         }
         let ResolvedGroups { groups, group_reservations, batches, .. } = &mut task;
         if scope.is_none()
@@ -2579,6 +2585,19 @@ mod pruning_tests {
                 (header.iid.0[15], header.system_from.0)
             }).collect::<Vec<_>>()).collect::<Vec<_>>()
         };
+        let pair = |scan: &PartitionScan<TestEval>, caps: &[PageHide]| {
+            scan.resolve_heads_loop(&active[..2], &caps[..2], lo, hi, Cow::Borrowed(&original[..2]), memory.reserve(4096).unwrap()).unwrap()
+        };
+        Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(1);
+        assert!(scan.future_puts(&active, &caps, &original[1]));
+        assert_eq!(winners(pair(&scan, &caps)), [vec![(1, 1), (2, 1), (4, 1)], vec![]]);
+        caps[1].cap = Some(ForkCap { at: 4, position: 4, system_time: Timestamp(4), valid_time: None });
+        assert!(!scan.future_puts(&active, &caps, &original[1]));
+        caps[1].cap = None;
+        Arc::get_mut(&mut scan.read).unwrap().bounds = TemporalBounds { valid_time: Interval::ALL, ..bounds(2) };
+        assert!(scan.shared_valid_span(&active, &original[0], &original[1]));
+        assert!(!scan.shared_valid_span(&active, &original[2], &original[3]));
+        assert_eq!(winners(pair(&scan, &caps)), [vec![(2, 1), (4, 1)], vec![(1, 2), (3, 2), (5, 2)]]);
         Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(3);
         let baseline = memory.used_bytes();
         assert!(scan.put_merge(&active, &caps, &original, hi).unwrap().is_some());
