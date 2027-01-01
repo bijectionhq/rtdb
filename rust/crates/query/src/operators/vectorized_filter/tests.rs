@@ -104,3 +104,42 @@ fn stacked_filters_count_intersections_with_nulls_and_stop_at_an_empty_mask() {
     assert!(none.is_empty());
     assert_eq!(counts, [141, 140, selection.count(), 0]);
 }
+
+#[test]
+fn arrow_like_matches_the_evaluator_for_rebound_runs_escapes_case_and_nulls() {
+    let mut exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let texts = StringArray::from(vec![
+        Some("skipped"), Some(""), Some("a"), None, Some("İ"), Some("CAfÉ"), Some("café"), Some("a%b"),
+        Some("café☀"), Some("au café"), Some("a\nb"), Some("☀café☀"),
+    ]);
+    let (batch, schema) = page(Arc::new(texts.slice(1, 11)), ScalarType::Utf8, memory);
+    for negated in [false, true] {
+        let like = |pattern, escape, case_insensitive| {
+            let expr = Expr::Like {
+                expr: Box::new(schema.fields()[0].expression()), pattern: Box::new(pattern),
+                escape, case_insensitive, negated,
+            };
+            Program::bind_builtin(&expr, &schema).unwrap()
+        };
+        let check = |program: &Program, execution: &ExpressionExecution| {
+            let truth = try_eval_truth(program, &batch, execution).unwrap().unwrap();
+            assert_eq!(truth, execution.eval_program_truth_fallback(program, &batch).unwrap());
+            assert_eq!(truth[2], None);
+        };
+        for (pattern, escape, folded) in [("i", None, true), ("a!%b", Some('!'), false), ("c_fé%", None, true)] {
+            let program = like(Expr::Literal(Value::Utf8(pattern.into())), escape, folded);
+            check(&program, &exec.expressions);
+        }
+        let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let program = like(parameter, Some('!'), false);
+        for pattern in ["", "café", "café%%", "%café", "%café%", "%", "%%", "a%b", "c_fé", "a!%b", "bad!"] {
+            exec.expressions.parameters = Arc::new(BoundParameters::infer(vec![Value::Utf8(pattern.into())], memory).unwrap());
+            if matches!(pattern, "a%b" | "c_fé" | "a!%b" | "bad!") {
+                assert!(try_eval_truth(&program, &batch, &exec.expressions).unwrap().is_none());
+            } else {
+                check(&program, &exec.expressions);
+            }
+        }
+    }
+}

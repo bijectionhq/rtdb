@@ -2,7 +2,7 @@
 //!
 //! Evaluates common SQL predicates (`=`, `!=`, `<`, `<=`, `>`, `>=`, `IS NULL`,
 //! `IS NOT NULL`, `IS TRUE`, `IS FALSE`, `IS UNKNOWN`, `AND`, `OR`, `NOT`, `IN`,
-//! `NOT IN`) directly on Arrow `ColumnBatch` primitive/byte arrays using 64-bit
+//! `NOT IN`, `LIKE`, `ILIKE`) directly on Arrow `ColumnBatch` primitive/byte arrays using 64-bit
 //! word-parallel Kleene three-valued logic bitmasks, with zero per-row `Value`
 //! boxing. `truth_rows` decides what the words mean; this file binds columns to it. Any unsupported expression, coercion, or column layout returns
 //! `Ok(None)` so the caller falls back cleanly to `rtdb_eval::ProgramRun`.
@@ -27,7 +27,7 @@ use rtdb_columnar::{
     Column, ColumnBatch, PredicateSelection,
     gather::{GatherCustody, gather_rows},
 };
-use rtdb_eval::{LoweredNode, Program, ProgramNode, SelectionNode};
+use rtdb_eval::{LikePattern, LoweredNode, Program, ProgramNode, SelectionNode};
 use rtdb_plan::{BinaryOp, UnaryOp};
 use {
     rtdb_value::{
@@ -824,8 +824,53 @@ fn connective_truth(
         ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::In { input, values, negated, .. })) => {
             eval_in_set(input, values, *negated, batch, execution)
         }
+        ProgramNode::Lowered(LoweredNode::Like { input, pattern, escape, case_insensitive, negated, .. }) => {
+            eval_text_like(input, pattern, *escape, *case_insensitive, *negated, batch, execution)
+        }
         _ => Ok(None),
     }
+}
+
+/// Literal patterns already have a matcher. For a parameter with one literal run, choose the byte test once per page.
+fn eval_text_like(
+    input: &ProgramNode,
+    pattern: &LikePattern,
+    escape: Option<char>,
+    case_insensitive: bool,
+    negated: bool,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<Option<FundedTruth>> {
+    let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = input else { return Ok(None) };
+    let Some(col) = bind_flat_col(batch, *index, data_type) else { return Ok(None) };
+    let Cells::Text(cells) = col.cells else { return Ok(None) };
+    let memory = execution.context.memory();
+    let Some(reservation) = FundedTruth::charge(batch.len, step::column_bitmaps(col.has_nulls()), memory) else {
+        return Ok(None);
+    };
+    let matched = match pattern {
+        LikePattern::Compiled(program) => matched_text(cells, execution, |text| program.is_match(text))?,
+        LikePattern::Dynamic(node) => {
+            let Some(Value::Utf8(pattern)) = unwrap_literal_or_param(node, execution) else { return Ok(None) };
+            if case_insensitive || escape.is_some_and(|marker| pattern.contains(marker)) { return Ok(None); }
+            let run = pattern.trim_matches('%');
+            if run.contains(['%', '_']) { return Ok(None); }
+            match (pattern.starts_with('%'), pattern.ends_with('%')) {
+                (false, false) => matched_text(cells, execution, |text| text == run)?,
+                (false, true) => matched_text(cells, execution, |text| text.starts_with(run))?,
+                (true, false) => matched_text(cells, execution, |text| text.ends_with(run))?,
+                (true, true) => matched_text(cells, execution, |text| text.contains(run))?,
+            }
+        }
+    };
+    let rows = TruthRows::compared(matched, presence([col.nulls, None]), batch.len);
+    Ok(Some(FundedTruth { rows: if negated { rows.negated() } else { rows }, reservation }))
+}
+
+fn matched_text(
+    cells: &StringArray, execution: &ExpressionExecution, matches: impl Fn(&str) -> bool,
+) -> Result<Vec<u64>> {
+    rows_where(cells.len(), |row| cells.is_valid(row) && matches(cells.value(row)), || execution.context.check_cancelled())
 }
 
 fn joined_truth(
