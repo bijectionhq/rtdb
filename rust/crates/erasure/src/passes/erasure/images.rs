@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self}, history::DbHead};
 use rtdb_reclaim::CatalogRoot;
-use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement};
+use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement, fold_inventory_names, inventory_names};
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_unit_contract::unit_name::KeyFamily;
 use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, Version};
@@ -696,10 +696,13 @@ impl Collector {
         }))
     }
 
-    async fn disposed_roots_remain(&self, member: Uuid, disposed: bool) -> Result<bool> {
+    async fn disposed_roots_remain(store: &UnitStore, member: Uuid, disposed: bool) -> Result<bool> {
         if !disposed { return Ok(false); }
         let prefix = rtdb_unit_store::passthrough::Passthrough::roots(member)?;
-        Ok(!self.storage.store().list(Some(&prefix)).await?.is_empty())
+        Ok(fold_inventory_names(store, &prefix, false, |seen, _| {
+            *seen = true;
+            Ok(())
+        }).await?.into_value())
     }
 
     async fn newest_hold(&self, member: Uuid, retained: &MemberRoots) -> Result<Option<ImagesHeld>> {
@@ -713,7 +716,7 @@ impl Collector {
         let Asked { member, issuer, position, .. } = asked;
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
-        let pages = store.list(Some(&page_directory(database_id(member))?)).await?.into_iter().map(|page| page.key).collect();
+        let pages = inventory_names(store.as_ref(), &page_directory(database_id(member))?).await?;
         let claims = records.claims(member).await?;
         let Some(ancestors) = undamaged(self.ancestors(member).await)? else { return Ok(None) };
         let mut inherited = Vec::new();
@@ -735,7 +738,7 @@ impl Collector {
         if step::unpublished(retained.cut.published.len(), retained.birth.is_some(), ended, *disposed) {
             return Ok(Some(ImagesHeld::Unpublished));
         }
-        if self.disposed_roots_remain(member, *disposed).await? {
+        if Self::disposed_roots_remain(self.storage.store().as_ref(), member, *disposed).await? {
             return Ok(Some(ImagesHeld::Root));
         }
         // A root born owing family erases hides their units and records no resolution, so its version proves none of them.
@@ -1114,6 +1117,17 @@ mod tests {
     use rtdb_storage_encoding::coord::WriterEpoch;
 
     const DATABASE: Uuid = Uuid::from_u128(1);
+
+    #[tokio::test]
+    async fn a_disposed_member_waits_even_for_a_late_birth_root_in_its_own_directory() {
+        let store = rtdb_unit_store::memory::units();
+        assert!(!Collector::disposed_roots_remain(&store, DATABASE, true).await.unwrap());
+        rtdb_unit_store::passthrough::Passthrough::birth_root(DATABASE).unwrap()
+            .write(&store, bytes::Bytes::from_static(b"birth")).await.unwrap();
+        assert!(!Collector::disposed_roots_remain(&store, Uuid::from_u128(2), true).await.unwrap());
+        assert!(!Collector::disposed_roots_remain(&store, DATABASE, false).await.unwrap());
+        assert!(Collector::disposed_roots_remain(&store, DATABASE, true).await.unwrap());
+    }
 
     #[test]
     fn only_a_later_folded_decision_advances_the_image_version() {
