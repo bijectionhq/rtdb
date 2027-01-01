@@ -16,18 +16,18 @@ use crate::{errors::invalid_record, record_effect::Effect};
 mod text_erase_step;
 use text_erase_step as step;
 
-/// The typed storage key an erase addresses, when its effect names a logical place.
-pub fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)> {
-    use rtdb_storage_encoding::row_key::split_key;
-
-    let (table, id) = match effect {
-        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => (table, id),
-        _ => return None,
-    };
-    rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
+/// The typed storage key an erase addresses, including an exact erase that found no version.
+pub fn erased_epoch_key(effect: &Effect) -> Option<(&TableRef, &[u8])> {
+    let (table, id, _) = erased_row(effect)?;
     let EntityId::Binary(key) = id else { return None };
-    let (place, _) = split_key(key)?;
-    Some((table, place.to_vec()))
+    rtdb_schema::model::typed_table(&table.schema, &table.table).then_some((table, key.as_slice()))
+}
+
+/// The logical place of an erase that names a well-formed typed storage key.
+pub fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)> {
+    let (table, key) = erased_epoch_key(effect)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key)?;
+    Some((table, place))
 }
 
 #[derive(Default)]

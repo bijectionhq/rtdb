@@ -8,6 +8,7 @@ use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::StagedWrite};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_storage_encoding::id::{Iid, Locality, PlacementClass, locality};
+use rtdb_storage_encoding::index_key::split_ordered_component_cow;
 use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
@@ -1800,10 +1801,10 @@ mod decisions {
         }
 
         fn collect_definition_read(&self, tx: &ResolvedTransact, statistics: bool, keys: &mut BTreeSet<ReadKey>) {
-            let registry = crate::typed::cells::definitions();
-            let writes = tx.effects.iter().any(|effect| effect.written_table() == Some(&registry));
+            let registry = crate::typed::cells::definitions_table_ref();
+            let writes = tx.effects.iter().any(|effect| effect.written_table() == Some(registry));
             if state_w47_step::registry_bypass(writes, statistics) || crate::typed::derive::cached_registry(self.head()).is_none() {
-                keys.insert(whole_table(&registry));
+                keys.insert(whole_table(registry));
             }
         }
 
@@ -1931,11 +1932,10 @@ mod decisions {
         ) -> Result<ReadSet> {
             let reads = prefetch(self.head(), buffers, keys, self.head().cut(), admission).await?;
             let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, keys, &reads)?;
-            let registry = crate::typed::cells::definitions();
-            if keys.contains(&whole_table(&registry))
-                || crate::typed::derive::cached_registry(self.head()).is_some()
-            {
-                bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
+            let registry = crate::typed::cells::definitions_table_ref();
+            let cached = crate::typed::derive::cached_registry(self.head());
+            if cached.is_some() || reads.try_range(registry, &[], &[]).is_some() {
+                bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads, cached)?);
             }
             if bootstrap.is_empty() { return Ok(reads); }
             prefetch(self.head(), buffers, &bootstrap, reads, admission).await
@@ -1950,11 +1950,11 @@ mod decisions {
 
             let meta = &self.head().meta;
             if evidence.is_none_or(|evidence| derive::unheld_corrections(meta, evidence).next().is_none()) { return Ok(Default::default()); }
-            let registry = cells::definitions();
+            let registry = cells::definitions_table_ref();
             let mut admission = replay_admission()?;
-            let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(&registry)]), self.head().cut(), &mut admission).await?;
+            let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(registry)]), self.head().cut(), &mut admission).await?;
             let definitions = derive::registry_definitions(
-                reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
+                reads.range(registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
             )?;
             Ok(derive::TextIndexes::of(&definitions, meta, self.head().cut().system_time.0))
         }
@@ -2082,14 +2082,14 @@ mod decisions {
 
         #[allow(clippy::too_many_arguments)]
         fn target_needs_epoch_bootstrap(
-            &self, tx: &ResolvedTransact, effect: &Effect, table: &TableRef, place: &[u8],
+            &self, tx: &ResolvedTransact, legacy_erase: bool, table: &TableRef, place: &[u8],
             target: &rtdb_index::derive::IndexTarget<'_, rtdb_schema::model::ColumnDef>,
             visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
         ) -> bool {
             let text = matches!(target.projection.kind, rtdb_index::projection::Kind::Text { .. });
             let covered = tx.text_erase().is_some_and(|evidence| evidence.covers(&target.key, place));
             if !state_w47_step::bootstrap_candidate(text, covered) { return false; }
-            needs_legacy_typed_erase(tx, effect)
+            legacy_erase
                 || text_place_step::Rows::All == rows_to_read(self.epoch_bootstrap_asked(tx, table, place, target, visibility, begun))
         }
 
@@ -2100,42 +2100,53 @@ mod decisions {
             (generation, visibility)
         }
 
-        fn epoch_definition<'d>(
-            &self, table: &TableRef,
-            definitions: &'d BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
-        ) -> Option<(rtdb_schema::model::TableName, &'d rtdb_schema::model::Defined)> {
-            let name = rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
-            let defined = definitions.get(&name)?;
-            state_w47_step::epoch_available(defined.def.valid_time(), self.head().snapshot().contains_table(table))
-                .then_some((name, defined))
-        }
-
-        fn effect_epoch_bootstrap_key(
-            &self, tx: &ResolvedTransact, effect: &Effect,
-            definitions: &BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
-            replaced: &BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
-        ) -> Option<ReadKey> {
+        fn epoch_bootstrap_reads(
+            &self, tx: &ResolvedTransact, reads: &ReadSet, cached: Option<crate::typed::derive::CachedRegistry>,
+        ) -> Result<BTreeSet<ReadKey>> {
             use crate::typed::derive;
-            let (table, place) = effect_epoch_table_place(tx, effect)?;
-            let (name, defined) = self.epoch_definition(table, definitions)?;
-            let (generation, visibility) = self.epoch_metadata(tx, table);
-            let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
-                derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
-            });
-            let needs = rtdb_typed_index::index_projection::index_targets(defined, generation, tx.receipt.system_time.0)
-                .any(|target| self.target_needs_epoch_bootstrap(tx, effect, table, &place, &target, visibility, &begun));
-            needs.then(|| { let (lo, hi) = derive::epoch_place_range(&place); ReadKey::Range { table: table.clone(), lo, hi } })
-        }
 
-        fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {
-            let (definitions, replaced) = epoch_definitions_with_tx_puts(self.head(), tx, reads)?;
+            let (definitions, replaced) = epoch_definitions_with_tx_puts(tx, reads, cached)?;
             let mut keys = BTreeSet::new();
-            for effect in &tx.effects {
-                if let Some(key) = self.effect_epoch_bootstrap_key(tx, effect, &definitions, &replaced) {
-                    keys.insert(key);
-                }
+            for effects in tx.effects.chunk_by(|a, b| a.written_table() == b.written_table()) {
+                let Some(table) = effects.first().and_then(Effect::written_table) else { continue };
+                let Some((name, defined)) = derive::typed_registry_entry(&definitions, table) else { continue };
+                if !derive::declares_text(defined, tx.receipt.system_time.0) { continue; }
+                if !state_w47_step::epoch_available(defined.def.valid_time(), self.head().snapshot().contains_table(table)) { continue; }
+                self.table_epoch_reads(tx, table, defined, replaced.get(name), effects, &mut keys);
             }
             Ok(keys)
+        }
+
+        /// One set of projections per run of a table, with a single text target kept inline.
+        fn table_epoch_reads(
+            &self, tx: &ResolvedTransact, table: &TableRef, defined: &rtdb_schema::model::Defined,
+            replaced: Option<&Option<rtdb_schema::model::Defined>>, effects: &[Effect], keys: &mut BTreeSet<ReadKey>,
+        ) {
+            use crate::typed::derive;
+
+            let mut places = effects.iter().filter_map(|effect| effect_epoch_place(tx.text_erase(), effect)).peekable();
+            if places.peek().is_none() { return; }
+            let time = tx.receipt.system_time.0;
+            let (generation, visibility) = self.epoch_metadata(tx, table);
+            let begun = replaced.map_or_else(BTreeSet::new, |previous| {
+                derive::begun_text_sections(previous.as_ref(), defined, generation, time)
+            });
+            let mut targets = rtdb_typed_index::index_projection::index_targets(defined, generation, time)
+                .filter(|target| matches!(target.projection.kind, rtdb_index::projection::Kind::Text { .. }));
+            let Some(first) = targets.next() else { return };
+            let rest: Vec<_> = targets.collect();
+            let mut previous = None;
+            for current in places {
+                if previous.as_ref() == Some(&current) { continue; }
+                let (place, legacy) = &current;
+                let needs = std::iter::once(&first).chain(&rest)
+                    .any(|target| self.target_needs_epoch_bootstrap(tx, *legacy, table, place, target, visibility, &begun));
+                if needs {
+                    let (lo, hi) = derive::epoch_place_range(place);
+                    keys.insert(ReadKey::Range { table: table.clone(), lo, hi });
+                }
+                previous = Some(current);
+            }
         }
 
         /// Applies a committed `record` another writer decided (a follower's, a replay's, an adopted tail's, a cross-shard
@@ -2493,7 +2504,7 @@ fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> 
     effects.iter().filter_map(|effect| match effect {
         Effect::Erase { table, id: EntityId::Binary(key) }
         | Effect::EraseIid { table, id: EntityId::Binary(key), .. }
-        | Effect::EraseVersions { table, id: EntityId::Binary(key), .. } => Some((table, rtdb_storage_encoding::row_key::split_key(key)?.0)),
+        | Effect::EraseVersions { table, id: EntityId::Binary(key), .. } => Some((table, split_ordered_component_cow(key)?.0)),
         _ => None,
     }).map(|(table, place)| (table.clone(), keys.change_place(table, &place))).collect()
 }
@@ -2524,10 +2535,10 @@ pub(crate) fn tells_an_erase(write: &StagedWrite, effects: &[Effect]) -> bool {
 }
 
 fn erased_versions_from_effects(effects: &[Effect]) -> Vec<(TableRef, rtdb_storage_encoding::id::Iid, EraseMark)> {
-    effects.iter().flat_map(|effect| match effect {
-        Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
-        _ => Vec::new(),
-    }).collect()
+    effects.iter().filter_map(|effect| match effect {
+        Effect::EraseVersions { table, iid, versions, .. } => Some(versions.iter().map(move |version| (table.clone(), *iid, *version))),
+        _ => None,
+    }).flatten().collect()
 }
 
 fn attach_family_erasure_units(
@@ -2816,9 +2827,9 @@ pub(super) fn stage_record(
 }
 
 fn needs_legacy_typed_erase(tx: &ResolvedTransact, effect: &Effect) -> bool {
-    crate::text_erase::erased_epoch_place(effect).is_some_and(|(table, place)| {
-        tx.text_erase().is_none_or(|evidence| evidence.has_sources() && !evidence.covers_place(table, &place))
-    })
+    let Some((table, key)) = crate::text_erase::erased_epoch_key(effect) else { return false };
+    let Some(evidence) = tx.text_erase() else { return rtdb_storage_encoding::index_key::skip_ordered_component(key).is_some() };
+    evidence.has_sources() && split_ordered_component_cow(key).is_some_and(|(place, _)| !evidence.covers_place(table, &place))
 }
 
 pub fn read_keys_for_write<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
@@ -2972,17 +2983,17 @@ fn read_epoch_definitions(
 }
 
 fn epoch_definitions_with_tx_puts(
-    head: &HeadState, tx: &ResolvedTransact, reads: &ReadSet,
+    tx: &ResolvedTransact, reads: &ReadSet, cached: Option<crate::typed::derive::CachedRegistry>,
 ) -> Result<(
     std::sync::Arc<BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>>,
     BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
 )> {
-    let registry = crate::typed::cells::definitions();
-    let mut puts = tx.effects.iter().filter_map(|effect| registry_put(effect, &registry)).peekable();
-    if puts.peek().is_none() && let Some(cached) = crate::typed::derive::cached_registry(head) {
+    let registry = crate::typed::cells::definitions_table_ref();
+    let mut puts = tx.effects.iter().filter_map(|effect| registry_put(effect, registry)).peekable();
+    if puts.peek().is_none() && let Some(cached) = cached {
         return Ok((cached.registry_only(), BTreeMap::new()));
     }
-    let definitions = read_epoch_definitions(reads, &registry)?;
+    let definitions = read_epoch_definitions(reads, registry)?;
     overlay_epoch_definitions(definitions, puts)
 }
 
@@ -3003,13 +3014,57 @@ fn overlay_epoch_definitions<'a>(
     Ok((std::sync::Arc::new(definitions), replaced))
 }
 
-fn effect_epoch_table_place<'e>(tx: &ResolvedTransact, effect: &'e Effect) -> Option<(&'e TableRef, Vec<u8>)> {
-    if let Some(erased) = crate::text_erase::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
-        return Some(erased);
+fn effect_epoch_place<'e>(
+    evidence: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>, effect: &'e Effect,
+) -> Option<(std::borrow::Cow<'e, [u8]>, bool)> {
+    if let Some((table, key)) = crate::text_erase::erased_epoch_key(effect) {
+        let (place, _) = split_ordered_component_cow(key)?;
+        let legacy = evidence.is_none_or(|evidence| evidence.has_sources() && !evidence.covers_place(table, &place));
+        return (legacy || effect.changed_row().is_some()).then_some((place, legacy));
     }
-    let (table, id) = effect.changed_row()?;
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(id)?;
-    Some((table, place.to_vec()))
+    let (_, id) = effect.changed_row()?;
+    Some((split_ordered_component_cow(id)?.0, false))
+}
+
+#[test]
+fn epoch_places_borrow_unescaped_keys_and_preserve_erase_coverage() -> Result<()> {
+    use std::borrow::Cow;
+    use rtdb_fold_persisted::sections::TextEraseCorrections;
+    use rtdb_storage_encoding::row_key::row_key;
+
+    let table = TableRef::new("app", "jobs");
+    let cut = Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(12) };
+    let empty = TextEraseCorrections::new(cut, BTreeMap::new())?;
+    let key = rtdb_index::section::SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
+    let address = (key, b"here".to_vec());
+    let source = rtdb_text_epochs::epochs::SourceErase { retired: BTreeSet::new(), changes: BTreeMap::new() };
+    let told = TextEraseCorrections::from_transitions(
+        cut, BTreeMap::from([(address.clone(), BTreeMap::new())]), BTreeMap::from([(address, source)]),
+    )?;
+    let erased = |place: &[u8]| Effect::Erase { table: table.clone(), id: EntityId::Binary(row_key(place, b"x")) };
+    let here = erased(b"here");
+    let (place, legacy) = effect_epoch_place(Some(&told), &here).unwrap();
+    assert!(matches!(place, Cow::Borrowed(_)));
+    assert_eq!(place.as_ref(), b"here");
+    assert!(!legacy);
+    let other = erased(b"a\0b");
+    let (place, legacy) = effect_epoch_place(Some(&told), &other).unwrap();
+    assert!(matches!(place, Cow::Owned(_)));
+    assert_eq!(place.as_ref(), b"a\0b");
+    assert!(legacy);
+    assert_eq!(crate::text_erase::erased_epoch_place(&other), Some((&table, place.into_owned())));
+    let versionless = Effect::EraseVersions {
+        table: table.clone(), id: EntityId::Binary(row_key(b"here", b"y")), iid: Iid([7; 16]),
+        versions: Vec::new(), ends_visible: false, kept_counts: Default::default(),
+    };
+    assert!(effect_epoch_place(None, &versionless).unwrap().1);
+    assert!(effect_epoch_place(Some(&empty), &versionless).is_none());
+    assert!(effect_epoch_place(Some(&told), &versionless).is_none());
+    let delete = Effect::Delete { table: table.clone(), id: EntityId::Binary(row_key(b"here", b"x")), valid: Interval::ALL, units: BTreeSet::new() };
+    assert_eq!(effect_epoch_place(None, &delete), effect_epoch_place(Some(&told), &here));
+    let invalid = Effect::Erase { table, id: EntityId::Binary(b"bad".to_vec()) };
+    assert!(effect_epoch_place(None, &invalid).is_none());
+    Ok(())
 }
 
 fn guard_read_keys<S>(
