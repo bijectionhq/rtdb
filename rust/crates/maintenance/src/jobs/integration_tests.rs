@@ -164,6 +164,35 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 }
 
 #[tokio::test]
+async fn splits_use_the_first_destination_and_exclude_it_from_the_next_levels_four_names() {
+    let target = |seq, level, bucket, through, ordinal| publication::File {
+        trie_key: Some(TrieKey::new(level, None, vec![bucket], Version(through)).unwrap().at_ordinal(ordinal).to_string()),
+        ..file(seq, level, &[bucket])
+    };
+    let mut files: Vec<_> = (1..=7).rev().map(|seq| file(seq, 2, &[1])).collect();
+    files.extend([target(8, 3, 1, 5, 3), target(9, 3, 1, 5, 6)]);
+    files.extend((10..=13).map(|seq| file(seq, 3, &[1])));
+    files.push(target(14, 4, 1, 12, 4));
+    files.extend((20..=23).map(|seq| file(seq, 2, &[2])));
+    files.extend([target(24, 3, 2, 23, 0), file(25, 3, &[2])]);
+    files.extend((30..=33).map(|seq| file(seq, 2, &[3])));
+    let before = catalog(files);
+    let table = TableRef::new("public", "foo");
+    let held = [name(1), name(6), name(24)].into();
+    let plan = |tries: &rtdb_fold_persisted::catalog::TableTries| {
+        crate::plan_compaction_jobs(tries, before.at(), false, None, &held, 0, TARGET)
+    };
+    let jobs = plan(&before.tries(&table).await.unwrap()).unwrap();
+    assert_eq!(taken(&jobs), [vec![2, 3, 4, 5, 8], vec![30, 31, 32, 33], vec![9, 10, 11, 12, 14]]);
+    let outputs = jobs.iter().map(|job| (job.output().level(), job.output().ordinal(), job.output().epoch())).collect::<Vec<_>>();
+    assert_eq!(outputs, [(3, 3, 1), (3, 0, 0), (4, 4, 1)]);
+    for bad in [1, 5, 8, 13, 25] {
+        let followed = before.with_successors(Arc::new(BadMetadataDigest(name(bad))));
+        assert!(plan(&followed.tries(&table).await.unwrap()).is_err());
+    }
+}
+
+#[tokio::test]
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
     let input = jobs[0].inputs()[0].trie();

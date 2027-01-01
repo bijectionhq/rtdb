@@ -1240,61 +1240,95 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
     tries.files().iter().filter(|file| file.tainted).map(|file| file.admitted).min()
 }
 
-fn group_current_files<'a>(
-    files: &'a [CompactionInput], withheld: &BTreeSet<ObjectName>,
-) -> BTreeMap<(u32, Vec<u8>), Vec<&'a CompactionInput>> {
-    let mut groups: BTreeMap<(u32, Vec<u8>), Vec<&'a CompactionInput>> = BTreeMap::new();
-    for file in files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level >= 1 && !withheld.contains(&file.name())) {
-        groups.entry((file.meta.level, file.meta.part.clone())).or_default().push(file);
+struct SplitFile<'a> {
+    source: &'a CatalogFile,
+    checked: &'a mut bool,
+}
+
+impl SplitFile<'_> {
+    fn open(&mut self, table: &TableRef, fold: Option<&DbHead>) -> Result<CompactionInput> {
+        let input = CompactionInput::from_file(self.source, table, fold)?;
+        *self.checked = true;
+        Ok(input)
+    }
+
+    fn name(&self) -> ObjectName { self.source.meta.object.name }
+}
+
+type CurrentGroups<'a> = BTreeMap<(u32, &'a [u8]), Vec<SplitFile<'a>>>;
+
+/// Keep catalog order until a group has served as the target of the level below.
+fn group_current_files<'a>(tries: &'a TableTries, checked: &'a mut [bool]) -> CurrentGroups<'a> {
+    let mut groups = CurrentGroups::new();
+    for (file, checked) in tries.files().iter().zip(checked) {
+        if file.meta.class == FileClass::Current && file.meta.level >= 1 {
+            groups.entry((file.meta.level, file.meta.part.as_slice())).or_default().push(SplitFile { source: file, checked });
+        }
     }
     groups
 }
 
-/// The files of `group` that no earlier split takes, if they are enough for one.
-fn open_group<'a>(mut group: Vec<&'a CompactionInput>, taken: &BTreeSet<ObjectName>) -> Option<Vec<&'a CompactionInput>> {
-    group.retain(|file| !taken.contains(&file.name()));
-    job_plan_step::split_group_ready(group.len()).then_some(group)
+/// The first four available names, excluding the target of any earlier split.
+fn open_group<'a>(
+    mut group: Vec<SplitFile<'a>>, masked: bool, withheld: &BTreeSet<ObjectName>, taken: &BTreeSet<ObjectName>,
+) -> Option<[SplitFile<'a>; 4]> {
+    group.retain(|file| (masked || !file.source.tainted) && !withheld.contains(&file.name()) && !taken.contains(&file.name()));
+    if !job_plan_step::split_group_ready(group.len()) { return None; }
+    if group.len() > 4 {
+        group.select_nth_unstable_by_key(4, SplitFile::name);
+        group.truncate(4);
+    }
+    group.sort_unstable_by_key(SplitFile::name);
+    group.try_into().ok()
 }
 
 fn plan_current_splits(
-    tries: &TableTries, files: &[CompactionInput], base: Version, masked: bool, fold: Option<&DbHead>,
-    withheld: &BTreeSet<ObjectName>,
+    tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>,
+    withheld: &BTreeSet<ObjectName>, checked: &mut [bool],
 ) -> Result<Vec<CompactionJob>> {
+    let mut groups = group_current_files(tries, checked);
     let mut taken = BTreeSet::new();
     let mut jobs = Vec::new();
-    for ((level, part), group) in group_current_files(files, withheld) {
-        let Some(group) = open_group(group, &taken) else { continue };
-        let Some(job) = build_split_job(tries, level, part, group, base, masked, fold, withheld)? else { continue };
+    while let Some(((level, part), group)) = groups.pop_first() {
+        let Some(group) = open_group(group, masked, withheld, &taken) else { continue };
+        let next = job_plan_step::next_compaction_level(level).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
+        let above = groups.get_mut(&(next, part)).map(Vec::as_mut_slice).unwrap_or_default();
+        let Some(job) = build_split_job(tries, next, part, group, above, base, masked, fold, withheld)? else { continue };
         taken.extend(job.names());
         jobs.push(job);
     }
     Ok(jobs)
 }
 
-/// The live current file at the slot of `output`, with whether it is tainted.
+/// The first live current file at the slot of `output`, with whether it is tainted.
+/// Even a later tainted file in this partition must have a valid descriptor.
 fn split_target(
-    tries: &TableTries, level: u32, part: &[u8], output: &TrieKey, fold: Option<&DbHead>,
+    table: &TableRef, above: &mut [SplitFile<'_>], output: &TrieKey, masked: bool, fold: Option<&DbHead>,
 ) -> Result<Option<(CompactionInput, bool)>> {
-    Ok(tries.files().iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == level && file.meta.part == part)
-        .map(|file| Ok((CompactionInput::from_file(file, tries.table(), fold)?, file.tainted)))
-        .collect::<Result<Vec<_>>>()?.into_iter().find(|(file, _)| same_slot(&file.trie.key, output)))
+    let mut target = None;
+    for file in above {
+        if target.is_some() && (masked || !file.source.tainted) { continue; }
+        let input = file.open(table, fold)?;
+        if target.is_none() && same_slot(&input.trie.key, output) { target = Some((input, file.source.tainted)); }
+    }
+    Ok(target)
 }
 
 #[expect(clippy::too_many_arguments, reason = "pure split job builder inputs")]
 fn build_split_job(
-    tries: &TableTries, level: u32, part: Vec<u8>, group: Vec<&CompactionInput>, base: Version,
+    tries: &TableTries, next: u32, part: &[u8], group: [SplitFile<'_>; 4], above: &mut [SplitFile<'_>], base: Version,
     masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>,
 ) -> Result<Option<CompactionJob>> {
-    let next = job_plan_step::next_compaction_level(level).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
-    let mut inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
-    let mut output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
-    if let Some((met, tainted)) = split_target(tries, next, &part, &output, fold)? {
+    let mut inputs = Vec::with_capacity(4 + usize::from(!above.is_empty()));
+    for mut file in group { inputs.push(file.open(tries.table(), fold)?); }
+    let mut output = TrieKey::compacted(i64::from(next), None, part.to_vec(), inputs.iter().map(|input| &input.trie.key))?;
+    if let Some((met, tainted)) = split_target(tries.table(), above, &output, masked, fold)? {
         if !may_be_rewritten(met.meta.level, withheld.contains(&met.name()), tainted, masked) { return Ok(None); }
         output = output.after_epoch(met.trie.key.epoch())?.at_ordinal(met.trie.key.ordinal());
         inputs.push(met);
     }
     Ok(Some(CompactionJob {
-        table: tries.table().clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
+        table: tries.table().clone(), base, inputs, part: part.to_vec(), output, recency_mode: RecencyMode::Preserve,
         absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
     }))
 }
@@ -1392,16 +1426,23 @@ fn plan_l0_rollup(
     roll_up(tries, base, inputs, output, &met).map(Some)
 }
 
-/// The files of `tries` that an ordinary job can read, in name order.
-fn readable_inputs(tries: &TableTries, masked: bool, fold: Option<&DbHead>) -> Result<Vec<CompactionInput>> {
-    let mut files = tries.files().iter().filter(|file| masked || !file.tainted)
-        .map(|file| CompactionInput::from_file(file, tries.table(), fold))
-        .collect::<Result<Vec<_>>>()?;
-    files.sort_by_key(|file| file.meta.object.name);
+/// Validate the remaining readable files in catalog order before returning any split or split error.
+/// A checked position was opened successfully, even when its group could not split.
+fn readable_inputs(
+    tries: &TableTries, masked: bool, fold: Option<&DbHead>, checked: &[bool], historical: bool,
+) -> Result<Vec<CompactionInput>> {
+    let mut files = Vec::new();
+    for (file, &checked) in tries.files().iter().zip(checked) {
+        if !masked && file.tainted { continue; }
+        if checked && !historical { continue; }
+        let input = CompactionInput::from_file(file, tries.table(), fold)?;
+        if historical { files.push(input); }
+    }
+    files.sort_by_key(CompactionInput::name);
     Ok(files)
 }
 
-fn has_historical_window(files: &[CompactionInput]) -> bool {
+fn has_historical_window(files: &[CatalogFile]) -> bool {
     files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4
 }
 
@@ -1416,9 +1457,12 @@ pub fn plan_compaction_jobs(
     tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
     if let Some(job) = plan_l0_rollup(tries, base, masked, fold, withheld)? { return Ok(vec![job]); }
-    let files = readable_inputs(tries, masked, fold)?;
-    let mut jobs = plan_current_splits(tries, &files, base, masked, fold, withheld)?;
-    if job_plan_step::historical_consolidation_eligible(jobs.is_empty(), files.len(), tries.files().len(), has_historical_window(&files))
+    let mut checked = vec![false; tries.files().len()];
+    let splits = plan_current_splits(tries, base, masked, fold, withheld, &mut checked);
+    let historical = splits.as_ref().is_ok_and(Vec::is_empty) && has_historical_window(tries.files());
+    let files = readable_inputs(tries, masked, fold, &checked, historical)?;
+    let mut jobs = splits?;
+    if job_plan_step::historical_consolidation_eligible(jobs.is_empty(), files.len(), tries.files().len(), historical)
         && let Some(job) = plan_historical_consolidation(tries.table(), files, base, withheld, turn, target)?
     {
         jobs.push(job);
