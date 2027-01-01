@@ -6,7 +6,10 @@ use bincode::Options;
 use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
-use rtdb_storage_encoding::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_component, skip_ordered_field, split_ordered_field, split_ordered_component};
+use rtdb_storage_encoding::index_key::{
+    KeyRange, KeySpan, OrderedField, consumed, intersection, ordered_component, skip_ordered_component, skip_ordered_field,
+    split_ordered_component, split_ordered_component_cow, split_ordered_field, successor,
+};
 use rtdb_storage_encoding::read_token::{DerivedReadToken, TokenPayload};
 use {
     rtdb_storage_encoding::coord::{TimedCut, Version},
@@ -248,7 +251,7 @@ impl MembershipRange {
 
 /// Reads the destination from an ordered membership tuple, whose column is resolved against its index declaration.
 pub fn ordered_member_value(key: &[u8], column: usize) -> Option<Vec<u8>> {
-    let (_, mut rest) = split_ordered_component(key)?;
+    let mut rest = skip_ordered_component(key)?;
     for _ in 0..column { rest = skip_ordered_field(rest)?; }
     let (OrderedField::Binary(member) | OrderedField::Id(member), _) = split_ordered_field(rest)? else { return None; };
     witness_step::ordered_member_len_valid(member.len()).then_some(member)
@@ -450,8 +453,8 @@ impl<A: Clone> DerivedFootprint<A> {
         entry: &SignedEntry,
         kept_at: &mut impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Option<KeptCount> {
-        let (place, _) = split_ordered_component(&entry.key)?;
-        let key = ordered_component(&place);
+        let (place, rest) = split_ordered_component(&entry.key)?;
+        let key = consumed(&entry.key, rest)?.to_vec();
         if !keys.contains_candidate(&key) || !observed.insert((place.clone(), entry.time, entry.at)) {
             return None;
         }
@@ -560,9 +563,10 @@ impl<A: Clone> DerivedFootprint<A> {
         let mut ranges = keys.ranges().peekable();
         if ranges.peek().is_none() { visit(section, None); }
         for (lo, hi) in ranges {
-            let place = split_ordered_component(lo).and_then(|(place, _)| {
-                let (_, end) = place_key_range(&place);
-                witness_step::watch_place_range_bounded(!hi.is_empty(), *hi <= end).then_some(place)
+            let place = split_ordered_component_cow(lo).and_then(|(place, rest)| {
+                let prefix = consumed(lo, rest)?;
+                let bounded = hi.starts_with(prefix) || *hi <= successor(prefix);
+                witness_step::watch_place_range_bounded(!hi.is_empty(), bounded).then_some(place)
             });
             visit(section, place.as_deref());
         }
@@ -809,7 +813,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
     }
 
     fn in_partition(entry: &SignedEntry, places: &BTreeSet<Vec<u8>>) -> bool {
-        split_ordered_component(&entry.key).is_some_and(|(place, _)| places.contains(&place))
+        split_ordered_component_cow(&entry.key).is_some_and(|(place, _)| places.contains(place.as_ref()))
     }
 
     fn commit_partitioned_writes(
@@ -1023,6 +1027,23 @@ mod tests {
     }
 
     #[test]
+    fn membership_skips_the_complete_escaped_place_before_selecting_a_column() {
+        use rtdb_storage_encoding::index_key::{FieldValue, ordered_field};
+
+        let mut fields = Vec::new();
+        assert!(ordered_field(&FieldValue::Binary(b"first\0column"), &mut fields));
+        assert!(ordered_field(&FieldValue::Id(b"target"), &mut fields));
+        for place in [b"".as_slice(), b"ordinary", b"a\0\xff\0"] {
+            let key = [ordered_component(place), fields.clone()].concat();
+            assert_eq!(ordered_member_value(&key, 1), Some(b"target".to_vec()));
+            assert_eq!(ordered_member_value(&key, 2), None);
+        }
+        for malformed in [b"\0\0".as_slice(), b"x\0\x02"] {
+            assert_eq!(ordered_member_value(&[malformed, fields.as_slice()].concat(), 1), None);
+        }
+    }
+
+    #[test]
     fn registry_bounds_include_only_the_lower_endpoint() {
         use crate::cover::in_member_range;
 
@@ -1136,6 +1157,35 @@ mod tests {
         assert!(footprint.kept_counts(&delta, all, |_, _, _, _| None).is_empty());
         let mut matcher = footprint.matcher(Use::Live);
         assert_eq!(matcher.commit_with_kept(&delta, Some((&section, 2)), |_, _| true), Effect::Recheck);
+    }
+
+    #[test]
+    fn partition_and_kept_count_lookups_use_only_the_leading_place() {
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let places = BTreeSet::from([b"a".to_vec(), b"a\0\xff".to_vec()]);
+        let keys = Footprint::keys(places.iter().map(|place| place_key_range(place)).collect());
+        let mut observed = BTreeSet::new();
+        for place in &places {
+            let mut entry = SignedEntry {
+                key: ordered_component(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
+                at: 2, time: 20, sign: Sign::Minus, payload: vec![], summary: Summary::default(),
+            };
+            let mut count = |_: &SectionKey, found: &[u8], at: Timestamp, position: u64| {
+                assert_eq!((found, at, position), (place.as_slice(), Timestamp(20), 2));
+                Some(4)
+            };
+            entry.key.extend_from_slice(b"one");
+            assert!(DerivedMatcher::<TotalWitness>::in_partition(&entry, &places));
+            let kept = DerivedFootprint::<TotalWitness>::kept_count_for_entry(&section, &keys, &mut observed, &entry, &mut count).unwrap();
+            assert_eq!(kept.key, ordered_component(place));
+            entry.key.extend_from_slice(b"more");
+            assert!(DerivedFootprint::<TotalWitness>::kept_count_for_entry(&section, &keys, &mut observed, &entry, &mut count).is_none());
+            for other in [ordered_component(b"a\0"), b"a\0\x02".to_vec(), b"a\0".to_vec()] {
+                entry.key = other;
+                assert!(!DerivedMatcher::<TotalWitness>::in_partition(&entry, &places));
+                assert!(DerivedFootprint::<TotalWitness>::kept_count_for_entry(&section, &keys, &mut observed, &entry, &mut count).is_none());
+            }
+        }
     }
 
     #[test]
@@ -1314,6 +1364,30 @@ mod tests {
         assert_eq!(cover.len(), ranges.len() / 2);
         assert!(ranges.iter().all(|(lo, hi)| cover.iter().any(|(start, end)| start <= lo && hi <= end)));
         assert!(cover.iter().all(|(lo, hi)| !(lo <= &key(6) && &key(6) < hi)));
+    }
+
+    #[test]
+    fn watch_places_borrow_plain_prefixes_and_reject_crossing_or_unbounded_ranges() {
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
+        for place in [b"plain".as_slice(), b"escaped\0\xff"] {
+            let (prefix, end) = place_key_range(place);
+            for (hi, local) in [
+                ([prefix.as_slice(), b"b"].concat(), true), (end.clone(), true),
+                ([end.as_slice(), b"a"].concat(), false), (Vec::new(), false),
+            ] {
+                let lo = [prefix.as_slice(), b"a"].concat();
+                let original = lo.as_ptr();
+                let keys = Footprint::keys(vec![(lo, hi)]);
+                let mut visits = 0;
+                DerivedFootprint::<()>::visit_ranged_watch_places(&section, &keys, &mut |key, found| {
+                    visits += 1;
+                    assert_eq!(key, &section);
+                    assert_eq!(found, local.then_some(place));
+                    if local && place == b"plain" { assert_eq!(found.unwrap().as_ptr(), original); }
+                });
+                assert_eq!(visits, 1);
+            }
+        }
     }
 
     #[test]
