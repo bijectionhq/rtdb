@@ -53,7 +53,9 @@
     "proof::laws::selected_status": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::failed_lookup": "verification/verus/segment_boundary/laws.rs",
     "proof::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+    "proof::stamped::after": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
     "proof::laws::a_group_is_stamped": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::a_group_ends_below_the_last_position": "verification/verus/segment_boundary/laws.rs",
     "proof::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::is_deposed": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
@@ -492,6 +494,23 @@
         {
           "file": "rust/crates/fold-persisted/src/basis_head.rs",
           "function": "trailing_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_runs_past_the_last_position": {
+      "defect": "A group that passes the last position leaves a next one, so a later append can repeat a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+          "find": "    first.checked_add(count)\n}",
+          "replace": "    Some(first.saturating_add(count))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]

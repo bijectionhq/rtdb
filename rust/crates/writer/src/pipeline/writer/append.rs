@@ -371,7 +371,8 @@ impl Authority {
             database: self.db_log.database_id(), epoch: generation.epoch(), through: expected, offset: self.stream.offset,
         };
         // Commit the provisional charge with the cursor, after the last fallible preparation.
-        self.next = expected.next().ok_or_else(rtdb_log::errors::exhausted).map_err(AttemptError::Local)?;
+        self.next = stamped::after(self.next.0, group_size as u64).map(Lsn)
+            .ok_or_else(rtdb_log::errors::exhausted).map_err(AttemptError::Local)?;
         self.budget = budget;
         self.erasures_past_limit.set(budget.erasures_past_limit);
         Ok(Prepared { claim: None, tenure: self.writer_epoch, generation, records, cut, frames, tail, restore_opening })

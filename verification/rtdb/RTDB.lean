@@ -321,6 +321,7 @@ import RTDB.Transaction.RowHistory
 import RTDB.Transaction.RowLifetime
 import RTDB.System.Compose.StoredHistory
 import RTDB.System.ExpiredRows
+import RTDB.System.Construction.AppendedFrames
 import RTDB.Transaction.GuardAnswers
 import RTDB.Transaction.Retry
 import RTDB.Transaction.AppendedNothing

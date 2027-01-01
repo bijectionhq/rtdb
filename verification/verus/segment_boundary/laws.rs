@@ -30,6 +30,18 @@ fn a_group_is_stamped(first: u64, at: &[u64]) -> (out: bool)
     true
 }
 
+/// An admitted group that leaves a next position writes no frame at the last one, so no append reaches 2^64.
+fn a_group_ends_below_the_last_position(first: u64, at: &[u64]) {
+    if a_group_is_stamped(first, at) {
+        if let Some(next) = crate::stamped::after(first, at.len() as u64) {
+            assert(next == first + at@.len());
+            assert forall|i: int| 0 <= i < at@.len() implies #[trigger] at@[i] < u64::MAX by {
+                assert(first + i == at@[i]);
+            }
+        }
+    }
+}
+
 // Neither the logical frontier nor the payload changes the physical successor.
 pub fn opening_at_prefix(
     applied: Lsn, base: Lsn, through_tx: Option<Version>,

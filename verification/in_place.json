@@ -242709,6 +242709,7 @@
         "rtdb_writer::pipeline::writer::append::send_step::ticket_step": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+        "rtdb_writer::pipeline::writer::append::stamped::after": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
         "rtdb_writer::pipeline::writer::asked::Asked::key": "rust/crates/writer/src/pipeline/writer/asked.rs",
         "rtdb_writer::pipeline::writer::asked::Deciding::into_reply": "rust/crates/writer/src/pipeline/writer/asked.rs",
         "rtdb_writer::pipeline::writer::asked::Queued::split": "rust/crates/writer/src/pipeline/writer/asked.rs",
@@ -244445,6 +244446,13 @@
           "find": "Ends { group, ahead: LAPSE_GROUPS * group, grant: false }",
           "replace": "Ends { group, ahead: LAPSE_GROUPS * group, grant: true }",
           "defect": "Grant a turn with another full lapse group still waiting."
+        },
+        "writer_group_runs_past_the_last_position": {
+          "function": "rtdb_writer::pipeline::writer::append::stamped::after",
+          "file": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
+          "find": "    first.checked_add(count)\n}",
+          "replace": "    Some(first.saturating_add(count))\n}",
+          "defect": "Leave a next position after a group that passes the last one."
         },
         "writer_stamp_accepts_later_position": {
           "function": "rtdb_writer::pipeline::writer::append::stamped::carries",

@@ -17,3 +17,21 @@ pub(super) fn carries(first: u64, offset: u64, at: u64) -> bool {
         None => false,
     }
 }
+
+/// The position after a group of `count` frames that is appended at `first`. The writer keeps it for its next append, so a
+/// group that leaves none is refused, and every frame lies strictly below the last position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if first + count <= u64::MAX { Some((first + count) as u64) } else { None },
+))]
+pub(super) fn after(first: u64, count: u64) -> Option<u64> {
+    first.checked_add(count)
+}
+
+#[cfg(test)]
+#[test]
+fn a_group_leaves_a_position_after_it() {
+    assert_eq!(after(7, 3), Some(10));
+    assert_eq!(after(u64::MAX - 1, 1), Some(u64::MAX));
+    assert_eq!(after(u64::MAX, 1), None);
+    assert_eq!(after(u64::MAX - 1, 2), None);
+}

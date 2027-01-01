@@ -44,7 +44,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the row expiry due is armed before the group with the first expiring row takes its place in the log": "fn first_armed_expiry\\(frames: &\\[Frame<Append>\\]\\) -> Option<i64> \\{\\s*frames\\.iter\\(\\)\\.filter_map\\(\\|frame\\| frame\\.write\\.armed_expiry_micros\\)\\.min\\(\\)\\s*\\}[\\s\\S]*?if let Some\\(row\\) = first_armed_expiry\\(&frames\\) \\{\\s*Box::pin\\(self\\.invite_row_expiry\\(row\\)\\)\\.await;\\s*\\}\\s*let cut = acknowledged::Cut \\{[\\s\\S]*?self\\.next = expected\\.next\\(\\)"
+        "the row expiry due is armed before the group with the first expiring row takes its place in the log": "fn first_armed_expiry\\(frames: &\\[Frame<Append>\\]\\) -> Option<i64> \\{\\s*frames\\.iter\\(\\)\\.filter_map\\(\\|frame\\| frame\\.write\\.armed_expiry_micros\\)\\.min\\(\\)\\s*\\}[\\s\\S]*?if let Some\\(row\\) = first_armed_expiry\\(&frames\\) \\{\\s*Box::pin\\(self\\.invite_row_expiry\\(row\\)\\)\\.await;\\s*\\}\\s*let cut = acknowledged::Cut \\{[\\s\\S]*?self\\.next = stamped::after\\(self\\.next\\.0, group_size as u64\\)"
       }
     },
     {
