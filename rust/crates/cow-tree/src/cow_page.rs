@@ -209,12 +209,21 @@ pub enum Page {
 
 impl Page {
     /// The first and the last key. An empty page has none, and is refused.
-    pub fn fences(&self) -> Result<(&[u8], &[u8])> {
-        let fences = match self {
-            Self::Leaf(rows) => rows.first().zip(rows.last()).map(|(first, last)| (first.key.as_slice(), last.key.as_slice())),
-            Self::Branch(edges) => edges.first().zip(edges.last()).map(|(first, last)| (first.first.as_slice(), last.last.as_slice())),
-        };
-        fences.ok_or_else(|| invalid("A page must hold a row"))
+    pub fn into_fences(self) -> Result<(Vec<u8>, Vec<u8>)> {
+        let empty = || invalid("A page must hold a row");
+        match self {
+            Self::Leaf(rows) => {
+                let mut rows = rows.into_iter();
+                let first = rows.next().ok_or_else(empty)?.key;
+                let last = rows.next_back().map_or_else(|| first.clone(), |row| row.key);
+                Ok((first, last))
+            }
+            Self::Branch(edges) => {
+                let mut edges = edges.into_iter();
+                let first = edges.next().ok_or_else(empty)?;
+                Ok((first.first, edges.next_back().map_or(first.last, |edge| edge.last)))
+            }
+        }
     }
 
     /// Refuses what a reader of a page of `height` refuses, and a page whose cells alone pass the page limit.

@@ -23,7 +23,7 @@ use bytes::Bytes;
 use rtdb_storage_encoding::{index_key::prefix_range, object::PhysicalObjectName};
 use crate::cow_page::{
     BranchRows, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
-    PageDescriptor, RootRef, Row, decode_referenced, encode,
+    PageDescriptor, RootRef, Row, RowRef, decode_referenced, encode,
 };
 use {
     rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::{PaidEntries, PaidVec}},
@@ -152,21 +152,13 @@ impl Writer<'_> {
         }
         let _charge = self.memory.reserve(cow_tree_step::write_reserve_bytes(estimated))?;
         let (descriptor, bytes) = encode(&page, height)?;
+        let (first, last) = page.into_fences()?;
         if rtdb_buggify::buggify!("cow_tree::delay_page_publish") {
             rtdb_effects::yield_now().await;
         }
         let address = self.store.put_allocated(descriptor, bytes).await?;
-        Self::published_edge(&page, address, descriptor)
-    }
-
-    fn published_edge(page: &Page, address: PhysicalObjectName, descriptor: PageDescriptor) -> Result<Edge> {
         let root = RootRef::at(address, descriptor)?;
-        let (first, last) = page.fences()?;
-        Ok(Edge {
-            first: first.to_vec(),
-            last: last.to_vec(),
-            root,
-        })
+        Ok(Edge { first, last, root })
     }
 
     /// Cuts `run` into pages (`split_step::cut_balanced`) and publishes them: leaves for rows, branches one above the
@@ -327,7 +319,7 @@ impl Writer<'_> {
         Ok(None)
     }
 
-    async fn rewrite_child_run(&mut self, child: &Edge, touching: &[Edit], carry: Option<Run>) -> Result<Run> {
+    async fn rewrite_child_run(&mut self, child: &Edge, touching: &mut [Edit], carry: Option<Run>) -> Result<Run> {
         let run = if touching.is_empty() {
             self.items_of(child).await?
         } else {
@@ -347,22 +339,22 @@ impl Writer<'_> {
         &'a mut self,
         root: &'a RootRef,
         edge: Option<&'a Edge>,
-        edits: &'a [Edit],
+        edits: &'a mut [Edit],
     ) -> Pin<Box<dyn Future<Output = Result<Run>> + Send + 'a>> {
         Box::pin(async move {
             let (page, charge) = load(self.store, root, edge, Some(self.memory)).await?;
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
-                    return Ok(Run::new(Items::Rows(merge(rows.into_rows(None), edits)), charge));
+                    return Ok(Run::new(Items::Rows(merge(&rows, edits)), charge));
                 }
             };
             self.rewrite_edges(children, edits, charge).await
         })
     }
 
-    async fn rewrite_edges(&mut self, children: Vec<Edge>, edits: &[Edit], charge: Option<Arc<MemoryReservation>>) -> Result<Run> {
-        let mut out = Vec::new();
+    async fn rewrite_edges(&mut self, children: Vec<Edge>, edits: &mut [Edit], charge: Option<Arc<MemoryReservation>>) -> Result<Run> {
+        let mut out = Vec::with_capacity(children.len());
         let mut carry: Option<Run> = None;
         let mut remaining = edits;
         let mut children = children.into_iter().peekable();
@@ -383,26 +375,37 @@ impl Writer<'_> {
     }
 }
 
-fn split_edits_for_child<'a>(remaining: &'a [Edit], next_child: Option<&Edge>) -> (&'a [Edit], &'a [Edit]) {
+fn split_edits_for_child<'a>(remaining: &'a mut [Edit], next_child: Option<&Edge>) -> (&'a mut [Edit], &'a mut [Edit]) {
     let end = next_child.map_or(remaining.len(), |next| {
-        remaining.partition_point(|edit| edit.key() < next.first.as_slice())
+        let Some((first, rest)) = remaining.split_first() else { return 0 };
+        if first.key() >= next.first.as_slice() { return 0; }
+        1 + rest.partition_point(|edit| edit.key() < next.first.as_slice())
     });
-    remaining.split_at(end)
+    remaining.split_at_mut(end)
 }
 
-fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {
-    let mut merged = Vec::with_capacity(rows.len().saturating_add(edits.len()));
-    let mut rows = rows.into_iter().peekable();
+/// Each edit belongs to one disjoint child slice and is consumed at its leaf.
+/// Materialize only surviving cells from the old page.
+fn merge(leaf: &LeafRows, edits: &mut [Edit]) -> Vec<Row> {
+    let mut merged = Vec::with_capacity(leaf.row_count().saturating_add(edits.len()));
+    let mut rows = leaf.rows(Keys::All).peekable();
     for edit in edits {
-        while let Some(row) = rows.next_if(|row| row.key.as_slice() < edit.key()) {
-            merged.push(row);
+        while let Some(row) = rows.peek() {
+            match row.key.cmp(edit.key()) {
+                std::cmp::Ordering::Less => merged.push(row.into_owned()),
+                std::cmp::Ordering::Equal => {
+                    rows.next();
+                    break;
+                }
+                std::cmp::Ordering::Greater => break,
+            }
+            rows.next();
         }
-        rows.next_if(|row| row.key.as_slice() == edit.key());
         if let Edit::Put(row) = edit {
-            merged.push(row.clone());
+            merged.push(Row { key: std::mem::take(&mut row.key), value: std::mem::take(&mut row.value) });
         }
     }
-    merged.extend(rows);
+    merged.extend(rows.map(RowRef::into_owned));
     merged
 }
 
@@ -431,7 +434,7 @@ fn fresh_edit_run(edits: Vec<Edit>) -> Run {
 pub async fn apply(
     store: &dyn AllocatedPageStore,
     base: Option<&RootRef>,
-    edits: Vec<Edit>,
+    mut edits: Vec<Edit>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<RootRef>> {
     if edits.is_empty() {
@@ -443,7 +446,7 @@ pub async fn apply(
     let _workspace = memory.reserve(edit_workspace_bytes(&edits))?;
     let mut writer = Writer { memory, store };
     let run = if let Some(base) = base {
-        let run = writer.rewrite(base, None, &edits).await?;
+        let run = writer.rewrite(base, None, &mut edits).await?;
         drop(edits);
         run
     } else {
@@ -1045,6 +1048,38 @@ mod tests {
             key: key(i),
             value: key(i),
         })
+    }
+
+    #[test]
+    fn a_rewrite_moves_put_buffers_and_keeps_only_surviving_old_rows() {
+        let rows = [2, 4, 6, 8].map(|i| Row { key: key(i), value: key(i) });
+        let (descriptor, bytes) = encode(&Page::Leaf(rows.into()), 0).unwrap();
+        let address = PhysicalObjectName { database_id: Uuid::nil(), sequence: 0 };
+        let root = RootRef::at(address, descriptor).unwrap();
+        let DecodedPage::Leaf(leaf) = decode_referenced(bytes, &root).unwrap() else { panic!("expected leaf") };
+        let replace = Row { key: key(4), value: vec![7; 4096] };
+        let buffers = (replace.key.as_ptr(), replace.value.as_ptr());
+        let mut edits = [put(1), Edit::Delete(key(2)), Edit::Put(replace), Edit::Delete(key(5)), put(7), Edit::Delete(key(8))];
+        let merged = merge(&leaf, &mut edits);
+        assert_eq!(merged.iter().map(|row| &row.key).collect::<Vec<_>>(), [&key(1), &key(4), &key(6), &key(7)]);
+        assert_eq!((merged[1].key.as_ptr(), merged[1].value.as_ptr()), buffers);
+        assert_eq!(merged[1].value, [7; 4096]);
+        assert_eq!(merged[2].value, key(6));
+        let fences = (merged[0].key.as_ptr(), merged[3].key.as_ptr());
+        let (first, last) = Page::Leaf(merged).into_fences().unwrap();
+        assert_eq!((first.as_ptr(), last.as_ptr()), fences);
+    }
+
+    #[test]
+    fn extracting_fences_distinguishes_empty_and_singleton_pages() {
+        assert!(Page::Leaf(Vec::new()).into_fences().is_err());
+        assert!(Page::Branch(Vec::new()).into_fences().is_err());
+        let single = Page::Leaf(vec![Row { key: key(1), value: Vec::new() }]);
+        assert_eq!(single.into_fences().unwrap(), (key(1), key(1)));
+        let address = PhysicalObjectName { database_id: Uuid::nil(), sequence: 0 };
+        let root = RootRef::at(address, PageDescriptor::of(&[1], 0).unwrap()).unwrap();
+        let edge = Edge { first: key(2), last: key(8), root };
+        assert_eq!(Page::Branch(vec![edge]).into_fences().unwrap(), (key(2), key(8)));
     }
 
     #[tokio::test]
