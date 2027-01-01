@@ -6,7 +6,7 @@ mod sources_step;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use imbl::OrdMap;
+use imbl::{OrdMap, OrdSet};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
@@ -34,8 +34,28 @@ impl SourceErase {
 /// Every row of which `changes` changes a version.
 pub fn changed_rows(changes: &SourceDeltas) -> BTreeSet<[u8; 16]> { changes.keys().map(|version| version.iid).collect() }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub(super) struct Sources(OrdMap<VersionId, Arc<Source>>);
+/// Recorded histories and the first pending boundary of each scheduled version.
+/// Two versions of the same row can share a boundary and be retired independently.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Sources(OrdMap<VersionId, Arc<Source>>, OrdSet<(i64, VersionId)>);
+
+impl Serialize for Sources {
+    fn serialize<S: serde::Serializer>(&self, output: S) -> std::result::Result<S::Ok, S::Error> {
+        output.serialize_newtype_struct("Sources", &self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Sources {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "Sources")]
+        struct SourceHistories(OrdMap<VersionId, Arc<Source>>);
+
+        let SourceHistories(records) = SourceHistories::deserialize(input)?;
+        let boundaries = records.iter().filter_map(|(&version, source)| Some((source.first_boundary()?, version))).collect();
+        Ok(Self(records, boundaries))
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Source {
@@ -45,13 +65,25 @@ struct Source {
 }
 
 impl Sources {
+    fn install_source(&mut self, version: VersionId, source: Arc<Source>) {
+        let after = source.first_boundary();
+        let before = self.0.insert(version, source).and_then(|held| held.first_boundary());
+        self.move_boundary(version, before, after);
+    }
+
+    fn move_boundary(&mut self, version: VersionId, before: Option<i64>, after: Option<i64>) {
+        if before == after { return; }
+        if let Some(at) = before { self.1.remove(&(at, version)); }
+        if let Some(at) = after { self.1.insert((at, version)); }
+    }
+
     /// Each key in a seed names its first and only image at this cut.
     pub(super) fn seeded(at: Version, changes: SourceDeltas) -> Result<Self> {
         let mut history = Self::default();
         for (version, (label, image)) in changes {
             if let Some(image) = Source::checked_image(None, image, SourceScope::Whole)? {
                 let images = OrdMap::unit(at, Arc::new(image));
-                history.0.insert(version, Arc::new(Source { label, images }));
+                history.install_source(version, Arc::new(Source { label, images }));
             }
         }
         Ok(history)
@@ -117,8 +149,8 @@ impl Sources {
     }
 
     pub(super) fn due_rows(&self, time: i64) -> BTreeSet<[u8; 16]> {
-        self.0.iter().filter(|(_, source)| sources_step::is_due(source.first_boundary(), time))
-            .map(|(version, _)| version.iid).collect()
+        self.1.iter().take_while(|(at, _)| sources_step::is_due(Some(*at), time))
+            .map(|(_, version)| version.iid).collect()
     }
 
     pub(super) fn erase(
@@ -156,6 +188,7 @@ impl Sources {
         {
             let delta = &mut corrections.entry(erased.label).or_default().live;
             delta.subtract(live.edits());
+            self.move_boundary(*version, erased.first_boundary(), None);
         }
     }
 
@@ -196,7 +229,7 @@ impl Sources {
             );
             if let Some(image) = source.changed_by(at, *label, delta, scope)? {
                 source.images.insert(at, Arc::new(image));
-                self.0.insert(version, Arc::new(source));
+                self.install_source(version, Arc::new(source));
             }
         }
         Ok(())
@@ -218,8 +251,9 @@ impl Sources {
             let images = source.images.range(..=cap).map(|(at, image)| (*at, Arc::clone(image))).collect::<OrdMap<_, _>>();
             if images.is_empty() {
                 next.0.remove(version);
+                next.move_boundary(*version, source.first_boundary(), None);
             } else {
-                next.0.insert(*version, Arc::new(Source { label: source.label, images }));
+                next.install_source(*version, Arc::new(Source { label: source.label, images }));
             }
         }
         next
@@ -233,7 +267,7 @@ impl Sources {
             if previous.current_image() != Some(image) {
                 let mut source = previous.as_ref().clone();
                 source.images.insert(at, Arc::clone(image));
-                next.0.insert(*version, Arc::new(source));
+                next.install_source(*version, Arc::new(source));
             }
         }
         self.append_new(successor, &mut next);
@@ -243,7 +277,7 @@ impl Sources {
     fn append_new(&self, successor: &Self, next: &mut Self) {
         for (version, source) in &successor.0 {
             if !self.0.contains_key(version) {
-                next.0.insert(*version, Arc::clone(source));
+                next.install_source(*version, Arc::clone(source));
             }
         }
     }
@@ -339,6 +373,60 @@ impl SourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check_boundaries(sources: &Sources) {
+        let expected = sources.0.iter().filter_map(|(&version, source)| {
+            let first = source.current()?.expiries.keys().next()?;
+            Some((*first, version))
+        }).collect::<BTreeSet<_>>();
+        assert!(sources.1.iter().eq(expected.iter()));
+        for time in [i64::MIN, -6, -5, -4, 0, 7, 8, 249, 250, 300, i64::MAX] {
+            let due = sources.0.iter().filter(|(_, source)| sources_step::is_due(source.first_boundary(), time))
+                .map(|(version, _)| version.iid).collect::<BTreeSet<_>>();
+            assert_eq!(sources.due_rows(time), due);
+        }
+        let bytes = bincode::serialize(sources).unwrap();
+        assert_eq!(bytes, bincode::serialize(&sources.0).unwrap());
+        let reopened: Sources = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(reopened.1, sources.1);
+    }
+
+    #[test]
+    fn first_boundaries_follow_independent_versions_through_erase_rewind_and_restore() -> Result<()> {
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 1, ordinal: 0 };
+        let twin = VersionId { ordinal: 1, ..row(1) };
+        let image = |changes: &[(i64, i128)]| (None, PartitionDelta {
+            expiries: changes.iter().copied().collect(), ..PartitionDelta::default()
+        });
+        let mut seed: SourceDeltas = (2..=100).map(|id| (row(id), image(&[(i64::MAX, 1)]))).collect();
+        seed.insert(row(0), image(&[(i64::MIN, 1), (7, 2)]));
+        seed.insert(row(1), image(&[(-5, 1)]));
+        seed.insert(twin, image(&[(-5, 1)]));
+        let before = Sources::seeded(Version(10), seed)?;
+        check_boundaries(&before);
+        let mut updated = before.clone();
+        updated.apply(Version(12), &BTreeMap::from([(row(0), image(&[(7, -1)]))]))?;
+        assert!(updated.1.ptr_eq(&before.1));
+        updated.apply(Version(15), &BTreeMap::from([
+            (row(0), image(&[(i64::MIN, -1)])), (row(2), image(&[(i64::MAX, -1)])), (row(101), image(&[(8, 1)])),
+        ]))?;
+        check_boundaries(&updated);
+        let erase = SourceErase {
+            retired: BTreeSet::from([twin, row(101)]),
+            changes: BTreeMap::from([(twin, image(&[(-5, -1), (0, 1)]))]),
+        };
+        let (remaining, _) = updated.erase(Version(20), &erase)?;
+        check_boundaries(&remaining);
+        assert_eq!(remaining.due_rows(0), BTreeSet::from([row(1).iid]));
+        assert_eq!(remaining.due_rows(7), BTreeSet::from([row(0).iid, row(1).iid]));
+        let capped = updated.rewind(Version(12));
+        assert_eq!(capped.1, before.1);
+        check_boundaries(&updated.rewind(Version(9)));
+        check_boundaries(&capped.restored(Version(30), &updated));
+        check_boundaries(&updated.restored(Version(30), &remaining));
+        check_boundaries(&before);
+        Ok(())
+    }
 
     #[test]
     fn seeding_moves_valid_images_and_matches_a_first_application() -> Result<()> {
@@ -553,10 +641,12 @@ mod tests {
         assert!(sources.clone().apply(Version(10), &changes).is_err());
         sources.apply_signed(Version(10), &changes)?;
         assert_eq!(sources.totals()[&None], boundaries);
+        check_boundaries(&sources);
 
         let erase = SourceErase { retired: BTreeSet::from([version]), changes: SourceDeltas::new() };
         let (remaining, correction) = sources.erase_signed(Version(20), &erase)?;
         assert!(remaining.totals().is_empty());
+        check_boundaries(&remaining);
         assert!(correction[&None].published.is_empty());
         assert_eq!(correction[&None].live.expiries, BTreeMap::from([(250, 1), (300, -2)]));
         Ok(())
