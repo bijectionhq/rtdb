@@ -36440,6 +36440,27 @@ rust/crates/tx/src/replay.rs	resume_previous	shell	Routes the verified resume de
 rust/crates/tx/src/replay.rs	scan_retry	shell	Consults retry_scan before yielding and dropping a refused stream.
 rust/crates/tx/src/replay.rs	validate_cold_order	shell	Checks replacement and successor ordering with follows_its_plan.
 rust/crates/tx/src/replay.rs	verify_current_frame	shell	Loads a retained anchor frame and validates its replay.
+rust/crates/tx/src/replay.rs	adopt_bound_frames	shell	Adopts bound rows under the candidate rollback point and then consumes sections.
+rust/crates/tx/src/replay.rs	charge_staged_frames	shell	Charges frames and folds their witnessed bounds under the candidate rollback point.
+rust/crates/tx/src/replay.rs	check_genesis	shell	Checks the fork birth edge and inherited admission.
+rust/crates/tx/src/replay.rs	check_restore_entry	shell	Checks marker order and surviving scope proof.
+rust/crates/tx/src/replay.rs	check_restore_marker	shell	Maps restore_marker_order to the corresponding typed anomaly.
+rust/crates/tx/src/replay.rs	decode_stop	shell	Maps decoded extension refusals to a resumable stop.
+rust/crates/tx/src/replay.rs	fold_application_tx	shell	Checks a covered receipt or applies its prefetched transaction.
+rust/crates/tx/src/replay.rs	fold_lineage_mask	shell	Decodes a lineage mask and installs it at an uncovered version.
+rust/crates/tx/src/replay.rs	fold_local_section	shell	Dispatches the verified local route to its typed decoder.
+rust/crates/tx/src/replay.rs	fold_retirement	shell	Steps uncovered catalog retirements and marks sketch drops.
+rust/crates/tx/src/replay.rs	fold_stop	shell	Projects collected root failures before ordinary decode refusals.
+rust/crates/tx/src/replay.rs	fork_ready	shell	Projects fork edge and caps to fork_materialization_ready.
+rust/crates/tx/src/replay.rs	install_admission	shell	Consumes checked schema admission and installs its metadata.
+rust/crates/tx/src/replay.rs	install_pending_cut	shell	Freezes the selected pending cut and installs its head.
+rust/crates/tx/src/replay.rs	install_restored_head	shell	Restores staging metadata and installs the prepared census.
+rust/crates/tx/src/replay.rs	observation_standing	shell	Applies the verified standalone observation rule to standing.
+rust/crates/tx/src/replay.rs	observe_publication	shell	Publishes or covers the root before retaining the frame.
+rust/crates/tx/src/replay.rs	promotion	shell	Checks one promotion version and passes settlement evidence to staged_settlement_valid.
+rust/crates/tx/src/replay.rs	reopen_cause	shell	Carries the retained prefix into the applicable recovery or typed stop.
+rust/crates/tx/src/replay.rs	undecided_range	shell	Dispatches the verified unseen range to retained record lookup.
+rust/crates/tx/src/replay.rs	undecided_since	shell	Checks retained entry sections for decisions after the cut.
 rust/crates/tx/src/reservation.rs	reopen_local_book	shell	restores each turn that live_turns names above the issued floor and the fence; Book::restore refuses an ended one
 rust/crates/tx/src/reservation.rs	widen	shell	replaces the footprint by what widened makes of it and keeps the conflict
 rust/crates/tx/src/transact/state.rs	adopt_staged_group_parts	shell	Pass each predecessor to Checked::after, bind the staged write to its receipt key and install the chained group only after all frames pass.

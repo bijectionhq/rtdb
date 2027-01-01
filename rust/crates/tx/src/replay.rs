@@ -98,6 +98,8 @@ mod replay_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dispatch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packet;
@@ -693,6 +695,17 @@ impl<'a> ApplyCandidate<'a> {
         Self { prefix, previous: Some(previous) }
     }
 
+    fn charge_staged_frames(&mut self, frames: &[StagedFrame<'_>]) -> Result<Option<Timestamp>> {
+        let mut witness_lo = self.prefix.transactions.head().meta.witnessed_lo();
+        for frame in frames {
+            self.charge(frame.charge)?;
+            for folded in &frame.entry.witnessed {
+                witness_lo = Some(fold_fact(&mut self.prefix.witnessed, witness_lo, folded));
+            }
+        }
+        Ok(witness_lo)
+    }
+
     /// Keep charges tentative until every fallible fold has succeeded.
     fn charge(&mut self, bytes: u64) -> Result<()> {
         if self.prefix.charges.add(bytes) { return Ok(()); }
@@ -1029,14 +1042,16 @@ mod opening {
         }
 
         fn publication_refusal(refused: roots::Refused) -> Anomaly {
-            match refused {
-                roots::Refused::Unpositioned => invalid("The publication names a position other than the one its root covers"),
-                roots::Refused::RowsLive => invalid("The published root covers live rows no file it names holds"),
-                roots::Refused::Conflicting => invalid("The publication changes the facts of an existing root"),
-                roots::Refused::RenamesDirty => invalid("The re-published root is not the applied catalog"),
-                roots::Refused::OtherChain => invalid("The publication names another frame chain than the one replayed through its cut"),
-                roots::Refused::TimeMismatch => other_root(),
-            }
+            let message = dispatch_step::refusal_detail(
+                refused,
+                Some("The publication names a position other than the one its root covers"),
+                Some("The published root covers live rows no file it names holds"),
+                Some("The publication changes the facts of an existing root"),
+                Some("The re-published root is not the applied catalog"),
+                Some("The publication names another frame chain than the one replayed through its cut"),
+                None,
+            );
+            message.map_or_else(other_root, invalid)
         }
 
         /// The image that an admitted publication installs: the one the head holds, or a new one that names its files.
@@ -1392,19 +1407,23 @@ mod opening {
         ) -> std::result::Result<Self, ReplayError> {
             let mut state = self;
             loop {
-                let (error, collected) = match state.resume(log, codec, end, &mut verify).await {
+                let stop = match state.resume(log, codec, end, &mut verify).await {
                     Ok(()) => return state.finish_read(end, verify.is_some()),
-                    Err(WarmStop::Trimmed(floor)) => (trimmed(floor), false),
-                    Err(WarmStop::Reopen(error)) => {
-                        let collected = rtdb_fold_persisted::errors::is_collected_root_page(&error);
-                        (error, collected)
-                    }
-                    Err(WarmStop::Failed(error)) => return Err(ReplayError::failed(error, Some(state))),
-                    Err(WarmStop::Regressed(error)) => return Err(ReplayError::Regressed(error)),
-                    Err(WarmStop::Extension(at, kind)) => return Err(ReplayError::extension(state, at, end, kind)),
+                    Err(stop) => stop,
                 };
-                state = Self::reopen_after_stop(state, log, codec, catalogs, receipt_retention, end, error, collected).await?;
+                let (previous, collected, error) = state.reopen_cause(stop, end)?;
+                state = Self::reopen_after_stop(previous, log, codec, catalogs, receipt_retention, end, error, collected).await?;
                 verify = None;
+            }
+        }
+
+        fn reopen_cause(self, stop: WarmStop, end: Lsn) -> std::result::Result<(Self, bool, Anomaly), ReplayError> {
+            match stop {
+                WarmStop::Trimmed(floor) => Ok((self, false, trimmed(floor))),
+                WarmStop::Reopen(error) => Ok((self, rtdb_fold_persisted::errors::is_collected_root_page(&error), error)),
+                WarmStop::Failed(error) => Err(ReplayError::failed(error, Some(self))),
+                WarmStop::Regressed(error) => Err(ReplayError::Regressed(error)),
+                WarmStop::Extension(at, kind) => Err(ReplayError::extension(self, at, end, kind)),
             }
         }
 
@@ -1565,26 +1584,33 @@ mod opening {
             Ok(())
         }
 
-        async fn apply_frame(&mut self, view: LogView<'_>, at: Lsn, frame: &Frame) -> std::result::Result<(), WarmStop> {
-            let refuse = |error| match ExtensionKind::from_anomaly(&error) {
+        fn decode_stop(error: Anomaly, at: Lsn) -> WarmStop {
+            match ExtensionKind::from_anomaly(&error) {
                 Some(kind) => WarmStop::Extension(at, kind),
                 None => WarmStop::Failed(refused_at(error, at)),
-            };
+            }
+        }
+
+        fn fold_stop(error: Anomaly, at: Lsn) -> WarmStop {
+            // A newer root may have superseded the old objects in the register.
+            if error.code == rtdb_fold_persisted::errors::ROOT_COLLECTED {
+                return WarmStop::Reopen(error);
+            }
+            if rtdb_fold_persisted::errors::is_collected_root_page(&error) {
+                return WarmStop::Reopen(refused_at(error, at));
+            }
+            Self::decode_stop(error, at)
+        }
+
+        async fn apply_frame(&mut self, view: LogView<'_>, at: Lsn, frame: &Frame) -> std::result::Result<(), WarmStop> {
+            let refuse = |error| Self::decode_stop(error, at);
             let Some(opening) = crate::log_entry::decode(view.codec, at, frame, OpeningPurpose::OrderedReplay).await.map_err(refuse)? else {
                 return Err(stopped(view.log, view.codec.database_id(), at, erased_record(at)).await);
             };
             let stored = <[u8; 32]>::from(Sha256::digest(&frame.body));
             opening.check_import(at, self).map_err(|error| WarmStop::Failed(refused_at(error, at)))?;
             if let Err(error) = self.apply_log(view.log, view.codec, at, opening.entry, opening.charge).await {
-                // The objects of an older root (its top, sketch, or lazy table/index pages) go once a newer
-                // root is installed or published in the register.
-                if error.code == rtdb_fold_persisted::errors::ROOT_COLLECTED {
-                    return Err(WarmStop::Reopen(error));
-                }
-                if rtdb_fold_persisted::errors::is_collected_root_page(&error) {
-                    return Err(WarmStop::Reopen(refused_at(error, at)));
-                }
-                return Err(refuse(error));
+                return Err(Self::fold_stop(error, at));
             }
             self.read_back(stored, opening.digest).map_err(WarmStop::Regressed)
         }
@@ -1759,20 +1785,28 @@ impl Committed {
     pub fn undecided_through_head(&self) -> Result<Option<rtdb_storage_encoding::coord::TimedCut>> {
         let version = self.stream.version(self.head)?;
         let cut = self.transactions.cut();
-        match unseen::unseen(self.rooted_through().map(|rooted| rooted.0), cut.basis.position(), version.0) {
-            Unseen::Above => return Ok(None),
-            Unseen::Nothing => {}
-            Unseen::From { first } => {
-                let first = self.stream.own_lsn(Version(first))?;
-                let Some(records) = self.retained_entries(first, self.head) else { return Ok(None) };
-                for (record, sections) in records {
-                    if !decides_nothing(record, sections)? { return Ok(None); }
-                }
-            }
-        }
+        let unseen = unseen::unseen(self.rooted_through().map(|rooted| rooted.0), cut.basis.position(), version.0);
+        if !self.undecided_range(unseen)? { return Ok(None); }
         Ok(Some(rtdb_storage_encoding::coord::TimedCut {
             basis: rtdb_storage_encoding::coord::Cut::new(cut.basis.database_id(), version.0), system_time: cut.system_time,
         }))
+    }
+
+    fn undecided_range(&self, range: Unseen) -> Result<bool> {
+        match range {
+            Unseen::Above => Ok(false),
+            Unseen::Nothing => Ok(true),
+            Unseen::From { first } => self.undecided_since(Version(first)),
+        }
+    }
+
+    fn undecided_since(&self, version: Version) -> Result<bool> {
+        let first = self.stream.own_lsn(version)?;
+        let Some(records) = self.retained_entries(first, self.head) else { return Ok(false) };
+        for (record, sections) in records {
+            if !decides_nothing(record, sections)? { return Ok(false); }
+        }
+        Ok(true)
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.
@@ -1992,6 +2026,12 @@ mod application {
             Ok(())
         }
 
+        fn fork_ready(head: &HeadState, materialized: &rtdb_history::lineage::ForkMaterialized) -> bool {
+            let edge = head.meta.fork_edge().is_some_and(|edge| edge.frontier <= materialized.at);
+            let caps = head.meta.fork_caps().iter().all(|cap| cap.at <= materialized.at.0);
+            replay_step::fork_materialization_ready(edge, caps)
+        }
+
         async fn localize_materialized_fork(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
             let Some(section) = entry.sections.section(<rtdb_history::lineage::ForkMaterialized as rtdb_storage_encoding::schema::Schema>::NAME) else {
                 return Ok(());
@@ -1999,9 +2039,7 @@ mod application {
             if self.rooted(self.version_of(lsn)?) { return Ok(()); }
             let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
             let head = self.transactions.head();
-            let edge_settled = head.meta.fork_edge().is_some_and(|edge| edge.frontier <= materialized.at);
-            let caps_settled = head.meta.fork_caps().iter().all(|cap| cap.at <= materialized.at.0);
-            if replay_step::fork_materialization_ready(edge_settled, caps_settled) {
+            if Self::fork_ready(head, &materialized) {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
             }
@@ -2035,16 +2073,28 @@ mod application {
             mask: Option<rtdb_fold_persisted::history::lineage_mask::LineageMask>,
             snapshot: Option<&rtdb_fold_persisted::sections::CensusSnapshot>,
         ) -> Result<Option<CensusTransition>> {
-            let sections = &entry.sections;
-            match kind {
-                replay_step::CensusTransitionKind::None => Ok(None),
-                replay_step::CensusTransitionKind::Birth =>
-                    Ok(Some(CensusTransition::Census(head.load_birth_census(snapshot.ok_or_else(missing_census_snapshot)?).await?))),
-                replay_step::CensusTransitionKind::Restore =>
-                    Ok(Some(self.prepare_restore_census(head, lsn, version, entry, restore.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
-                replay_step::CensusTransitionKind::LineageMask =>
-                    Ok(Some(self.prepare_lineage_mask_census(head, version, sections, mask.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
-                replay_step::CensusTransitionKind::Invalid => Err(invalid("A census snapshot must accompany one control transition")),
+            use dispatch_step::Load;
+            let load = dispatch_step::census_load(kind)
+                .map_err(|()| invalid("A census snapshot must accompany one control transition"))?;
+            match load {
+                None => Ok(None),
+                Some(Load::Birth) => Ok(Some(CensusTransition::Census(head.load_birth_census(snapshot.ok_or_else(missing_census_snapshot)?).await?))),
+                Some(Load::Restore) => self.prepare_restore_census(
+                    head, lsn, version, entry, restore.ok_or_else(missing_census_snapshot)?, snapshot,
+                ).await.map(Some),
+                Some(Load::Mask) => self.prepare_lineage_mask_census(
+                    head, version, &entry.sections, mask.ok_or_else(missing_census_snapshot)?, snapshot,
+                ).await.map(Some),
+            }
+        }
+
+        fn check_restore_marker(head: &HeadState, marker: i64) -> Result<()> {
+            match replay_step::restore_marker_order(marker, head.cut().system_time.0, head.meta.census_fold().moment_time().0) {
+                replay_step::RestoreMarkerOrder::TimeNotAdvanced => Err(invalid("A restore marker must advance the ordered Home time")),
+                replay_step::RestoreMarkerOrder::MomentRegressed => Err(Anomaly::from_code(
+                    rtdb_fold_persisted::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment",
+                )),
+                replay_step::RestoreMarkerOrder::Valid => Ok(()),
             }
         }
 
@@ -2053,16 +2103,7 @@ mod application {
             snapshot: Option<&rtdb_fold_persisted::sections::CensusSnapshot>,
         ) -> Result<CensusTransition> {
             let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = restore;
-            match replay_step::restore_marker_order(marker_commit_micros, head.cut().system_time.0, head.meta.census_fold().moment_time().0) {
-                replay_step::RestoreMarkerOrder::TimeNotAdvanced => return Err(invalid("A restore marker must advance the ordered Home time")),
-                replay_step::RestoreMarkerOrder::MomentRegressed => {
-                    if Timestamp(marker_commit_micros) < head.meta.census_fold().moment_time() {
-                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
-                    }
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
-                }
-                replay_step::RestoreMarkerOrder::Valid => {}
-            }
+            Self::check_restore_marker(head, marker_commit_micros)?;
             if let Some(scope) = &scope_change {
                 self.check_restore_scope(scope, entry, position, at, cap, lsn)?;
             }
@@ -2178,20 +2219,26 @@ mod application {
             let mut predecessor = self.transactions.head().snapshot().tx_basis();
             let mut staging = self.transactions.head().meta.staging_root();
             for frame in frames {
-                let tx = frame.batch.transaction();
-                let version = tx.receipt().promotion_version(frame.meta.head(), frame.batch.write().predecessor(), predecessor)?;
-                if let Some(edit) = tx.staging_settlement() {
-                    if !replay_step::staged_settlement_valid(edit.decision_time().is_some(), &edit.predecessor == staging, edit.next != edit.predecessor) {
-                        return None;
-                    }
-                    staging = &edit.next;
-                }
+                let (version, next) = Self::promotion(frame, predecessor, staging)?;
+                staging = next;
                 let due = standing.due(frame.at.0, frame.entry.epoch.0)?;
                 if !self.can_promote_frame(frame, version, frame.meta.staging_root() == staging) { return None; }
                 predecessor = Some(frame.batch.write().tx_key());
                 standing = due.folded(true, version.0);
             }
             Some((standing, last.batch.transaction().receipt().basis.version()))
+        }
+
+        fn promotion<'a>(
+            frame: &'a StagedFrame<'_>, predecessor: Option<TransactionKey>, staging: &'a rtdb_fold_persisted::history::StagingRoot,
+        ) -> Option<(Version, &'a rtdb_fold_persisted::history::StagingRoot)> {
+            let tx = frame.batch.transaction();
+            let version = tx.receipt().promotion_version(frame.meta.head(), frame.batch.write().predecessor(), predecessor)?;
+            let Some(edit) = tx.staging_settlement() else { return Some((version, staging)) };
+            let valid = replay_step::staged_settlement_valid(
+                edit.decision_time().is_some(), &edit.predecessor == staging, edit.next != edit.predecessor,
+            );
+            valid.then_some((version, &edit.next))
         }
 
         fn can_promote_group(&self, frames: &[StagedFrame<'_>]) -> bool {
@@ -2221,14 +2268,14 @@ mod application {
             let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };
 
             // One rollback point covers all charges, witnesses and transaction adoptions.
+            self.adopt_bound_frames(frames, rows, standing, last_version).map(Some)
+        }
+
+        fn adopt_bound_frames(
+            &mut self, frames: &mut [StagedFrame<'_>], rows: BoundRows<'_>, standing: standing::Standing, last_version: Version,
+        ) -> Result<Vec<Receipt>> {
             let mut candidate = ApplyCandidate::new(self);
-            let mut witness_lo = candidate.prefix.transactions.head().meta.witnessed_lo();
-            for frame in frames.iter() {
-                candidate.charge(frame.charge)?;
-                for folded in &frame.entry.witnessed {
-                    witness_lo = Some(fold_fact(&mut candidate.prefix.witnessed, witness_lo, folded));
-                }
-            }
+            let witness_lo = candidate.charge_staged_frames(frames)?;
             let receipts = candidate.prefix.transactions.adopt_staged_group(frames, &rows, witness_lo)?;
             let shown = candidate.prefix.shown(standing)?;
             candidate.prefix.since_root.metadata = Some(last_version);
@@ -2238,7 +2285,7 @@ mod application {
                 candidate.prefix.retain(Record::Beacon, sections);
             }
             candidate.prefix.reach(shown);
-            Ok(Some(receipts))
+            Ok(receipts)
         }
 
         /// Applies a record at the version already authenticated and ordered by the caller's stream.
@@ -2321,24 +2368,32 @@ mod application {
             Ok(())
         }
 
+        fn check_genesis(
+            &self, lsn: Lsn, frame_version: Version, cut: rtdb_storage_encoding::coord::Cut, admission: &Option<SchemaAdmitted>,
+        ) -> Result<()> {
+            let meta = &self.transactions.head().meta;
+            let edge = meta.birth_edge().ok_or_else(|| invalid("A fork requires its registered birth edge"))?;
+            if !control_order::fork_edge_matches(
+                control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0),
+                edge.predecessor == rtdb_catalog::page_names::database_id(Uuid::from(cut.database)),
+                edge.frontier.0, frame_version.0, meta.inherited_birth_version().map(|version| version.0), cut.version.0,
+            ) {
+                return Err(invalid("A fork genesis must match its inherited version and parent"));
+            }
+            let inherited = meta.inherited_birth_admission()?;
+            if *admission != inherited {
+                return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
+            }
+            Ok(())
+        }
+
         fn fold_genesis(
             &mut self, lsn: Lsn, frame_version: Version, entry: &Entry<Record>, admission: &Option<SchemaAdmitted>,
         ) -> Result<()> {
             if let Some(fork) = entry.fork {
                 let cut = fork.point().ok_or_else(|| invalid("A fork requires a parent cut"))?.cut.basis;
+                self.check_genesis(lsn, frame_version, cut, admission)?;
                 let meta = &self.transactions.head().meta;
-                let edge = meta.birth_edge().ok_or_else(|| invalid("A fork requires its registered birth edge"))?;
-                if !control_order::fork_edge_matches(
-                    control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0),
-                    edge.predecessor == rtdb_catalog::page_names::database_id(Uuid::from(cut.database)),
-                    edge.frontier.0, frame_version.0, meta.inherited_birth_version().map(|version| version.0), cut.version.0,
-                ) {
-                    return Err(invalid("A fork genesis must match its inherited version and parent"));
-                }
-                let inherited = meta.inherited_birth_admission()?;
-                if *admission != inherited {
-                    return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
-                }
                 if meta.census_fold().deferred_boundary().is_some() {
                     let census = self.take_prepared_census(frame_version)?;
                     self.transactions.rebase(self.transactions.head().clone().with_census(census))?;
@@ -2366,101 +2421,116 @@ mod application {
             section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
             admission: &mut Option<SchemaAdmitted>, batch: &mut Option<EntryBatch>, effects: &mut FrameEffects,
         ) -> Result<()> {
-            use SectionFamily as Family;
-            match family {
-                Family::SchemaAdmitted | Family::StagingRootEdit | Family::ForkMaterialized | Family::HistoryPin
-                | Family::HistoryPinReleased | Family::HistoryPinRequestRefused | Family::HistoryPinRejected | Family::HistoryWindow | Family::HistoryFloorRaised
-                | Family::TextSamplePublished => self.fold_schema_control(entry, section, family, admission, frame_version),
-                Family::Punctured | Family::CensusSnapshot | Family::LineageMask => self.fold_mask_section(entry, section, family, frame_version),
-                Family::Restored => self.fold_restore(entry, section, lsn, frame_version, proven).await,
-                Family::CatalogPublish | Family::Removed | Family::SketchesDropped => self.fold_catalog_section(lsn, frame_version, section, family),
-                Family::FlushCut => self.fold_flush_cut(lsn, frame_version, section),
-                Family::RootCovered | Family::RootPublish => self.fold_root_section(lsn, section, family, effects).await,
-                Family::TxBatch => self.fold_tx_section(frame_version, batch, effects).await,
-                Family::TableDefinitions | Family::ScopedHoldEdit | Family::InstantSeriesDelta | Family::SetGlobals | Family::OwnerCounterEdit
-                | Family::DecisionBinding | Family::TextWriteUpdates | Family::RowAddresses | Family::TextEraseCorrections =>
-                    self.fold_owner_section(entry, family),
+            use dispatch_step::Route;
+            match dispatch_step::section_route(family) {
+                Route::Restore => self.fold_restore(entry, section, lsn, frame_version, proven).await,
+                Route::Root(root) => self.fold_root_section(lsn, section, root, effects).await,
+                Route::Batch => self.fold_tx_section(frame_version, batch, effects).await,
+                Route::Local(local) => self.fold_local_section(lsn, frame_version, entry, section, local, admission),
+            }
+        }
+
+        fn fold_local_section(
+            &mut self, lsn: Lsn, version: Version, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed,
+            local: dispatch_step::Local, admission: &mut Option<SchemaAdmitted>,
+        ) -> Result<()> {
+            use dispatch_step::Local;
+            match local {
+                Local::Schema(schema) => self.fold_schema_control(entry, section, schema, admission, version),
+                Local::Mask(mask) => self.fold_mask_section(entry, section, mask, version),
+                Local::Catalog(catalog) => self.fold_catalog_section(lsn, version, section, catalog),
+                Local::Owner(owner) => self.fold_owner_section(entry, owner),
             }
         }
 
         fn fold_schema_control(
-            &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
+            &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, family: dispatch_step::Schema,
             admission: &mut Option<SchemaAdmitted>, frame_version: Version,
         ) -> Result<()> {
             let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
-            match family {
-                SectionFamily::SchemaAdmitted => {
-                    let admission = admission.take().ok_or_else(|| invalid("Missing checked schema admission"))?;
-                    let head = self.transactions.head().clone();
-                    let meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
-                    self.transactions.rebase(head.with_meta(meta))?;
-                }
-                // A transaction folds its edit with its metadata, and a restore installs its release against the root before it.
-                SectionFamily::StagingRootEdit if carries(SectionFamily::TxBatch) || carries(SectionFamily::Restored) => {}
-                // The control sections, folded at the head's cut through the index's own routing.
-                _ => {
-                    if !self.rooted(frame_version) {
-                        self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;
-                    }
-                }
+            let action = dispatch_step::schema_action(family, carries(SectionFamily::TxBatch), carries(SectionFamily::Restored), self.rooted(frame_version));
+            match action {
+                dispatch_step::Action::Admit => self.install_admission(admission),
+                dispatch_step::Action::Fold => self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0)),
+                dispatch_step::Action::Skip => Ok(()),
             }
-            Ok(())
+        }
+
+        fn install_admission(&mut self, admission: &mut Option<SchemaAdmitted>) -> Result<()> {
+            let admission = admission.take().ok_or_else(|| invalid("Missing checked schema admission"))?;
+            let head = self.transactions.head().clone();
+            let meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
+            self.transactions.rebase(head.with_meta(meta))
         }
 
         fn fold_mask_section(
-            &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily, frame_version: Version,
+            &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, family: dispatch_step::Mask, frame_version: Version,
         ) -> Result<()> {
-            let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
+            use dispatch_step::Mask;
             match family {
-                SectionFamily::Punctured => {
+                Mask::Puncture => {
                     let punctured: rtdb_fold_persisted::sections::Punctured = section.decode()?;
                     if !self.rooted(frame_version) {
                         self.transactions.fold_control(|meta| Ok(meta.record_punctured(punctured)))?;
                     }
                 }
-                SectionFamily::CensusSnapshot => {
-                    let _snapshot: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
+                Mask::Snapshot => {
+                    section.decode::<rtdb_fold_persisted::sections::CensusSnapshot>()?;
                 }
-                _ => {
-                    let mask: rtdb_fold_persisted::history::lineage_mask::LineageMask = section.decode()?;
-                    if carries(SectionFamily::TxBatch) {
-                        return Err(invalid("A lineage mask is a control entry"));
-                    }
-                    if !self.rooted(frame_version) {
-                        let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
-                        let evidence = entry.sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
-                        self.install_lineage_mask(frame_version, &erases, evidence, &mask.rows)?;
-                    }
-                }
+                Mask::Lineage => return self.fold_lineage_mask(entry, section, frame_version),
             }
             Ok(())
+        }
+
+        fn fold_lineage_mask(
+            &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, version: Version,
+        ) -> Result<()> {
+            let mask: rtdb_fold_persisted::history::lineage_mask::LineageMask = section.decode()?;
+            if entry.sections.section(SectionFamily::TxBatch.name()).is_some() {
+                return Err(invalid("A lineage mask is a control entry"));
+            }
+            if self.rooted(version) { return Ok(()); }
+            let erases: Vec<_> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
+            let evidence = entry.sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
+            self.install_lineage_mask(version, &erases, evidence, &mask.rows)
         }
 
         async fn fold_restore(
             &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, lsn: Lsn, frame_version: Version,
             proven: bool,
         ) -> Result<()> {
-            let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = section.decode()?;
+            let restored = section.decode::<rtdb_history::lineage::Restored>()?;
             if !self.rooted(frame_version) {
-                if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
-                    return Err(invalid("A restore marker must advance the ordered Home time"));
-                }
-                if let Some(scope) = &scope_change {
-                    self.check_restore_scope(scope, entry, position, at, cap, lsn)?;
-                    if !proven { return Err(invalid("A restore frame disagrees with its scope or cut")); }
-                }
+                self.check_restore_entry(&restored, entry, lsn, proven)?;
+                let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = restored;
                 let restore = Restore {
                     position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: frame_version.0, through: at.0, root,
                     scope_change,
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
-                let predecessor = self.transactions.head().meta.staging_root();
-                let restored = self.transactions.head().restored(restore)?;
-                let meta = restored.meta.as_ref().clone().with_restore_staging(predecessor, entry.sections.decode_section()?)?;
-                let restored = restored.with_meta(Arc::new(meta));
-                self.install_restore_census(frame_version, restored).await?;
+                self.install_restored_head(entry, restore, frame_version).await?;
             }
             Ok(())
+        }
+
+        fn check_restore_entry(
+            &self, restore: &rtdb_history::lineage::Restored, entry: &Entry<Record>, lsn: Lsn, proven: bool,
+        ) -> Result<()> {
+            if !dispatch_step::marker_advances(restore.marker_commit_micros, self.transactions.head().cut().system_time.0) {
+                return Err(invalid("A restore marker must advance the ordered Home time"));
+            }
+            if let Some(scope) = &restore.scope_change {
+                self.check_restore_scope(scope, entry, restore.position, restore.at, restore.cap, lsn)?;
+                if !proven { return Err(invalid("A restore frame disagrees with its scope or cut")); }
+            }
+            Ok(())
+        }
+
+        async fn install_restored_head(&mut self, entry: &Entry<Record>, restore: Restore, frame_version: Version) -> Result<()> {
+            let predecessor = self.transactions.head().meta.staging_root();
+            let restored = self.transactions.head().restored(restore)?;
+            let meta = restored.meta.as_ref().clone().with_restore_staging(predecessor, entry.sections.decode_section()?)?;
+            self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await
         }
 
         fn check_restore_scope(
@@ -2484,27 +2554,30 @@ mod application {
         }
 
         fn fold_catalog_section(
-            &mut self, lsn: Lsn, frame_version: Version, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
+            &mut self, lsn: Lsn, frame_version: Version, section: &rtdb_storage_encoding::schema::Framed, family: dispatch_step::Catalog,
         ) -> Result<()> {
+            use dispatch_step::Catalog;
             match family {
-                SectionFamily::CatalogPublish => self.fold_catalog_publish(lsn, frame_version, section)?,
-                SectionFamily::Removed => {
+                Catalog::Publish => self.fold_catalog_publish(lsn, frame_version, section),
+                Catalog::Flush => self.fold_flush_cut(lsn, frame_version, section),
+                Catalog::Removed => {
                     let removed: rtdb_fold_persisted::sections::Removed = section.decode()?;
                     let event = CatalogEvent::Removed { table_oid: removed.table_oid, names: removed.names };
-                    if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
-                        self.step_catalog(frame_version, event)?;
-                    }
+                    self.fold_retirement(lsn, frame_version, event)
                 }
-                _ => {
+                Catalog::Sketches => {
                     let dropped: rtdb_fold_persisted::sections::SketchesDropped = section.decode()?;
-                    let event = CatalogEvent::DropSketches(dropped.tables);
-                    if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
-                        self.step_catalog(frame_version, event)?;
-                        // The sketches after a drop hold no erased value, but every job passes over their pages once more.
-                        self.holds_unrooted(None);
-                    }
+                    self.fold_retirement(lsn, frame_version, CatalogEvent::DropSketches(dropped.tables))
                 }
             }
+        }
+
+        fn fold_retirement(&mut self, lsn: Lsn, version: Version, event: CatalogEvent) -> Result<()> {
+            if self.rooted_catalog(lsn) || self.folded_into_opened_root(version, &event)? { return Ok(()); }
+            let sketches = matches!(event, CatalogEvent::DropSketches(_));
+            self.step_catalog(version, event)?;
+            // Each job passes over the pages once more after a sketch drop.
+            if sketches { self.holds_unrooted(None); }
             Ok(())
         }
 
@@ -2551,22 +2624,25 @@ mod application {
             &mut self, lsn: Lsn, frame_version: Version, section: &rtdb_storage_encoding::schema::Framed,
         ) -> Result<()> {
             let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
-            let position = frame_version.0;
             let action = cut::replay(
                 &cut, lsn, frame_version, self.rooted_through(),
-                self.opened_before_publish || self.rooted_catalog(lsn),
+                dispatch_step::opening_context(self.opened_before_publish, self.rooted_catalog(lsn)),
             )
                 .map_err(Self::misplaced_cut)?;
             let rooted = self.rooted_catalog(lsn);
             self.opened_before_publish = replay_w50_step::keep_opening(rooted, self.opened_before_publish, matches!(action, CutReplay::Opening));
-            if !rooted && matches!(action, CutReplay::Pending) {
-                // An own tip and a boundary are both the record before the cut.
-                let consumed = self.consumed_at(Lsn(rtdb_storage_encoding::counter::previous_or_first(lsn.0)));
-                let (head, tip, hi) = self.freeze_cut(cut)?;
-                self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip, chain: self.chain, consumed });
-                self.transactions.rebase(head)?;
+            if dispatch_step::freeze_pending(rooted, matches!(action, CutReplay::Pending)) {
+                self.install_pending_cut(lsn, frame_version, cut)?;
             }
             Ok(())
+        }
+
+        fn install_pending_cut(&mut self, lsn: Lsn, version: Version, cut: rtdb_fold_persisted::sections::FlushCut) -> Result<()> {
+            // An own tip and a boundary are both the record before the cut.
+            let consumed = self.consumed_at(Lsn(rtdb_storage_encoding::counter::previous_or_first(lsn.0)));
+            let (head, tip, hi) = self.freeze_cut(cut)?;
+            self.cut = Some(PendingCut { at: version.0, hi, meta: Arc::clone(&head.meta), tip, chain: self.chain, consumed });
+            self.transactions.rebase(head)
         }
 
         fn misplaced_cut(why: Misplaced) -> Anomaly {
@@ -2610,9 +2686,9 @@ mod application {
         }
 
         async fn fold_root_section(
-            &mut self, lsn: Lsn, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily, effects: &mut FrameEffects,
+            &mut self, lsn: Lsn, section: &rtdb_storage_encoding::schema::Framed, family: dispatch_step::Root, effects: &mut FrameEffects,
         ) -> Result<()> {
-            if family == SectionFamily::RootCovered {
+            if family == dispatch_step::Root::Covered {
                 effects.coverage = Some(section.decode::<rtdb_fold_persisted::sections::RootCovered>()?);
             } else {
                 let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
@@ -2629,17 +2705,7 @@ mod application {
             // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
             // staging it again must build alike.
             match batch.take() {
-                Some(EntryBatch::Application(tx)) => {
-                    if self.rooted(frame_version) {
-                        let database = self.transactions.cut().basis.database_id();
-                        if !tx.receipt().original_at(database, frame_version.0) {
-                            return Err(invalid("A covered transaction names another database or decision position"));
-                        }
-                    } else {
-                        let record = TransactionRecord::Tx(tx);
-                        effects.receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;
-                    }
-                }
+                Some(EntryBatch::Application(tx)) => return self.fold_application_tx(frame_version, tx, effects).await,
                 Some(EntryBatch::Trust(edit)) => {
                     if !self.rooted(frame_version) {
                         self.transactions.fold_control(|head| head.with_trust_revocations(&edit, frame_version))?;
@@ -2650,29 +2716,29 @@ mod application {
             Ok(())
         }
 
-        fn fold_owner_section(
-            &mut self, entry: &Entry<Record>, family: SectionFamily,
-        ) -> Result<()> {
-            let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
-            match family {
-                // Transaction owner sections are decoded and checked with their batch.
-                SectionFamily::TableDefinitions | SectionFamily::ScopedHoldEdit | SectionFamily::InstantSeriesDelta
-                | SectionFamily::SetGlobals
-                | SectionFamily::OwnerCounterEdit
-                | SectionFamily::DecisionBinding
-                | SectionFamily::TextWriteUpdates
-                | SectionFamily::RowAddresses => {
-                    if !carries(SectionFamily::TxBatch) {
-                        return Err(invalid("A transaction owner section requires its batch"));
-                    }
+        async fn fold_application_tx(&mut self, version: Version, tx: ResolvedTransact, effects: &mut FrameEffects) -> Result<()> {
+            if self.rooted(version) {
+                let database = self.transactions.cut().basis.database_id();
+                if !tx.receipt().original_at(database, version.0) {
+                    return Err(invalid("A covered transaction names another database or decision position"));
                 }
-                _ => {
-                    if !replay_step::text_erase_carrier_valid(carries(SectionFamily::TxBatch), carries(SectionFamily::LineageMask)) {
-                        return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
-                    }
-                }
+            } else {
+                effects.receipt = self.transactions.apply_prefetched(&self.buffers, version.0, TransactionRecord::Tx(tx)).await?;
             }
             Ok(())
+        }
+
+        fn fold_owner_section(
+            &mut self, entry: &Entry<Record>, family: dispatch_step::Owner,
+        ) -> Result<()> {
+            let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
+            let batch = carries(SectionFamily::TxBatch);
+            match family {
+                dispatch_step::Owner::Transaction if !batch => Err(invalid("A transaction owner section requires its batch")),
+                dispatch_step::Owner::TextErase if !replay_step::text_erase_carrier_valid(batch, carries(SectionFamily::LineageMask)) =>
+                    Err(invalid("Text statistics erase evidence requires its transaction or inherited mask")),
+                dispatch_step::Owner::Transaction | dispatch_step::Owner::TextErase => Ok(()),
+            }
         }
 
         fn fold_record(&mut self, entry: &Entry<Record>, frame_version: Version) -> Result<()> {
@@ -2692,18 +2758,23 @@ mod application {
             &mut self, lsn: Lsn, entry: Entry<Record>, frame_version: Version, mut standing: standing::Standing,
             FrameEffects { publication, coverage, receipt }: FrameEffects, masks: bool,
         ) -> Result<Option<Receipt>> {
-            // Even records already incorporated in an opened image count as observations.
-            if publication.is_some() || coverage.is_some() {
-                if !replay_step::standalone_root_observation_valid(matches!(entry.record, Record::Beacon), entry.sections.sections().len()) {
-                    return Err(invalid("Root observations require a standalone control frame"));
-                }
-                if let (None, Some(record)) = (&publication, &coverage) {
-                    standing = standing.covering(record.through);
-                }
-            }
+            standing = Self::observation_standing(standing, &entry, publication.is_some(), coverage.as_ref())?;
             self.commit_observation(lsn, entry, frame_version, standing, publication, coverage)?;
             if masks { self.last_masking = lsn; }
             Ok(receipt)
+        }
+
+        fn observation_standing(
+            standing: standing::Standing, entry: &Entry<Record>, published: bool,
+            coverage: Option<&rtdb_fold_persisted::sections::RootCovered>,
+        ) -> Result<standing::Standing> {
+            // Records already incorporated in an opened image still count as observations.
+            let standalone = replay_step::standalone_root_observation_valid(matches!(entry.record, Record::Beacon), entry.sections.sections().len());
+            match dispatch_step::observation(published, coverage.map(|record| record.through), standalone) {
+                Ok(Some(through)) => Ok(standing.covering(through)),
+                Ok(None) => Ok(standing),
+                Err(()) => Err(invalid("Root observations require a standalone control frame")),
+            }
         }
 
         fn commit_observation(
@@ -2720,13 +2791,20 @@ mod application {
             let shown = self.shown(standing)?;
             // The root history is outside the candidate's rollback. Its edit is the last step that can refuse the entry, and it
             // changes nothing when it does.
+            self.observe_publication(lsn, publication, coverage)?;
+            self.retain(entry.record, entry.sections);
+            self.reach(shown);
+            Ok(())
+        }
+
+        fn observe_publication(
+            &mut self, lsn: Lsn, publication: Option<(u64, [u8; 32])>, coverage: Option<rtdb_fold_persisted::sections::RootCovered>,
+        ) -> Result<()> {
             if let Some(root) = publication {
                 self.root_history.publish(lsn.0, root)?;
             } else if let Some(record) = coverage {
                 self.root_history.cover(lsn.0, record.publication, (record.through, record.root))?;
             }
-            self.retain(entry.record, entry.sections);
-            self.reach(shown);
             Ok(())
         }
     }

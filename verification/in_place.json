@@ -212357,6 +212357,14 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::replay::dispatch_step::census_load": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::freeze_pending": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::marker_advances": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::observation": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::opening_context": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::refusal_detail": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::schema_action": "rust/crates/tx/src/replay/dispatch_step.rs",
+        "rtdb_tx::replay::dispatch_step::section_route": "rust/crates/tx/src/replay/dispatch_step.rs",
         "rtdb_tx::replay::replay_step::dirty_republication": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::fork_origin_needed": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::restore_scope": "rust/crates/tx/src/replay/replay_step.rs",
@@ -213264,6 +213272,62 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_census_load_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::census_load",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    match kind {\n        CensusTransitionKind::None => Ok(None),\n        CensusTransitionKind::Invalid => Err(()),\n        CensusTransitionKind::Birth => Ok(Some(Load::Birth)),\n        CensusTransitionKind::Restore => Ok(Some(Load::Restore)),\n        CensusTransitionKind::LineageMask => Ok(Some(Load::Mask)),\n    }\n",
+          "replace": "    match kind {\n        CensusTransitionKind::None => Ok(None),\n        CensusTransitionKind::Invalid => Ok(None),\n        CensusTransitionKind::Birth => Ok(Some(Load::Birth)),\n        CensusTransitionKind::Restore => Ok(Some(Load::Restore)),\n        CensusTransitionKind::LineageMask => Ok(Some(Load::Mask)),\n    }\n",
+          "defect": "Silently drop a malformed census snapshot."
+        },
+        "tx_freeze_pending_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::freeze_pending",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    !rooted && pending\n",
+          "replace": "    rooted && pending\n",
+          "defect": "Freeze a cut already included in the root."
+        },
+        "tx_marker_advances_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::marker_advances",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    marker > current\n",
+          "replace": "    marker >= current\n",
+          "defect": "Allow replay to repeat the head time."
+        },
+        "tx_observation_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::observation",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    if published || coverage.is_some() {\n        if !standalone { return Err(()); }\n    }\n    if published { Ok(None) } else { Ok(coverage) }\n",
+          "replace": "    if published && coverage.is_some() {\n        if !standalone { return Err(()); }\n    }\n    if published { Ok(None) } else { Ok(coverage) }\n",
+          "defect": "Accept a coverage observation beside another section."
+        },
+        "tx_opening_context_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::opening_context",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    opened || rooted\n",
+          "replace": "    opened && rooted\n",
+          "defect": "Require the opening and rooted facts simultaneously."
+        },
+        "tx_refusal_detail_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::refusal_detail",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    match refused {\n        Refused::Unpositioned => position,\n        Refused::RowsLive => rows,\n        Refused::Conflicting => conflict,\n        Refused::RenamesDirty => dirty,\n        Refused::OtherChain => chain,\n        Refused::TimeMismatch => time,\n    }\n",
+          "replace": "    match refused {\n        Refused::Unpositioned => position,\n        Refused::RowsLive => position,\n        Refused::Conflicting => conflict,\n        Refused::RenamesDirty => dirty,\n        Refused::OtherChain => chain,\n        Refused::TimeMismatch => time,\n    }\n",
+          "defect": "Report a position disagreement for uncovered live rows."
+        },
+        "tx_schema_action_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::schema_action",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    match schema {\n        Schema::Admit => Action::Admit,\n        Schema::Staging if batch || restore => Action::Skip,\n        Schema::Control | Schema::Staging => if rooted { Action::Skip } else { Action::Fold },\n    }\n",
+          "replace": "    match schema {\n        Schema::Admit => Action::Admit,\n        Schema::Staging if batch => Action::Skip,\n        Schema::Control | Schema::Staging => if rooted { Action::Skip } else { Action::Fold },\n    }\n",
+          "defect": "Fold a staging release already installed by restore."
+        },
+        "tx_section_route_mutant": {
+          "function": "rtdb_tx::replay::dispatch_step::section_route",
+          "file": "rust/crates/tx/src/replay/dispatch_step.rs",
+          "find": "    match family {\n        Family::Restored => Route::Restore,\n        Family::RootCovered => Route::Root(Root::Covered),\n        Family::RootPublish => Route::Root(Root::Publish),\n        Family::TxBatch => Route::Batch,\n        Family::SchemaAdmitted => Route::Local(Local::Schema(Schema::Admit)),\n        Family::StagingRootEdit => Route::Local(Local::Schema(Schema::Staging)),\n        Family::ForkMaterialized | Family::HistoryPin | Family::HistoryPinReleased\n        | Family::HistoryPinRequestRefused | Family::HistoryPinRejected | Family::HistoryWindow\n        | Family::HistoryFloorRaised | Family::TextSamplePublished => Route::Local(Local::Schema(Schema::Control)),\n        Family::Punctured => Route::Local(Local::Mask(Mask::Puncture)),\n        Family::CensusSnapshot => Route::Local(Local::Mask(Mask::Snapshot)),\n        Family::LineageMask => Route::Local(Local::Mask(Mask::Lineage)),\n        Family::CatalogPublish => Route::Local(Local::Catalog(Catalog::Publish)),\n        Family::Removed => Route::Local(Local::Catalog(Catalog::Removed)),\n        Family::SketchesDropped => Route::Local(Local::Catalog(Catalog::Sketches)),\n        Family::FlushCut => Route::Local(Local::Catalog(Catalog::Flush)),\n        Family::TextEraseCorrections => Route::Local(Local::Owner(Owner::TextErase)),\n        Family::TableDefinitions | Family::ScopedHoldEdit | Family::InstantSeriesDelta\n        | Family::SetGlobals | Family::OwnerCounterEdit | Family::DecisionBinding\n        | Family::TextWriteUpdates | Family::RowAddresses => Route::Local(Local::Owner(Owner::Transaction)),\n    }\n",
+          "replace": "    match family {\n        Family::Restored => Route::Batch,\n        Family::RootCovered => Route::Root(Root::Covered),\n        Family::RootPublish => Route::Root(Root::Publish),\n        Family::TxBatch => Route::Batch,\n        Family::SchemaAdmitted => Route::Local(Local::Schema(Schema::Admit)),\n        Family::StagingRootEdit => Route::Local(Local::Schema(Schema::Staging)),\n        Family::ForkMaterialized | Family::HistoryPin | Family::HistoryPinReleased\n        | Family::HistoryPinRequestRefused | Family::HistoryPinRejected | Family::HistoryWindow\n        | Family::HistoryFloorRaised | Family::TextSamplePublished => Route::Local(Local::Schema(Schema::Control)),\n        Family::Punctured => Route::Local(Local::Mask(Mask::Puncture)),\n        Family::CensusSnapshot => Route::Local(Local::Mask(Mask::Snapshot)),\n        Family::LineageMask => Route::Local(Local::Mask(Mask::Lineage)),\n        Family::CatalogPublish => Route::Local(Local::Catalog(Catalog::Publish)),\n        Family::Removed => Route::Local(Local::Catalog(Catalog::Removed)),\n        Family::SketchesDropped => Route::Local(Local::Catalog(Catalog::Sketches)),\n        Family::FlushCut => Route::Local(Local::Catalog(Catalog::Flush)),\n        Family::TextEraseCorrections => Route::Local(Local::Owner(Owner::TextErase)),\n        Family::TableDefinitions | Family::ScopedHoldEdit | Family::InstantSeriesDelta\n        | Family::SetGlobals | Family::OwnerCounterEdit | Family::DecisionBinding\n        | Family::TextWriteUpdates | Family::RowAddresses => Route::Local(Local::Owner(Owner::Transaction)),\n    }\n",
+          "defect": "Send a restore to the transaction decoder."
+        },
         "tx_dirty_republication_mutant": {
           "function": "rtdb_tx::replay::replay_step::dirty_republication",
           "file": "rust/crates/tx/src/replay/replay_step.rs",
