@@ -104,3 +104,19 @@ pub(super) fn readback<K, T>(key: K, expected: [u8; 32], observed: [u8; 32], byt
 pub(super) fn retain_entry(erased: bool, retracted: bool) -> bool {
     !erased && !retracted
 }
+
+/// Recompute statistics from the original page only if no redaction supplied replacement statistics.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (outside > 0 && !redacted),
+))]
+pub(super) fn refresh_original(outside: usize, redacted: bool) -> bool {
+    !redacted && passes_bounds(outside)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn redaction_statistics_take_priority_over_bounds_repair() {
+    assert!(!refresh_original(1, true));
+    assert!(refresh_original(1, false));
+    assert!(!refresh_original(0, false));
+}

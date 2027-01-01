@@ -75,17 +75,23 @@ impl SeenLog {
         let Some(state) = log.state(id).await.map_err(StorageRefusal::anomaly)? else {
             return Ok(Self { state: LogState::Absent, through: None, open_from: None });
         };
+        Self::present(log, id, state).await
+    }
+
+    async fn present(log: &dyn RtdbLog, id: DatabaseId, state: State) -> Result<Self> {
         let (state, through) = match state {
-            State::Writing(_) => {
-                let root = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?;
-                let open_from = Some(root.map_or(1, |root| rtdb_storage_encoding::counter::next_or_last(root.cursor().through().0)));
-                return Ok(Self { state: LogState::Serving, through: None, open_from });
-            }
+            State::Writing(_) => return Self::writing(log, id).await,
             State::Parked { through, .. } => (LogState::Parked, through.0),
             State::Closed { through } => (LogState::Ended { empty: frames_step::ended_empty(through.0) }, through.0),
             State::Lost { through } => (LogState::Lost, through.0),
         };
         Ok(Self { state, through: Some(through), open_from: None })
+    }
+
+    async fn writing(log: &dyn RtdbLog, id: DatabaseId) -> Result<Self> {
+        let root = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?;
+        let open_from = Some(root.map_or(1, |root| rtdb_storage_encoding::counter::next_or_last(root.cursor().through().0)));
+        Ok(Self { state: LogState::Serving, through: None, open_from })
     }
 }
 
@@ -101,14 +107,8 @@ fn shown(evidence: Evidence) -> std::result::Result<u64, FramesHeld> {
 
 /// A finding of the rules, as progress records it.
 fn held_by(hold: Hold) -> FramesHeld {
-    match hold {
-        Hold::Unpublished => FramesHeld::Unpublished,
-        Hold::Unrewritten => FramesHeld::Unrewritten,
-        Hold::OpenSegment => FramesHeld::OpenSegment,
-        Hold::Undropped => FramesHeld::Undropped,
-        Hold::KeyTombstone => FramesHeld::KeyTombstone,
-        Hold::KeyLease => FramesHeld::KeyLease,
-    }
+    frames_step::project_hold(hold, FramesHeld::Unpublished, FramesHeld::Unrewritten, FramesHeld::OpenSegment,
+        FramesHeld::Undropped, FramesHeld::KeyTombstone, FramesHeld::KeyLease)
 }
 
 /// What holds the first frame that the retirement of the log keeps.
@@ -186,24 +186,33 @@ impl Collector {
     /// A missing entry cannot end a timer without retirement or settled issuer disposal.
     pub(super) async fn reviewed(&self, issuer: Uuid, position: u64) -> Result<Option<(erase_ledger::Entry, EraseEvidence)>> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
-        let entry = match erase_ledger::written_entry(store, domain, issuer, position).await {
-            Ok(Some(entry)) => entry,
-            Ok(None) => {
-                if let Some(disposal) = CollectionRecords::new(store).disposal_settled(issuer).await?
-                    && disposal.lease_deadline.judge(self.time.observe().await?) == Verdict::Past
-                {
-                    return Ok(None);
-                }
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
-                    format!("No entry or completed retirement for erase {position} of {issuer}")));
-            }
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(None),
-            Err(error) => return Err(error),
-        };
+        match erase_ledger::written_entry(store, domain, issuer, position).await {
+            Ok(Some(entry)) => self.review_evidence(issuer, position, entry).await,
+            Ok(None) => self.missing_erase(issuer, position).await,
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn review_evidence(
+        &self, issuer: Uuid, position: u64, entry: erase_ledger::Entry,
+    ) -> Result<Option<(erase_ledger::Entry, EraseEvidence)>> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
             return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
         }
         Ok(Some((entry, EraseProgressRecords::new(store, domain).evidence(issuer, position).await?)))
+    }
+
+    async fn missing_erase(&self, issuer: Uuid, position: u64) -> Result<Option<(erase_ledger::Entry, EraseEvidence)>> {
+        let store = self.storage.store().as_ref();
+        if let Some(disposal) = CollectionRecords::new(store).disposal_settled(issuer).await?
+            && disposal.lease_deadline.judge(self.time.observe().await?) == Verdict::Past
+        {
+            return Ok(None);
+        }
+        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+            format!("No entry or completed retirement for erase {position} of {issuer}")))
     }
 
     /// Records the destruction of the frames of `member` at or before the erase at `position` of `issuer` once the
@@ -214,6 +223,12 @@ impl Collector {
         if evidence.frames_destroyed(member) {
             return self.unlogged(log, member, issuer, position, &entry, &evidence).await;
         }
+        self.review_retirement(log, member, issuer, position, &entry, &evidence).await
+    }
+
+    async fn review_retirement(
+        &self, log: &dyn RtdbLog, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, evidence: &EraseEvidence,
+    ) -> Result<FrameStanding> {
         // The witness is read before the log: a frame above a closed log is appended after this read, so it is later
         // than the witnessed time. Read the other way round, a frame committed between the two could be earlier.
         let now = self.time.observe().await?;
@@ -224,14 +239,14 @@ impl Collector {
                 self.record(issuer, position, &EraseProgress::FramesDestroyed {
                     db: *member.as_bytes(), through, at_micros: now.upper().0,
                 }).await?;
-                return self.unlogged(log, member, issuer, position, &entry, &evidence).await;
+                return self.unlogged(log, member, issuer, position, entry, evidence).await;
             }
             Err(held) => held,
         };
         if frames_step::is_news(evidence.frames_held(member).map(|(_, found)| found == held)) {
             self.record_held(issuer, position, member, held, now).await;
         }
-        Ok(Standing::owed(held, MemberDue::of(&entry, member), now))
+        Ok(Standing::owed(held, MemberDue::of(entry, member), now))
     }
 
     /// Records what holds the frames of `member`. The finding only explains the pending receipt, so failing to store it must
@@ -253,11 +268,8 @@ impl Collector {
     ) -> Result<FrameStanding> {
         let left = self.puncture_left(issuer, position, member, evidence).await?;
         if left == PunctureLeft::Nothing { return Ok(Standing::Settled); }
-        let ended = match SeenLog::read(log, member).await?.state {
-            LogState::Absent => None,
-            LogState::Serving | LogState::Parked => Some(false),
-            LogState::Ended { .. } | LogState::Lost => Some(true),
-        };
+        let state = SeenLog::read(log, member).await?.state;
+        let ended = (state != LogState::Absent).then(|| extent::is_over(state));
         if !frames_step::takes_record(ended) { return Ok(Standing::Settled); }
         if frames_step::rewrites_marker(left == PunctureLeft::MarkerAndRecord, evidence.recovery_settled()) {
             self.storage.mark_punctured(issuer, position).await?;
@@ -297,8 +309,15 @@ impl Collector {
         if roots.is_empty() { return Ok(None); }
         let cache = crate::storage::page_cache(self.storage.options());
         let resolutions = self.resolutions(member, issuer, position).await?;
+        self.first_bound(member, roots, t_e, &cache, &resolutions).await
+    }
+
+    async fn first_bound(
+        &self, member: Uuid, roots: Vec<(u64, Timestamp, [u8; 32])>, t_e: Timestamp,
+        cache: &Arc<rtdb_fold_persisted::catalog::PageCache>, resolutions: &super::images::Resolutions,
+    ) -> Result<Option<BoundingRoot>> {
         for (through, time, digest) in roots {
-            let Some(image) = self.root_image(member, through, digest, &cache).await? else { continue };
+            let Some(image) = self.root_image(member, through, digest, cache).await? else { continue };
             let judged = BoundingRoot::judge(through, time.0, t_e.0, super::images::image_version(&image), resolutions.order(&image));
             if judged.is_some() { return Ok(judged); }
         }
@@ -310,15 +329,22 @@ impl Collector {
     async fn reaching_roots(&self, member: Uuid, t_e: Timestamp) -> Result<Vec<(u64, Timestamp, [u8; 32])>> {
         let store = self.storage.store().as_ref();
         let published = super::super::collection::read_cut(store, member).await?.published;
-        let mut roots: Vec<_> = durable_roots::root_objects(store, member).await?.into_iter().filter_map(|(_, root)| match root.ok()? {
+        let mut roots: Vec<_> = durable_roots::root_objects(store, member).await?.into_iter()
+            .filter_map(|(_, root)| Self::published_bound(root.ok()?, t_e, &published)).collect();
+        roots.sort_unstable_by_key(|&(through, ..)| through);
+        Ok(roots)
+    }
+
+    fn published_bound(
+        root: ColdRoot, t_e: Timestamp, published: &BTreeSet<(u64, [u8; 32])>,
+    ) -> Option<(u64, Timestamp, [u8; 32])> {
+        match root {
             ColdRoot::Root(root) => {
                 let (through, time, digest) = (root.root_publish.through.0, root.root_publish.t_through, root.root_publish.root);
                 frames_step::may_bound(time.0, t_e.0, published.contains(&(through, digest))).then_some((through, time, digest))
             }
-            _ => None,
-        }).collect();
-        roots.sort_unstable_by_key(|&(through, ..)| through);
-        Ok(roots)
+            ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => None,
+        }
     }
 
     async fn destroyed_extent(
@@ -330,12 +356,17 @@ impl Collector {
             return Ok(shown(Evidence::Disposed(whole(disposal.end, disposal.lease_deadline, now))));
         }
         let row = records.log_retirement(member).await?;
-        if extent::is_over(state) && let Some(end) = row.ended_at() && let Some(until) = row.unreadable_from(end) {
-            return Ok(shown(Evidence::Retired { log: state, whole: whole(end.0, until, now) }));
-        }
+        if let Some(retired) = Self::whole_retirement(state, &row, now) { return Ok(shown(retired)); }
         // The lost segment may hold frames past the recorded end, so only the destruction of the whole log counts.
         if state == LogState::Lost { return Ok(Err(self.loss_held(member, &row).await?)); }
         self.retired_extent(member, seen, &row, erase, covered, now).await
+    }
+
+    fn whole_retirement(state: LogState, row: &LogRetirement, now: Observation) -> Option<Evidence> {
+        if !extent::is_over(state) { return None; }
+        let end = row.ended_at()?;
+        let until = row.unreadable_from(end)?;
+        Some(Evidence::Retired { log: state, whole: whole(end.0, until, now) })
     }
 
     /// What holds the frames of a lost log that can still be read.
@@ -347,15 +378,19 @@ impl Collector {
         Ok(held_by(frames_step::lost_hold(row.ended_at().is_some())))
     }
 
+    fn unwritten_extent(seen: SeenLog, lower: i64, erased: i64, row: &LogRetirement) -> std::result::Result<u64, FramesHeld> {
+        // A writer parks above position 0 only, so a parked log that ends there still has the root of its birth.
+        let rooted = seen.through.is_some_and(|through| through > 0);
+        shown(Evidence::Unwritten { log: seen.state, lower, erased, given_up: *row != LogRetirement::default(), rooted })
+    }
+
     /// The extent that the retirement of the member's log shows, up to the bound of what the erase covers.
     async fn retired_extent(
         &self, member: Uuid, seen: SeenLog, row: &LogRetirement, erase: (Uuid, u64, Timestamp),
         covered: Option<u64>, now: Observation,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (lower, erased) = (now.lower().0, erase.2.0);
-        // A writer parks above position 0 only, so a parked log that ends there still has the root of its birth.
-        let rooted = seen.through.is_some_and(|through| through > 0);
-        if let Ok(none) = shown(Evidence::Unwritten { log: seen.state, lower, erased, given_up: *row != LogRetirement::default(), rooted }) {
+        if let Ok(none) = Self::unwritten_extent(seen, lower, erased, row) {
             return Ok(Ok(none));
         }
         let closed = seen.through.and_then(|through| extent::closed_end(seen.state, through, lower, erased));

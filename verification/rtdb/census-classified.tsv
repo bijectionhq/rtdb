@@ -12530,6 +12530,13 @@ rust/crates/erasure/src/passes/erasure/fold.rs	then	shell	takes the part of the 
 rust/crates/erasure/src/passes/erasure/fold.rs	view	shell	folds the views of the patches on a path with `then`
 rust/crates/erasure/src/passes/erasure/fold.rs	views	shell	keeps the scopes that `has_readers` names, with what each one follows
 rust/crates/erasure/src/passes/erasure/fold.rs	write_folds	shell	groups the folds of one keyring and writes each group
+rust/crates/erasure/src/passes/erasure/fold.rs	collect_overlay_pages	shell	Collects overlay keys from views selected by believes_metadata.
+rust/crates/erasure/src/passes/erasure/fold.rs	consecutive_rings	shell	Groups adjacent writes to one keyring in data-before-metadata order.
+rust/crates/erasure/src/passes/erasure/fold.rs	data_folds	shell	Builds data folds for pages with agreed reader ends.
+rust/crates/erasure/src/passes/erasure/fold.rs	fold_long_chain	shell	Loads all affected scopes and writes only the folds agreed by their readers.
+rust/crates/erasure/src/passes/erasure/fold.rs	installed_links	shell	Accumulates the requested direct links using install for each installing reader.
+rust/crates/erasure/src/passes/erasure/fold.rs	load_metadata	shell	Opens the successor patch and caches its seal and data view.
+rust/crates/erasure/src/passes/erasure/fold.rs	named_end	shell	Loads the target named by page_end and checks that its path ends there.
 rust/crates/erasure/src/passes/erasure/frames.rs	bounding_root	shell	judge of the verified frame_bound decides for each root from the lowest
 rust/crates/erasure/src/passes/erasure/frames.rs	destroyed_extent	shell	is_over of the verified extent decides which evidence is read
 rust/crates/erasure/src/passes/erasure/frames.rs	frames_destroyed	shell	judge of the verified drops decides; names its answer
@@ -12556,6 +12563,15 @@ rust/crates/erasure/src/passes/erasure/frames.rs	shown	shell	destroyed of the ve
 rust/crates/erasure/src/passes/erasure/frames.rs	standing_held	shell	segment_hold of the verified frames_step names what the segment says
 rust/crates/erasure/src/passes/erasure/frames.rs	unlogged	shell	takes_record and rewrites_marker of the verified frames_step decide
 rust/crates/erasure/src/passes/erasure/frames.rs	whole	shell	asks the clock whether a lease is over
+rust/crates/erasure/src/passes/erasure/frames.rs	first_bound	shell	Opens candidate roots in order for BoundingRoot::judge.
+rust/crates/erasure/src/passes/erasure/frames.rs	missing_erase	shell	Obtains a disposal receipt and checks its lease before accepting a missing entry.
+rust/crates/erasure/src/passes/erasure/frames.rs	present	shell	Projects backend log states and reads the durable cursor only for a writer.
+rust/crates/erasure/src/passes/erasure/frames.rs	published_bound	shell	Supplies publication membership and timestamp to may_bound for a durable root.
+rust/crates/erasure/src/passes/erasure/frames.rs	review_evidence	shell	Checks the recovery bucket and retrieves matching progress evidence.
+rust/crates/erasure/src/passes/erasure/frames.rs	review_retirement	shell	Observes time before reading the log and persists the frames_through finding.
+rust/crates/erasure/src/passes/erasure/frames.rs	unwritten_extent	shell	Supplies birth and retirement observations to the extent judge.
+rust/crates/erasure/src/passes/erasure/frames.rs	whole_retirement	shell	Builds retirement evidence from a closed log end and its unreadability deadline.
+rust/crates/erasure/src/passes/erasure/frames.rs	writing	shell	Reads the durable root for the first open frame of a serving log.
 rust/crates/erasure/src/passes/erasure/holders.rs	held_by_member	shell	Projects full root identity and register membership into member_hold and maps its answer to the incident
 rust/crates/erasure/src/passes/erasure/holders.rs	root_holders	shell	Reads retained images for needs_writer and separates inherited holds from local roots for member_holders
 rust/crates/erasure/src/passes/erasure/holders.rs	member_holders	shell	Joins local roots to fork pins and the register and reports the result of held_by_member
@@ -12642,6 +12658,13 @@ rust/crates/erasure/src/passes/erasure/patch.rs	require_atomic_parquet	shell	Pas
 rust/crates/erasure/src/passes/erasure/patch.rs	slot	shell	Forwards the table and full row coordinates to the subjects slot lookup
 rust/crates/erasure/src/passes/erasure/patch.rs	write_pages	shell	Writes one prepared page file and pairs its returned pages with the resolved leaves, overlay and successor sets.
 rust/crates/erasure/src/passes/erasure/patch.rs	write_replacement	shell	Uses has_fixed_pages and names_patches to publish the replacement and returns the metadata and derived dependencies.
+rust/crates/erasure/src/passes/erasure/patch.rs	changed_section	shell	Filters section entries using retain_entry and suppresses writes under loses_none.
+rust/crates/erasure/src/passes/erasure/patch.rs	leaf_successors	shell	Reads the resolved leaf seal and its current successor set.
+rust/crates/erasure/src/passes/erasure/patch.rs	report_bounds	shell	Records the out-of-bounds incident selected by passes_bounds.
+rust/crates/erasure/src/passes/erasure/patch.rs	unpatched_leaf	shell	Resolves an overlay leaf and reuses a stored edit only at the same source cut.
+rust/crates/erasure/src/passes/erasure/patch.rs	update_statistics	shell	Writes replacement statistics or invokes the original page builder under refresh_original.
+rust/crates/erasure/src/passes/erasure/patch.rs	write_metadata	shell	Stores rebuilt metadata with the pager selected by has_fixed_pages.
+rust/crates/erasure/src/passes/erasure/patch.rs	write_section	shell	Seals the retained index entries and writes their replacement descriptor.
 rust/crates/erasure/src/passes/erasure/plan.rs	add_closed_unit_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	add_retired_router_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	again	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -12740,6 +12763,7 @@ rust/crates/erasure/src/passes/erasure/retractions.rs	on	shell	Collects each fil
 rust/crates/erasure/src/passes/erasure/retractions.rs	section_objects	shell	Projects the original objects and all backfilled runs, excluding failure markers. The page-successors law binds both sources
 rust/crates/erasure/src/passes/erasure/retractions.rs	settled	shell	Retains each file exactly when may_hide accepts its views and accumulated bounds.
 rust/crates/erasure/src/passes/erasure/retractions.rs	tables	shell	Projects the table from every retained file key.
+rust/crates/erasure/src/passes/erasure/retractions.rs	section_names	shell	Decodes a readable section and consults section_error for punctured keys.
 rust/crates/erasure/src/passes/erasure/swap.rs	add_edit	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	admit_edits	shell	register and send ordered swaps while retaining uncertain dependencies
 rust/crates/erasure/src/passes/erasure/swap.rs	admit_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels

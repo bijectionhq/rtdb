@@ -194,3 +194,22 @@ pub(super) fn page_end<T, L>(overlaid: bool, named: Option<T>, held: Option<L>) 
         (None, None) => PageEnd::First,
     }
 }
+
+/// An installing reader must see the same data and overlay through the final patch alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!installing || last_agrees != Some(false)),
+))]
+pub(super) fn consistent_view(installing: bool, last_agrees: Option<bool>) -> bool {
+    match last_agrees {
+        Some(false) => !installing,
+        Some(true) | None => true,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_installing_reader_cannot_discard_an_earlier_overlay() {
+    assert!(!consistent_view(true, Some(false)));
+    assert!(consistent_view(false, Some(false)));
+    assert!(consistent_view(true, None));
+}

@@ -105,3 +105,31 @@ pub(super) fn unbounded_hold(bounded: bool) -> Hold {
 pub(super) fn kept_hold(leased: bool) -> Hold {
     if leased { Hold::KeyLease } else { Hold::Undropped }
 }
+
+/// Project a hold to the corresponding progress value without merging any two reasons.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        hold is Unpublished ==> out == unpublished,
+        hold is Unrewritten ==> out == unrewritten,
+        hold is OpenSegment ==> out == open_segment,
+        hold is Undropped ==> out == undropped,
+        hold is KeyTombstone ==> out == tombstone,
+        hold is KeyLease ==> out == lease,
+))]
+pub(super) fn project_hold<T>(hold: Hold, unpublished: T, unrewritten: T, open_segment: T, undropped: T, tombstone: T, lease: T) -> T {
+    match hold {
+        Hold::Unpublished => unpublished,
+        Hold::Unrewritten => unrewritten,
+        Hold::OpenSegment => open_segment,
+        Hold::Undropped => undropped,
+        Hold::KeyTombstone => tombstone,
+        Hold::KeyLease => lease,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn leases_and_tombstones_are_distinct_holds() {
+    assert_eq!(project_hold(Hold::KeyLease, 1, 2, 3, 4, 5, 6), 6);
+    assert_eq!(project_hold(Hold::KeyTombstone, 1, 2, 3, 4, 5, 6), 5);
+}

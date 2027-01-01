@@ -128,13 +128,20 @@ impl<'a> Beside<'a> {
         let named = self.on(source)?;
         for object in section_objects(file) {
             let Some((key, _, _)) = super::sealed_object(Some(object))? else { continue };
-            match store.read_object(&key, ObjectRead::Whole).await {
-                Ok(bytes) => {
-                    let section = rtdb_index::section::Section::decode(&bytes)?;
-                    if section.entries().iter().any(|entry| named.names(entry)) { return Ok(true) }
-                }
-                Err(error) => line_step::section_error(matches!(&error, rtdb_unit_contract::error::Error::KeyPunctured { .. }), error)?,
+            if named.section_names(store, &key).await? { return Ok(true); }
+        }
+        Ok(false)
+    }
+}
+
+impl LineVersions<'_> {
+    async fn section_names(&self, store: &UnitStore, key: &rtdb_unit_contract::key::ObjectKey) -> Result<bool> {
+        match store.read_object(key, ObjectRead::Whole).await {
+            Ok(bytes) => {
+                let section = rtdb_index::section::Section::decode(&bytes)?;
+                return Ok(section.entries().iter().any(|entry| self.names(entry)));
             }
+            Err(error) => line_step::section_error(matches!(&error, rtdb_unit_contract::error::Error::KeyPunctured { .. }), error)?,
         }
         Ok(false)
     }

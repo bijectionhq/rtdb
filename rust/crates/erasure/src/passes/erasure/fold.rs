@@ -102,15 +102,19 @@ struct Reader<'a> {
 
 /// The successors of `base` after a fold, or `None` where one link for each scope cannot give every reader its end.
 fn folded(links: &Links, base: &Leaf, readers: &[Reader<'_>]) -> Result<Option<BTreeSet<Successor>>> {
-    let direct = links.at(base);
-    let mut next = direct.to_vec();
-    for reader in readers.iter().filter(|reader| reader.installs) {
-        if !install(direct, &mut next, reader) { return Ok(None); }
-    }
+    let Some(next) = installed_links(links.at(base), readers) else { return Ok(None) };
     for reader in readers {
         if !ends_as_before(links, base, &next, reader)? { return Ok(None); }
     }
     Ok(Some(next.into_iter().map(|link| link.successor).collect()))
+}
+
+fn installed_links(direct: &[Link], readers: &[Reader<'_>]) -> Option<Vec<Link>> {
+    let mut next = direct.to_vec();
+    for reader in readers.iter().filter(|reader| reader.installs) {
+        if !install(direct, &mut next, reader) { return None; }
+    }
+    Some(next)
 }
 
 /// Gives the scope of `reader` a link of its own in `next`, where the `direct` ones lead it elsewhere. `false`: it has no scope
@@ -196,20 +200,22 @@ impl<'a> Chains<'a> {
         for successor in successors {
             let to = match PatchKind::of(&successor.patch)? {
                 PatchKind::Pages => (ObjectKey::new(successor.patch.clone())?, successor.page),
-                PatchKind::Metadata => {
-                    let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
-                    let (key, seal, _) = sealed_object(patch.file.metadata.as_ref())?
-                        .ok_or_else(|| corrupt(format!("{} names an unsealed metadata object", successor.patch)))?;
-                    let data = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
-                    self.seals.insert(key.clone(), seal);
-                    self.views.insert(successor.patch.clone(), DataView { data, overlay: patch.overlay });
-                    (key, 0)
-                }
+                PatchKind::Metadata => self.load_metadata(&successor).await?,
             };
             links.push(Link { successor, to });
         }
         self.links.0.insert(leaf.clone(), links);
         Ok(())
+    }
+
+    async fn load_metadata(&mut self, successor: &Successor) -> Result<Leaf> {
+        let patch = read_metadata_patch(self.storage.store().as_ref(), successor).await?;
+        let (key, seal, _) = sealed_object(patch.file.metadata.as_ref())?
+            .ok_or_else(|| corrupt(format!("{} names an unsealed metadata object", successor.patch)))?;
+        let data = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
+        self.seals.insert(key.clone(), seal);
+        self.views.insert(successor.patch.clone(), DataView { data, overlay: patch.overlay });
+        Ok((key, 0))
     }
 
     /// Loads what a reader with `follows` crosses, and answers how many links that is.
@@ -323,6 +329,13 @@ pub(super) async fn fold_file(
     if let Some(data) = &data { (pages, longest) = chains.longest_page(data, due, longest).await?; }
     if !fold_step::reaches(longest, FOLD_AT) { return Ok(()); }
 
+    fold_long_chain(storage, issuer, followers, chains, (base, seal), data, pages, longest).await
+}
+
+async fn fold_long_chain(
+    storage: &ErasureStorage, issuer: Uuid, followers: &mut Followers, mut chains: Chains<'_>, (base, seal): (Leaf, UnitSeal),
+    data: Option<(ObjectKey, UnitSeal, u32)>, mut pages: BTreeSet<u32>, longest: usize,
+) -> Result<()> {
     chains.load_all(&base).await?;
     if let Some(data) = &data { chains.load_pages(data, &pages).await?; }
     let issuer = issuer.into_bytes();
@@ -341,16 +354,22 @@ pub(super) async fn fold_file(
 /// Writes the folds, those of one keyring that follow each other as one write.
 async fn write_folds(storage: &ErasureStorage, folds: Vec<LeafFold>) -> Result<()> {
     // Data pages first: a reader takes its pages from the metadata, and no metadata is ahead of the pages it names.
+    let by_ring = consecutive_rings(folds);
+    for (ring, folds) in by_ring { storage.units().keys().fold(ring, &folds).await?; }
+    Ok(())
+}
+
+fn consecutive_rings(folds: Vec<LeafFold>) -> Vec<(KeyringId, Vec<LeafFold>)> {
     let mut by_ring: Vec<(KeyringId, Vec<LeafFold>)> = Vec::new();
     for fold in folds {
         let ring = fold.seal.ring();
-        match by_ring.last_mut() {
-            Some((last, folds)) if *last == ring => folds.push(fold),
-            _ => by_ring.push((ring, vec![fold])),
+        if let Some((last, group)) = by_ring.last_mut() && *last == ring {
+            group.push(fold);
+        } else {
+            by_ring.push((ring, vec![fold]));
         }
     }
-    for (ring, folds) in by_ring { storage.units().keys().fold(ring, &folds).await?; }
-    Ok(())
+    by_ring
 }
 
 /// The readers of one scope, before the fold.
@@ -369,21 +388,32 @@ async fn fold_links(
     pages: &mut BTreeSet<u32>, readers: &[Views<'_>],
 ) -> Result<Option<Vec<LeafFold>>> {
     let Some((views, metadata)) = metadata_ends(chains, base, readers)? else { return Ok(None) };
-    let mut folds = Vec::new();
-    if let Some((data, data_seal, _)) = data {
-        for (view, reader) in views.iter().zip(readers) {
-            if fold_step::believes_metadata(reader.covered, view.data.is_some()) {
-                pages.extend(view.overlay.iter().flat_map(BTreeMap::keys));
-            }
-        }
-        for &page in pages.iter() {
-            let first: Leaf = (data.clone(), page);
-            let Some(next) = fold_page(chains, &first, &views, readers).await? else { return Ok(None) };
-            folds.extend(leaf_fold(&chains.links, &first, *data_seal, next));
-        }
-    }
+    let Some(mut folds) = data_folds(chains, data, pages, &views, readers).await? else { return Ok(None) };
     let Some(next) = folded(&chains.links, base, &metadata)? else { return Ok(None) };
     folds.extend(leaf_fold(&chains.links, base, seal, next));
+    Ok(Some(folds))
+}
+
+fn collect_overlay_pages(views: &[DataView], readers: &[Views<'_>], pages: &mut BTreeSet<u32>) {
+    for (view, reader) in views.iter().zip(readers) {
+        if fold_step::believes_metadata(reader.covered, view.data.is_some()) {
+            pages.extend(view.overlay.iter().flat_map(BTreeMap::keys));
+        }
+    }
+}
+
+async fn data_folds(
+    chains: &mut Chains<'_>, data: Option<&(ObjectKey, UnitSeal, u32)>, pages: &mut BTreeSet<u32>,
+    views: &[DataView], readers: &[Views<'_>],
+) -> Result<Option<Vec<LeafFold>>> {
+    let mut folds = Vec::new();
+    let Some((data, data_seal, _)) = data else { return Ok(Some(folds)) };
+    collect_overlay_pages(views, readers, pages);
+    for &page in pages.iter() {
+        let first: Leaf = (data.clone(), page);
+        let Some(next) = fold_page(chains, &first, views, readers).await? else { return Ok(None) };
+        folds.extend(leaf_fold(&chains.links, &first, *data_seal, next));
+    }
     Ok(Some(folds))
 }
 
@@ -399,7 +429,8 @@ fn metadata_ends<'a>(
         let path = chains.links.path(base, follows)?;
         let view = chains.view(&path);
         // The last patch alone has to say what the whole chain says.
-        if installs && path.last().is_some_and(|last| chains.view(&[*last]) != view) { return Ok(None); }
+        let agrees = path.last().map(|last| chains.view(&[*last]) == view);
+        if !fold_step::consistent_view(installs, agrees) { return Ok(None); }
         metadata.push(Reader { follows, installs, ends: path.last().map(|link| (*link).clone()) });
         views.push(view);
     }
@@ -438,13 +469,15 @@ async fn page_reader_end(
         PageEnd::Held(held) => Ok(PageReader::Ends(held)),
         PageEnd::First => Ok(PageReader::Ends(None)),
         PageEnd::Disagrees => Ok(PageReader::Disagrees),
-        PageEnd::Named(target) => {
-            let to: Leaf = (target.patch.clone(), target.page);
-            chains.load_all(&to).await?;
-            if chains.links.end(&to, follows)? != to { return Ok(PageReader::Disagrees); }
-            Ok(PageReader::Ends(Some(Link { successor: page_successor(target)?, to })))
-        }
+        PageEnd::Named(target) => named_end(chains, target, follows).await,
     }
+}
+
+async fn named_end(chains: &mut Chains<'_>, target: &PatchPage, follows: &[Scope]) -> Result<PageReader> {
+    let to: Leaf = (target.patch.clone(), target.page);
+    chains.load_all(&to).await?;
+    if chains.links.end(&to, follows)? != to { return Ok(PageReader::Disagrees); }
+    Ok(PageReader::Ends(Some(Link { successor: page_successor(target)?, to })))
 }
 
 /// The successor that names `target`. A fold sets its scope.

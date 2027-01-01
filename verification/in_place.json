@@ -60402,7 +60402,10 @@
         "rtdb_erasure::passes::collector::collector_w50_step::publication_facts": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
         "rtdb_erasure::passes::collector::collector_w50_step::review_holds": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
         "rtdb_erasure::searched_step::needs_conclusion": "rust/crates/erasure/src/searched_step.rs",
-        "rtdb_erasure::passes::erasure::retained::writer_hold": "rust/crates/erasure/src/passes/erasure/retained.rs"
+        "rtdb_erasure::passes::erasure::retained::writer_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
+        "rtdb_erasure::passes::erasure::fold::fold_step::consistent_view": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+        "rtdb_erasure::passes::erasure::frames::frames_step::project_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+        "rtdb_erasure::passes::erasure::patch::patch_step::refresh_original": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63559,6 +63562,27 @@
           "find": "else if own { WriterHold::Local }",
           "replace": "else if !own { WriterHold::Local }",
           "defect": "Attribute an inherited root to the member."
+        },
+        "erasure_consistent_view_mutant": {
+          "function": "rtdb_erasure::passes::erasure::fold::fold_step::consistent_view",
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "Some(false) => !installing,",
+          "replace": "Some(false) => installing,",
+          "defect": "Accept a conflicting final patch for an installing reader."
+        },
+        "erasure_project_hold_mutant": {
+          "function": "rtdb_erasure::passes::erasure::frames::frames_step::project_hold",
+          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+          "find": "Hold::KeyLease => lease,",
+          "replace": "Hold::KeyLease => tombstone,",
+          "defect": "Report a lease as a missing tombstone."
+        },
+        "erasure_refresh_original_mutant": {
+          "function": "rtdb_erasure::passes::erasure::patch::patch_step::refresh_original",
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    !redacted && passes_bounds(outside)",
+          "replace": "    redacted && passes_bounds(outside)",
+          "defect": "Recompute statistics from a page that was redacted."
         }
       },
       "left_out": {
