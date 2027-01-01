@@ -365,33 +365,51 @@ impl Inventory<'_> {
         let Some(children) = optional_path(&path, fs::read_dir(&path))? else {
             return guard.settle(&path, Unsettled::new((), false, Step::Before));
         };
-        let ordered = self.read_directory_entries(&path, key, children)?;
+        let ordered = self.read_directory_entries(&path, key.is_none(), children)?;
         let mut ordered = guard.settle(&path, Unsettled::new(ordered, true, Step::Before))?;
         drop(guard);
-        ordered.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        self.visit_ordered_entries(ordered)
+        let mut name = key.map_or_else(String::new, |parent| format!("{parent}/"));
+        let prefix = name.len();
+        if self.after.is_some() {
+            ordered.retain(|(suffix, kind)| {
+                name.truncate(prefix);
+                name.push_str(suffix);
+                !matches!(self.visit_action(&name, *kind), InventoryVisit::Skip)
+            });
+        }
+
+        // A flat directory needs only this page and its lookahead in order.
+        // Empty subdirectories or vanished objects may make it necessary to visit the rest.
+        let needed = (self.bound - self.entries.len()).min(ordered.len());
+        if needed < ordered.len() {
+            ordered.select_nth_unstable_by(needed, |a, b| a.0.cmp(&b.0));
+        }
+        let (first, rest) = ordered.split_at_mut(needed);
+        for batch in [first, rest] {
+            if self.entries.len() >= self.bound { break; }
+            batch.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            for (suffix, kind) in batch {
+                name.truncate(prefix);
+                name.push_str(suffix);
+                if !self.visit_one(&name, *kind)? { return Ok(()); }
+            }
+        }
+        Ok(())
     }
 
     fn read_directory_entries(
-        &self, path: &Path, key: Option<&ObjectKey>, children: fs::ReadDir,
+        &self, path: &Path, at_root: bool, children: fs::ReadDir,
     ) -> Result<Vec<(String, fs::FileType)>> {
         let mut ordered = Vec::new();
         for entry in children {
             require_read_caller(self.caller)?;
             let entry = entry.map_err(|error| Error::io(path, error))?;
-            let Some(name) = inventory_name(&entry, key)? else { continue };
+            let Some(mut name) = inventory_name(&entry, at_root)? else { continue };
             let kind = entry.file_type().map_err(|error| Error::io(entry.path(), error))?;
-            ordered.push((if kind.is_dir() { format!("{name}/") } else { name }, kind));
+            if kind.is_dir() { name.push('/'); }
+            ordered.push((name, kind));
         }
         Ok(ordered)
-    }
-
-    fn visit_ordered_entries(&mut self, ordered: impl IntoIterator<Item = (String, fs::FileType)>) -> Result<()> {
-        for (name, kind) in ordered {
-            let action = self.visit_action(&name, kind);
-            if !self.visit_one(action, name)? { break; }
-        }
-        Ok(())
     }
 
     fn visit_action(&self, name: &str, kind: fs::FileType) -> InventoryVisit {
@@ -401,13 +419,13 @@ impl Inventory<'_> {
         inventory_visit(self.entries.len(), self.bound, at_or_before, contains_cursor, kind.is_dir(), kind.is_file())
     }
 
-    fn visit_one(&mut self, action: InventoryVisit, name: String) -> Result<bool> {
-        match action {
+    fn visit_one(&mut self, name: &str, kind: fs::FileType) -> Result<bool> {
+        match self.visit_action(name, kind) {
             InventoryVisit::Stop => return Ok(false),
             InventoryVisit::Skip => {}
             InventoryVisit::Directory => self.directory(Some(&ObjectKey::new(name.trim_end_matches('/'))?))?,
             InventoryVisit::Object => self.object(ObjectKey::new(name)?)?,
-            InventoryVisit::Invalid => return Err(Error::InvalidKey(name)),
+            InventoryVisit::Invalid => return Err(Error::InvalidKey(name.to_owned())),
         }
         Ok(true)
     }
@@ -416,20 +434,19 @@ impl Inventory<'_> {
         let (directory, kind) = inventory_kind(self.root, &prefix)?;
         match kind.map(|kind| (kind.is_dir(), kind.is_file(), kind)) {
             Some((true, _, _)) => self.directory(Some(&prefix)),
-            Some((false, true, kind)) => self.visit_ordered_entries([(prefix.to_string(), kind)]),
+            Some((false, true, kind)) => self.visit_one(prefix.as_str(), kind).map(|_| ()),
             Some((false, false, _)) => Err(Error::InvalidKey(prefix.to_string())),
             None => self.cas_lock.lock(self.custody)?.settle(&directory, Unsettled::new((), false, Step::Before)),
         }
     }
 }
 
-fn inventory_name(entry: &fs::DirEntry, key: Option<&ObjectKey>) -> Result<Option<String>> {
-    let name = entry.file_name();
-    let name = name.to_str().ok_or_else(|| Error::InvalidKey(entry.path().display().to_string()))?;
-    if is_hidden_inventory_name(name.starts_with('.'), key.is_none(), name == rtdb_storage_encoding::object::path::KEY_HOME_PREFIX) {
+fn inventory_name(entry: &fs::DirEntry, at_root: bool) -> Result<Option<String>> {
+    let name = entry.file_name().into_string().map_err(|_| Error::InvalidKey(entry.path().display().to_string()))?;
+    if is_hidden_inventory_name(name.starts_with('.'), at_root, name == rtdb_storage_encoding::object::path::KEY_HOME_PREFIX) {
         return Ok(None);
     }
-    Ok(Some(key.map_or_else(|| name.to_owned(), |parent| format!("{parent}/{name}"))))
+    Ok(Some(name))
 }
 
 fn decode_token(token: &UploadToken, expected_ns: &NamespaceId) -> Result<Uuid> {
@@ -1526,6 +1543,33 @@ mod tests {
             AbortOutcome::AlreadyEnded { completed: None }
         );
         assert!(opened.immutable.complete_staged(&aborted, sha256(&bytes), 4).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_bounded_inventory_reaches_past_empty_directories_and_resumes_inside_a_subtree() {
+        let directory = tempfile::tempdir().unwrap();
+        let (store, _) = open_probed(
+            &FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(),
+        ).await.unwrap();
+        let prefix = ObjectKey::new("many").unwrap();
+        for empty in ["a", "b", "c", "m/b", "z"] {
+            fs::create_dir_all(directory.path().join("many").join(empty)).unwrap();
+        }
+        let mut keys: Vec<_> = (0..40).rev().map(|n| format!("many/r{n:02}")).collect();
+        keys.extend(["many/m/a", "many/m/d", "many/m-a", "many/m0", "many/d"].map(str::to_owned));
+        for key in &keys { fs::write(directory.path().join(key), key.as_bytes()).unwrap(); }
+        keys.sort();
+        let ctx = ReadContext::foreground();
+        for after in [None, Some("many/c"), Some("many/m-a"), Some("many/m/a"), Some("many/r18"), Some("many/z")] {
+            let remaining: Vec<_> = keys.iter().map(String::as_str).filter(|key| after.is_none_or(|a| *key > a)).collect();
+            let cursor = after.map(ListContinuation::new);
+            for limit in [0, 1, 2, 13, usize::MAX] {
+                let page = store.list_page(Some(&prefix), cursor.as_ref(), limit, &ctx).await.unwrap();
+                let end = remaining.len().min(PageSize(limit).most());
+                assert!(page.entries.iter().map(|entry| entry.key.as_str()).eq(remaining[..end].iter().copied()));
+                assert_eq!(page.next.as_ref().map(ListContinuation::as_str), (end < remaining.len()).then(|| remaining[end - 1]));
+            }
+        }
     }
 
     #[tokio::test]
