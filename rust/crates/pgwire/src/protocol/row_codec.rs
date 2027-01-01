@@ -1,7 +1,7 @@
 //! PostgreSQL row and Transit value encoding, with charged storage.
 
 use super::*;
-use crate::codec::PrimitiveColumn;
+use crate::codec::{PrimitiveColumn, PrimitivePayload};
 use bytes::{Bytes, BytesMut};
 
 pub(super) fn decode_transit_argument(
@@ -45,12 +45,8 @@ impl<'a> ResultColumn<'a> {
     ) -> Result<()> {
         match self {
             Self::Primitive(values) => {
-                let mut payload = DataRowPayload::new(out, true);
-                if values.write(row, &mut scratch.float, &mut payload)? {
-                    payload.finish()
-                } else {
-                    payload.row.null_cell()
-                }
+                let present = values.emit(row, &mut scratch.float, |value| out.primitive(value))?;
+                if present { Ok(()) } else { out.null_cell() }
             }
             Self::Cell { encoder, field, array } => {
                 let cell = rtdb_columnar::ArrowCell { field, array: *array, row };
@@ -136,6 +132,17 @@ impl DataRow {
         self.reserve(4)?;
         self.bytes.extend_from_slice(&(-1i32).to_be_bytes());
         Ok(())
+    }
+
+    fn primitive(&mut self, value: PrimitivePayload<'_>) -> Result<()> {
+        match value {
+            PrimitivePayload::Bytes(bytes) => self.cell(bytes),
+            PrimitivePayload::Digits(_) | PrimitivePayload::Hex(_) => {
+                let mut payload = DataRowPayload::new(self, true);
+                value.write_to(&mut payload)?;
+                payload.finish()
+            }
+        }
     }
 
     pub(super) fn cell(&mut self, bytes: &[u8]) -> Result<()> {
@@ -235,6 +242,13 @@ mod tests {
                 bound.write(0, &mut scratch, &mut out).unwrap();
                 bound.write(1, &mut scratch, &mut out).unwrap();
                 let payload = crate::codec::encode_value(ty, format, &value, &environment).unwrap();
+                if let (Format::Binary, ResultColumn::Primitive(column)) = (format, &bound) {
+                    assert!(column.emit(1, &mut scratch.float, |cell| {
+                        let PrimitivePayload::Bytes(bytes) = cell else { panic!("fragmented binary primitive") };
+                        assert_eq!(bytes, payload.as_slice());
+                        Ok(())
+                    }).unwrap());
+                }
                 assert_eq!(&out.bytes[..4], &(-1i32).to_be_bytes());
                 assert_eq!(&out.bytes[4..8], &(payload.len() as i32).to_be_bytes());
                 assert_eq!(&out.bytes[8..], payload.as_slice());
@@ -242,6 +256,33 @@ mod tests {
             }
         }
         assert!(!scratch.float.is_empty());
+    }
+
+    #[test]
+    fn primitive_delivery_lends_even_empty_values_and_never_offers_null_or_out_of_range_bytes() {
+        use arrow_array::{Int64Array, StringArray};
+        use arrow_schema::{DataType, Field};
+
+        let mut scratch = String::new();
+        let text = StringArray::from(vec![Some("é"), Some(""), None]);
+        let field = Field::new("s", DataType::Utf8, true);
+        for format in [Format::Binary, Format::Text] {
+            let column = PrimitiveColumn::bind(PgType::Text, format, &field, &text).unwrap();
+            for row in [0, 1] {
+                assert!(column.emit(row, &mut scratch, |cell| {
+                    let PrimitivePayload::Bytes(bytes) = cell else { panic!() };
+                    assert!(std::ptr::eq(bytes, text.value(row).as_bytes()));
+                    Ok(())
+                }).unwrap());
+            }
+            assert!(!column.emit(2, &mut scratch, |_| panic!()).unwrap());
+
+            let numbers = Int64Array::from(vec![i64::MAX]);
+            let field = Field::new("n", DataType::Int64, false);
+            let column = PrimitiveColumn::bind(PgType::Int2, format, &field, &numbers).unwrap();
+            let error = column.emit(0, &mut scratch, |_| panic!()).unwrap_err();
+            assert_eq!(crate::error::state(&error), "22003");
+        }
     }
 
     #[test]

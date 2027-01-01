@@ -158,7 +158,7 @@ fn write_primitive_cell(
     let Some(column) = PrimitiveColumn::bind(ty, format, field, array) else {
         return Ok(ArrowWrite::Unsupported);
     };
-    if column.write(row, float, output)? {
+    if column.emit(row, float, |payload| payload.write_to(output))? {
         Ok(ArrowWrite::Written)
     } else {
         Ok(ArrowWrite::Null)
@@ -286,52 +286,73 @@ impl<'a> PrimitiveColumn<'a> {
         Some(Self { ty, format, nulls: array.nulls(), values })
     }
 
-    pub(crate) fn write(&self, row: usize, scratch: &mut String, output: &mut impl Write) -> Result<bool> {
+    /// Lend the complete wire bytes where available. A null has no payload to send.
+    pub(crate) fn emit(
+        &self, row: usize, scratch: &mut String, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>,
+    ) -> Result<bool> {
+        use PrimitivePayload::Bytes;
+
         if self.nulls.is_some_and(|nulls| nulls.is_null(row)) {
             return Ok(false);
         }
         let binary = self.format == Format::Binary;
         match self.values {
             Values::Null => return Ok(false),
-            Values::Int8(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
-            Values::Int16(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
-            Values::Int32(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
-            Values::Int64(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
-            Values::Float32(a) if self.ty == PgType::Float4 => write_float4(a.value(row), binary, scratch, output)?,
-            Values::Float32(a) => write_float8(f64::from(a.value(row)), binary, scratch, output)?,
-            Values::Float64(a) if self.ty == PgType::Float4 => write_float4(a.value(row) as f32, binary, scratch, output)?,
-            Values::Float64(a) => write_float8(a.value(row), binary, scratch, output)?,
-            Values::Boolean(a) => write_bytes(output, &[super::output_w29_step::boolean_byte(binary, a.value(row))])?,
-            Values::Text(a) => write_bytes(output, a.value(row).as_bytes())?,
-            Values::Bytes(a) => write_binary(a.value(row), binary, output)?,
-            Values::FixedBytes(a) => write_binary(a.value(row), binary, output)?,
-            Values::Uuid(a) => write_uuid(a.value(row), binary, output)?,
-        }
+            Values::Int8(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::Int16(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::Int32(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::Int64(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::Float32(a) if self.ty == PgType::Float4 => float4(a.value(row), binary, scratch, send),
+            Values::Float32(a) => float8(f64::from(a.value(row)), binary, scratch, send),
+            Values::Float64(a) if self.ty == PgType::Float4 => float4(a.value(row) as f32, binary, scratch, send),
+            Values::Float64(a) => float8(a.value(row), binary, scratch, send),
+            Values::Boolean(a) => send(Bytes(&[super::output_w29_step::boolean_byte(binary, a.value(row))])),
+            Values::Text(a) => send(Bytes(a.value(row).as_bytes())),
+            Values::Bytes(a) => send(PrimitivePayload::bytea(a.value(row), binary)),
+            Values::FixedBytes(a) => send(PrimitivePayload::bytea(a.value(row), binary)),
+            Values::Uuid(a) if binary => send(Bytes(a.value(row))),
+            Values::Uuid(a) => {
+                let uuid = uuid::Uuid::from_slice(a.value(row)).map_err(invalid)?;
+                send(Bytes(uuid.hyphenated().encode_lower(&mut uuid::Uuid::encode_buffer()).as_bytes()))
+            }
+        }?;
         Ok(true)
     }
 }
 
-fn write_float4(value: f32, binary: bool, scratch: &mut String, output: &mut impl Write) -> Result<()> {
-    if binary {
-        write_bytes(output, &value.to_be_bytes())
-    } else {
-        super::write_float_cell(f64::from(value), Some(value), scratch, output)
+/// Only decimal integers and hexadecimal bytea need a streaming text formatter.
+pub(crate) enum PrimitivePayload<'a> {
+    Bytes(&'a [u8]),
+    Digits(i128),
+    Hex(&'a [u8]),
+}
+
+impl<'a> PrimitivePayload<'a> {
+    fn bytea(bytes: &'a [u8], binary: bool) -> Self {
+        if binary { Self::Bytes(bytes) } else { Self::Hex(bytes) }
+    }
+
+    pub(crate) fn write_to(self, output: &mut impl Write) -> Result<()> {
+        match self {
+            Self::Bytes(bytes) => write_bytes(output, bytes),
+            Self::Digits(integer) => write!(output, "{integer}").map_err(write_error),
+            Self::Hex(bytes) => write_hex(bytes, output),
+        }
     }
 }
 
-fn write_float8(value: f64, binary: bool, scratch: &mut String, output: &mut impl Write) -> Result<()> {
-    if binary {
-        write_bytes(output, &value.to_be_bytes())
-    } else {
-        super::write_float_cell(value, None, scratch, output)
-    }
+fn float4(value: f32, binary: bool, scratch: &mut String, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>) -> Result<()> {
+    if binary { return send(PrimitivePayload::Bytes(&value.to_be_bytes())); }
+    send(PrimitivePayload::Bytes(super::float_text(f64::from(value), Some(value), scratch)))
+}
+
+fn float8(value: f64, binary: bool, scratch: &mut String, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>) -> Result<()> {
+    if binary { return send(PrimitivePayload::Bytes(&value.to_be_bytes())); }
+    send(PrimitivePayload::Bytes(super::float_text(value, None, scratch)))
 }
 
 /// Writes `bytes` as `bytea`, whose text is hexadecimal.
-fn write_binary(bytes: &[u8], binary: bool, output: &mut impl Write) -> Result<()> {
-    if binary {
-        return write_bytes(output, bytes);
-    }
+fn write_hex(bytes: &[u8], output: &mut impl Write) -> Result<()> {
     write_bytes(output, b"\\x")?;
     let mut chunk = [0u8; 64];
     for slice in bytes.chunks(32) {
@@ -341,14 +362,6 @@ fn write_binary(bytes: &[u8], binary: bool, output: &mut impl Write) -> Result<(
         write_bytes(output, chunk.split_at(slice.len() * 2).0)?;
     }
     Ok(())
-}
-
-fn write_uuid(bytes: &[u8], binary: bool, output: &mut impl Write) -> Result<()> {
-    if binary {
-        return write_bytes(output, bytes);
-    }
-    let uuid = uuid::Uuid::from_slice(bytes).map_err(invalid)?;
-    write_bytes(output, uuid.hyphenated().encode_lower(&mut uuid::Uuid::encode_buffer()).as_bytes())
 }
 
 /// The bytes at `row` of a column of fixed width, or `refusal` where the array is none.

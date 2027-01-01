@@ -25,7 +25,7 @@ mod arrow;
 mod temporal;
 pub(super) use temporal::TemporalText;
 pub(super) use arrow::{TemporalTags, decimal_display, temporal_text};
-pub(crate) use arrow::PrimitiveColumn;
+pub(crate) use arrow::{PrimitiveColumn, PrimitivePayload};
 pub use arrow::{ArrowWrite, CellEncoder, CellScratch, encode_arrow, write_arrow_cell};
 
 #[derive(Debug, Default)]
@@ -240,12 +240,18 @@ fn integer_bytes(ty: PgType, format: Format, integer: i128) -> Result<Vec<u8>> {
 }
 
 fn write_integer(ty: PgType, format: Format, integer: i128, output: &mut impl Write) -> Result<()> {
+    integer_payload(ty, format, integer, |payload| payload.write_to(output))
+}
+
+fn integer_payload(
+    ty: PgType, format: Format, integer: i128, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>,
+) -> Result<()> {
     integer_in_range(ty, integer)?;
-    if format == Format::Text { return write!(output, "{integer}").map_err(write_error); }
+    if format == Format::Text { return send(PrimitivePayload::Digits(integer)); }
     match ty {
-        PgType::Int2 => write_bytes(output, &(integer as i16).to_be_bytes()),
-        PgType::Int4 => write_bytes(output, &(integer as i32).to_be_bytes()),
-        _ => write_bytes(output, &(integer as i64).to_be_bytes()),
+        PgType::Int2 => send(PrimitivePayload::Bytes(&(integer as i16).to_be_bytes())),
+        PgType::Int4 => send(PrimitivePayload::Bytes(&(integer as i32).to_be_bytes())),
+        _ => send(PrimitivePayload::Bytes(&(integer as i64).to_be_bytes())),
     }
 }
 
@@ -465,9 +471,13 @@ fn write_integer_cell(element: PgType, binary: bool, value: i128, output: &mut i
 }
 
 fn write_float_cell(value: f64, single: Option<f32>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
+    write_bytes(output, float_text(value, single, scratch))
+}
+
+fn float_text(value: f64, single: Option<f32>, scratch: &mut String) -> &[u8] {
     scratch.clear();
     rtdb_scalar::float_text::write_java_float(scratch, value, single);
-    write_bytes(output, scratch.as_bytes())
+    scratch.as_bytes()
 }
 
 fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {

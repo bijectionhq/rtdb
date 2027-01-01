@@ -13,6 +13,8 @@ See https://github.com/bijectionhq/bijection/blob/main/llm-wiki/wiki/connectors/
 
 The codecs are passive functions.
 The frontend shares one `CellScratch` across the `CellEncoder` calls for a delivery chunk.
+Bound primitive columns lend complete binary payloads to the row writer, which emits the length once and copies the bytes directly into the frame.
+The same path handles text, formatted floats and UUIDs, including empty strings.
 The chunk pays for its column descriptors and float buffer, and each numeric or array cell returns its temporary charge as soon as the writer finishes or fails.
 The row keeps its own charge until the transport has taken its frame and the chunk releases the reusable buffer.
 Arrow temporal cells validate before writing and stream their digits and borrowed zone names to the row, JSON or Transit writer.
