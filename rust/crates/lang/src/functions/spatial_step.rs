@@ -460,3 +460,28 @@ pub(crate) fn region_mode(all: bool, bytes: usize) -> Region {
 pub(crate) fn past_lower_bound(greater: Option<bool>) -> bool {
     match greater { None => true, Some(past) => past }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left_point && right_point),))]
+pub(super) fn point_pair(left_point: bool, right_point: bool) -> bool {
+    left_point && right_point
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!held && pristine),))]
+pub(super) fn probe_band(held: bool, pristine: bool) -> bool {
+    !held && pristine
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (inverted_or_flat || zero_width),))]
+pub(super) fn invalid_envelope(inverted_or_flat: bool, zero_width: bool) -> bool {
+    inverted_or_flat || zero_width
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn geometry_admission_checks_both_inputs_and_pending_bands() {
+    assert!(!point_pair(true, false));
+    assert!(probe_band(false, true));
+    assert!(!probe_band(true, true));
+    assert!(invalid_envelope(false, true));
+    assert!(invalid_envelope(true, false));
+}

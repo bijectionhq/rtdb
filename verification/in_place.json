@@ -117738,7 +117738,10 @@
         "rtdb_lang::arithmetic_step::sign_bits_32": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::sign_bits_64": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::string_step::list_escape": "rust/crates/lang/src/string_step.rs",
-        "rtdb_lang::calendar_fields::clock_quantum_nanos": "rust/crates/lang/src/calendar_fields.rs"
+        "rtdb_lang::calendar_fields::clock_quantum_nanos": "rust/crates/lang/src/calendar_fields.rs",
+        "rtdb_lang::functions::spatial::spatial_step::invalid_envelope": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::point_pair": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::probe_band": "rust/crates/lang/src/functions/spatial_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121605,6 +121608,27 @@
           "find": "TemporalField::Minute => Some(60_000_000_000)",
           "replace": "TemporalField::Minute => Some(60_000_000)",
           "defect": "Minute loses three orders of magnitude."
+        },
+        "lang_invalid_envelope_mutant": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::invalid_envelope",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    inverted_or_flat || zero_width\n",
+          "replace": "    inverted_or_flat && zero_width\n",
+          "defect": "Incorrect spatial admission for invalid_envelope"
+        },
+        "lang_point_pair_mutant": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::point_pair",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    left_point && right_point\n",
+          "replace": "    left_point || right_point\n",
+          "defect": "Incorrect spatial admission for point_pair"
+        },
+        "lang_probe_band_mutant": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::probe_band",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    !held && pristine\n",
+          "replace": "    held && pristine\n",
+          "defect": "Incorrect spatial admission for probe_band"
         }
       }
     },

@@ -36640,11 +36640,20 @@ rust/crates/lang/src/functions/session_info/execution.rs	writes_relation	shell	r
 rust/crates/lang/src/functions/spatial/execution.rs	add_extent	shell	Executes the hold, duplicate release or arc fold selected by band_step.
 rust/crates/lang/src/functions/spatial/execution.rs	add_member	shell	Routes each retained member to the extent fold, the charged collection append, the union overlay or makeline vertex extraction.
 rust/crates/lang/src/functions/spatial/execution.rs	append_makeline_points	shell	refuses any kind but Point, MultiPoint and LineString, charges one step for each position and hands the vertices to push_vertex in order
+rust/crates/lang/src/functions/spatial/execution.rs	append_positions	shell	Visit vertices in storage order for MakeLine.
+rust/crates/lang/src/functions/spatial/execution.rs	azimuth	shell	Project admitted point pairs to a bearing.
+rust/crates/lang/src/functions/spatial/execution.rs	binary_pair	shell	Check arity and project strict binary arguments before leasing geometry work.
 rust/crates/lang/src/functions/spatial/execution.rs	bound	shell	converts an optional number and reports a failed valid_bound check
+rust/crates/lang/src/functions/spatial/execution.rs	bounded_region	shell	Decode radius and lower bound in order.
 rust/crates/lang/src/functions/spatial/execution.rs	box_cover	shell	takes the kind and the coordinates of BoxRegion::cover
 rust/crates/lang/src/functions/spatial/execution.rs	check_position	shell	refuses nonfinite or out-of-range WGS84 coordinates
+rust/crates/lang/src/functions/spatial/execution.rs	compact_samples	shell	Apply next compaction threshold or release overflowed samples.
+rust/crates/lang/src/functions/spatial/execution.rs	component	shell	Pack a line or polygon with the verified empty-part rule.
+rust/crates/lang/src/functions/spatial/execution.rs	constructor_input	shell	Decode geometry constructor operands.
+rust/crates/lang/src/functions/spatial/execution.rs	consume_line	shell	Release geometry once its points have been appended.
 rust/crates/lang/src/functions/spatial/execution.rs	decode_geometry	shell	retains only admitted geometry after releasing decoder scratch
 rust/crates/lang/src/functions/spatial/execution.rs	decode_region	shell	decodes and validates the region selected by region_mode
+rust/crates/lang/src/functions/spatial/execution.rs	dispatch_region	shell	Project non-null binary region arguments.
 rust/crates/lang/src/functions/spatial/execution.rs	drawn_extent	shell	Projects direction comparisons into extent_longitudes_step and envelope_step, then materializes extent_drawing_step under the geometry budget.
 rust/crates/lang/src/functions/spatial/execution.rs	eastward_span	shell	computes a directed angular width without unwrapping either stored endpoint
 rust/crates/lang/src/functions/spatial/execution.rs	encode	shell	admits row and probe constructors identically and returns tagged WKB
@@ -36682,20 +36691,36 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_st_unary	shell	evaluate
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	adds a member to the extent state of the geometry crate, widens the latitudes of its positions and updates the samples
+rust/crates/lang/src/functions/spatial/execution.rs	extract_part	shell	Repack a checked multi-geometry component with its original space.
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	returns the retained band, or hands the reduction to the finishing function of its variant
 rust/crates/lang/src/functions/spatial/execution.rs	finish_collect	shell	charges, encodes and admits the collected members
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	Emits an empty polygon or forwards the directed axes selected by extent_bounds_step to drawn_extent.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_makeline	shell	returns LineString EMPTY for fewer than two distinct positions or admits the assembled LineString under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_streaming	shell	finalizes StreamingExtent from rtdb_geometry::extent::State bounds and validates the resulting envelope under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	finish_union	shell	dissolves a single value that is no point or polygon against nothing
+rust/crates/lang/src/functions/spatial/execution.rs	fold_band	shell	Extend and release held band before current geometry.
 rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	Indexes the admitted ordinal from part_index and wraps the selected member with its geometry kind and part_coords.
+rust/crates/lang/src/functions/spatial/execution.rs	grow_batch	shell	Reserve a compacted batch using the verified incremental charge.
 rust/crates/lang/src/functions/spatial/execution.rs	is_null	shell	recognizes both null-like value variants
 rust/crates/lang/src/functions/spatial/execution.rs	longitude	shell	normalizes a longitude into the canonical WGS84 range
+rust/crates/lang/src/functions/spatial/execution.rs	make_envelope	shell	Validate bounds, allocate and round trip the envelope.
+rust/crates/lang/src/functions/spatial/execution.rs	make_point	shell	Validate coordinates and canonicalize signed zero.
+rust/crates/lang/src/functions/spatial/execution.rs	merge_union	shell	Apply overlay and exchange retained geometry charges.
+rust/crates/lang/src/functions/spatial/execution.rs	multi_count	shell	Read length of multi-geometry storage.
+rust/crates/lang/src/functions/spatial/execution.rs	needs_overlay	shell	Project geometry kind for singleton union normalization.
 rust/crates/lang/src/functions/spatial/execution.rs	new	shell	initializes an empty streaming extent accumulator
 rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	Projects the number of top-level members, using simple_count for line vertices and polygon rings.
+rust/crates/lang/src/functions/spatial/execution.rs	ordinate	shell	Decode a numeric constructor coordinate.
+rust/crates/lang/src/functions/spatial/execution.rs	parallel_line	shell	Emit sorted parallel samples and split long arcs.
 rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Orders longitudes cyclically, using merge_seam_step before removing duplicate endpoints.
+rust/crates/lang/src/functions/spatial/execution.rs	push_member	shell	Charge member growth before reserving and appending.
 rust/crates/lang/src/functions/spatial/execution.rs	push_vertex	shell	skips a vertex at the same place as the last one, refuses one past LARGE.ring_coordinates and charges the growth that member_step gives
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
+rust/crates/lang/src/functions/spatial/execution.rs	reduce_row	shell	Decode geometry and initialize reduction before releasing skipped empties.
+rust/crates/lang/src/functions/spatial/execution.rs	reduce_rows	shell	Traverse present spatial inputs under the shared work lease.
+rust/crates/lang/src/functions/spatial/execution.rs	region_value	shell	Pack predicate outcome using the checked lower bound.
+rust/crates/lang/src/functions/spatial/execution.rs	render_extent	shell	Materialize the verified extent drawing.
+rust/crates/lang/src/functions/spatial/execution.rs	simple_parts	shell	Project simple shapes separately from multi-geometry sequences.
 rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Appends longitudes selected by keep_samples and applies next_sample_compaction after deduplication to reschedule compaction or release the overflowed buffer.
 rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	Compacts only when batch_fits fails and applies the reservation and incremental charge selected by compacted_batch and batch_charge.
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
