@@ -12,10 +12,9 @@ use rtdb_storage_encoding::logical::{ListKind, LogicalType};
 
 use super::{
     Anomaly, ArrayElement, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
-    PgType, Result, SessionEnvironment, TextDialect, Value, Write, array_element_type,
-    array_payload, date_binary, date_text, duration_text, encode, encode_value,
-    interval_text, invalid, nanos, size_error, time_binary, time_text,
-    timestamp_text, unsupported, write_array_payload, write_bytes,
+    PgType, Result, SessionEnvironment, TemporalText, TextDialect, Value, Write, array_element_type,
+    array_payload, date_binary, encode, encode_value, invalid, nanos, size_error, time_binary,
+    unsupported, write_array_payload, write_bytes,
     write_error, write_integer, write_json, write_range, write_timestamp,
 };
 use std::sync::Arc;
@@ -842,7 +841,7 @@ fn json_sequence(
     write_bytes(output, if tagged { b"]}" } else { b"]" })
 }
 
-fn tagged(output: &mut impl Write, tag: &str, text: &str) -> Result<()> {
+fn tagged(output: &mut impl Write, tag: &str, text: &(impl serde::Serialize + ?Sized)) -> Result<()> {
     write_bytes(output, b"{\"@type\":")?;
     write_json(output, &tag)?;
     write_bytes(output, b",\"@value\":")?;
@@ -850,7 +849,7 @@ fn tagged(output: &mut impl Write, tag: &str, text: &str) -> Result<()> {
     write_bytes(output, b"}")
 }
 
-fn json_scalar_text(output: &mut impl Write, ld: bool, tag: &str, text: &str) -> Result<()> {
+fn json_scalar_text(output: &mut impl Write, ld: bool, tag: &str, text: &(impl serde::Serialize + ?Sized)) -> Result<()> {
     if ld {
         tagged(output, tag, text)
     } else {
@@ -909,11 +908,11 @@ fn json_temporal(
 ) -> Result<()> {
     if let Some((tag, text)) = temporal_text(cell, TemporalTags::Json)? {
         let text = if arrow_step::drops_zone(ld, tag == "xt:timestamptz") {
-            text.split('[').next().unwrap_or(&text)
+            text.without_zone_name()
         } else {
-            &text
+            text
         };
-        return json_scalar_text(output, ld, tag, text);
+        return json_scalar_text(output, ld, tag, &text);
     }
     validate_unrenderable_leaf(cell, memory)?;
     Err(json_representation_error())
@@ -1011,6 +1010,37 @@ mod tests {
         encode_arrow, encode_value, write_arrow_cell,
     };
     use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
+
+    #[test]
+    fn temporal_rows_stream_into_exact_slices_and_plain_json_omits_only_the_name() {
+        use rtdb_storage_encoding::logical::TimeUnit;
+        let memory = MemoryBudget::new(1 << 20);
+        let env = SessionEnvironment::default();
+        let iso = SessionEnvironment::new([("datestyle", Some("iso8601"))].into_iter(), "UTC", &memory).unwrap();
+        let held = memory.used_bytes();
+        let value = Value::instant(-1, TimeUnit::Nanosecond, "UTC");
+        let logical = value.logical_type();
+        let field = rtdb_columnar::to_field("ts", &logical).unwrap();
+        let array = rtdb_columnar::copy_array(&logical, &[value]).unwrap();
+        let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
+        let mut scratch = CellScratch::new(&memory);
+        for (ty, environment, expected) in [
+            (PgType::TimestampTz, &env, "1969-12-31 23:59:59.999999+00:00"),
+            (PgType::TimestampTz, &iso, "1969-12-31T23:59:59.999999999Z[UTC]"),
+            (PgType::Json, &env, r#""1969-12-31T23:59:59.999999999Z""#),
+            (PgType::JsonLd, &env, r#"{"@type":"xt:timestamptz","@value":"1969-12-31T23:59:59.999999999Z[UTC]"}"#),
+        ] {
+            let encoder = CellEncoder::new(ty, Format::Text, &logical, environment);
+            let mut storage = [0; 96];
+            let mut short = &mut storage[..expected.len() - 1];
+            assert!(encoder.write_cell(cell, &mut scratch, &mut short).is_err());
+            let mut exact = &mut storage[..expected.len()];
+            assert!(encoder.write_cell(cell, &mut scratch, &mut exact).unwrap());
+            assert!(exact.is_empty());
+            assert_eq!(&storage[..expected.len()], expected.as_bytes());
+            assert_eq!(memory.used_bytes(), held);
+        }
+    }
 
     #[test]
     fn array_and_nested_json_floats_share_one_buffer_across_rows() {

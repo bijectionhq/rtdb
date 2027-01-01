@@ -22,6 +22,8 @@ use super::{
 mod output_w29_step;
 use output_w29_step::{IntegerCell, NullCell};
 mod arrow;
+mod temporal;
+pub(super) use temporal::TemporalText;
 pub(super) use arrow::{TemporalTags, decimal_display, temporal_text};
 pub(crate) use arrow::PrimitiveColumn;
 pub use arrow::{ArrowWrite, CellEncoder, CellScratch, encode_arrow, write_arrow_cell};
@@ -162,7 +164,7 @@ fn duration_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
 
 fn range_payload(value: &Value) -> Result<Vec<u8>> {
     let Value::TimestampTzRange(period) = value else { return Err(incompatible(PgType::TsTzRange, value)); };
-    let mut output = Vec::new();
+    let mut output = Vec::with_capacity(80);
     write_range(*period, &mut output)?;
     Ok(output)
 }
@@ -204,7 +206,7 @@ fn uuid_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
 }
 
 pub fn encode_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<&str>, zoned: bool, environment: &SessionEnvironment) -> Result<Vec<u8>> {
-    let mut output = Vec::new();
+    let mut output = Vec::with_capacity(if format == Format::Binary { 8 } else { 64 });
     write_timestamp(format, value, unit, timezone, zoned, environment, &mut output)?;
     Ok(output)
 }
@@ -217,7 +219,7 @@ fn write_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<
         write_bytes(output, &value.to_be_bytes())
     } else {
         let format = if environment.parameter("datestyle") == Some("iso8601") { TextDialect::Iso8601 } else { TextDialect::SpaceSeparated };
-        write_bytes(output, timestamp_text(value, unit, timezone.filter(|_| zoned), format)?.as_bytes())
+        TemporalText::timestamp(value, unit, timezone.filter(|_| zoned), format)?.write_to(output)
     }
 }
 
@@ -259,15 +261,17 @@ fn time_binary(value: i128) -> Result<[u8; 8]> {
 
 fn write_range(period: Period, output: &mut impl Write) -> Result<()> {
     let bound = |value: i64, absent| {
-        if value == absent {
-            Ok(String::new())
-        } else {
-            timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::SpaceSeparated)
-        }
+        (value != absent).then(|| {
+            TemporalText::timestamp(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::SpaceSeparated)
+        }).transpose()
     };
     let lower = bound(period.lower(), i64::MIN)?;
     let upper = bound(period.upper(), i64::MAX)?;
-    write!(output, "[{lower},{upper})").map_err(write_error)
+    write_bytes(output, b"[")?;
+    if let Some(lower) = lower { lower.write_to(output)?; }
+    write_bytes(output, b",")?;
+    if let Some(upper) = upper { upper.write_to(output)?; }
+    write_bytes(output, b")")
 }
 
 fn write_json(output: &mut impl Write, value: &impl serde::Serialize) -> Result<()> {

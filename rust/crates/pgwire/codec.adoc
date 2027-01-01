@@ -15,6 +15,7 @@ The codecs are passive functions.
 The frontend shares one `CellScratch` across the `CellEncoder` calls for a delivery chunk.
 The chunk pays for its column descriptors and float buffer, and each numeric or array cell returns its temporary charge as soon as the writer finishes or fails.
 The row keeps its own charge until the transport has taken its frame and the chunk releases the reusable buffer.
+Arrow temporal cells validate before writing and stream their digits and borrowed zone names to the row, JSON or Transit writer.
 `decode` reserves before constructing the value and returns `DecodedValue`; `into_parts` transfers the value together with the reservation that must accompany it.
 `encode` returns an optional `EncodedValue`, with SQL null represented by absence and payload storage charged until that owner is dropped.
 `SessionEnvironment::new` reserves before copying session parameters and the effective timezone.
@@ -35,9 +36,10 @@ Numeric text retains the signed 32-bit scale and Java's bounded canonical scient
 Negative-scale binary output reserves its expanded base-10000 representation before encoding; the minimum signed scale fails like the pinned power conversion.
 Timestamp and date binary values use PostgreSQL's 2000 epoch.
 Binary timestamptz input carries the UTC offset `Z` in its Arrow timezone, matching the reference's offset date-time value.
-Millisecond date text truncates epoch milliseconds to days toward zero, including in JSON, JSON-LD and Transit output.
-Binary date output accepts day vectors; the pinned millisecond vector has no integer reader and fails with an internal-error category.
-Timestamp output, local and zoned, floors submicrosecond fractions, so binary sends the microsecond the text form shows.
+Millisecond date text uses the containing UTC day, including in JSON, JSON-LD and Transit output.
+Binary date output checks the PostgreSQL day range for both day and millisecond vectors.
+Binary and space-separated timestamp output floor submicrosecond fractions for local and zoned timestamps.
+ISO timestamp text keeps nanosecond precision.
 Numeric conversion preserves decimal coefficients without a floating-point intermediate.
 Interval text follows the pinned `Time.kt/asInterval` grammar, including ordered components, nine fractional digits, checked Java period/duration arithmetic and empty `P`/`PT` values.
 Duration text uses Java's separate case-insensitive grammar with optional plus signs and comma fractions, then enters the microsecond vector with checked arithmetic (returning `rtdb.pg-codec/temporal-overflow` on overflow).

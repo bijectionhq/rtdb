@@ -19,8 +19,8 @@ use arrow_schema::{
 };
 
 use super::{
-    ArrowCell, Format, PgType, SessionEnvironment, TextDialect, Write, date_binary, date_text,
-    duration_text, interval_text, nanos, time_binary, time_text, timestamp_text, unsupported,
+    ArrowCell, Format, PgType, SessionEnvironment, TemporalText, TextDialect, Write, date_binary,
+    nanos, time_binary, unsupported,
     write_bytes, write_range, write_timestamp,
 };
 
@@ -100,25 +100,25 @@ impl<'a> Temporal<'a> {
         })
     }
 
-    fn text(self, tags: TemporalTags) -> Result<(&'static str, String)> {
+    fn text(self, tags: TemporalTags) -> Result<(&'static str, TemporalText<'a>)> {
         let tag = |json: &'static str, transit: &'static str| match tags {
             TemporalTags::Json => json,
             TemporalTags::Transit => transit,
         };
         Ok(match self {
-            Self::Date(days) => (tag("xt:date", "time/date"), date_text(days)?),
-            Self::Time(value) => (tag("xt:time", "time/time"), time_text(value, false)?),
+            Self::Date(days) => (tag("xt:date", "time/date"), TemporalText::date(days)?),
+            Self::Time(value) => (tag("xt:time", "time/time"), TemporalText::time(value, TextDialect::Iso8601)?),
             Self::Timestamp(value, unit, zone) => (
                 scalar_step::timestamp_tag(
                     zone.is_some(),
                     tag("xt:timestamp", "time/date-time"),
                     tag("xt:timestamptz", "time/zoned-date-time"),
                 ),
-                timestamp_text(value, unit, zone, TextDialect::Iso8601)?,
+                TemporalText::timestamp(value, unit, zone, TextDialect::Iso8601)?,
             ),
-            Self::Duration(value) => (tag("xt:duration", "time/duration"), duration_text(value)),
+            Self::Duration(value) => (tag("xt:duration", "time/duration"), TemporalText::duration(value)?),
             Self::Interval(months, days, nanos) => {
-                (tag("xt:interval", "xtdb/interval"), interval_text(months, days, nanos))
+                (tag("xt:interval", "xtdb/interval"), TemporalText::interval(months, days, nanos)?)
             }
         })
     }
@@ -133,7 +133,9 @@ fn duration_ticks(array: &dyn arrow_array::Array, row: usize, unit: &arrow_schem
     }
 }
 
-pub(in crate::codec) fn temporal_text(cell: ArrowCell<'_>, tags: TemporalTags) -> Result<Option<(&'static str, String)>> {
+pub(in crate::codec) fn temporal_text<'a>(
+    cell: ArrowCell<'a>, tags: TemporalTags,
+) -> Result<Option<(&'static str, TemporalText<'a>)>> {
     Temporal::read(cell).map(|value| value.text(tags)).transpose()
 }
 
@@ -159,13 +161,12 @@ fn write_temporal(
         }
         (PgType::Date, Temporal::Date(days)) => write_date(format, days, output)?,
         (PgType::Time, Temporal::Time(value)) => write_time(format, value, output)?,
-        (PgType::Interval, Temporal::Interval(months, days, nanos)) => write_bytes(
-            output,
-            interval_text(months, days, scalar_step::whole_micros(nanos)).as_bytes(),
-        )?,
+        (PgType::Interval, Temporal::Interval(months, days, nanos)) => {
+            TemporalText::interval(months, days, scalar_step::whole_micros(nanos))?.write_to(output)?
+        }
         (PgType::Duration, Temporal::Duration(value)) => {
             if format == Format::Binary { return Err(unsupported(ty, "binary writer")); }
-            write_bytes(output, duration_text(value).as_bytes())?
+            TemporalText::duration(value)?.write_to(output)?
         }
         _ => return write_other(ty, cell, output),
     }
@@ -176,7 +177,7 @@ fn write_date(format: Format, days: i64, output: &mut impl Write) -> Result<()> 
     if format == Format::Binary {
         write_bytes(output, &date_binary(days)?)
     } else {
-        write_bytes(output, date_text(days)?.as_bytes())
+        TemporalText::date(days)?.write_to(output)
     }
 }
 
@@ -184,7 +185,7 @@ fn write_time(format: Format, value: i128, output: &mut impl Write) -> Result<()
     if format == Format::Binary {
         write_bytes(output, &time_binary(value)?)
     } else {
-        write_bytes(output, time_text(value, true)?.as_bytes())
+        TemporalText::time(value, TextDialect::SpaceSeparated)?.write_to(output)
     }
 }
 

@@ -11,9 +11,9 @@ use rtdb_columnar::ArrowCell;
 use rtdb_value::error::Result;
 use rtdb_storage_encoding::logical::{ListKind, TimeUnit};
 use rtdb_storage_encoding::period_relation::Period;
-use rtdb_storage_encoding::temporal_text::{TextDialect, timestamp_with_dialect as timestamp_text};
+use rtdb_storage_encoding::temporal_text::TextDialect;
 
-use crate::codec::output::{TemporalTags, decimal_display, temporal_text};
+use crate::codec::output::{TemporalTags, TemporalText, decimal_display, temporal_text};
 use super::codec::TransitCodec;
 use super::refusal::TransitRefusal;
 use super::wire::{MAX_DEPTH, TransitValue as T, invalid, stringable};
@@ -592,7 +592,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                         bytes(output, b"null")?;
                     } else {
                         tagged(output, "time/zoned-date-time", false, depth + 2, |output| {
-                            json(output, &timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?)
+                            json(output, &TemporalText::timestamp(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?)
                         })?;
                     }
                 }
