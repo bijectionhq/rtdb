@@ -171,16 +171,65 @@ pub(crate) async fn store_past_limit(files: &mut [&mut SectionRuns], memory: &Me
 }
 
 async fn store_past(files: &mut [&mut SectionRuns], limit: u64, store: &UnitStore) -> Result<()> {
-    loop {
-        let held: Vec<u64> = files.iter().flat_map(|file| file.held.values()).map(|run| run.memory.charged()).collect();
-        let Some(place) = carry_step::run_to_store(&held, limit) else { return Ok(()) };
-        let (index, key) = files.iter().enumerate().flat_map(|(index, file)| file.held.keys().map(move |key| (index, key)))
-            .nth(place).map(|(index, key)| (index, key.clone()))
-            .ok_or_else(|| crate::invalid("A held index run has no place"))?;
-        let names = store.object_allocator()?;
-        let file = files.get_mut(index).ok_or_else(|| crate::invalid("A held index run has no file"))?;
-        file.store(&key, store, &names).await?;
+    let held: Vec<u64> = files.iter().flat_map(|file| file.held.values()).map(|run| run.memory.charged()).collect();
+    let Some(place) = carry_step::run_to_store(&held, limit) else { return Ok(()) };
+    let (index, key) = files.iter().enumerate().flat_map(|(index, file)| file.held.keys().map(move |key| (index, key)))
+        .nth(place).map(|(index, key)| (index, key.clone()))
+        .ok_or_else(|| crate::invalid("A held index run has no place"))?;
+    let names = store.object_allocator()?;
+    let file = files.get_mut(index).ok_or_else(|| crate::invalid("A held index run has no file"))?;
+    file.store(&key, store, &names).await?;
+    let mut remaining = held;
+    *remaining.get_mut(place).ok_or_else(|| crate::invalid("A stored run has no charge"))? = 0;
+    if carry_step::run_to_store(&remaining, limit).is_none() { return Ok(()); }
+    let charged = remaining.iter().filter(|&&bytes| bytes != 0).count();
+    drop(remaining);
+    store_remainder(files, limit, charged, store).await
+}
+
+struct RankedRun<'a> {
+    file: usize,
+    key: &'a SectionKey,
+    held: &'a mut HeldRun,
+}
+
+/// Repeated largest-first selection leaves the longest suffix that fits.
+/// A tie goes to the first file and then its first key, so count the survivors from the other end.
+/// Subtracting each accepted charge from the remaining room never needs the sum of all charges.
+fn spill_prefix(ranked: &mut [RankedRun<'_>], limit: u64) -> usize {
+    ranked.sort_unstable_by_key(|run| (std::cmp::Reverse(run.held.memory.charged()), run.file, run.key));
+    let mut room = limit;
+    let mut end = ranked.len();
+    for run in ranked.iter().rev() {
+        let bytes = run.held.memory.charged();
+        if carry_step::run_to_store(&[bytes], room).is_some() { break; }
+        room -= bytes;
+        end -= 1;
     }
+    end
+}
+
+/// Only a batch that needs multiple writes builds a rank for its remaining nonempty runs.
+/// No file receives another section until this call returns.
+async fn store_remainder(files: &mut [&mut SectionRuns], limit: u64, charged: usize, store: &UnitStore) -> Result<()> {
+    let mut writers = Vec::with_capacity(files.len().min(charged));
+    let mut ranked = Vec::with_capacity(charged);
+    for file in files {
+        let (pending, writer) = file.pending();
+        let before = ranked.len();
+        let file = writers.len();
+        for (key, held) in pending {
+            if held.memory.charged() != 0 { ranked.push(RankedRun { file, key, held }); }
+        }
+        if ranked.len() > before { writers.push(writer); }
+    }
+    let end = spill_prefix(&mut ranked, limit);
+    for run in ranked.into_iter().take(end) {
+        let writer = writers.get_mut(run.file).ok_or_else(|| crate::invalid("A held index run has no writer"))?;
+        let names = store.object_allocator()?;
+        writer.write(run.key, run.held, store, &names).await?;
+    }
+    Ok(())
 }
 
 /// Writes `section`, an index section of `key`, under a fresh name through `store`, sealed if the store seals, and
@@ -328,6 +377,47 @@ mod tests {
             key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, version: version as u64, ordinal: 0 }, at: time as u64, time, sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[tokio::test]
+    async fn a_batch_of_spills_stores_the_same_runs_in_order_as_repeated_largest_first_selection() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(8 << 20);
+        let key = |n: usize| SectionKey {
+            table: rtdb_storage_encoding::id::TableRef::new("public", "docs"), identity: [7; 32], generation: n as u64,
+        };
+        let one = Section::new(vec![entry(0, 10, 10, Sign::Plus)]).read_bytes();
+        let sizes = [[3, 1, 3, 2], [0, 0, 0, 0], [1, 3, 1, 2], [2, 1, 0, 3]];
+        for carried in [false, true] {
+            for limit in [0, one - 1, one, one * 4, one * 7, u64::MAX] {
+                let mut files = Vec::new();
+                for counts in sizes {
+                    let mut file = if carried { SectionRuns::carried(&memory) } else { SectionRuns::derived(&memory) };
+                    for (n, count) in counts.into_iter().enumerate().rev() {
+                        file.extend(key(n), Section::default())?;
+                        for iid in 0..count {
+                            file.extend(key(n), Section::new(vec![entry(iid, 10, 10, Sign::Plus)]))?;
+                        }
+                    }
+                    files.push(file);
+                }
+                let mut charges: Vec<_> = files.iter().flat_map(|file| file.held.values()).map(|run| run.memory.charged()).collect();
+                let mut expected = vec![Vec::new(); files.len()];
+                while let Some(place) = carry_step::run_to_store(&charges, limit) {
+                    expected[place / 4].push((place % 4) as u64);
+                    charges[place] = 0;
+                }
+                store_past(&mut files.iter_mut().collect::<Vec<_>>(), limit, &store).await?;
+                for (file, order) in files.iter().zip(expected) {
+                    assert_eq!(file.stored.iter().map(|run| run.generation.unwrap()).collect::<Vec<_>>(), order);
+                }
+                let left: Vec<_> = files.iter().flat_map(|file| file.held.values()).map(|run| run.memory.charged()).collect();
+                assert_eq!(left, charges);
+                assert_eq!(memory.used_bytes() as u64, charges.iter().sum::<u64>());
+            }
+        }
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
     }
 
     #[tokio::test]
