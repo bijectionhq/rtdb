@@ -141,6 +141,8 @@ impl LeaseScope {
 }
 
 /// Where `scope` stands in `rows`, or where it belongs if the second answer is `false`.
+/// Probe the last entry first so an ordered run appends with constant lookup work.
+/// Bisect the remaining candidates for overlapping updates.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires sorted(rows@),
     ensures
@@ -152,14 +154,29 @@ impl LeaseScope {
 fn place<D: Copy>(rows: &[Lease<D>], scope: LeaseScope) -> (usize, bool) {
     let asked = scope.rank();
     let mut i: usize = 0;
+    let mut end = rows.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= rows@.len(), sorted(rows@),
+            i <= end <= rows@.len(), sorted(rows@),
             asked.0 == rank_of(scope).0, asked.1 == rank_of(scope).1,
             forall|k: int| 0 <= k < i ==> before((#[trigger] rows@[k]).scope, scope),
-        decreases rows@.len() - i,
+            forall|k: int| end <= k < rows@.len() ==> before(scope, (#[trigger] rows@[k]).scope),
+        decreases end - i,
     ))]
-    while i < rows.len() {
+    while end - i > 1 {
+        let probe = if end == rows.len() { end - 1 } else { i + (end - i) / 2 };
+        let held = rows[probe].scope.rank();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(i < probe < end);
+            assert forall|k: int| 0 <= k < rows@.len() implies
+                (k < probe ==> before((#[trigger] rows@[k]).scope, rows@[probe as int].scope))
+                && (k > probe ==> before(rows@[probe as int].scope, rows@[k].scope)) by {}
+        }
+        if asked.0 < held.0 || (asked.0 == held.0 && asked.1 < held.1) { end = probe; }
+        else { i = probe; }
+    }
+    if i < end {
         let held = rows[i].scope.rank();
         if held.0 == asked.0 && held.1 == asked.1 { return (i, true); }
         if asked.0 < held.0 || (asked.0 == held.0 && asked.1 < held.1) { return (i, false); }
@@ -418,6 +435,21 @@ pub(super) fn every_erase_waits<D: Copy, P: Fn(D) -> bool>(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lease_placement_finds_every_hit_and_gap_across_scope_classes() {
+        let scopes = |n| [LeaseScope::OrphanProjected { projected: n }, LeaseScope::RetirementAt { at: n }];
+        let mut rows: Vec<_> = (0..32).flat_map(|i| scopes(2 * i))
+            .chain([LeaseScope::Unbounded]).map(|scope| Lease { scope, lease_deadline: 1 }).collect();
+        rows.sort_by_key(|lease| lease.scope);
+        for n in 0..=rows.len() {
+            let prefix = &rows[..n];
+            for scope in (0..=64).chain([u64::MAX]).flat_map(scopes).chain([LeaseScope::Unbounded]) {
+                let i = prefix.partition_point(|held| held.scope < scope);
+                assert_eq!(place(prefix, scope), (i, prefix.get(i).is_some_and(|held| held.scope == scope)));
+            }
+        }
+    }
 
     fn by_scope(held: &[Lease<i64>], incoming: &[Lease<i64>]) -> Vec<Lease<i64>> {
         let mut deadlines = std::collections::BTreeMap::new();
