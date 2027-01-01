@@ -23199,6 +23199,7 @@ rust/crates/native-api/src/grpc/changes.rs	restored_frame	shell	Encodes the data
 rust/crates/native-api/src/grpc/changes.rs	schema	shell	declares the fixed Arrow fields of the change stream
 rust/crates/native-api/src/grpc/changes.rs	singleton_binary_array	shell	passes the offset checked by binary_end to the Arrow constructor
 rust/crates/native-api/src/grpc/changes.rs	tables	shell	parses table names under the count, length and distinctness checks
+rust/crates/native-api/src/grpc/changes.rs	time_value	shell	Projects the microsecond timestamp into a UTC instant.
 rust/crates/native-api/src/grpc/changes.rs	v1_changes	shell	resolves the merged database with read access and forwards the request
 rust/crates/native-api/src/grpc/changes.rs	write_change_image	shell	joins the synthetic image columns with cells selected by user_cell
 rust/crates/native-api/src/grpc/changes.rs	write_values	shell	builds and serializes Arrow columns under checked field, image and stream reservations
@@ -23227,6 +23228,7 @@ rust/crates/native-api/src/grpc/query.rs	first_batch_once	shell	opens the query 
 rust/crates/native-api/src/grpc/query.rs	frame_database	shell	Encodes the database ID selected by frame_identity as frame bytes or an empty field.
 rust/crates/native-api/src/grpc/query.rs	main_statement	shell	Opens the attached read under caller cancellation and rechecks the attachment.
 rust/crates/native-api/src/grpc/query.rs	next_encoded	shell	Consumes the prefetched batch before advancing the held cursor and propagates lost-file judgements.
+rust/crates/native-api/src/grpc/query.rs	of	shell	Requires both rank flags via present in wire field order.
 rust/crates/native-api/src/grpc/query.rs	open_exact_replica_query	shell	admits a read on an exact replica, runs its statement and assembles the opened query
 rust/crates/native-api/src/grpc/query.rs	open_first_batch	shell	opens the query again on the newest root while on_newest_root says so
 rust/crates/native-api/src/grpc/query.rs	open_replica_statement	shell	admits, prepares and executes the statement of a replica read
@@ -23249,7 +23251,10 @@ rust/crates/native-api/src/grpc/query/sent_rows.rs	digest	shell	Finalizes a clon
 rust/crates/native-api/src/grpc/query/sent_rows.rs	identity_columns	shell	Builds Arrow readers in schema order and retains the reader and column pairs selected by pair.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	pass	shell	Visits the paired columns in row order between first_row and next_row and updates the digest with row_bytes.
 rust/crates/native-api/src/grpc/replica.rs	admit	shell	passes the call to the admission of the query, which decides
+rust/crates/native-api/src/grpc/replica.rs	capability_scope	shell	Borrows the placed replica capability coordinates.
 rust/crates/native-api/src/grpc/replica.rs	clear_erased_since	shell	passes the call to the placed read, which decides
+rust/crates/native-api/src/grpc/replica.rs	database_id	shell	Forwards the database identifier from the placed replica.
+rust/crates/native-api/src/grpc/replica.rs	read_tokens	shell	Forwards the read tokens from the placed replica.
 rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides
 rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	Checks the requested name, obtains session admission and applies replica_identity and replica_scope before checking the local writer catalog.
 rust/crates/native-api/src/grpc/session_service.rs	advertise	shell	Forwards the mutable capabilities response to advertise_streams for the service features and limits.
@@ -23261,7 +23266,9 @@ rust/crates/native-api/src/grpc/session_service.rs	changes_ipc	shell	puts the en
 rust/crates/native-api/src/grpc/session_service.rs	check_attachment	shell	rtdb_session::check_attachment decides
 rust/crates/native-api/src/grpc/session_service.rs	delivery_headers	shell	Encodes a relay witness from the serving database when the admitted route requires one.
 rust/crates/native-api/src/grpc/session_service.rs	exact_replica	shell	asks the resolver, where there is one
+rust/crates/native-api/src/grpc/session_service.rs	memory	shell	Borrows the admitted request memory budget.
 rust/crates/native-api/src/grpc/session_service.rs	new	shell	refuses a call without a database; session_service_step::request_charge decides the memory
+rust/crates/native-api/src/grpc/session_service.rs	node	shell	Borrows the session service node.
 rust/crates/native-api/src/grpc/session_service.rs	placement_changed	shell	constructs the typed refusal
 rust/crates/native-api/src/grpc/session_service.rs	prepare	shell	session_service_step::plan_answers and plans_full decide
 rust/crates/native-api/src/grpc/session_service.rs	prepare_read	shell	session_service_step::is_query decides
@@ -23272,6 +23279,7 @@ rust/crates/native-api/src/grpc/session_service.rs	retain_request_bytes	shell	pa
 rust/crates/native-api/src/grpc/session_service.rs	run	shell	runs the work until the call is cancelled
 rust/crates/native-api/src/grpc/session_service.rs	transact	shell	Runs v1_transact under cancellation and reports an interrupted write through WriteEnd::behind.
 rust/crates/native-api/src/grpc/session_service.rs	tx_status	shell	Runs v1_tx_status under cancellation and reports an interrupted lookup with an uncompared key.
+rust/crates/native-api/src/grpc/session_service.rs	unasked	shell	Wraps an early refusal with an uncompared key.
 rust/crates/native-api/src/grpc/session_service.rs	unasked_status	shell	passes the refusal to refused_write
 rust/crates/native-api/src/grpc/session_service.rs	v1_transact	shell	asked_right decides the right; then the key is bound and the write admitted
 rust/crates/native-api/src/grpc/session_service.rs	v1_tx_status	shell	resolves the birth of the key and reads its receipt
@@ -32141,6 +32149,8 @@ rust/crates/trust/src/actor.rs	administrator_principal	shell	hashes actor digest
 rust/crates/trust/src/actor.rs	configured_grant	shell	Projects the actor, database key, rights and control mark for layout::of_grant.
 rust/crates/trust/src/actor.rs	digest	shell	selects domain prefix and delegates to verified actor::layout::of_actor
 rust/crates/trust/src/actor.rs	lifecycle_principal	shell	hashes stable member and actor digest with Sha256 and formats hex
+rust/crates/trust/src/actor.rs	retirement_principal	shell	Prefixes the ordered hexadecimal rendering of the proved key for retirement.
+rust/crates/trust/src/actor.rs	terminal_revocation	shell	Frames the actor identity with the terminal domain through layout::of_actor.
 rust/crates/trust/src/authorization.rs	advance	shell	Projects target, lease and token equality for same_use, checks both positions with advance and reauthorizes the stored demand.
 rust/crates/trust/src/authorization.rs	authorize	shell	Passes pool, birth, coverage and rights to export_admitted, exact_birth and authorize before wrapping the permit.
 rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
@@ -32150,9 +32160,12 @@ rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	Passes the admitted
 rust/crates/trust/src/authorization.rs	check_freshness	shell	Projects the monotonic deadline and wall times for authorization_w46_step::page_fresh and maps refusal to invalid_grant.
 rust/crates/trust/src/authorization.rs	check_page	shell	Checks the database token and Read bit with read_bound where applicable and delegates page deadlines to check_freshness.
 rust/crates/trust/src/authorization.rs	facts	shell	Projects feed, route or journal rights and coverage for decision::directory_admitted.
+rust/crates/trust/src/authorization.rs	into_reader_scope	shell	Returns an owned copy of the projected read scope.
+rust/crates/trust/src/authorization.rs	reader_scope	shell	Borrows the read scope projected by DecisionScope.
 rust/crates/trust/src/operator.rs	advance	shell	Projects the cutoff, observed and certified cell names and revocation membership for permit_use and renders its verdict.
 rust/crates/trust/src/operator.rs	authorize	shell	Passes both cell names and the typed target to operator_admitted and advances the permit before returning it.
 rust/crates/trust/src/operator.rs	certificate_expired	shell	constructs expired operator Anomaly via denied
+rust/crates/trust/src/operator.rs	denied	shell	Wraps the supplied message in the typed operator refusal.
 rust/crates/adapter-services/src/admin/root_admin.rs	operator_actor	shell	takes the fields of an OperatorActor from the CertifiedOperator of its mTLS handshake
 rust/crates/trust/src/operator.rs	principal	shell	formats stable operator lifecycle principal string
 rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
@@ -32168,6 +32181,7 @@ rust/crates/trust/src/policy.rs	revocations_valid	shell	Scans adjacent principal
 rust/crates/trust/src/policy.rs	try_from	shell	Builds the wire snapshot and maps a failed valid check to invalid_transition.
 rust/crates/trust/src/policy.rs	unavailable	shell	Builds the unavailable policy or signer anomaly.
 rust/crates/trust/src/policy.rs	valid	shell	Projects issuer, revision and revocation facts for snapshot_valid.
+rust/crates/trust/src/policy.rs	versions	shell	Passes the root version and optional signer version to PolicyVersions::observed.
 rust/crates/trust/src/policy.rs	with_issuer	shell	Installs the assignment key at version one only when installs_issuer admits the snapshot.
 rust/crates/trust/src/principal/mod.rs	account	shell	Borrows the configured account or account carried by a role, if present.
 rust/crates/trust/src/principal/mod.rs	account_member	shell	Maps an account to the tenant member representation using the local incarnation or OIDC issuer and subject.
@@ -35600,6 +35614,7 @@ rust/crates/series/src/instant.rs	overlay	shell	drops the masked samples and add
 rust/crates/series/src/instant.rs	push	shell	delegates to push_with and retains an owned sample
 rust/crates/series/src/instant.rs	push_borrowed	shell	delegates to push_with and borrows the query's sample
 rust/crates/series/src/instant.rs	push_with	shell	replaces the staged samples in the extent and joins the intervals that masks::taken_in takes in
+rust/crates/series/src/instant.rs	row_key	shell	Delegates the place and series identifier to the schema row key encoder.
 rust/crates/series/src/instant.rs	units	shell	reads the units of a put
 rust/crates/series/src/instant.rs	unmasked	shell	iterates over the samples that masks::judge shows
 rust/crates/series/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation
@@ -36337,6 +36352,7 @@ rust/crates/series/src/series_query.rs	fields	shell	passes the fields of one rec
 rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory; rows_bytes counts the groups and the buckets that they replace
 rust/crates/series/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
 rust/crates/series/src/series_query.rs	held_bytes	shell	asks the panes of a bucket fold; rows_bytes counts the readings of a resampler; adds the setup, the fold and the buffered frame of a reduction
+rust/crates/series/src/series_query.rs	invalid_predicate	shell	Wraps the supplied wording in the typed invalid predicate anomaly.
 rust/crates/series/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
 rust/crates/series/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant
 rust/crates/series/src/series_query.rs	push	shell	decodes one record into samples and gives them to the walk or the fold
