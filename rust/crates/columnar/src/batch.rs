@@ -1461,13 +1461,15 @@ pub fn gather_cells(children: Vec<Option<StoredVector>>, cells: &Arc<Vec<(usize,
 /// Tries to build an Arrow column while the caller owns the inputs. A selection that needs to
 /// retain its source buffers returns `None`, so the caller can attach their reservations then.
 pub fn materialize_cells(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str) -> Result<Option<Column>> {
-    let Some((_, field, logical, _)) = children.iter().flatten().next() else {
-        return Ok(Some(all_null_column(cells.len(), name)));
-    };
-    if children_are_uniform(children, field, logical) {
-        try_interleave_uniform(children, cells, field, logical)
-    } else {
-        join_children(children, cells, name, field, logical)
+    use batch_step::Materialization;
+
+    let first = children.iter().flatten().next().map(|(_, field, logical, _)| {
+        ((field, logical), children_are_uniform(children, field, logical))
+    });
+    match batch_step::materialization(first) {
+        Materialization::AllNull => Ok(Some(all_null_column(cells.len(), name))),
+        Materialization::Interleave((field, logical)) => try_interleave_uniform(children, cells, field, logical),
+        Materialization::Join((field, logical)) => join_children(children, cells, name, field, logical),
     }
 }
 

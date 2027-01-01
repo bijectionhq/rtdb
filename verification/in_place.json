@@ -43738,6 +43738,7 @@
         "rtdb_columnar::batch_step::gather_header": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::gather_scratch": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::is_absent_null_source": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::materialization": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::joined_nullable_child_compatible": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::mixed_result_worthwhile": "rust/crates/columnar/src/batch_step.rs",
@@ -49598,6 +49599,13 @@
           "find": "    sources > 1 && !span\n",
           "replace": "    sources > 1\n",
           "defect": "Scan contiguous selections for fragment breaks."
+        },
+        "columnar_materialization_mutant": {
+          "function": "rtdb_columnar::batch_step::materialization",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "Some((layout, false)) => Materialization::Join(layout),",
+          "replace": "Some((layout, false)) => Materialization::Interleave(layout),",
+          "defect": "Interleave mixed children as if they shared the first layout."
         },
         "columnar_survivor_turn_mutant": {
           "function": "rtdb_columnar::batch_step::survivor_turn",

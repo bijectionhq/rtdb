@@ -8644,6 +8644,7 @@ rust/crates/columnar/src/batch.rs	list_value_leg	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	list_values	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	lookup_scalar_input	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	map_union_source_layouts	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	materialize_cells	shell	Reads the first Arrow layout and child uniformity, then executes batch_step::materialization.
 rust/crates/columnar/src/batch.rs	materialize_taken_rows	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	new	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	next	shell	batch_step decides

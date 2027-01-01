@@ -507,6 +507,39 @@ pub fn readable_list_kind_allowed(
     child_readable || (numeric_unions && !is_set && numeric_union_readable)
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Materialization<T> {
+    AllNull,
+    Interleave(T),
+    Join(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match first {
+        None => Materialization::AllNull,
+        Some((layout, uniform)) => if uniform {
+            Materialization::Interleave(layout)
+        } else {
+            Materialization::Join(layout)
+        },
+    },
+))]
+pub(crate) fn materialization<T>(first: Option<(T, bool)>) -> Materialization<T> {
+    match first {
+        None => Materialization::AllNull,
+        Some((layout, true)) => Materialization::Interleave(layout),
+        Some((layout, false)) => Materialization::Join(layout),
+    }
+}
+
+#[test]
+fn materialization_preserves_the_first_present_layout() {
+    assert_eq!(materialization::<u8>(None), Materialization::AllNull);
+    assert_eq!(materialization(Some((3, true))), Materialization::Interleave(3));
+    assert_eq!(materialization(Some((5, false))), Materialization::Join(5));
+}
+
 /// Whether a child source can join a nullable interleaved column in `joined_nullable`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
