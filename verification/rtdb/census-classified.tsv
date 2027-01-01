@@ -3841,6 +3841,7 @@ rust/crates/blob/src/provider.rs	inventoried	shell	Refuses a name outside the li
 rust/crates/blob/src/provider.rs	delete_observed	shell	Sends one delete under the observed tag and translates the conditional reply.
 rust/crates/blob/src/provider.rs	end_stage	shell	Reads the stage and dispatches abort_action.
 rust/crates/blob/src/provider.rs	receipted	shell	Checks the tag before hashing and the digest afterward with field_matches.
+rust/crates/blob/src/provider.rs	verify_receipt	shell	Reads the current tagged object only for a published_receipt, returns None on either absence and delegates comparison to receipted.
 rust/crates/blob/src/provider/versions.rs	check_selector	shell	Runs the selector check of an S3 source and accepts every selector of a bearer source.
 rust/crates/blob/src/provider/versions.rs	current	shell	Clones the pinned S3 store or runs the opener of a bearer source for one with a fresh token.
 rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty and confirms absence by listing again.
