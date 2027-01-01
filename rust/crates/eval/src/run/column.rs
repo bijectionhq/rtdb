@@ -48,6 +48,15 @@ impl Datum for KernelDatum<'_> {
 }
 
 impl Vector {
+    /// Nullability and run lengths leave the set of non-null outer types unchanged.
+    fn outer_value_type(&self) -> &LogicalType {
+        let mut ty = &self.logical;
+        while let LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } = ty {
+            ty = value;
+        }
+        ty
+    }
+
     fn new(column: ChargedColumn, logical: LogicalType) -> Result<Self> {
         let field = Arc::new(rtdb_columnar::to_field("value", &logical)?);
         Ok(Self {
@@ -205,8 +214,9 @@ impl BatchValue {
         if plan == MaterializeScalarPlan::Empty {
             return build_values(&empty_type(declared), &[], ctx);
         }
-        let ty = declared.join(&value.logical_type());
-        let scalar_type = if is_null(&value) { ty.clone() } else { value.logical_type() };
+        let observed = value.logical_type();
+        let ty = declared.join(&observed);
+        let scalar_type = if is_null(&value) { ty.clone() } else { observed };
         let single = rtdb_columnar::build_funded_column(&scalar_type, &[value], ctx.budget)?;
         let single = Vector::new(ChargedColumn::from_funded(single, ctx.budget)?, scalar_type)?;
         if plan == MaterializeScalarPlan::Single {
@@ -1026,13 +1036,22 @@ impl BatchValue {
     }
 
     fn is_polymorphic(&self) -> bool {
-        matches!(self, Self::Array(vector) if vector.logical.legs().iter().filter(|ty| **ty != LogicalType::Null).count() > 1)
+        let Self::Array(vector) = self else { return false; };
+        let outer = vector.outer_value_type();
+        matches!(outer, LogicalType::Union(_))
+            && outer.legs().iter().filter(|ty| **ty != LogicalType::Null).nth(1).is_some()
     }
 
     fn monomorphic_scalar(&self) -> Option<ScalarType> {
         let logical = match self {
+            Self::Scalar(Value::List(_) | Value::FixedSizeList(_) | Value::Struct(_)
+                | Value::Set(_) | Value::Map { .. } | Value::TimestampTzRange(_)) => return None,
             Self::Scalar(value) => value.logical_type(),
-            Self::Array(vector) => vector.logical.unencoded(),
+            Self::Array(vector) => match vector.outer_value_type() {
+                LogicalType::Scalar(scalar) => return Some(scalar.clone()),
+                LogicalType::Union(_) => vector.logical.unencoded(),
+                _ => return None,
+            },
         };
         let logical = match logical { LogicalType::Maybe(inner) => *inner, ty => ty };
         match logical {
@@ -1043,7 +1062,7 @@ impl BatchValue {
 
     fn physical_type(&self) -> Result<DataType> {
         match self {
-            Self::Scalar(value) => Ok(rtdb_columnar::to_field("value", &value.logical_type())?
+            Self::Scalar(value) => Ok(rtdb_columnar::to_field("", &value.logical_type())?
                 .data_type()
                 .clone()),
             Self::Array(vector) => Ok(vector.column.array().data_type().clone()),
@@ -1305,6 +1324,44 @@ fn widen_array(input: &Vector, ty: &LogicalType, ctx: &EvalContext<'_>) -> Resul
     let _scratch = ctx.budget.reserve(bytes)?;
     let result = arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
     Vector::new(ChargedColumn::built(result, ctx.budget)?, ty)
+}
+
+#[cfg(test)]
+#[test]
+fn outer_type_probes_agree_with_normalized_legs_without_descending_into_containers() {
+    use rtdb_storage_encoding::logical::RunEndWidth;
+
+    let integer = LogicalType::Scalar(ScalarType::I64);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let union = LogicalType::from_legs([integer.clone(), text.clone(), LogicalType::Null]);
+    let record = LogicalType::Struct([("items".to_owned(), LogicalType::list(union.clone()))].into());
+    for logical in [
+        LogicalType::Nothing, LogicalType::Null, text, integer.clone().maybe(),
+        integer.maybe().run_end_encoded(RunEndWidth::I16).unwrap(),
+        union.clone(), union.clone().run_end_encoded(RunEndWidth::I32).unwrap(),
+        LogicalType::list(union), record.maybe(),
+    ] {
+        let field = rtdb_columnar::to_field("value", &logical).unwrap();
+        let column = ChargedColumn::shared(arrow_array::new_empty_array(field.data_type()));
+        let polymorphic = logical.legs().iter().filter(|ty| **ty != LogicalType::Null).count() > 1;
+        let normalized = match logical.unencoded() { LogicalType::Maybe(value) => *value, ty => ty };
+        let scalar = match normalized { LogicalType::Scalar(ty) => Some(ty), _ => None };
+        let value = BatchValue::Array(Vector::new(column, logical).unwrap());
+        assert_eq!(value.is_polymorphic(), polymorphic);
+        assert_eq!(value.monomorphic_scalar(), scalar);
+    }
+    for value in [
+        Value::I64(4), Value::Null, Value::Undefined, Value::Utf8("sample".into()),
+        Value::Struct([("n".into(), Value::I64(2))].into()), Value::list(vec![Value::I64(1), Value::Null]),
+    ] {
+        let logical = value.logical_type();
+        let field = rtdb_columnar::to_field("value", &logical).unwrap();
+        let scalar = match logical { LogicalType::Scalar(ty) => Some(ty), _ => None };
+        let value = BatchValue::Scalar(value);
+        assert!(!value.is_polymorphic());
+        assert_eq!(value.monomorphic_scalar(), scalar);
+        assert_eq!(&value.physical_type().unwrap(), field.data_type());
+    }
 }
 
 #[cfg(test)]

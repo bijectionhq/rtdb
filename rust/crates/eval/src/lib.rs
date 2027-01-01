@@ -129,6 +129,26 @@ mod tests {
     }
 
     #[test]
+    fn broadcast_literals_retain_nested_types_and_nulls() {
+        let effects = DeterministicEffects::new(Seed(32), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        let items = Value::list(vec![Value::I64(5), Value::Null]);
+        for value in [Value::Null, Value::Struct([("items".to_owned(), items)].into())] {
+            let program = Program::bind_builtin(&Expr::Literal(value.clone()), &Schema::default()).unwrap();
+            let mut run = ProgramRun::with_builtins(&program, &params);
+            for len in [1, 17] {
+                let batch = ColumnBatch::with_column_capacity(len, 0, &budget).unwrap();
+                let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
+                assert_eq!(column.value(0).unwrap(), value);
+                assert_eq!(column.value(len - 1).unwrap(), value);
+            }
+        }
+    }
+
+    #[test]
     fn a_funded_selection_keeps_only_true_rows_across_word_boundaries() {
         let effects = DeterministicEffects::new(Seed(18), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 20);
