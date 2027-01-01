@@ -135,3 +135,19 @@ pub(super) fn bind(held: Option<bool>, gone: bool) -> Bind {
 /// withdrawal all punctures, and `unnamed_go` that the withdrawal punctures every ordinal without a name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named || unnamed_go)))]
 pub(super) fn withdrawn(named: bool, unnamed_go: bool) -> bool { named || unnamed_go }
+
+pub(super) enum Rejected { Gone, Taken }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(ordinal) <==> binding is Keep || binding is Name,
+        out == Err(Rejected::Gone) <==> binding is Gone,
+        out == Err(Rejected::Taken) <==> binding is Taken,
+))]
+pub(super) fn reservation(ordinal: u16, binding: Bind) -> Result<u16, Rejected> {
+    match binding {
+        Bind::Keep | Bind::Name => Ok(ordinal),
+        Bind::Gone => Err(Rejected::Gone),
+        Bind::Taken => Err(Rejected::Taken),
+    }
+}

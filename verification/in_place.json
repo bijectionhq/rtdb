@@ -117193,7 +117193,14 @@
         "rtdb_keys::bucket::stored_key::copy_state": "rust/crates/keys/src/bucket/stored_key.rs",
         "rtdb_keys::keyrings::leases::leases_step::envelope": "rust/crates/keys/src/keyrings/leases_step.rs",
         "rtdb_keys::kek_run::port": "rust/crates/keys/src/kek_run.rs",
-        "rtdb_keys::media::bucket_step::recovery_failure": "rust/crates/keys/src/media/bucket_step.rs"
+        "rtdb_keys::media::bucket_step::recovery_failure": "rust/crates/keys/src/media/bucket_step.rs",
+        "rtdb_keys::keyrings::ordinal_step::adoption": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+        "rtdb_keys::keyrings::ordinal_step::allocate": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+        "rtdb_keys::keyrings::ordinal_step::owns": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+        "rtdb_keys::keyrings::keyrings_step::page_union": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+        "rtdb_keys::keyrings::ordinal_step::publication": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+        "rtdb_keys::keyrings::ring_step::reservation": "rust/crates/keys/src/keyrings/ring_step.rs",
+        "rtdb_keys::keyrings::keyrings_step::same_coverage": "rust/crates/keys/src/keyrings/keyrings_step.rs"
       },
       "controls": {
         "keys_ggm_split_leaves_no_half": {
@@ -118750,6 +118757,55 @@
           "find": "\n    if permanent { Unfit::Refused(error) }",
           "replace": "\n    if permanent { Unfit::Unanswered(error) }",
           "defect": "Retry a permanent refusal."
+        },
+        "keys_adoption": {
+          "function": "rtdb_keys::keyrings::ordinal_step::adoption",
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "(_, None) => Err(AdoptionError::Untagged)",
+          "replace": "(_, None) => Err(AdoptionError::Foreign)",
+          "defect": "Misreport a missing local assignment."
+        },
+        "keys_allocate": {
+          "function": "rtdb_keys::keyrings::ordinal_step::allocate",
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "None if shared => Some(AllocationStep::Reserve)",
+          "replace": "None if shared => None",
+          "defect": "Reject a shared reservation."
+        },
+        "keys_owns": {
+          "function": "rtdb_keys::keyrings::ordinal_step::owns",
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "Some(Ordinal::Owned(n)) => n == original",
+          "replace": "Some(Ordinal::Owned(n)) => n != original",
+          "defect": "Accept the wrong ordinal."
+        },
+        "keys_page_union": {
+          "function": "rtdb_keys::keyrings::keyrings_step::page_union",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "(Some(a), Some(b)) => Some((a, b))",
+          "replace": "(Some(a), Some(b)) => Some((b, a))",
+          "defect": "Reverse the page sets passed to union."
+        },
+        "keys_publication": {
+          "function": "rtdb_keys::keyrings::ordinal_step::publication",
+          "file": "rust/crates/keys/src/keyrings/ordinal_step.rs",
+          "find": "Ordinal::Withdrawn(n) => Err(n)",
+          "replace": "Ordinal::Withdrawn(n) => Ok(n)",
+          "defect": "Publish the beaten name."
+        },
+        "keys_reservation": {
+          "function": "rtdb_keys::keyrings::ring_step::reservation",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "Bind::Gone => Err(Rejected::Gone)",
+          "replace": "Bind::Gone => Ok(ordinal)",
+          "defect": "Reserve a punctured slot."
+        },
+        "keys_same_coverage": {
+          "function": "rtdb_keys::keyrings::keyrings_step::same_coverage",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "Some(same) => same,",
+          "replace": "Some(same) => true,",
+          "defect": "Accept inconsistent coverage."
         }
       }
     },

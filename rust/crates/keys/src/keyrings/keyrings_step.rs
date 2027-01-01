@@ -316,3 +316,26 @@ fn only_a_conflict_with_evidence_reports_a_moved_leaf_or_taken_name() {
     assert_eq!(finish(Write::Conflict(3), None), Write::Failed(3));
     assert_eq!(finish(Write::Conflict(3), Some(9)), Write::Conflict(9));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> held != Some(false),
+))]
+pub(super) fn same_coverage(held: Option<bool>) -> bool {
+    match held {
+        None => true,
+        Some(same) => same,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> left is Some && right is Some,
+        out matches Some((a, b)) ==> left == Some(a) && right == Some(b),
+))]
+pub(super) fn page_union<T>(left: Option<T>, right: Option<T>) -> Option<(T, T)> {
+    if leaf_puncture_merge_is_whole(left.is_none(), right.is_none()) { return None; }
+    match (left, right) {
+        (Some(a), Some(b)) => Some((a, b)),
+        (None, _) | (_, None) => None,
+    }
+}

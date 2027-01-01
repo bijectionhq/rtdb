@@ -83,7 +83,7 @@ use edit_step::SuccessorStep;
 use keyring::{KeyringName, Keyrings, Mutation, Settled, SwapClosure, UpdateOutcome};
 #[cfg(feature = "key-home")]
 use keyrings_step::{BatchEditGate, Write};
-use ordinal_step::Stored;
+use ordinal_step::{Ordinal, Stored};
 #[cfg(feature = "key-home")]
 use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
@@ -171,18 +171,25 @@ pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
 
 #[cfg(feature = "key-home")]
 fn home_error_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
-    use keyrings_step::HomeErrorTag as Tag;
+    use {keyhome::Error as E, keyrings_step::HomeErrorTag as Tag};
+    match error {
+        E::Unavailable(_) => Tag::Unavailable,
+        E::Unsettled(_) => Tag::Unsettled,
+        E::Busy(_) => Tag::Busy,
+        E::Conflict => Tag::Conflict,
+        E::Punctured | E::Denied { .. } | E::NotFound(_) | E::Corrupt(_) | E::Diverged(_)
+        | E::Unsupported(_) | E::Versioned(_) | E::Invalid(_) => home_rejection_tag(error),
+    }
+}
 
+#[cfg(feature = "key-home")]
+fn home_rejection_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
+    use keyrings_step::HomeErrorTag as Tag;
     match error {
         keyhome::Error::Punctured => Tag::Punctured,
         keyhome::Error::Denied { .. } => Tag::Denied,
-        keyhome::Error::Unavailable(_) => Tag::Unavailable,
-        keyhome::Error::Unsettled(_) => Tag::Unsettled,
-        keyhome::Error::Busy(_) => Tag::Busy,
-        keyhome::Error::Conflict => Tag::Conflict,
-        keyhome::Error::Corrupt(_) | keyhome::Error::Diverged(_) | keyhome::Error::Unsupported(_)
-        | keyhome::Error::Versioned(_) | keyhome::Error::Invalid(_) => Tag::Integrity,
         keyhome::Error::NotFound(_) => Tag::NotFound,
+        _ => Tag::Integrity,
     }
 }
 
@@ -583,12 +590,12 @@ impl UnitKeyrings {
         let mut gone = BTreeSet::new();
         self.home()?.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
             gone.clear();
-            let mut named: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-            for (ordinal, name) in keyring.objects() { named.entry(name.to_owned()).or_default().push(ordinal); }
+            let named = Self::named_ordinals(keyring);
             for object in objects {
-                let ordinals = named.get(object.as_str()).map_or(&[][..], Vec::as_slice);
-                ordinals.iter().try_for_each(|&ordinal| keyring.puncture_object(ordinal))?;
-                if ring_step::withdrawn(!ordinals.is_empty(), unnamed == Unnamed::Withdrawn) { gone.insert(object.clone()); }
+                let ordinals = named.get(object.as_str());
+                let present = ordinals.is_some();
+                ordinals.into_iter().flatten().copied().try_for_each(|ordinal| keyring.puncture_object(ordinal))?;
+                if ring_step::withdrawn(present, unnamed == Unnamed::Withdrawn) { gone.insert(object.clone()); }
             }
             match keyrings_step::withdraw_unnamed_action(unnamed == Unnamed::Withdrawn) {
                 keyrings_step::UnnamedWithdrawAction::PunctureUnnamed => keyring.puncture_unnamed(),
@@ -596,6 +603,14 @@ impl UnitKeyrings {
             }
         }).await.map_err(|error| keyring_error(ring, error))?;
         Ok(gone)
+    }
+
+    fn named_ordinals(keyring: &Keyring) -> BTreeMap<String, Vec<u32>> {
+        let mut named = BTreeMap::<String, Vec<u32>>::new();
+        for (ordinal, name) in keyring.objects() {
+            named.entry(name.to_owned()).or_default().push(ordinal);
+        }
+        named
     }
 
     /// Applies `edits`, every one of them to an object of `ring`, in one compare-and-swap of that keyring: each
@@ -816,17 +831,7 @@ impl UnitKeyrings {
                             Err(keyhome::Error::Conflict)
                         }
                     };
-                    match registration {
-                        Registration::Coverage(names) => names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name)),
-                        Registration::Publication { names, beaten } => {
-                            names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name))?;
-                            beaten.iter().try_for_each(|&ordinal| keyring.puncture_object(u32::from(ordinal)))
-                        }
-                        Registration::Adoption { ordinal, object } => {
-                            keyring.require_intact(ordinal)?;
-                            bind(keyring, ordinal, object.as_str())
-                        }
-                    }
+                    registration.apply(keyring, &mut bind)
                 }).await;
                 Self::finish_register(ring, result, conflict)
             }
@@ -860,15 +865,23 @@ impl UnitKeyrings {
     pub async fn cover(&self, units: &[(ObjectKey, UnitSeal)]) -> Result<()> {
         let mut rings = BTreeMap::<KeyringId, BTreeMap<u16, String>>::new();
         for (object, seal) in units {
-            match rings.entry(seal.ring()).or_default().entry(seal.object) {
-                std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(object.to_string()); }
-                std::collections::btree_map::Entry::Occupied(slot) if slot.get() == object.as_str() => {}
-                std::collections::btree_map::Entry::Occupied(_) => return Err(Error::ConflictingObject(object.to_string())),
-            }
+            let entry = rings.entry(seal.ring()).or_default().entry(seal.object);
+            Self::cover_name(entry, object)?;
         }
         for (ring, names) in rings {
             self.register(ring, Registration::Coverage(&names)).await?;
         }
+        Ok(())
+    }
+
+    fn cover_name(entry: std::collections::btree_map::Entry<'_, u16, String>, object: &ObjectKey) -> Result<()> {
+        use std::collections::btree_map::Entry;
+        let same = match &entry {
+            Entry::Vacant(_) => None,
+            Entry::Occupied(slot) => Some(slot.get() == object.as_str()),
+        };
+        if !keyrings_step::same_coverage(same) { return Err(Error::ConflictingObject(object.to_string())); }
+        entry.or_insert_with(|| object.to_string());
         Ok(())
     }
 
@@ -888,14 +901,8 @@ impl UnitKeyrings {
                     .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
                         let ordinal = keyring.ordinal_for(name)
                             .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?;
-                        match keyring.bind(ordinal, name)? {
-                            Bind::Keep | Bind::Name => {
-                                reserved = Some(ordinal);
-                                Ok(())
-                            }
-                            Bind::Gone => Err(keyhome::Error::Punctured),
-                            Bind::Taken => Err(keyhome::Error::Conflict),
-                        }
+                        reserved = Some(Self::bound_ordinal(ordinal, keyring.bind(ordinal, name)?)?);
+                        Ok(())
                     })
                     .await
                     .map_err(|error| key_error(object, error))?;
@@ -907,6 +914,14 @@ impl UnitKeyrings {
 
 #[cfg(feature = "key-home")]
 impl UnitKeyrings {
+    fn bound_ordinal(ordinal: u16, binding: Bind) -> keyhome::Result<u16> {
+        match ring_step::reservation(ordinal, binding) {
+            Ok(n) => Ok(n),
+            Err(ring_step::Rejected::Gone) => Err(keyhome::Error::Punctured),
+            Err(ring_step::Rejected::Taken) => Err(keyhome::Error::Conflict),
+        }
+    }
+
     /// `ring` as the primary holds it: `None` before it is published, and once it is retired.
     async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
         match self.home()?.read_primary(ring.lineage, &keyring_name(ring.keyring)).await {
@@ -1120,15 +1135,19 @@ impl LeafPuncture {
     }
 
     pub fn merge(self, other: Self) -> Self {
-        if keyrings_step::leaf_puncture_merge_is_whole(matches!(self, Self::Whole), matches!(other, Self::Whole)) {
-            return Self::Whole;
-        }
-        match (self, other) {
-            (Self::Pages(mut left), Self::Pages(right)) => {
+        match keyrings_step::page_union(self.into_pages(), other.into_pages()) {
+            Some((mut left, right)) => {
                 left.union_with(right);
                 Self::Pages(left)
             }
-            _ => Self::Whole,
+            None => Self::Whole,
+        }
+    }
+
+    fn into_pages(self) -> Option<NonEmptyPages> {
+        match self {
+            Self::Pages(pages) => Some(pages),
+            Self::Whole => None,
         }
     }
 }
@@ -1144,6 +1163,13 @@ pub enum ObjectChange {
 }
 
 impl ObjectChange {
+    fn merge_punctures(left: Option<LeafPuncture>, right: Option<LeafPuncture>) -> Option<LeafPuncture> {
+        match (left, right) {
+            (Some(left), Some(right)) => Some(left.merge(right)),
+            (None, other) | (other, None) => other,
+        }
+    }
+
     pub fn successors(&self) -> Option<&NonEmptySuccessors> {
         match self {
             Self::Successors { successors, .. } => Some(successors),
@@ -1159,23 +1185,16 @@ impl ObjectChange {
     }
 
     pub fn merge(self, other: Self) -> Self {
-        let merge_opt = |left: Option<LeafPuncture>, right: Option<LeafPuncture>| match (left, right) {
-            (Some(left), Some(right)) => Some(left.merge(right)),
-            (None, other) | (other, None) => other,
-        };
         match (self, other) {
-            (
-                Self::Successors { mut successors, puncture: left },
-                Self::Successors { successors: more, puncture: right },
-            ) => {
+            (Self::Successors { mut successors, puncture: left }, Self::Successors { successors: more, puncture: right }) => {
                 successors.extend_from(more);
-                Self::Successors { successors, puncture: merge_opt(left, right) }
+                Self::Successors { successors, puncture: Self::merge_punctures(left, right) }
             }
             (Self::Successors { successors, puncture: left }, Self::Puncture(right)) => {
-                Self::Successors { successors, puncture: merge_opt(left, Some(right)) }
+                Self::Successors { successors, puncture: Self::merge_punctures(left, Some(right)) }
             }
             (Self::Puncture(left), Self::Successors { successors, puncture: right }) => {
-                Self::Successors { successors, puncture: merge_opt(Some(left), right) }
+                Self::Successors { successors, puncture: Self::merge_punctures(Some(left), right) }
             }
             (Self::Puncture(left), Self::Puncture(right)) => Self::Puncture(left.merge(right)),
         }
@@ -1223,11 +1242,21 @@ enum Registration<'a> {
     Adoption { ordinal: u16, object: &'a ObjectKey },
 }
 
-#[derive(Clone, Copy)]
-enum Ordinal {
-    Owned(u16),
-    /// A competing seal won. Never publish or reuse its losing ordinal.
-    Withdrawn(u16),
+#[cfg(feature = "key-home")]
+impl Registration<'_> {
+    fn apply(&self, keyring: &mut Keyring, mut bind: impl FnMut(&mut Keyring, u16, &str) -> keyhome::Result<()>) -> keyhome::Result<()> {
+        match *self {
+            Self::Coverage(names) => names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name)),
+            Self::Publication { names, beaten } => {
+                names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name))?;
+                beaten.iter().try_for_each(|&ordinal| keyring.puncture_object(u32::from(ordinal)))
+            }
+            Self::Adoption { ordinal, object } => {
+                keyring.require_intact(ordinal)?;
+                bind(keyring, ordinal, object.as_str())
+            }
+        }
+    }
 }
 
 impl Ordinal {
@@ -1244,6 +1273,36 @@ struct Objects {
     ordinals: BTreeMap<String, Ordinal>,
     /// The next ordinal of a private keyring. No object takes one that another had.
     next: u32,
+}
+
+impl Objects {
+    fn publication_parts(&self) -> (BTreeMap<u16, String>, BTreeSet<u16>) {
+        let mut names = BTreeMap::new();
+        let mut beaten = BTreeSet::new();
+        for (name, &ordinal) in &self.ordinals {
+            match ordinal_step::publication(ordinal) {
+                Ok(n) => { names.insert(n, name.clone()); }
+                Err(n) => { beaten.insert(n); }
+            }
+        }
+        (names, beaten)
+    }
+
+    fn allocate_ordinal(&mut self, name: &str, allocation: Allocation, ring: KeyringId) -> Result<Option<u16>> {
+        use ordinal_step::AllocationStep;
+        let known = self.ordinals.get(name).copied().map(Ordinal::number);
+        let step = ordinal_step::allocate(known, allocation == Allocation::Shared, self.next)
+            .ok_or_else(|| Error::Unsent(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
+        match step {
+            AllocationStep::Known(n) => Ok(Some(n)),
+            AllocationStep::Reserve => Ok(None),
+            AllocationStep::New(n, after) => {
+                self.next = after;
+                self.ordinals.insert(name.to_owned(), Ordinal::Owned(n));
+                Ok(Some(n))
+            }
+        }
+    }
 }
 
 /// Who allocates a publication keyring's ordinals.
@@ -1345,32 +1404,15 @@ impl PublicationKeys {
     pub async fn assign(&self, object: &ObjectKey) -> Result<AssignedKeyring> {
         let ring = self.ring()?;
         let seal_for = |object| UnitSeal { lineage: ring.lineage, keyring: ring.keyring, object };
-        let (ordinal, created) = {
+        let ordinal = {
             let mut objects = self.objects.lock().await;
-            let name = object.as_str();
-            let known = objects.ordinals.get(name).copied().map(Ordinal::number);
-            let allocated = match (known, self.allocation) {
-                (Some(ordinal), _) => Some(ordinal),
-                (None, Allocation::Private) => {
-                    let (ordinal, after) = ordinal_step::allot(objects.next)
-                        .ok_or_else(|| Error::Unsent(format!("Publication keyring {} covers no more objects", hex_bytes(&ring.keyring))))?;
-                    objects.next = after;
-                    objects.ordinals.insert(name.to_owned(), Ordinal::Owned(ordinal));
-                    Some(ordinal)
-                }
-                (None, Allocation::Shared) => None,
-            };
+            let allocated = objects.allocate_ordinal(object.as_str(), self.allocation, ring)?;
             if objects.created {
-                let ordinal = match allocated {
-                    Some(ordinal) => ordinal,
-                    None => self.reserve(&mut objects, object, ring).await?,
-                };
-                (ordinal, true)
+                self.assigned_ordinal(&mut objects, object, ring, allocated).await?
             } else {
                 return self.create_initial_keyring(&mut objects, object, ring, allocated).await;
             }
         };
-        debug_assert!(created);
         let seal = seal_for(ordinal);
         let (keyring, until) = self.keyrings.lease(object, seal).await?;
         Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.keyrings.clock()) })
@@ -1400,10 +1442,7 @@ impl PublicationKeys {
         let until = self.keyrings.now().saturating_add(L_KEY);
         let held = self.create_ring(object, ring).await?;
         objects.created = true;
-        let ordinal = match allocated {
-            Some(ordinal) => ordinal,
-            None => self.reserve(objects, object, ring).await?,
-        };
+        let ordinal = self.assigned_ordinal(objects, object, ring, allocated).await?;
         let now = self.keyrings.now();
         let (keyring, until) = if keyrings_step::initial_lease_needs_refresh(
             now.as_secs(), now.subsec_nanos(), until.as_secs(), until.subsec_nanos(),
@@ -1414,6 +1453,15 @@ impl PublicationKeys {
             (Arc::new(held), until)
         };
         Ok(AssignedKeyring { seal: seal_for(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) })
+    }
+
+    async fn assigned_ordinal(
+        &self, objects: &mut Objects, object: &ObjectKey, ring: KeyringId, allocated: Option<u16>,
+    ) -> Result<u16> {
+        match allocated {
+            Some(n) => Ok(n),
+            None => self.reserve(objects, object, ring).await,
+        }
     }
 
     /// Reserves `object`'s ordinal on this shared keyring in the key home and remembers it for this publication.
@@ -1438,20 +1486,26 @@ impl PublicationKeys {
         let ring = self.ring()?;
         let mut objects = self.objects.lock().await;
         let given = objects.ordinals.get_mut(object.as_str());
-        let own_ordinal = matches!(given.as_deref(), Some(Ordinal::Owned(n)) if original.object == *n);
+        let own_ordinal = ordinal_step::owns(given.as_deref().copied(), original.object);
         let stored = ordinal_step::stored(
             original.lineage == ring.lineage, self.allocation == Allocation::Shared, original.ring() == ring, own_ordinal,
         );
-        if matches!(stored, Stored::Foreign) { return Err(Error::ForeignKeyring { key: object.to_string() }); }
-        let ordinal = given.ok_or_else(|| Error::UntaggedUpload { key: object.to_string() })?;
-        match stored {
-            Stored::Own => {}
-            // Cancellation during registration must not publish the losing name.
-            Stored::Beaten => *ordinal = Ordinal::Withdrawn(ordinal.number()),
-            Stored::Conflict | Stored::Foreign => return Err(Error::ConflictingObject(object.to_string())),
+        let ordinal = Self::adoption_slot(stored, given, object)?;
+        // Cancellation during registration must not publish the losing name.
+        if let Stored::Beaten = stored {
+            *ordinal = Ordinal::Withdrawn(ordinal.number());
         }
         self.keyrings.register(original.ring(), Registration::Adoption { ordinal: original.object, object }).await?;
         Ok(original)
+    }
+
+    fn adoption_slot<'a>(stored: Stored, given: Option<&'a mut Ordinal>, object: &ObjectKey) -> Result<&'a mut Ordinal> {
+        use ordinal_step::AdoptionError;
+        ordinal_step::adoption(stored, given).map_err(|why| match why {
+            AdoptionError::Foreign => Error::ForeignKeyring { key: object.to_string() },
+            AdoptionError::Untagged => Error::UntaggedUpload { key: object.to_string() },
+            AdoptionError::Conflict => Error::ConflictingObject(object.to_string()),
+        })
     }
 
     /// Publish this ring's own units and puncture the ordinals of the beaten ones. Adopted winners are already covered.
@@ -1461,20 +1515,9 @@ impl PublicationKeys {
         if !keyrings_step::publication_publish_active(objects.created, true) {
             return Ok(());
         }
-        let names = objects.ordinals.iter()
-            .filter_map(|(name, ordinal)| match ordinal {
-                Ordinal::Owned(n) => Some((*n, name.clone())),
-                Ordinal::Withdrawn(_) => None,
-            })
-            .collect();
-        let beaten = objects.ordinals.values()
-            .filter_map(|ordinal| match ordinal {
-                Ordinal::Withdrawn(n) => Some(*n),
-                Ordinal::Owned(_) => None,
-            })
-            .collect();
+        let (names, beaten) = objects.publication_parts();
         self.keyrings.register(self.ring()?, Registration::Publication { names: &names, beaten: &beaten }).await?;
-        objects.ordinals.retain(|_, ordinal| matches!(ordinal, Ordinal::Owned(_)));
+        objects.ordinals.retain(|_, ordinal| ordinal_step::publication(*ordinal).is_ok());
         Ok(())
     }
 }
