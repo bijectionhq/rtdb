@@ -243,3 +243,235 @@ pub(crate) fn insert_schema_width_matches(expected: usize, schema_len: usize) ->
 pub(crate) fn ordinal_one_based_to_zero_based(number: usize) -> Option<usize> {
     number.checked_sub(1)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SearchOption { History, Analyzer, Invalid }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is History <==> (key@ == "history"@ && !history),
+    out is Analyzer <==> (key@ == "analyzer"@ && !analyzer),
+    out is Invalid <==> ((key@ != "history"@ || history) && (key@ != "analyzer"@ || analyzer)),
+))]
+pub(crate) fn search_option(key: &str, history: bool, analyzer: bool) -> SearchOption {
+    match key {
+        "history" if !history => SearchOption::History,
+        "analyzer" if !analyzer => SearchOption::Analyzer,
+        _ => SearchOption::Invalid,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VectorOption { Dimensions, Method, Recall, Invalid }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Dimensions <==> (key@ == "dimensions"@ && !dimensions),
+    out is Method <==> (key@ == "method"@ && !method),
+    out is Recall <==> (key@ == "recall"@ && !recall),
+    out is Invalid <==> ((key@ != "dimensions"@ || dimensions) && (key@ != "method"@ || method)
+        && (key@ != "recall"@ || recall)),
+))]
+pub(crate) fn vector_option(key: &str, dimensions: bool, method: bool, recall: bool) -> VectorOption {
+    match key {
+        "dimensions" if !dimensions => VectorOption::Dimensions,
+        "method" if !method => VectorOption::Method,
+        "recall" if !recall => VectorOption::Recall,
+        _ => VectorOption::Invalid,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IndexIssue { Options, Duplicate, Internal }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if partition || options { Some(IndexIssue::Options) }
+        else if distinct != count { Some(IndexIssue::Duplicate) }
+        else if internal { Some(IndexIssue::Internal) } else { None },
+))]
+pub(crate) fn index_issue(partition: bool, options: bool, count: usize, distinct: usize, internal: bool) -> Option<IndexIssue> {
+    if partition || options { Some(IndexIssue::Options) }
+    else if count != distinct { Some(IndexIssue::Duplicate) }
+    else if internal { Some(IndexIssue::Internal) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == match analyzer { Some(value) => value, None => fallback },
+    out.1 <==> history != Some(false),
+))]
+pub(crate) fn search_defaults<T>(analyzer: Option<T>, history: Option<bool>, fallback: T) -> (T, bool) {
+    let selected = match analyzer { Some(value) => value, None => fallback };
+    (selected, !matches!(history, Some(false)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match verdict {
+        CreateColumnVerdict::Valid => None,
+        CreateColumnVerdict::NullableKey => Some("A PRIMARY KEY column cannot be nullable"),
+        CreateColumnVerdict::NotNullUnsupported => Some("CREATE TABLE does not support NOT NULL column constraints"),
+        CreateColumnVerdict::DuplicateColumn => Some("CREATE TABLE repeats a column"),
+        CreateColumnVerdict::InternalColumn => Some("CREATE TABLE cannot declare internal columns"),
+    },
+))]
+pub(crate) fn column_issue(verdict: CreateColumnVerdict) -> Option<&'static str> {
+    use CreateColumnVerdict::*;
+    match verdict {
+        Valid => None,
+        NullableKey => Some("A PRIMARY KEY column cannot be nullable"),
+        NotNullUnsupported => Some("CREATE TABLE does not support NOT NULL column constraints"),
+        DuplicateColumn => Some("CREATE TABLE repeats a column"),
+        InternalColumn => Some("CREATE TABLE cannot declare internal columns"),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match key {
+        PrimaryKey::NativeId => Ok(None),
+        PrimaryKey::Derived(columns) => Ok(Some(columns)),
+        PrimaryKey::InvalidColumns => Err("PRIMARY KEY requires distinct declared columns"),
+        PrimaryKey::ConflictingId => Err("The declared PRIMARY KEY supplies _id"),
+        PrimaryKey::UnkeyedPlacement => Err("The partition column must lead the PRIMARY KEY"),
+    },
+))]
+pub(crate) fn derived_key<T>(key: PrimaryKey<T>) -> Result<Option<Vec<T>>, &'static str> {
+    use PrimaryKey::*;
+    match key {
+        NativeId => Ok(None),
+        Derived(columns) => Ok(Some(columns)),
+        InvalidColumns => Err("PRIMARY KEY requires distinct declared columns"),
+        ConflictingId => Err("The declared PRIMARY KEY supplies _id"),
+        UnkeyedPlacement => Err("The partition column must lead the PRIMARY KEY"),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum InsertNames { Implicit, Rename, Duplicate, Width }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Implicit <==> count == 0,
+    out is Width <==> (count != 0 && count != width),
+    out is Duplicate <==> (count != 0 && count == width && count != distinct),
+    out is Rename <==> (count != 0 && count == width && count == distinct),
+))]
+pub(crate) fn insert_names(count: usize, width: usize, distinct: usize) -> InsertNames {
+    if !insert_schema_width_matches(count, width) { InsertNames::Width }
+    else if count == 0 { InsertNames::Implicit }
+    else if distinct != count { InsertNames::Duplicate }
+    else { InsertNames::Rename }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (finite && positive && at_most_one)))]
+pub(crate) fn valid_recall(finite: bool, positive: bool, at_most_one: bool) -> bool {
+    finite && positive && at_most_one
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (reserved && !(allow_id && id))))]
+pub(crate) fn internal_column(reserved: bool, id: bool, allow_id: bool) -> bool {
+    reserved && !(allow_id && id)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!system && !present)))]
+pub(crate) fn missing_insert_field(system: bool, present: bool) -> bool {
+    !system && !present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (existing == 0)))]
+pub(crate) fn inline_key_allowed(existing: usize) -> bool {
+    existing == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!partitioned || leading)))]
+pub(crate) fn placement_covered(partitioned: bool, leading: bool) -> bool {
+    !partitioned || leading
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (sources == 0)))]
+pub(crate) fn update_allowed(sources: usize) -> bool {
+    sources == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (total != distinct)))]
+pub(crate) fn repeated_columns(total: usize, distinct: usize) -> bool {
+    total != distinct
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PatchShape { MissingId, Reserved, Accepted }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is MissingId <==> !has_id,
+    out is Reserved <==> (has_id && forbidden > 0),
+    out is Accepted <==> (has_id && forbidden == 0),
+))]
+pub(crate) fn patch_shape(has_id: bool, forbidden: usize) -> PatchShape {
+    if !has_id { PatchShape::MissingId }
+    else if forbidden > 0 { PatchShape::Reserved }
+    else { PatchShape::Accepted }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match bounds {
+        None => (None, None),
+        Some((first, second)) => (Some(first), second),
+    },
+))]
+pub(crate) fn setting_bounds<T>(bounds: Option<(T, Option<T>)>) -> (Option<T>, Option<T>) {
+    match bounds {
+        Some((first, end)) => (Some(first), end),
+        None => (None, None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> returning == 0))]
+pub(crate) fn erase_allowed(returning: usize) -> bool {
+    returning == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> options == 0))]
+pub(crate) fn explain_allowed(options: usize) -> bool {
+    options == 0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn index_admission_prioritizes_syntax_and_enforces_single_use() {
+    assert_eq!(index_issue(true, false, 2, 1, true), Some(IndexIssue::Options));
+    assert_eq!(index_issue(false, false, 2, 1, true), Some(IndexIssue::Duplicate));
+    assert_eq!(index_issue(false, false, 2, 2, true), Some(IndexIssue::Internal));
+    assert_eq!(search_defaults(None, None, 7), (7, true));
+    assert_eq!(search_defaults(Some(2), Some(false), 7), (2, false));
+    assert_eq!(search_option("history", true, false), SearchOption::Invalid);
+    assert_eq!(search_option("analyzer", true, false), SearchOption::Analyzer);
+    assert_eq!(vector_option("recall", false, false, true), VectorOption::Invalid);
+    assert_eq!(vector_option("method", false, false, true), VectorOption::Method);
+    assert!(!valid_recall(true, true, false));
+    assert!(valid_recall(true, true, true));
+    assert!(!internal_column(true, true, true));
+    assert!(internal_column(true, true, false));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn mutation_shapes_distinguish_implicit_names_and_duplicate_columns() {
+    assert_eq!(insert_names(0, 3, 0), InsertNames::Implicit);
+    assert_eq!(insert_names(2, 3, 1), InsertNames::Width);
+    assert_eq!(insert_names(2, 2, 1), InsertNames::Duplicate);
+    assert_eq!(insert_names(2, 2, 2), InsertNames::Rename);
+    assert_eq!(patch_shape(false, 1), PatchShape::MissingId);
+    assert_eq!(patch_shape(true, 1), PatchShape::Reserved);
+    assert_eq!(derived_key(PrimaryKey::Derived(vec![2, 1])), Ok(Some(vec![2, 1])));
+    assert!(column_issue(CreateColumnVerdict::NullableKey).is_some());
+    assert_eq!(setting_bounds(Some((1, Some(2)))), (Some(1), Some(2)));
+    assert!(!inline_key_allowed(1));
+    assert!(placement_covered(false, false));
+    assert!(!placement_covered(true, false));
+    assert!(missing_insert_field(false, false));
+    assert!(repeated_columns(2, 1));
+    assert!(!erase_allowed(1));
+    assert!(!explain_allowed(1));
+    assert!(!update_allowed(1));
+}

@@ -175904,7 +175904,25 @@
         "rtdb_sql::expression::expression_step::function_schema": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::promote_input": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::lowering_step::fraction_input": "rust/crates/sql/src/expression/lowering_step.rs",
-        "rtdb_sql::expression::lowering_step::aggregate_binding": "rust/crates/sql/src/expression/lowering_step.rs"
+        "rtdb_sql::expression::lowering_step::aggregate_binding": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::bind_step::valid_recall": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::internal_column": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::missing_insert_field": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::inline_key_allowed": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::placement_covered": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::update_allowed": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::repeated_columns": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::erase_allowed": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::explain_allowed": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::patch_shape": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::setting_bounds": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::search_option": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::vector_option": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::index_issue": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::search_defaults": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::column_issue": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::derived_key": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::insert_names": "rust/crates/sql/src/bind_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -178105,6 +178123,132 @@
           "find": "match verdict {\n        OperandVerdict::CountStar => Ok(None),",
           "replace": "match verdict {\n        OperandVerdict::CountStar => Err(OperandIssue::Invalid),",
           "defect": "Reject COUNT star."
+        },
+        "sql_valid_recall_mutant": {
+          "function": "rtdb_sql::bind_step::valid_recall",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    finite && positive && at_most_one\n}",
+          "replace": "    finite && positive\n}",
+          "defect": "Accept recall above one."
+        },
+        "sql_internal_column_mutant": {
+          "function": "rtdb_sql::bind_step::internal_column",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    reserved && !(allow_id && id)\n}",
+          "replace": "    reserved && !allow_id\n}",
+          "defect": "Allow all reserved columns alongside the id."
+        },
+        "sql_missing_insert_field_mutant": {
+          "function": "rtdb_sql::bind_step::missing_insert_field",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    !system && !present\n}",
+          "replace": "    !system || !present\n}",
+          "defect": "Duplicate an already supplied field."
+        },
+        "sql_inline_key_allowed_mutant": {
+          "function": "rtdb_sql::bind_step::inline_key_allowed",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    existing == 0\n}",
+          "replace": "    existing <= 1\n}",
+          "defect": "Allow a second primary key."
+        },
+        "sql_placement_covered_mutant": {
+          "function": "rtdb_sql::bind_step::placement_covered",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    !partitioned || leading\n}",
+          "replace": "    !partitioned && leading\n}",
+          "defect": "Reject a correctly partitioned key."
+        },
+        "sql_update_allowed_mutant": {
+          "function": "rtdb_sql::bind_step::update_allowed",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    sources == 0\n}",
+          "replace": "    sources <= 1\n}",
+          "defect": "Allow UPDATE FROM."
+        },
+        "sql_repeated_columns_mutant": {
+          "function": "rtdb_sql::bind_step::repeated_columns",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    total != distinct\n}",
+          "replace": "    total == distinct\n}",
+          "defect": "Reverse column uniqueness."
+        },
+        "sql_erase_allowed_mutant": {
+          "function": "rtdb_sql::bind_step::erase_allowed",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    returning == 0\n}",
+          "replace": "    returning <= 1\n}",
+          "defect": "Permit ERASE RETURNING."
+        },
+        "sql_explain_allowed_mutant": {
+          "function": "rtdb_sql::bind_step::explain_allowed",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "    options == 0\n}",
+          "replace": "    options <= 1\n}",
+          "defect": "Permit an unsupported EXPLAIN option."
+        },
+        "sql_patch_shape_mutant": {
+          "function": "rtdb_sql::bind_step::patch_shape",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "if !has_id { PatchShape::MissingId }",
+          "replace": "if has_id { PatchShape::MissingId }",
+          "defect": "Require a missing id."
+        },
+        "sql_setting_bounds_mutant": {
+          "function": "rtdb_sql::bind_step::setting_bounds",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "Some((first, end)) => (Some(first), end),",
+          "replace": "Some((first, end)) => (end, Some(first)),",
+          "defect": "Check end before start."
+        },
+        "sql_search_option_mutant": {
+          "function": "rtdb_sql::bind_step::search_option",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "\"history\" if !history => SearchOption::History",
+          "replace": "\"history\" if history => SearchOption::History",
+          "defect": "Accept a repeated history option."
+        },
+        "sql_vector_option_mutant": {
+          "function": "rtdb_sql::bind_step::vector_option",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "\"method\" if !method => VectorOption::Method",
+          "replace": "\"method\" if method => VectorOption::Method",
+          "defect": "Accept a repeated method."
+        },
+        "sql_index_issue_mutant": {
+          "function": "rtdb_sql::bind_step::index_issue",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "if partition || options { Some(IndexIssue::Options) }\n    else",
+          "replace": "if partition && options { Some(IndexIssue::Options) }\n    else",
+          "defect": "Allow a partition clause alone."
+        },
+        "sql_search_defaults_mutant": {
+          "function": "rtdb_sql::bind_step::search_defaults",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "(selected, !matches!(history, Some(false)))",
+          "replace": "(selected, matches!(history, Some(true)))",
+          "defect": "Disable history by default."
+        },
+        "sql_column_issue_mutant": {
+          "function": "rtdb_sql::bind_step::column_issue",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "NullableKey => Some(\"A PRIMARY KEY column cannot be nullable\"),\n        NotNullUnsupported",
+          "replace": "NullableKey => None,\n        NotNullUnsupported",
+          "defect": "Accept a nullable key."
+        },
+        "sql_derived_key_mutant": {
+          "function": "rtdb_sql::bind_step::derived_key",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "Derived(columns) => Ok(Some(columns)),\n        InvalidColumns",
+          "replace": "Derived(columns) => Ok(None),\n        InvalidColumns",
+          "defect": "Drop derived key columns."
+        },
+        "sql_insert_names_mutant": {
+          "function": "rtdb_sql::bind_step::insert_names",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "else if count == 0 { InsertNames::Implicit }",
+          "replace": "else if count == 0 { InsertNames::Width }",
+          "defect": "Reject implicit column names."
         }
       },
       "in_part": [

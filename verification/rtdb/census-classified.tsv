@@ -29639,75 +29639,88 @@ rust/crates/sql/src/batch.rs	size_hint	shell	thin SQL planner/AST shell delegati
 rust/crates/sql/src/batch.rs	source	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/batch.rs	span	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/batch.rs	strip_eof	shell	Truncates the lexer output at before_eof.
-rust/crates/sql/src/bind.rs	absent_insert_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	apply_search_index_option	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	apply_vector_index_option	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	absent_insert_columns	shell	Projects nulls only for missing_insert_field names.
+rust/crates/sql/src/bind.rs	apply_search_index_option	shell	Assigns the first occurrence selected by search_option.
+rust/crates/sql/src/bind.rs	apply_vector_index_option	shell	Assigns the option selected by vector_option and checks its literal type.
 rust/crates/sql/src/bind.rs	bind	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_assert	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_clock_setting	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_control	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_create_index	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_create_table	shell	Collects table and inline key names before validating columns, placement and the bound primary key
-rust/crates/sql/src/bind.rs	bind_delete	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	bind_create_table	shell	Uses declared_key before validating column and placement constraints.
+rust/crates/sql/src/bind.rs	bind_delete	shell	Filters the target before projecting returning columns or erasing rows.
 rust/crates/sql/src/bind.rs	bind_drop_index	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_erase	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_explain	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	bind_erase	shell	Checks erase_allowed before lowering the target without returning items.
+rust/crates/sql/src/bind.rs	bind_explain	shell	Checks explain_allowed before requiring a bound query.
 rust/crates/sql/src/bind.rs	bind_ignored_setting_value	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_in	shell	Hands the statement, catalog, options and the caller's budget to bind unchanged; open callees: bind (sql/src/bind.rs)
 rust/crates/sql/src/bind.rs	bind_insert	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_insert_returning	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_kv_setting	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_non_dml_statement	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_ordered_index	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	bind_non_dml_statement	shell	Binds assertions and schema changes before session statements.
+rust/crates/sql/src/bind.rs	bind_ordered_index	shell	Renders index_issue before constructing an ordered index.
 rust/crates/sql/src/bind.rs	bind_parsed	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_patch	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_primary_key	shell	Projects declaration and placement facts into primary_key_step and adds the UTF-8 identity only for a derived key
+rust/crates/sql/src/bind.rs	bind_primary_key	shell	Appends a derived identity only for the columns returned by derived_key.
 rust/crates/sql/src/bind.rs	bind_query_settings	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_search_index	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	bind_session_statement	shell	Routes role refusals, EXPLAIN and control syntax to their binders.
 rust/crates/sql/src/bind.rs	bind_setting_value	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_table_placement	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_update	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	bind_target_statement	shell	Binds UPDATE, DELETE and ERASE targets through the mutation scan path.
+rust/crates/sql/src/bind.rs	bind_update	shell	Checks update_allowed and filters the target before binding assignments.
 rust/crates/sql/src/bind.rs	bind_update_assignments	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	bind_using	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	bind_vector_index	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	bind_vector_index	shell	Uses validate_vector_columns before parsing vector options.
 rust/crates/sql/src/bind.rs	build_updated_assignment	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	check_bound	shell	the checks of the report and of the literals decide; open callees: check (sql/src/literal_admission.rs or sql/src/planning_diagnostic.rs)
-rust/crates/sql/src/bind.rs	check_insert_values_widths	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	check_insert_values_widths	shell	Reports missing names before mismatched_widths.
 rust/crates/sql/src/bind.rs	check_setting_expr	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	check_vector_index_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	collect_index_column_names	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	combine_update_differences	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	control_expression	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	databases	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	declared_key	shell	Collects table and inline key names under inline_key_allowed.
 rust/crates/sql/src/bind.rs	default_database	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	distinct_columns	shell	Counts distinct normalized column names.
 rust/crates/sql/src/bind.rs	expression_binder	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	expression_state	shell	Forwards the bind inputs and parameter cursor to ExpressionState.
+rust/crates/sql/src/bind.rs	filtered_target	shell	Binds a written predicate against the target before filtering it.
+rust/crates/sql/src/bind.rs	forbidden_patch_fields	shell	Collects reserved names except the id using internal_column.
 rust/crates/sql/src/bind.rs	grammar_records	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	insert_missing_id	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	insert_rows	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	insert_rows	shell	Checks VALUES widths before binding and applying name_insert_columns.
+rust/crates/sql/src/bind.rs	internal_index_columns	shell	Checks each name using the index-specific internal_column rule.
 rust/crates/sql/src/bind.rs	is_mutation_statement	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	mismatched_widths	shell	Collects all failing insert_schema_width_matches widths in order.
+rust/crates/sql/src/bind.rs	name_insert_columns	shell	Applies insert_names to the bound width and explicit column names.
+rust/crates/sql/src/bind.rs	option_text	shell	Borrows the written string or reports the option-specific type error.
 rust/crates/sql/src/bind.rs	parse_admitted_control_in	shell	Binds the control that parse_admitted_control_syntax_in recognizes and keeps its reservation with it.
 rust/crates/sql/src/bind.rs	parse_control_in	shell	Binds the control that parse_control_syntax_in recognizes.
-rust/crates/sql/src/bind.rs	parse_search_index_options	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	parse_search_index_options	shell	Uses search_defaults after processing the options in order.
 rust/crates/sql/src/bind.rs	parse_vector_dimensions	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	parse_vector_index_options	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	parse_vector_recall	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	parse_vector_recall	shell	Supplies floating point bounds to valid_recall.
 rust/crates/sql/src/bind.rs	record_rows	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	report_insert_projection_error	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	scan_target	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	setting_value	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	statement	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	setting_parameters	shell	Folds setting_next_parameter_count over value and effect arguments.
+rust/crates/sql/src/bind.rs	setting_value	shell	Uses setting_value_is_direct before collecting parameter references.
+rust/crates/sql/src/bind.rs	statement	shell	Dispatches query and insert sources before target and schema operations.
 rust/crates/sql/src/bind.rs	statement_query_settings	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	table	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	tables	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	target	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	transaction_scoped	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	updated_rows	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	validate_create_column	shell	Renders the column diagnostic chosen by create_table_column_verdict for key membership, nullability and name facts
+rust/crates/sql/src/bind.rs	unchanged_fields	shell	Projects the original fields without an assignment.
+rust/crates/sql/src/bind.rs	updated_rows	shell	Extends unchanged_fields with projected assignments and filters unchanged rows.
+rust/crates/sql/src/bind.rs	validate_create_column	shell	Reports the column_issue selected from the column constraint verdict.
 rust/crates/sql/src/bind.rs	validate_insert_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	validate_patch_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	validate_search_index_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	validate_setting_temporal	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	validate_patch_columns	shell	Renders patch_shape with the forbidden field names.
+rust/crates/sql/src/bind.rs	validate_search_index_columns	shell	Reports index_issue for search syntax with reserved id names prohibited.
+rust/crates/sql/src/bind.rs	validate_setting_temporal	shell	Uses setting_bounds to check temporal expressions in source order.
+rust/crates/sql/src/bind.rs	validate_vector_columns	shell	Supplies reserved names, repeated_columns and overlap evidence to check_vector_index_columns.
 rust/crates/sql/src/bind/query.rs	add_identity_fields	shell	Allocates missing scan identity and time fields with the scan qualifier.
 rust/crates/sql/src/bind/query.rs	alias	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	alias_projection	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step

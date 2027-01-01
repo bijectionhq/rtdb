@@ -286,21 +286,16 @@ fn check_setting_expr(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Ex
 }
 
 fn validate_setting_temporal(expressions: &mut ExpressionBinder<'_, '_>, spec: &ast::TemporalSpec) -> Result<()> {
-    match spec {
-        ast::TemporalSpec::All => Ok(()),
-        ast::TemporalSpec::AsOf(e) => check_setting_expr(expressions, e),
-        ast::TemporalSpec::FromTo { from, to } => {
-            check_setting_expr(expressions, from)?;
-            if let Some(to) = to {
-                check_setting_expr(expressions, to)?;
-            }
-            Ok(())
-        }
-        ast::TemporalSpec::Between { start, end } => {
-            check_setting_expr(expressions, start)?;
-            check_setting_expr(expressions, end)
-        }
-    }
+    let bounds = match spec {
+        ast::TemporalSpec::All => None,
+        ast::TemporalSpec::AsOf(e) => Some((e, None)),
+        ast::TemporalSpec::FromTo { from, to } => Some((from, to.as_ref())),
+        ast::TemporalSpec::Between { start, end } => Some((start, Some(end))),
+    };
+    let (first, last) = bind_step::setting_bounds(bounds);
+    first.map(|expr| check_setting_expr(expressions, expr)).transpose()?;
+    last.map(|expr| check_setting_expr(expressions, expr)).transpose()?;
+    Ok(())
 }
 
 fn bind_setting_value(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Expr) -> Result<SettingValue> {
@@ -320,15 +315,20 @@ fn setting_value(bound: Expr, effect_args: Vec<Expr>) -> Result<SettingValue> {
             _ => {}
         }
     }
+    let parameter_count = setting_parameters(std::iter::once(bound).chain(effect_args));
+    Ok(SettingValue::Unevaluated { parameter_count })
+}
+
+fn setting_parameters(expressions: impl Iterator<Item = Expr>) -> usize {
     let mut parameter_count = 0;
-    for expression in std::iter::once(bound).chain(effect_args) {
+    for expression in expressions {
         expression.visit(&mut |expr| {
             if let Expr::Parameter { index, .. } = expr {
                 parameter_count = bind_step::setting_next_parameter_count(parameter_count, *index);
             }
         });
     }
-    Ok(SettingValue::Unevaluated { parameter_count })
+    parameter_count
 }
 
 pub(crate) struct InsertRows {
@@ -398,6 +398,12 @@ impl<'input> StatementBinder<'_, 'input> {
             ast::Statement::Query(query) => Ok(Statement::Query(self.query_binder().query(query)?)),
             ast::Statement::Insert(insert) => self.bind_insert(insert),
             ast::Statement::Patch(patch) => self.bind_patch(patch),
+            other => self.bind_target_statement(other),
+        }
+    }
+
+    fn bind_target_statement(&mut self, statement: &ast::Statement) -> Result<Statement> {
+        match statement {
             ast::Statement::Update(update) => self.bind_update(update),
             ast::Statement::Delete(delete) => {
                 self.bind_delete(&delete.table, &delete.temporal, delete.alias.as_ref(), delete.selection.as_ref(), Some(&delete.returning))
@@ -413,6 +419,12 @@ impl<'input> StatementBinder<'_, 'input> {
             ast::Statement::CreateTable(ct) => { self.bind_create_table(ct) }
             ast::Statement::CreateIndex(idx) => self.bind_create_index(idx),
             ast::Statement::DropIndex(idx) => self.bind_drop_index(idx),
+            other => self.bind_session_statement(other),
+        }
+    }
+
+    fn bind_session_statement(&mut self, statement: &ast::Statement) -> Result<Statement> {
+        match statement {
             ast::Statement::Grant(_) | ast::Statement::Revoke(_) => Err(crate::parse::role_edits_unsupported()),
             ast::Statement::Explain(explain) => self.bind_explain(explain),
             ast::Statement::Control(control) => self.bind_control(control),
@@ -420,12 +432,17 @@ impl<'input> StatementBinder<'_, 'input> {
         }
     }
 
-    fn bind_create_table(&mut self, ct: &ast::CreateTable) -> Result<Statement> {
+    fn declared_key(ct: &ast::CreateTable) -> Result<Vec<String>> {
         let mut primary_key: Vec<_> = ct.primary_key.iter().map(|name| identifier(name).normalized()).collect();
         for column in ct.columns.iter().filter(|column| column.primary_key) {
-            if !primary_key.is_empty() { return Err(error("A table has only one PRIMARY KEY")); }
+            if !bind_step::inline_key_allowed(primary_key.len()) { return Err(error("A table has only one PRIMARY KEY")); }
             primary_key.push(identifier(&column.name).normalized());
         }
+        Ok(primary_key)
+    }
+
+    fn bind_create_table(&mut self, ct: &ast::CreateTable) -> Result<Statement> {
+        let primary_key = Self::declared_key(ct)?;
         let mut seen = BTreeSet::new();
         let mut columns: Vec<_> = ct
             .columns
@@ -495,27 +512,27 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn validate_patch_columns(&mut self, input: &Relation) -> Result<()> {
-        if !input.schema().fields().iter().any(|field| field.name == "_id") {
-            return Err(error("RECORDS requires an _id column"));
+        use bind_step::PatchShape;
+        let fields = input.schema().fields();
+        let has_id = fields.iter().any(|field| field.name == "_id");
+        let forbidden = forbidden_patch_fields(fields);
+        match bind_step::patch_shape(has_id, forbidden.len()) {
+            PatchShape::MissingId => Err(error("RECORDS requires an _id column")),
+            PatchShape::Reserved => Err(self.expressions.report.failure(PlanningDiagnostic::new(format!(
+                "Cannot PATCH ({}) column", forbidden.join(" ")
+            )))),
+            PatchShape::Accepted => Ok(()),
         }
-        let forbidden: Vec<_> = input
-            .schema()
-            .fields()
-            .iter()
-            .map(|field| field.name.as_str())
-            .filter(|name| rtdb_storage_encoding::id::reserved_column(&name) && *name != "_id")
-            .collect();
-        if !forbidden.is_empty() {
-            return Err(self.expressions.report.failure(PlanningDiagnostic::new(format!(
-                "Cannot PATCH ({}) column",
-                forbidden.join(" ")
-            ))));
-        }
-        Ok(())
+    }
+
+    fn filtered_target(&mut self, mut input: Arc<Relation>, selection: Option<&ast::Expr>) -> Result<Arc<Relation>> {
+        let Some(predicate) = selection else { return Ok(input) };
+        let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
+        Ok(Arc::new(input.filter(predicate)?))
     }
 
     fn bind_update(&mut self, update: &ast::Update) -> Result<Statement> {
-        if !update.from.is_empty() {
+        if !bind_step::update_allowed(update.from.len()) {
             return Err(grammar_rejected("UPDATE FROM"));
         }
         let raw_assignments: Vec<_> = update
@@ -533,10 +550,7 @@ impl<'input> StatementBinder<'_, 'input> {
             .mutation_base_table(&update.table, &update.temporal, alias.as_ref(), false)?;
         let (target, valid_time) = scan_target(&input)?;
         let target_fields = input.schema().fields().to_vec();
-        if let Some(predicate) = &update.selection {
-            let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
-            input = Arc::new(input.filter(predicate)?);
-        }
+        input = self.filtered_target(input, update.selection.as_ref())?;
         let assignments = self.bind_update_assignments(raw_assignments, &mut input)?;
         let input = self.updated_rows(input, &target_fields, &assignments, alias.as_ref(), &target)?;
         let columns = input.schema().fields().iter().map(|field| field.id).collect();
@@ -565,7 +579,7 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn bind_erase(&mut self, erase: &ast::Erase) -> Result<Statement> {
-        if !erase.returning.is_empty() {
+        if !bind_step::erase_allowed(erase.returning.len()) {
             return Err(unsupported("ERASE RETURNING"));
         }
         self.bind_delete(&erase.table, &erase.temporal, erase.alias.as_ref(), erase.selection.as_ref(), None)
@@ -581,7 +595,7 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn bind_explain(&mut self, explain: &ast::ExplainStatement) -> Result<Statement> {
-        if !explain.options.is_empty() {
+        if !bind_step::explain_allowed(explain.options.len()) {
             return Err(grammar_rejected("An EXPLAIN option other than ANALYZE"));
         }
         let Statement::Query(relation) = self.statement(&explain.statement)? else {
@@ -661,9 +675,9 @@ impl<'input> StatementBinder<'_, 'input> {
     ) -> Result<Vec<NamedExpr>> {
         let mut absent = Vec::new();
         for (name, ty) in &binding.columns {
-            if rtdb_schema_vocab::SystemColumn::from_name(name).is_some()
-                || input.schema().fields().iter().any(|field| field.name == *name)
-            {
+            let system = rtdb_schema_vocab::SystemColumn::from_name(name).is_some();
+            let present = input.schema().fields().iter().any(|field| field.name == *name);
+            if !bind_step::missing_insert_field(system, present) {
                 continue;
             }
             let field = self.expressions.ids.field(name.clone(), Some(qualifier.to_owned()), ty.clone().maybe())?;
@@ -681,10 +695,7 @@ impl<'input> StatementBinder<'_, 'input> {
         table: &QualifiedTable,
     ) -> Result<Arc<Relation>> {
         let qualifier = alias.map_or_else(|| table.table.table.clone(), |alias| identifier(&alias.name).normalized());
-        let mut output: Vec<_> = target_fields.iter()
-            .filter(|field| !assignments.iter().any(|(name, _)| *name == field.name))
-            .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
-            .collect();
+        let mut output = unchanged_fields(target_fields, assignments);
         let mut evaluated = Vec::with_capacity(assignments.len());
         let mut differences = Vec::with_capacity(assignments.len());
         for (name, expression) in assignments {
@@ -736,10 +747,7 @@ impl<'input> StatementBinder<'_, 'input> {
         };
         let (target, valid_time) = (scan.table.name.clone(), scan.valid_time.clone());
         let columns = input.schema().fields().iter().map(|field| field.id).collect();
-        if let Some(predicate) = selection {
-            let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
-            input = Arc::new(input.filter(predicate)?);
-        }
+        input = self.filtered_target(input, selection)?;
         if let Some(items) = returning {
             let (input, returning) = self.query_binder().mutation_returning(input, items, columns)?;
             Ok(Statement::Dml(Dml::Delete { table: target, input, valid_time, returning }))
@@ -785,25 +793,27 @@ impl<'input> StatementBinder<'_, 'input> {
         let ast::InsertSource::Query(source) = &insert.source else {
             return Err(grammar_rejected("INSERT RECORDS").into());
         };
-        let expected = names.len();
         if let ast::QueryBody::Values(values) = &source.body {
             check_insert_values_widths(values, &names)?;
         }
-        let mut input = self.query_binder().query(source)?;
-        if !bind_step::insert_schema_width_matches(expected, input.schema().len()) {
-            return Err(InsertRowsError::Projection {
-                expected,
-                given: vec![input.schema().len()],
-                declares_id: false,
-            });
-        }
-        if expected != 0 {
-            if names.iter().collect::<BTreeSet<_>>().len() != names.len() {
-                return Err(error("INSERT repeats a column").into());
-            }
-            input = self.query_binder().rename(input, None, Some(names))?;
-        }
+        let bound = self.query_binder().query(source)?;
+        let input = self.name_insert_columns(bound, names)?;
         Ok(InsertRows { table, input })
+    }
+
+    fn name_insert_columns(
+        &mut self, input: Arc<Relation>, names: Vec<String>,
+    ) -> std::result::Result<Arc<Relation>, InsertRowsError> {
+        let expected = names.len();
+        let distinct = distinct_columns(&names);
+        Ok(match bind_step::insert_names(expected, input.schema().len(), distinct) {
+            bind_step::InsertNames::Implicit => input,
+            bind_step::InsertNames::Width => return Err(InsertRowsError::Projection {
+                expected, given: vec![input.schema().len()], declares_id: false,
+            }),
+            bind_step::InsertNames::Duplicate => return Err(error("INSERT repeats a column").into()),
+            bind_step::InsertNames::Rename => self.query_binder().rename(input, None, Some(names))?,
+        })
     }
 
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
@@ -845,6 +855,19 @@ pub(crate) fn grammar_records(records: &[ast::Expr]) -> Result<()> {
     Ok(())
 }
 
+fn unchanged_fields(target_fields: &[Field], assignments: &[(String, Expr)]) -> Vec<NamedExpr> {
+    target_fields.iter()
+        .filter(|field| !assignments.iter().any(|(name, _)| *name == field.name))
+        .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
+        .collect()
+}
+
+fn forbidden_patch_fields(fields: &[Field]) -> Vec<&str> {
+    fields.iter().map(|field| field.name.as_str())
+        .filter(|name| bind_step::internal_column(rtdb_storage_encoding::id::reserved_column(name), *name == "_id", true))
+        .collect()
+}
+
 fn scan_target(input: &Relation) -> Result<(QualifiedTable, TemporalFilter)> {
     match input.node() {
         RelationNode::Scan(scan) if scan.system_time == TemporalFilter::Default => {
@@ -855,39 +878,33 @@ fn scan_target(input: &Relation) -> Result<(QualifiedTable, TemporalFilter)> {
 }
 
 fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool, keyed: bool) -> Result<()> {
-    match bind_step::create_table_column_verdict(
+    let verdict = bind_step::create_table_column_verdict(
         col.nullable,
         keyed,
         name == "_id",
         duplicate,
         rtdb_storage_encoding::id::reserved_column(&name),
-    ) {
-        bind_step::CreateColumnVerdict::Valid => Ok(()),
-        bind_step::CreateColumnVerdict::NullableKey => Err(error("A PRIMARY KEY column cannot be nullable")),
-        bind_step::CreateColumnVerdict::NotNullUnsupported => {
-            Err(error("CREATE TABLE does not support NOT NULL column constraints"))
-        }
-        bind_step::CreateColumnVerdict::DuplicateColumn => Err(error("CREATE TABLE repeats a column")),
-        bind_step::CreateColumnVerdict::InternalColumn => Err(error("CREATE TABLE cannot declare internal columns")),
+    );
+    match bind_step::column_issue(verdict) {
+        Some(message) => Err(error(message)),
+        None => Ok(()),
     }
 }
 
 fn bind_primary_key(
     key: Vec<String>, declared: &BTreeSet<String>, placement: Option<&str>, columns: &mut Vec<(String, LogicalType)>,
 ) -> Result<Vec<String>> {
-    use bind_step::PrimaryKey;
     let valid = rtdb_schema_vocab::primary_key::valid(&key, |column| declared.contains(column));
     let id_only = key == ["_id"];
-    let covers = placement.is_none_or(|column| key.first().is_some_and(|name| name == column));
-    match bind_step::primary_key_step(key, valid, id_only, declared.contains("_id"), covers) {
-        PrimaryKey::NativeId => Ok(Vec::new()),
-        PrimaryKey::Derived(key) => {
+    let leading = key.first().map(String::as_str) == placement;
+    let covers = bind_step::placement_covered(placement.is_some(), leading);
+    let verdict = bind_step::primary_key_step(key, valid, id_only, declared.contains("_id"), covers);
+    match bind_step::derived_key(verdict).map_err(error)? {
+        None => Ok(Vec::new()),
+        Some(key) => {
             columns.push(("_id".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8)));
             Ok(key)
         }
-        PrimaryKey::InvalidColumns => Err(error("PRIMARY KEY requires distinct declared columns")),
-        PrimaryKey::ConflictingId => Err(error("The declared PRIMARY KEY supplies _id")),
-        PrimaryKey::UnkeyedPlacement => Err(error("The partition column must lead the PRIMARY KEY")),
     }
 }
 
@@ -916,20 +933,29 @@ fn collect_index_column_names(columns: &[ast::Expr]) -> Result<Vec<String>> {
         .collect()
 }
 
+fn distinct_columns(names: &[String]) -> usize {
+    names.iter().collect::<BTreeSet<_>>().len()
+}
+
+fn internal_index_columns(names: &[String], allow_id: bool) -> bool {
+    names.iter().any(|name| bind_step::internal_column(
+        rtdb_storage_encoding::id::reserved_column(name), name == "_id", allow_id,
+    ))
+}
+
 fn bind_ordered_index(
     name: String,
     table: QualifiedTable,
     col_names: Vec<String>,
     idx: &ast::CreateIndex,
 ) -> Result<Statement> {
-    if !idx.partition_by.is_empty() || !idx.options.is_empty() {
-        return Err(error("CREATE INDEX does not accept PARTITION BY or WITH options"));
-    }
-    if col_names.iter().collect::<BTreeSet<_>>().len() != col_names.len() {
-        return Err(error("CREATE INDEX repeats a column"));
-    }
-    if col_names.iter().any(|c| rtdb_storage_encoding::id::reserved_column(&c) && c != "_id") {
-        return Err(error("CREATE INDEX cannot index internal columns"));
+    use bind_step::IndexIssue;
+    let internal = internal_index_columns(&col_names, true);
+    match bind_step::index_issue(!idx.partition_by.is_empty(), !idx.options.is_empty(), col_names.len(), distinct_columns(&col_names), internal) {
+        Some(IndexIssue::Options) => return Err(error("CREATE INDEX does not accept PARTITION BY or WITH options")),
+        Some(IndexIssue::Duplicate) => return Err(error("CREATE INDEX repeats a column")),
+        Some(IndexIssue::Internal) => return Err(error("CREATE INDEX cannot index internal columns")),
+        None => {}
     }
     Ok(Statement::Ddl(Ddl::CreateOrderedIndex {
         name,
@@ -958,16 +984,14 @@ fn bind_search_index(
 }
 
 fn validate_search_index_columns(col_names: &[String], has_partition_by: bool) -> Result<()> {
-    if has_partition_by {
-        return Err(error("CREATE SEARCH INDEX does not accept PARTITION BY"));
+    use bind_step::IndexIssue;
+    let internal = internal_index_columns(col_names, false);
+    match bind_step::index_issue(has_partition_by, false, col_names.len(), distinct_columns(col_names), internal) {
+        Some(IndexIssue::Options) => Err(error("CREATE SEARCH INDEX does not accept PARTITION BY")),
+        Some(IndexIssue::Duplicate) => Err(error("CREATE SEARCH INDEX repeats a column")),
+        Some(IndexIssue::Internal) => Err(error("CREATE SEARCH INDEX cannot index internal columns")),
+        None => Ok(()),
     }
-    if col_names.iter().collect::<BTreeSet<_>>().len() != col_names.len() {
-        return Err(error("CREATE SEARCH INDEX repeats a column"));
-    }
-    if col_names.iter().any(|c| rtdb_storage_encoding::id::reserved_column(&c)) {
-        return Err(error("CREATE SEARCH INDEX cannot index internal columns"));
-    }
-    Ok(())
 }
 
 fn parse_search_index_options(options: &[(ast::Ident, ast::Literal)]) -> Result<(rtdb_text::Analyzer, bool)> {
@@ -975,7 +999,14 @@ fn parse_search_index_options(options: &[(ast::Ident, ast::Literal)]) -> Result<
     for (k, v) in options {
         apply_search_index_option(&k.normalized(), v, &mut history, &mut analyzer)?;
     }
-    Ok((analyzer.unwrap_or_default(), history.unwrap_or(true)))
+    Ok(bind_step::search_defaults(analyzer, history, rtdb_text::Analyzer::default()))
+}
+
+fn option_text<'a>(value: &'a ast::Literal, message: &str) -> Result<&'a str> {
+    match value {
+        ast::Literal::String(text) => Ok(text),
+        _ => Err(error(message)),
+    }
 }
 
 fn apply_search_index_option(
@@ -984,16 +1015,18 @@ fn apply_search_index_option(
     history: &mut Option<bool>,
     analyzer: &mut Option<rtdb_text::Analyzer>,
 ) -> Result<()> {
-    match key {
-        "history" if history.is_none() => match value {
+    use bind_step::SearchOption;
+    match bind_step::search_option(key, history.is_some(), analyzer.is_some()) {
+        SearchOption::History => match value {
             ast::Literal::Bool(b) => { *history = Some(*b); Ok(()) }
             _ => Err(error("Expected TRUE or FALSE for history")),
         },
-        "analyzer" if analyzer.is_none() => match value {
-            ast::Literal::String(s) => { *analyzer = Some(rtdb_text::Analyzer::require(s)?); Ok(()) }
-            _ => Err(error("Expected a quoted analyzer name")),
-        },
-        _ => Err(error("Search index options are history and analyzer, each given once")),
+        SearchOption::Analyzer => {
+            let text = option_text(value, "Expected a quoted analyzer name")?;
+            *analyzer = Some(rtdb_text::Analyzer::require(text)?);
+            Ok(())
+        }
+        SearchOption::Invalid => Err(error("Search index options are history and analyzer, each given once")),
     }
 }
 
@@ -1004,11 +1037,7 @@ fn bind_vector_index(
     idx: &ast::CreateIndex,
 ) -> Result<Statement> {
     let partition: Vec<_> = idx.partition_by.iter().map(|p| identifier(p).normalized()).collect();
-    let col_internal = col_names.first().is_some_and(|c| rtdb_storage_encoding::id::reserved_column(&c));
-    let part_internal = partition.iter().any(|p| rtdb_storage_encoding::id::reserved_column(&p));
-    let part_dup = partition.iter().collect::<BTreeSet<_>>().len() != partition.len();
-    let part_has_col = col_names.first().is_some_and(|c| partition.contains(c));
-    check_vector_index_columns(col_names.len(), col_internal, part_internal, part_dup, part_has_col)?;
+    validate_vector_columns(&col_names, &partition)?;
     let [column] = col_names.as_slice() else {
         return Err(error("CREATE VECTOR INDEX requires exactly one vector column"));
     };
@@ -1023,6 +1052,14 @@ fn bind_vector_index(
         recall,
         if_not_exists: idx.if_not_exists,
     }))
+}
+
+fn validate_vector_columns(col_names: &[String], partition: &[String]) -> Result<()> {
+    let col_internal = col_names.first().is_some_and(|c| rtdb_storage_encoding::id::reserved_column(&c));
+    let part_internal = internal_index_columns(partition, false);
+    let part_dup = bind_step::repeated_columns(partition.len(), distinct_columns(partition));
+    let part_has_col = col_names.first().is_some_and(|c| partition.contains(c));
+    check_vector_index_columns(col_names.len(), col_internal, part_internal, part_dup, part_has_col)
 }
 
 fn check_vector_index_columns(
@@ -1064,14 +1101,15 @@ fn apply_vector_index_option(
     method: &mut Option<String>,
     recall: &mut Option<f64>,
 ) -> Result<()> {
-    match key {
-        "dimensions" if dimensions.is_none() => { *dimensions = Some(parse_vector_dimensions(value)?); Ok(()) }
-        "method" if method.is_none() => match value {
-            ast::Literal::String(s) => { *method = Some(s.clone()); Ok(()) }
-            _ => Err(error("The approximate method is a string")),
-        },
-        "recall" if recall.is_none() => { *recall = Some(parse_vector_recall(value)?); Ok(()) }
-        _ => Err(error("The vector index options are dimensions, method and recall, each once")),
+    use bind_step::VectorOption;
+    match bind_step::vector_option(key, dimensions.is_some(), method.is_some(), recall.is_some()) {
+        VectorOption::Dimensions => { *dimensions = Some(parse_vector_dimensions(value)?); Ok(()) }
+        VectorOption::Method => {
+            *method = Some(option_text(value, "The approximate method is a string")?.to_owned());
+            Ok(())
+        }
+        VectorOption::Recall => { *recall = Some(parse_vector_recall(value)?); Ok(()) }
+        VectorOption::Invalid => Err(error("The vector index options are dimensions, method and recall, each once")),
     }
 }
 
@@ -1091,7 +1129,7 @@ fn parse_vector_recall(value: &ast::Literal) -> Result<f64> {
     };
     n.parse::<f64>()
         .ok()
-        .filter(|r| r.is_finite() && *r > 0.0 && *r <= 1.0)
+        .filter(|r| bind_step::valid_recall(r.is_finite(), *r > 0.0, *r <= 1.0))
         .ok_or_else(|| error("The recall target is a number in (0, 1]"))
 }
 
@@ -1100,6 +1138,15 @@ fn combine_update_differences(differences: Vec<Expr>) -> Expr {
         .into_iter()
         .reduce(|left, right| Expr::binary(BinaryOp::Or, left, right))
         .unwrap_or(Expr::Literal(Value::Bool(false)))
+}
+
+fn mismatched_widths(values: &ast::Values, expected: usize) -> Vec<usize> {
+    values
+        .rows
+        .iter()
+        .map(|row| row.exprs().len())
+        .filter(|width| !bind_step::insert_schema_width_matches(expected, *width))
+        .collect()
 }
 
 fn check_insert_values_widths(
@@ -1112,12 +1159,7 @@ fn check_insert_values_widths(
             .into_anomaly([insert_missing_id()])
             .into());
     }
-    let given: Vec<_> = values
-        .rows
-        .iter()
-        .map(|row| row.exprs().len())
-        .filter(|width| *width != expected)
-        .collect();
+    let given = mismatched_widths(values, expected);
     if !given.is_empty() {
         let declares_id = names.iter().any(|name| name == "_id");
         return Err(InsertRowsError::Projection { expected, given, declares_id });
