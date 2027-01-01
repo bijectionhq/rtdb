@@ -10,6 +10,63 @@ fn empty_head(memory: Arc<MemoryBudget>) -> HeadState {
 }
 
 #[test]
+fn borrowed_binary_lookups_use_the_same_catalog_class_and_errors_as_owned_ids() -> Result<()> {
+    use rtdb_storage_encoding::id::{KEY_PREFIX_COLUMN, PlacementClass};
+    let head = empty_head(MemoryBudget::new(1 << 20));
+    let set = ReadSet::empty(head.cut());
+    let table = TableRef::new("app", "jobs");
+    let key = rtdb_storage_encoding::row_key::row_key(b"a\0b", b"id");
+    for class in [
+        PlacementClass::Home,
+        PlacementClass::Group { name: "jobs".into(), column: "_id".into() },
+        PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() },
+        PlacementClass::PartitionBy { column: "region".into() },
+    ] {
+        let mut reads = Reads::new(&set, &head);
+        reads.catalog = Arc::new(head.snapshot().table_catalog().with_placement(&table, &class)?);
+        for bytes in [key.as_slice(), b"missing place", b""] {
+            let owned = reads.entity_iid(&table, &EntityId::Binary(bytes.to_vec()));
+            let borrowed = reads.binary_iid(&table, bytes);
+            assert_eq!(borrowed, owned, "{class:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn borrowed_placement_keys_preserve_type_order_and_follow_a_move() -> Result<()> {
+    let head = empty_head(MemoryBudget::new(1 << 20));
+    let set = ReadSet::empty(head.cut());
+    let reads = Reads::new(&set, &head);
+    let ids = [
+        EntityId::String("x".into()), EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name("x")),
+        EntityId::Integer(i64::MIN), EntityId::Integer(0), EntityId::Uuid([3; 16]), EntityId::Binary(vec![]),
+        EntityId::Binary(b"x".to_vec()), EntityId::Binary(b"x\0".to_vec()), EntityId::Binary(vec![3; 16]),
+    ];
+    let tables = [TableRef::new("app", "a"), TableRef::new("app", "b")];
+    for (table, tag) in tables.iter().zip([10, 20]) {
+        for (id, index) in ids.iter().zip(0u8..) {
+            reads.note_placed(table, id, Iid([tag + index; 16]))?;
+        }
+    }
+    for (table, tag) in tables.iter().zip([10, 20]) {
+        for (id, index) in ids.iter().zip(0u8..) {
+            let iid = Iid([tag + index; 16]);
+            assert_eq!(reads.placed_iid(table, id), Some(iid));
+            if let EntityId::Binary(key) = id {
+                assert_eq!(reads.binary_iid(table, key)?, iid);
+                reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
+                let next = Iid([tag + index + 40; 16]);
+                reads.note_keyed(table, id, next, PlacedWrite::Put)?;
+                assert_eq!(reads.binary_iid(table, key)?, next);
+                assert_eq!(reads.vacated_iid(table, id), Some(iid));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn failed_lookups_request_each_prefetch_key_once() {
     let head = empty_head(MemoryBudget::new(1 << 20));
     let set = ReadSet::empty(head.cut());

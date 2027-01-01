@@ -308,6 +308,35 @@ impl RowHistories for Reads<'_> {
 
 mod prefetched_reads {
     use super::*;
+    use rtdb_columnar::EntityIdRef;
+
+    /// The table and typed identity in the same order as the owned keys of `Reads::placed`.
+    trait PlacedKey {
+        fn parts(&self) -> (&TableRef, EntityIdRef<'_>);
+    }
+
+    impl PlacedKey for (TableRef, EntityId) {
+        fn parts(&self) -> (&TableRef, EntityIdRef<'_>) { (&self.0, EntityIdRef::from(&self.1)) }
+    }
+
+    impl PlacedKey for (&TableRef, EntityIdRef<'_>) {
+        fn parts(&self) -> (&TableRef, EntityIdRef<'_>) { *self }
+    }
+
+    impl<'a> std::borrow::Borrow<dyn PlacedKey + 'a> for (TableRef, EntityId) {
+        fn borrow(&self) -> &(dyn PlacedKey + 'a) { self }
+    }
+
+    impl PartialEq for dyn PlacedKey + '_ {
+        fn eq(&self, other: &Self) -> bool { self.parts() == other.parts() }
+    }
+    impl Eq for dyn PlacedKey + '_ {}
+    impl PartialOrd for dyn PlacedKey + '_ {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+    }
+    impl Ord for dyn PlacedKey + '_ {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.parts().cmp(&other.parts()) }
+    }
 
     impl<'a> Reads<'a> {
         /// `head` is the head `set` was prefetched for, whose database keys every point read.
@@ -347,9 +376,13 @@ mod prefetched_reads {
 
         /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it: after a move, its new place's.
         pub(crate) fn placed_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
+            self.placed_ref(table, EntityIdRef::from(id))
+        }
+
+        fn placed_ref(&self, table: &TableRef, id: EntityIdRef<'_>) -> Option<Iid> {
             let placed = self.placed.borrow();
             if placed.is_empty() { return None; }
-            placed.get(&(table.clone(), id.clone())).map(|row| row.iid)
+            placed.get(&(table, id) as &dyn PlacedKey).map(|row| row.iid)
         }
 
         /// The iid `id`'s row of placed `table` was deleted at where the decision moved it to another place.
@@ -371,6 +404,18 @@ mod prefetched_reads {
                 return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
             }
             rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, id, None)
+        }
+
+        /// As [`Self::entity_iid`] for a borrowed binary identity.
+        /// A separate locality column still requires its value from a document.
+        pub(in crate::transact) fn binary_iid(&self, table: &TableRef, key: &[u8]) -> Result<Iid> {
+            let id = EntityIdRef::Binary(key);
+            if let Some(iid) = self.placed_ref(table, id) { return Ok(iid); }
+            let class = self.catalog.placement(table);
+            if class.is_home() || class.placed_by_id() || (typed_data_table(table) && class.placed_by_key_place()) {
+                return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
+            }
+            rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, &id.into_owned(), None)
         }
 
         /// The iid of the entry at `key` of `index`, an index table whose keys start with their row's place. It lies at that place.

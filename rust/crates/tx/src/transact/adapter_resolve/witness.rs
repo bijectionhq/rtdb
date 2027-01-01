@@ -650,7 +650,7 @@ impl WitnessRead<'_, '_> {
 
     /// Where the selected table was defined again since the witness.
     fn definition_causes(&self) -> Result<Vec<Option<u64>>> {
-        let definition_id = self.view.reads.entity_iid(&cells::definitions(), &entity_id(&cells::definition_id(&self.predicate.table)))?;
+        let definition_id = self.view.reads.binary_iid(&cells::definitions(), &cells::definition_id(&self.predicate.table))?;
         let mut causes = definition_changes(self.view, definition_id, self.at)?;
         causes.extend(self.view.meta().defined_after(&self.table, self.at.basis.version()).map(|version| Some(version.0)));
         Ok(causes)
@@ -1124,7 +1124,7 @@ fn named_cells(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Opti
 
 /// The rows that `selection` pins. `None` where it pins none, or where the id of one cannot be read.
 fn pinned_rows(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_storage_encoding::id::Iid>> {
-    selection.pinned_keys()?.iter().map(|key| view.reads.entity_iid(table, &entity_id(key))).collect::<Result<_>>().ok()
+    selection.pinned_keys()?.iter().map(|key| view.reads.binary_iid(table, key)).collect::<Result<_>>().ok()
 }
 
 fn erase_position(meta: &rtdb_fold_persisted::history::DbHead, issuer: [u8; 16], position: u64) -> Option<u64> {
@@ -1147,7 +1147,7 @@ fn history_erases<'a>(
     let mut told = ToldErases { view, scope, visibility, recorded: BTreeMap::new() };
     let mut erases = Vec::new();
     for key in keys {
-        let iid = view.reads.entity_iid(table, &entity_id(key))?;
+        let iid = view.reads.binary_iid(table, key)?;
         let found = row_erases(meta, boundaries.and_then(|rows| rows.get(&iid)), erasures.table(table), iid, since);
         told.tell(key, found, &mut erases)?;
     }
@@ -1245,7 +1245,7 @@ fn standing_registry<'d>(
     memberships: &[&rtdb_index_witness::witness::MembershipRange], at: Cut,
 ) -> Result<std::result::Result<(&'d Defined, u64), Vec<Option<u64>>>> {
     let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(Err(vec![None])); };
-    let definition_id = view.reads.entity_iid(&cells::definitions(), &entity_id(&cells::definition_id(&name)))?;
+    let definition_id = view.reads.binary_iid(&cells::definitions(), &cells::definition_id(&name))?;
     let redefined = definition_changes(view, definition_id, at)?;
     if !redefined.is_empty() { return Ok(Err(redefined)); }
     let Some(defined) = definitions.get(&name) else { return Ok(Err(vec![None])); };

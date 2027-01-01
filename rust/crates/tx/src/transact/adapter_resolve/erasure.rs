@@ -40,7 +40,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &crate::typed::derive:
     let part = history_probe(ERASE_PART_BYTES, VERSION_BYTES);
     let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
-        let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
+        let iid = view.reads.binary_iid(&table, &row.1)?;
         let most = history_limit(changed.contains(&row), part);
         let units = std::sync::Arc::clone(&digests);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))
@@ -114,7 +114,7 @@ fn read_posted<'r, 'd: 'r, 'v>(
     let Sought { told, emptied, most, .. } = *sought;
     all_read(rows.map(|row| {
         let table = row.0.table_ref();
-        let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
+        let iid = view.reads.binary_iid(&table, &row.1)?;
         let units = std::sync::Arc::clone(&sought.units);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told, emptied, most })?))
     }))
@@ -325,7 +325,7 @@ impl ErasedRow {
     fn read(self, view: &View<'_>, defined: &Defined, at: Timestamp) -> Result<Self> {
         let Self { table, key, versions, carried, expiries, .. } = self;
         let table_ref = table.table_ref();
-        let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
+        let iid = view.reads.binary_iid(&table_ref, &key)?;
         // What the erase ends for a reader stands at the cut. A timeline counts each of its slices.
         let events = unmasked(view, &table_ref, crate::typed::derive::RowHistories::standing(view.reads, &table_ref, iid, Timestamp::MIN)?);
         let history = ErasedHistory { view, defined, table: &table_ref, key: &key, versions: &versions, events: &events };

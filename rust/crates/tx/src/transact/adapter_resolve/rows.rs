@@ -71,7 +71,7 @@ fn tombstone(event: &StoredEvent) -> StoredEvent {
 
 pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = defined.def.table.table_ref();
-    let iid = view.reads.entity_iid(&table, &entity_id(id))?;
+    let iid = view.reads.binary_iid(&table, id)?;
     let events = view.reads.believed(&table, iid, view.cut.system_time)?;
     let mut rows = Vec::new();
     append_rows(view, defined, &table, id, events, &mut rows, |_, row| Ok(row))?;
@@ -95,7 +95,7 @@ pub(super) fn untold(view: &View<'_>, defined: &Defined, table: &TableRef, event
 /// decodes its cells. No cell keeps a row from its erase.
 pub(super) fn erased_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<(Vec<typed::Row>, BTreeSet<String>)> {
     let table = defined.def.table.table_ref();
-    let iid = view.reads.entity_iid(&table, &entity_id(id))?;
+    let iid = view.reads.binary_iid(&table, id)?;
     let events = RowHistories::standing(view.reads, &table, iid, view.cut.system_time)?;
     let mut lacks = BTreeSet::new();
     let mut rows = Vec::new();
@@ -121,7 +121,7 @@ pub(super) fn keys_in_ranges<'v>(view: &'v View<'_>, table: &TableRef, ranges: i
 /// Every event of the row at each storage key of `keys` of `table`, newest first.
 pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {
-        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        let iid = view.reads.binary_iid(table, &key)?;
         Ok((key, view.reads.point(table, iid)?))
     }))
 }
@@ -131,7 +131,7 @@ pub(super) fn changed_points<'v>(
     view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>, since: Version,
 ) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {
-        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        let iid = view.reads.binary_iid(table, &key)?;
         Ok((key, view.reads.since(table, iid, since.0)?))
     }))
 }
@@ -148,7 +148,7 @@ pub(super) fn rows_since<'v>(
 /// The events that stand at the head of the row at each storage key of `keys` of `table`, newest first.
 pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {
-        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        let iid = view.reads.binary_iid(table, &key)?;
         Ok((key, view.reads.believed(table, iid, Timestamp::MIN)?))
     }))
 }
@@ -646,7 +646,7 @@ impl RowHistory<'_, '_> {
     fn row_redactions(
         &self, id: &[u8], events: &[StoredEvent], addresses: &ErasedAddresses<'_>,
     ) -> Result<Vec<RowErase>> {
-        let iid = match events.first() { Some(event) => event.iid, None => self.view.reads.entity_iid(&self.table, &entity_id(id))? };
+        let iid = match events.first() { Some(event) => event.iid, None => self.view.reads.binary_iid(&self.table, id)? };
         let named = self.boundaries.and_then(|rows| rows.get(&iid));
         Ok(row_erases(self.view.meta(), named, self.erased, iid, events, id, addresses))
     }
@@ -784,8 +784,7 @@ impl RowHistory<'_, '_> {
 
     fn first_redefinition(&self) -> Result<std::result::Result<Option<u64>, ChangeError>> {
         let registry = cells::definitions();
-        let id = entity_id(&cells::definition_id(&self.defined.def.table));
-        let iid = self.view.reads.entity_iid(&registry, &id)?;
+        let iid = self.view.reads.binary_iid(&registry, &cells::definition_id(&self.defined.def.table))?;
         let mut redefined = None;
         for event in self.view.reads.since(&registry, iid, self.basis.basis.position())? {
             match change_position(event, self.basis, self.latest) {
