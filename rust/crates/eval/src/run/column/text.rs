@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use arrow_array::{LargeStringArray, StringArray, types::Float64Type};
+use arrow_array::{BinaryArray, LargeStringArray, StringArray, types::Float64Type};
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{FundedColumnBuilder, FundedPrimitiveBuilder, FundedStringBuilder};
 use rtdb_lang::{like::LikePatterns, regex::RegexProgram};
@@ -342,6 +342,40 @@ impl ProgramRun<'_> {
     }
 }
 
+/// The byte storage of an ordinary SQL BINARY operand.
+#[derive(Clone, Copy)]
+enum LikeBytes<'a> {
+    Scalar(&'a [u8]),
+    Column(&'a BinaryArray),
+}
+
+impl<'a> LikeBytes<'a> {
+    fn direct(value: &'a BatchValue) -> Option<Self> {
+        match value {
+            BatchValue::Scalar(Value::Binary(bytes)) => Some(Self::Scalar(bytes)),
+            BatchValue::Array(vector)
+                if rtdb_columnar::plain_scalar(&vector.logical) == Some(&ScalarType::Binary)
+                    && vector.field.data_type() == &DataType::Binary && vector.field.metadata().is_empty() =>
+            {
+                vector.column.array().as_any().downcast_ref::<BinaryArray>().map(Self::Column)
+            }
+            _ => None,
+        }
+    }
+
+    /// The caller has already checked both operands for null.
+    fn present_bytes(self, row: usize) -> Option<&'a [u8]> {
+        match self {
+            Self::Scalar(bytes) => Some(bytes),
+            Self::Column(array) => {
+                let bytes = array.value_data();
+                let span = rtdb_columnar::page::row_span(array.value_offsets(), row, bytes.len())?;
+                bytes.get(span)
+            }
+        }
+    }
+}
+
 /// LIKE over a column of patterns, each compiled where it differs from the one before.
 fn like_rows(
     input: &BatchValue, present: &arrow_buffer::BooleanBuffer, (patterns, count): (BatchValue, usize),
@@ -352,6 +386,11 @@ fn like_rows(
     let text_only = text_step::both_text(
         input.monomorphic_scalar() == Some(ScalarType::Utf8), patterns.monomorphic_scalar() == Some(ScalarType::Utf8),
     );
+    let binary = if case_insensitive || text_only {
+        None
+    } else {
+        LikeBytes::direct(input).zip(LikeBytes::direct(&patterns))
+    };
     evaluate_boolean_rows(present.len(), ctx, |row| {
         if !present.value(row) { return Ok(None); }
         let pos = if count == present.len() { row } else { positions.next().ok_or_else(row_missing)? };
@@ -361,7 +400,17 @@ fn like_rows(
                 (Some(text), Some(pattern)) => Some(like_text(&mut programs, &text, &pattern)?),
                 _ => None,
             },
-            LikeRow::Values => Some(like_values(&mut programs, input.read(row)?, patterns.read(pos)?, case_insensitive)?),
+            LikeRow::Values => {
+                let bytes = binary.and_then(|(left, right)| left.present_bytes(row).zip(right.present_bytes(pos)));
+                Some(match bytes {
+                    Some((text, pattern)) => rtdb_lang::regex::bytes_like(text, pattern),
+                    None => {
+                        let text = input.read_ref(row)?;
+                        let pattern = patterns.read_ref(pos)?;
+                        match_like(&text, Some(pattern.as_ref()), &mut programs, case_insensitive)?
+                    }
+                })
+            }
         };
         Ok(matched.map(|matched| text_step::like_holds(matched, negated)))
     })
@@ -369,14 +418,6 @@ fn like_rows(
 
 fn like_text(programs: &mut LikePatterns<'_>, text: &str, pattern: &str) -> Result<bool> {
     Ok(programs.compiled(pattern)?.ok_or_else(dangling_escape)?.is_match(text))
-}
-
-fn like_values(programs: &mut LikePatterns<'_>, text: Value, pattern: Value, case_insensitive: bool) -> Result<bool> {
-    match (text, pattern) {
-        (Value::Utf8(text), Value::Utf8(pattern)) => like_text(programs, &text, &pattern),
-        (Value::Binary(text), Value::Binary(pattern)) if !case_insensitive => Ok(rtdb_lang::regex::bytes_like(&text, &pattern)),
-        _ => Err(text_mismatch("LIKE requires matching text or binary operands")),
-    }
 }
 
 /// The program of each pattern. Equal patterns share one.
@@ -417,5 +458,31 @@ fn replace_type_mismatch(error: Anomaly, message: &'static str) -> Anomaly {
     match text_step::error_act(is_mismatch(&error), false) {
         ErrorAct::Reword | ErrorAct::Absent => text_mismatch(message),
         ErrorAct::Raise => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_like_lends_the_selected_bytes_and_declines_annotated_storage() {
+        let array = BinaryArray::from(vec![&b"skip"[..], &b"\xff\0"[..], &b"tail"[..]]).slice(1, 2);
+        let first = array.value(0).as_ptr();
+        let column = ChargedColumn::shared(Arc::new(array));
+        let mut input = BatchValue::Array(Vector::new(column, LogicalType::Scalar(ScalarType::Binary)).unwrap());
+        let bytes = LikeBytes::direct(&input).unwrap();
+        assert_eq!(bytes.present_bytes(0).unwrap().as_ptr(), first);
+        assert_eq!(bytes.present_bytes(1), Some(&b"tail"[..]));
+        assert_eq!(bytes.present_bytes(2), None);
+        let payload = vec![b'%', 0xff];
+        let pointer = payload.as_ptr();
+        let pattern = BatchValue::Scalar(Value::Binary(payload));
+        let bytes = LikeBytes::direct(&pattern).unwrap();
+        assert_eq!(bytes.present_bytes(413).unwrap().as_ptr(), pointer);
+        if let BatchValue::Array(vector) = &mut input {
+            Arc::make_mut(&mut vector.field).set_metadata([("opaque", "yes")]);
+        }
+        assert!(LikeBytes::direct(&input).is_none());
     }
 }

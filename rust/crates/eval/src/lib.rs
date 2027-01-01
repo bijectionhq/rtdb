@@ -398,6 +398,42 @@ mod tests {
     }
 
     #[test]
+    fn binary_like_reads_bytes_across_holes_with_literal_and_column_patterns() {
+        let effects = DeterministicEffects::new(Seed(29), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 22);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        let ty = LogicalType::Scalar(ScalarType::Binary).maybe();
+        let field = |id, name| Field { data_type: ty.clone(), ..int_field(id, name) };
+        let schema = Schema::new(vec![field(0, "x"), field(1, "p")]).unwrap();
+        let bytes = |s: &[u8]| Value::Binary(s.to_vec());
+        let inputs = [bytes(b"a\xff"), Value::Null, bytes(b"a\0"), bytes(b"a"), bytes(b"a\n\xff"), bytes(b"")];
+        let patterns = [bytes(b"a_"), bytes(b"%"), bytes(b"%\0"), Value::Null, bytes(b"a_%"), bytes(b"%")];
+        let mut batch = ColumnBatch::with_column_capacity(inputs.len(), 2, &budget).unwrap();
+        for values in [&inputs, &patterns] {
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(values, &budget).unwrap();
+            batch.append_column(column, charge, &budget).unwrap();
+        }
+        for (pattern, expected) in [
+            (Expr::Literal(bytes(b"a_")), [Some(true), None, Some(true), Some(false), Some(false), Some(false)]),
+            (Expr::column(ColumnId(1), ty.clone()), [Some(true), None, Some(true), None, Some(true), Some(true)]),
+        ] {
+            let expr = Expr::Like {
+                expr: Box::new(Expr::column(ColumnId(0), ty.clone())), pattern: Box::new(pattern),
+                escape: None, case_insensitive: false, negated: false,
+            };
+            let program = Program::bind_builtin(&expr, &schema).unwrap();
+            let mut run = ProgramRun::with_builtins(&program, &params);
+            assert_eq!(run.eval_truth(&batch, &ctx).unwrap(), expected);
+            for ((input, pattern), answer) in inputs.iter().zip(&patterns).zip(expected) {
+                let row = [input.clone(), pattern.clone()];
+                assert_eq!(run.eval_row(ExpressionRow::Values(&row), &ctx).unwrap(), answer.map_or(Value::Null, Value::Bool));
+            }
+        }
+    }
+
+    #[test]
     fn literal_membership_matches_row_truth_across_words_and_nulls() {
         let effects = DeterministicEffects::new(Seed(24), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);
