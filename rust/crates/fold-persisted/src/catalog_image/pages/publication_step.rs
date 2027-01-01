@@ -29,7 +29,7 @@ pub open spec fn bounds_hold(horizon: Option<i64>, kept: i64, rewrites: bool, ba
 }
 
 // lean-link: compaction_step = RTDB.Read.MaintenanceStep.receiptsCovered
-pub closed spec fn receipts_covered(required: Option<i64>, witnessed: Option<i64>) -> bool {
+pub open spec fn receipts_covered(required: Option<i64>, witnessed: Option<i64>) -> bool {
     match required {
         None => true,
         Some(floor) => match witnessed { Some(time) => floor <= time, None => false },
@@ -37,7 +37,7 @@ pub closed spec fn receipts_covered(required: Option<i64>, witnessed: Option<i64
 }
 
 // lean-link: compaction_step = RTDB.Read.MaintenanceStep.dropCovered
-pub closed spec fn drop_covered(claim: Option<u64>, dead: Option<u64>) -> bool {
+pub open spec fn drop_covered(claim: Option<u64>, dead: Option<u64>) -> bool {
     match claim {
         None => true,
         Some(below) => match dead { Some(stop) => below <= stop, None => false },

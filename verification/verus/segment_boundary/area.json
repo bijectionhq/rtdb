@@ -1704,6 +1704,11 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
+          "category": "constructed value may fail to meet its declared type invariant"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1992,8 +1997,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "opened: Some(opened)",
-          "replace": "opened: Some(self.head)"
+          "find": "Ok(Kept { tip: self, opened: Some(opened) })",
+          "replace": "let head = self.head; Ok(Kept { tip: self, opened: Some(head) })"
         }
       ],
       "expect": [

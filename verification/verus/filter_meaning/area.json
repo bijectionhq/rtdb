@@ -146,12 +146,18 @@
     "live_at_expiry": {
       "defect": "Keep a row live at its expiry instant.",
       "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "(end matches Some(end) ==> at < end),", "replace": "(end matches Some(end) ==> at <= end),"}],
-      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_live_term_keeps_what_lives", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_live_row_is_selected", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_live_term_keeps_what_lives", "category": "postcondition not satisfied"}
+      ]
     },
     "window_omits_last_expiry": {
       "defect": "Exclude expiries exactly at the upper bound.",
       "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "(end matches Some(end) && from < end <= through),", "replace": "(end matches Some(end) && from < end < through),"}],
-      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_window_keeps_what_ends_in_it", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_row_that_ends_in_the_window_is_selected", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_window_keeps_what_ends_in_it", "category": "postcondition not satisfied"}
+      ]
     },
     "present_expiry_is_null": {
       "defect": "Make a present expiry satisfy IS NULL.",
