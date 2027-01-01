@@ -228,3 +228,20 @@ pub(super) fn retain_dependencies(unknown: bool, damaged: bool) -> bool {
 pub(super) fn patch_original_page(reached: bool, overlaid: bool) -> bool {
     reached && !overlaid
 }
+
+/// Both the closed-floor and moved-successor guards admit only a retry below their budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires used < usize::MAX,
+    ensures out == used + 1,
+))]
+pub(super) fn charge_retry(used: usize) -> usize {
+    used + 1
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn retry_consumes_the_last_slot() {
+    let used = charge_retry(2);
+    assert_eq!(used, 3);
+    assert!(!retry_moved(true, false, used, 3));
+}

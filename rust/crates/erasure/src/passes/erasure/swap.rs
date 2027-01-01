@@ -84,7 +84,6 @@ struct RingSwap {
 
 impl RingSwap {
     fn new(edits: Vec<ObjectErasure>, written: &mut BTreeMap<ObjectKey, PublishedDependencies>) -> Result<Self> {
-        use super::patch::PatchKind;
         let mut dependencies = BTreeSet::new();
         let mut retained_whole = BTreeSet::new();
         let mut retained_pages = BTreeSet::new();
@@ -92,19 +91,28 @@ impl RingSwap {
             let Some(successors) = edit.change.successors() else { continue };
             for page in successors.iter() {
                 let key = ObjectKey::new(&page.successor.patch)?;
-                if PatchKind::of(key.as_str())? == PatchKind::Metadata {
-                    let deps = written.remove(&key).ok_or_else(|| super::corrupt("Missing written metadata patch"))?;
-                    dependencies.extend(deps.all_objects().cloned());
-                    retained_whole.extend(deps.whole);
-                    retained_pages.extend(deps.overlay_pages);
-                    retained_whole.insert(key.clone());
-                } else {
-                    retained_pages.insert((key.clone(), page.successor.page));
-                }
+                Self::retain_patch(&key, page.successor.page, written, &mut dependencies, &mut retained_whole, &mut retained_pages)?;
                 dependencies.insert(key);
             }
         }
         Ok(Self { edits, dependencies, retained_whole, retained_pages })
+    }
+
+    fn retain_patch(
+        key: &ObjectKey, page: u32, written: &mut BTreeMap<ObjectKey, PublishedDependencies>, dependencies: &mut BTreeSet<ObjectKey>,
+        retained_whole: &mut BTreeSet<ObjectKey>, retained_pages: &mut BTreeSet<(ObjectKey, u32)>,
+    ) -> Result<()> {
+        use super::patch::PatchKind;
+        if PatchKind::of(key.as_str())? == PatchKind::Metadata {
+            let deps = written.remove(key).ok_or_else(|| super::corrupt("Missing written metadata patch"))?;
+            dependencies.extend(deps.all_objects().cloned());
+            retained_whole.extend(deps.whole);
+            retained_pages.extend(deps.overlay_pages);
+            retained_whole.insert(key.clone());
+        } else {
+            retained_pages.insert((key.clone(), page));
+        }
+        Ok(())
     }
 
     /// Publish metadata before removing sections on other rings, even when two rings
@@ -117,8 +125,8 @@ impl RingSwap {
         let mut retire = Vec::new();
         for (ring, edits) in by_ring {
             let (now, later) = Self::partition_edits(edits, after_metadata)?;
-            if !now.is_empty() { publish.push((ring, Self::new(now, &mut written)?)); }
-            if !later.is_empty() { retire.push((ring, Self::new(later, &mut written)?)); }
+            Self::queue(ring, now, &mut written, &mut publish)?;
+            Self::queue(ring, later, &mut written, &mut retire)?;
         }
         if !written.is_empty() {
             return Err(super::corrupt("Unselected metadata patch in one swap"));
@@ -126,6 +134,13 @@ impl RingSwap {
         publish.extend(retire);
         Self::check_retained(&publish)?;
         Ok(publish)
+    }
+
+    fn queue(
+        ring: KeyringId, edits: Vec<ObjectErasure>, written: &mut BTreeMap<ObjectKey, PublishedDependencies>, queue: &mut Vec<(KeyringId, Self)>,
+    ) -> Result<()> {
+        if !edits.is_empty() { queue.push((ring, Self::new(edits, written)?)); }
+        Ok(())
     }
 
     fn partition_edits(
@@ -157,17 +172,7 @@ impl RingSwap {
         let retained_whole: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.retained_whole).collect();
         let retained_pages: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.retained_pages).collect();
         if let Some(edit) = publish.iter().flat_map(|(_, swap)| &swap.edits).find(|edit| {
-            match edit.change.puncture() {
-                None => false,
-                Some(LeafPuncture::Whole) => {
-                    swap_w50_step::conflicts(retained_whole.contains(&edit.object),
-                        retained_pages.iter().any(|(object, _)| *object == edit.object))
-                }
-                Some(LeafPuncture::Pages(pages)) => {
-                    swap_w50_step::conflicts(retained_whole.contains(&edit.object),
-                        pages.iter().any(|&page| retained_pages.contains(&(edit.object.clone(), page))))
-                }
-            }
+            Self::retained_conflict(edit, &retained_whole, &retained_pages)
         }) {
             return Err(super::corrupt(format!(
                 "A replacement still names an object selected for puncture: object={} puncture={:?}",
@@ -176,6 +181,15 @@ impl RingSwap {
             )));
         }
         Ok(())
+    }
+
+    fn retained_conflict(edit: &ObjectErasure, whole: &BTreeSet<&ObjectKey>, retained: &BTreeSet<&(ObjectKey, u32)>) -> bool {
+        let overlaps = match edit.change.puncture() {
+            None => return false,
+            Some(LeafPuncture::Whole) => retained.iter().any(|(object, _)| *object == edit.object),
+            Some(LeafPuncture::Pages(pages)) => pages.iter().any(|&page| retained.contains(&(edit.object.clone(), page))),
+        };
+        swap_w50_step::conflicts(whole.contains(&edit.object), overlaps)
     }
 }
 
@@ -227,24 +241,32 @@ impl PunctureIntent<'_> {
     /// Stores the intent of one attempt over `rings`, and refuses where the erase ended ([`Self::erase_ended`]).
     /// [`send_run`] decides the order. After this the attempt may send, until `send_until`.
     async fn announce(&self, store: &UnitStore, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
-        use send_run::{Act, Told, Unfinished};
-
         if rings.is_empty() { return Ok(()); }
         let rings = &rings;
-        let port = |act| async move {
-            let told = match act {
-                Act::Announce => self.record(send_until, rings.clone()).await.map(|()| Told::Announced),
-                Act::Ask => self.erase_ended(store).await.map(Told::Ended),
-            };
-            Ok::<_, Infallible>(told.unwrap_or_else(Told::Failed))
-        };
+        let port = |act| self.announce_act(store, send_until, rings, act);
         let Ok(end) = drive(send_run::begin(), port).await;
-        end.map_err(|unfinished| match unfinished {
+        end.map_err(|unfinished| self.announcement_error(unfinished))
+    }
+
+    async fn announce_act(
+        &self, store: &UnitStore, send_until: NonZeroU64, rings: &BTreeSet<KeyringId>, act: send_run::Act,
+    ) -> std::result::Result<send_run::Told<Anomaly>, Infallible> {
+        use send_run::{Act, Told};
+        let told = match act {
+            Act::Announce => self.record(send_until, rings.clone()).await.map(|()| Told::Announced),
+            Act::Ask => self.erase_ended(store).await.map(Told::Ended),
+        };
+        Ok::<_, Infallible>(told.unwrap_or_else(Told::Failed))
+    }
+
+    fn announcement_error(&self, unfinished: send_run::Unfinished<Anomaly>) -> Anomaly {
+        use send_run::Unfinished;
+        match unfinished {
             Unfinished::Failed(error) => error,
             Unfinished::Ended => Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED,
                 format!("The erase of {} at {} is retired or its disposal ended it, so nothing is swapped for it any more", self.issuer, self.position)),
             Unfinished::Unsettled => super::corrupt("An answer of the swap's announcement belongs to another act"),
-        })
+        }
     }
 
     /// Whether the disposal of the issuer ended its erases, or the ledger retired this one. A retired erase left nothing in a file
@@ -303,6 +325,26 @@ struct Retries {
     outlasted: bool,
 }
 
+impl Retries {
+    fn extend_margin(&mut self, erased: &Erased<'_>, at: Option<&str>) -> Result<()> {
+        if !swap_step::margin_spent_retries(self.outlasted) { return Err(outlasts_lease(erased.issuer, erased.position, at)); }
+        self.outlasted = true;
+        Ok(())
+    }
+
+    fn retry_closed(&mut self, floor: &mut SwapFloor, closed: ClosedSwap) -> Result<()> {
+        floor.advance(closed, self.closed_retries)?;
+        self.closed_retries = swap_step::charge_retry(self.closed_retries);
+        Ok(())
+    }
+
+    fn retry_moved(&mut self, error: Anomaly) -> Result<()> {
+        if !can_rebuild(&error, self.rebuilds) { return Err(error); }
+        self.rebuilds = swap_step::charge_retry(self.rebuilds);
+        Ok(())
+    }
+}
+
 /// Keep the object and its observed floor together, including on exhaustion.
 struct ClosedSwap {
     key: String,
@@ -326,12 +368,16 @@ impl ClosedSwap {
             let Some(edit) = swap.edits.first() else { continue };
             let Ok(floor) = units.keys().swap_closed_through(*ring).await else { continue };
             if !swap_step::closed_floor_covers_generation(floor, generation.get()) { continue; }
-            match &mut highest {
-                Some(closed) => closed.observe(floor, || edit.object.to_string()),
-                None => highest = Some(Self { key: edit.object.to_string(), closed_through: floor }),
-            }
+            Self::include_floor(&mut highest, floor, &edit.object);
         }
         highest
+    }
+
+    fn include_floor(highest: &mut Option<Self>, floor: u64, object: &ObjectKey) {
+        match highest {
+            Some(closed) => closed.observe(floor, || object.to_string()),
+            None => *highest = Some(Self { key: object.to_string(), closed_through: floor }),
+        }
     }
 
     fn refusal(self) -> Anomaly {
@@ -453,10 +499,7 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<EraseOutcome> {
         let mut retries = Retries::default();
         Ok(loop {
-            let mut attempt = self.open_attempt(erased, retries.outlasted).await?;
-            let done = self.erase(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
-            self.maybe_discard_attempt(erased, &done, &attempt).await;
-            match self.after_attempt(erased, attempt.at.as_deref(), done, retries)? {
+            match self.run_attempt(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, retries).await? {
                 ControlFlow::Break(outcome) => break outcome,
                 ControlFlow::Continue(spent) => retries = spent,
             }
@@ -464,26 +507,28 @@ impl<'a> EraseSwap<'a> {
         })
     }
 
+    async fn run_attempt(
+        &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &PassCoverage,
+        erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, retries: Retries,
+    ) -> Result<ControlFlow<EraseOutcome, Retries>> {
+        let mut attempt = self.open_attempt(erased, retries.outlasted).await?;
+        let done = self.erase(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
+        self.maybe_discard_attempt(erased, &done, &attempt).await;
+        self.after_attempt(erased, attempt.at.as_deref(), done, retries)
+    }
+
     /// The outcome of the attempt that came to the piece `at`, or the retries spent where another attempt follows it.
     fn after_attempt(
         &mut self, erased: &Erased<'_>, at: Option<&str>, done: Result<SwapAttempt>, retries: Retries,
     ) -> Result<ControlFlow<EraseOutcome, Retries>> {
-        let Retries { mut rebuilds, mut closed_retries, mut outlasted } = retries;
+        let mut spent = retries;
         match done {
             Ok(SwapAttempt::Done(outcome)) => return Ok(ControlFlow::Break(outcome)),
-            Ok(SwapAttempt::MarginSpent) if swap_step::margin_spent_retries(outlasted) => outlasted = true,
-            Ok(SwapAttempt::MarginSpent) => return Err(outlasts_lease(erased.issuer, erased.position, at)),
-            // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
-            // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
-            // closed floor never starve each other.
-            Ok(SwapAttempt::Closed(closed)) => {
-                self.above_closed.advance(closed, closed_retries)?;
-                closed_retries += 1;
-            }
-            Err(moved) if can_rebuild(&moved, rebuilds) => rebuilds += 1,
-            Err(error) => return Err(error),
+            Ok(SwapAttempt::MarginSpent) => spent.extend_margin(erased, at)?,
+            Ok(SwapAttempt::Closed(closed)) => spent.retry_closed(&mut self.above_closed, closed)?,
+            Err(error) => spent.retry_moved(error)?,
         }
-        Ok(ControlFlow::Continue(Retries { rebuilds, closed_retries, outlasted }))
+        Ok(ControlFlow::Continue(spent))
     }
 
     /// The time to send in, and the end of the claims for it, `duration` after `now`.
@@ -532,24 +577,31 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn require_ring_settled(&self, ring: KeyringId, allow_live: bool) -> Result<KeyringRegions> {
+        let tag = Self::region_tag(self.storage.units().keys().settle(ring).await?);
         let key = || format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring));
-        let tag = match self.storage.units().keys().settle(ring).await? {
-            KeyringRegions::Retired => swap_step::KeyringRegionTag::Retired,
-            KeyringRegions::Live => swap_step::KeyringRegionTag::Live,
-            KeyringRegions::Absent => swap_step::KeyringRegionTag::Absent,
-            KeyringRegions::Behind => swap_step::KeyringRegionTag::Behind,
-        };
         match swap_step::ring_settled_outcome(tag, allow_live) {
             swap_step::RingSettledVerdict::OkRetired => Ok(KeyringRegions::Retired),
             swap_step::RingSettledVerdict::OkLive => Ok(KeyringRegions::Live),
             swap_step::RingSettledVerdict::KeyMissing => Err(rtdb_unit_contract::error::Error::UnitKeyMissing { key: key() }.into()),
-            // Pending: the retirement has not settled in the recovery region yet. Nothing this call wrote is in doubt.
-            swap_step::RingSettledVerdict::HomeBusy => Err(rtdb_unit_contract::error::Error::KeyHomeBusy {
-                key: key(),
-                message: "The recovery region has not settled the erase keyring revision".into(),
-            }.into()),
+            swap_step::RingSettledVerdict::HomeBusy => Err(Self::unsettled_region(key())),
             // Decided: the keyring is live, so its retirement lost to a concurrent write and the discard is retried.
             swap_step::RingSettledVerdict::HomeConflict => Err(rtdb_unit_contract::error::Error::KeyHomeConflict { key: key() }.into()),
+        }
+    }
+
+    fn unsettled_region(key: String) -> Anomaly {
+        rtdb_unit_contract::error::Error::KeyHomeBusy {
+            key,
+            message: "The recovery region has not settled the erase keyring revision".into(),
+        }.into()
+    }
+
+    fn region_tag(regions: KeyringRegions) -> swap_step::KeyringRegionTag {
+        match regions {
+            KeyringRegions::Retired => swap_step::KeyringRegionTag::Retired,
+            KeyringRegions::Live => swap_step::KeyringRegionTag::Live,
+            KeyringRegions::Absent => swap_step::KeyringRegionTag::Absent,
+            KeyringRegions::Behind => swap_step::KeyringRegionTag::Behind,
         }
     }
 
@@ -561,6 +613,18 @@ impl<'a> EraseSwap<'a> {
         self.discard_claims(issuer, uploads, uploads.claimed()?, &BTreeSet::new()).await
     }
 
+    fn bucket_claim(
+        claim: &ClaimName, live: &BTreeSet<KeyringId>, rings: &mut BTreeSet<KeyringId>,
+        shared: &mut BTreeSet<(KeyringId, ObjectKey)>, unsealed: &mut BTreeSet<ObjectKey>,
+    ) {
+        let ring_is_live = claim.ring.is_some_and(|ring| live.contains(&ring));
+        match (swap_step::discard_claim_bucket(claim.ring.is_some(), ring_is_live), claim.ring) {
+            (swap_step::DiscardClaimBucket::RetireRing, Some(ring)) => { rings.insert(ring); }
+            (swap_step::DiscardClaimBucket::PunctureShared, Some(ring)) => { shared.insert((ring, claim.object.clone())); }
+            (swap_step::DiscardClaimBucket::UnsealedObject, _) | (_, None) => { unsealed.insert(claim.object.clone()); }
+        }
+    }
+
     fn partition_discard_claims(
         claims: &[ClaimName], live: &BTreeSet<KeyringId>,
     ) -> (Vec<KeyringId>, Vec<(KeyringId, ObjectKey)>, Vec<ObjectKey>) {
@@ -568,12 +632,7 @@ impl<'a> EraseSwap<'a> {
         let mut shared = BTreeSet::new();
         let mut unsealed = BTreeSet::new();
         for claim in claims {
-            let ring_is_live = claim.ring.is_some_and(|ring| live.contains(&ring));
-            match (swap_step::discard_claim_bucket(claim.ring.is_some(), ring_is_live), claim.ring) {
-                (swap_step::DiscardClaimBucket::RetireRing, Some(ring)) => { rings.insert(ring); }
-                (swap_step::DiscardClaimBucket::PunctureShared, Some(ring)) => { shared.insert((ring, claim.object.clone())); }
-                _ => { unsealed.insert(claim.object.clone()); }
-            }
+            Self::bucket_claim(claim, live, &mut rings, &mut shared, &mut unsealed);
         }
         (rings.into_iter().rev().collect(), shared.into_iter().rev().collect(), unsealed.into_iter().collect())
     }
@@ -591,10 +650,20 @@ impl<'a> EraseSwap<'a> {
             Ok::<_, Infallible>((told, reserved))
         };
         let Ok((end, _)) = drive(lent(upload_discard_run::begin(rings, shared, unsealed), None), port).await;
-        end.map_err(|unfinished| match unfinished {
+        end.map_err(Self::discard_error)
+    }
+
+    fn discard_error(unfinished: upload_discard_run::Unfinished<Anomaly>) -> Anomaly {
+        match unfinished {
             upload_discard_run::Unfinished::Failed(error) => error,
             upload_discard_run::Unfinished::Mismatch => super::corrupt("An answer of the discard belongs to another act"),
-        })
+        }
+    }
+
+    async fn puncture_claim(&self, ring: KeyringId, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
+        if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
+        self.storage.units().keys().puncture_object(object, seal).await?;
+        Ok(())
     }
 
     async fn discard_act_puncture(
@@ -603,8 +672,7 @@ impl<'a> EraseSwap<'a> {
         use upload_discard_run::Told;
         match self.storage.units().seal_of(&object).await {
             Ok(seal) => {
-                if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
-                self.storage.units().keys().puncture_object(&object, seal).await?;
+                self.puncture_claim(ring, &object, seal).await?;
                 self.require_ring_settled(ring, true).await?;
                 Ok(Told::Punctured(object))
             }
@@ -619,6 +687,23 @@ impl<'a> EraseSwap<'a> {
         }
     }
 
+    async fn retire_claims(
+        &self, ring: KeyringId, reserved: Option<&DiscardedRings>, claims: &[ClaimName],
+    ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
+        let others = reserved.ok_or_else(|| super::corrupt("A discard retires a keyring without a reservation"))?
+            .claims_on(ring);
+        retire_discarded(self.storage.units(), ring, claims, others).await?;
+        self.require_ring_settled(ring, false).await?;
+        Ok(upload_discard_run::Told::Retired(claims.iter().filter(|claim| claim.ring == Some(ring)).map(|claim| claim.object.clone()).collect()))
+    }
+
+    async fn reserve_claims(
+        &self, issuer: Uuid, claims: &[ClaimName], reserved: &mut Option<DiscardedRings>,
+    ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
+        *reserved = Some(crate::Reclamation::over(self.storage, self.time.clone()).reserve_swap_discard(issuer, claims).await?);
+        Ok(upload_discard_run::Told::Reserved)
+    }
+
     /// Carries out one act of [`upload_discard_run`] on `claims`. `reserved` holds what the reservation said of their keyrings. An error
     /// says nothing of whether a write landed.
     async fn discard_act(
@@ -626,29 +711,13 @@ impl<'a> EraseSwap<'a> {
         act: upload_discard_run::Act<KeyringId, (KeyringId, ObjectKey), ObjectKey>,
     ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
         use upload_discard_run::{Act, Told};
-        Ok(match act {
-            Act::Reserve => {
-                *reserved = Some(crate::Reclamation::over(self.storage, self.time.clone()).reserve_swap_discard(issuer, claims).await?);
-                Told::Reserved
-            }
-            // F13-Q13: the lease stands before a key goes, so a crash cannot hide it, and is refreshed after the last one.
-            Act::Lease | Act::LeaseAgain => {
-                self.record_unbounded_key_lease(issuer).await?;
-                Told::Leased
-            }
-            Act::Retire(ring) => {
-                let others = reserved.as_ref().ok_or_else(|| super::corrupt("A discard retires a keyring without a reservation"))?
-                    .claims_on(ring);
-                retire_discarded(self.storage.units(), ring, claims, others).await?;
-                self.require_ring_settled(ring, false).await?;
-                Told::Retired(claims.iter().filter(|claim| claim.ring == Some(ring)).map(|claim| claim.object.clone()).collect())
-            }
-            Act::Puncture((ring, object)) => return self.discard_act_puncture(ring, object).await,
-            Act::Remove(objects) => {
-                self.retire_uploads(uploads, &objects.into_iter().collect()).await?;
-                Told::Removed
-            }
-        })
+        match act {
+            Act::Reserve => self.reserve_claims(issuer, claims, reserved).await,
+            Act::Lease | Act::LeaseAgain => self.record_unbounded_key_lease(issuer).await.map(|()| Told::Leased),
+            Act::Retire(ring) => self.retire_claims(ring, reserved.as_ref(), claims).await,
+            Act::Puncture((ring, object)) => self.discard_act_puncture(ring, object).await,
+            Act::Remove(objects) => self.retire_uploads(uploads, &objects.into_iter().collect()).await.map(|()| Told::Removed),
+        }
     }
 
     /// Deletes `objects` and then releases this attempt's claims on them, and on no other object: a claim that the attempt
