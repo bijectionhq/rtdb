@@ -158,3 +158,56 @@ pub(crate) fn struct_build(fields: usize, first: Option<usize>, length: usize, n
 pub(crate) fn needs_array_data(run: bool, union_child: bool, null: bool, nullable: bool) -> bool {
     run || union_child || (null && !nullable)
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnionLayout { TooWide, Normalize, Dense(bool) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        total > 127 ==> out is TooWide,
+        total <= 127 && non_null < 2 ==> out is Normalize,
+        total <= 127 && non_null >= 2 ==> out == UnionLayout::Dense(total != non_null),
+))]
+pub(crate) fn union_layout(total: usize, non_null: usize) -> UnionLayout {
+    if !union_fits(total) { return UnionLayout::TooWide; }
+    if !needs_union(non_null) { return UnionLayout::Normalize; }
+    UnionLayout::Dense(null_leg(total, non_null))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == if sorted { "map-sorted"@ } else { "map-unsorted"@ },
+))]
+pub(crate) fn map_name(sorted: bool) -> &'static str {
+    if sorted { "map-sorted" } else { "map-unsorted" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == if map { "entries"@ } else { "$data$"@ },
+))]
+pub(crate) fn item_name(map: bool) -> &'static str {
+    if map { "entries" } else { "$data$" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (width == 2 && range),
+))]
+pub(crate) fn timestamp_pair(width: i32, range: bool) -> bool {
+    width == 2 && range
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires distinct < usize::MAX,
+    ensures out == if present { distinct as int } else { distinct + 1 },
+))]
+pub(crate) fn count_leg(distinct: usize, present: bool) -> usize {
+    if present { distinct } else { distinct + 1 }
+}
+
+#[test]
+fn union_capacity_precedes_normalization_and_dense_nullability() {
+    assert_eq!(union_layout(128, 1), UnionLayout::TooWide);
+    assert_eq!(union_layout(2, 1), UnionLayout::Normalize);
+    assert_eq!(union_layout(127, 127), UnionLayout::Dense(false));
+    assert_eq!(union_layout(127, 126), UnionLayout::Dense(true));
+}

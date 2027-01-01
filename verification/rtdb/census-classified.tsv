@@ -8961,6 +8961,24 @@ rust/crates/columnar/src/schema.rs	extension_layout_error	shell	puts one fixed e
 rust/crates/columnar/src/schema.rs	child_needs_data	shell	Projects Arrow child tags and field nullability into needs_array_data.
 rust/crates/columnar/src/schema.rs	struct_from_data	shell	Builds Arrow ArrayData for the ByData route selected by struct_build.
 rust/crates/columnar/src/schema.rs	struct_length_error	shell	Renders the struct_build length fault as an Arrow error.
+rust/crates/columnar/src/schema.rs	catalog_name	shell	Renders catalog identifier leg names.
+rust/crates/columnar/src/schema.rs	decimal_type	shell	Maps decimal widths and carries precision and scale unchanged.
+rust/crates/columnar/src/schema.rs	dense_field	shell	Assembles the dense Arrow fields and ids after union_layout.
+rust/crates/columnar/src/schema.rs	encoded_or_scalar_type	shell	Decodes dense unions, runs or a scalar field.
+rust/crates/columnar/src/schema.rs	extended_field_type	shell	Decodes a recognized extension through its list or scalar layout.
+rust/crates/columnar/src/schema.rs	extended_list	shell	Reads set and timestamp range children subject to timestamp_pair.
+rust/crates/columnar/src/schema.rs	fixed_layout	shell	Builds fixed-size lists after valid_list_size.
+rust/crates/columnar/src/schema.rs	identifier_name	shell	Renders keyword, UUID and URI leg names.
+rust/crates/columnar/src/schema.rs	map_children	shell	Borrows the key and value fields for clear_key_nullability.
+rust/crates/columnar/src/schema.rs	monomorphic_field	shell	Builds the Arrow field for a single logical leg.
+rust/crates/columnar/src/schema.rs	numeric_singleton	shell	Projects the single logical value and its nullability for check_children.
+rust/crates/columnar/src/schema.rs	payload_name	shell	Renders byte and decimal leg names with their parameters.
+rust/crates/columnar/src/schema.rs	real_or_boolean	shell	Maps Boolean and floating point storage tags to Arrow types.
+rust/crates/columnar/src/schema.rs	scalar_type_error	shell	Renders invalid scalar widths and unsupported Arrow types as typed anomalies.
+rust/crates/columnar/src/schema.rs	struct_field	shell	Recursively constructs named struct child fields.
+rust/crates/columnar/src/schema.rs	timestamp_name	shell	Renders local or zone-qualified timestamp legs.
+rust/crates/columnar/src/schema.rs	timestamp_or_span	shell	Maps timestamp and interval units to Arrow metadata.
+rust/crates/columnar/src/schema.rs	unsigned_name	shell	Renders the unsigned scalar leg spelling.
 rust/crates/columnar/src/selection.rs	build	shell	reserves mask space, invokes the supplied builder, settles its storage and validates the emitted length
 rust/crates/columnar/src/selection.rs	contains	shell	Reads a single bit from the settled Arrow mask.
 rust/crates/columnar/src/selection.rs	contiguous_span	shell	projects the first Arrow run and hands the contiguity decision to single_span

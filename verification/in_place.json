@@ -42370,7 +42370,12 @@
         "rtdb_columnar::values_step::representative_matches": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::representative_step": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::slot_is_null": "rust/crates/columnar/src/values_step.rs",
-        "rtdb_columnar::values_step::struct_field_present": "rust/crates/columnar/src/values_step.rs"
+        "rtdb_columnar::values_step::struct_field_present": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::schema::schema_step::count_leg": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::schema::schema_step::item_name": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::schema::schema_step::map_name": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::schema::schema_step::timestamp_pair": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::schema::schema_step::union_layout": "rust/crates/columnar/src/schema_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47082,6 +47087,41 @@
           "find": "    present || nullable\n",
           "replace": "    present\n",
           "defect": "Require missing nullable struct fields."
+        },
+        "columnar_count_leg_mutant": {
+          "function": "rtdb_columnar::schema::schema_step::count_leg",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "    if present { distinct } else { distinct + 1 }",
+          "replace": "    if present { distinct + 1 } else { distinct }",
+          "defect": "Count duplicate legs instead of newly observed legs."
+        },
+        "columnar_item_name_mutant": {
+          "function": "rtdb_columnar::schema::schema_step::item_name",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "if map { \"entries\" }",
+          "replace": "if !map { \"entries\" }",
+          "defect": "Assign the entries field to ordinary lists."
+        },
+        "columnar_map_name_mutant": {
+          "function": "rtdb_columnar::schema::schema_step::map_name",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "if sorted { \"map-sorted\" }",
+          "replace": "if !sorted { \"map-sorted\" }",
+          "defect": "Invert the ordering in map leg names."
+        },
+        "columnar_timestamp_pair_mutant": {
+          "function": "rtdb_columnar::schema::schema_step::timestamp_pair",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "    width == 2 && range\n",
+          "replace": "    width >= 2 && range\n",
+          "defect": "Accept a range with more than two endpoints."
+        },
+        "columnar_union_layout_mutant": {
+          "function": "rtdb_columnar::schema::schema_step::union_layout",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "UnionLayout::Dense(null_leg(total, non_null))",
+          "replace": "UnionLayout::Dense(false)",
+          "defect": "Omit the nullability of a dense union with a null leg."
         }
       },
       "left_out": {
