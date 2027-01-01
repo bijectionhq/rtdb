@@ -284,6 +284,26 @@ struct ParallelJob {
     tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>,
 }
 
+/// Split from the end so each suffix moves once and the first worker keeps the wave's allocation.
+fn wave_chunks<T>(mut jobs: Vec<T>, workers: usize) -> impl Iterator<Item = Vec<T>> {
+    let width = jobs.len().div_ceil(workers);
+    let mut chunks = Vec::with_capacity(workers);
+    while jobs.len() > width {
+        let last = (jobs.len() - 1) / width;
+        chunks.push(jobs.split_off(last * width));
+    }
+    if !jobs.is_empty() { chunks.push(jobs); }
+    chunks.into_iter().rev()
+}
+
+fn rebind_chunk(
+    jobs: Vec<ParallelJob>, now: Timestamp, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Vec<Result<Option<rtdb_tx::transact::ReboundAppend>>> {
+    jobs.into_iter().map(|job| {
+        job.append.rebind_adapter_parallel(job.frame, now, job.predecessor, job.tx_basis, memory)
+    }).collect()
+}
+
 struct WaveBasis {
     writer_epoch: AppendAuthority,
     stream: FrameCoordinates,
@@ -1016,19 +1036,16 @@ impl Writes<'_> {
     ) -> impl Iterator<Item = Result<Option<rtdb_tx::transact::ReboundAppend>>> + use<> {
         let runtime = self.database.options.monotonic.as_ref();
         let workers = decision_step::parallel_wave_workers(runtime.parallel(), jobs.len(), PREPARE_WIDTH);
-        let chunk_size = jobs.len().div_ceil(workers);
-        let mut jobs = jobs.into_iter();
-        let mut tasks = Vec::with_capacity(workers);
-        while !jobs.as_slice().is_empty() {
-            let chunk = jobs.by_ref().take(chunk_size).collect::<Vec<_>>();
-            let mem = Arc::clone(&memory);
-            tasks.push(bijection_effects::run_offloaded(runtime, move || {
-                chunk.into_iter().map(|job| {
-                    job.append.rebind_adapter_parallel(job.frame, now, job.predecessor, job.tx_basis, &mem)
-                }).collect::<Vec<_>>()
-            }));
-        }
-        bijection_effects::join_all(tasks).await.into_iter().flatten()
+        let results = if workers == 1 && !jobs.is_empty() {
+            vec![bijection_effects::run_offloaded(runtime, move || rebind_chunk(jobs, now, &memory)).await]
+        } else {
+            let tasks = wave_chunks(jobs, workers).map(|chunk| {
+                let memory = Arc::clone(&memory);
+                bijection_effects::run_offloaded(runtime, move || rebind_chunk(chunk, now, &memory))
+            });
+            bijection_effects::join_all(tasks).await
+        };
+        results.into_iter().flatten()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1781,6 +1798,24 @@ impl SerialReceipt {
 pub(super) mod tests {
     use super::*;
     use crate::{pipeline::{test_support::region::Region, tests::put}, test_support::{Cell, DATABASE}};
+
+    #[test]
+    fn wave_chunks_retain_the_first_buffer_and_preserve_every_worker_boundary() {
+        for workers in 1..=PREPARE_WIDTH {
+            for count in 0..=2 * PREPARE_WIDTH * PREPARE_WIDTH {
+                let jobs = (0..count).collect::<Vec<_>>();
+                let first = jobs.as_ptr();
+                let chunks = wave_chunks(jobs, workers).collect::<Vec<_>>();
+                if count == 0 {
+                    assert!(chunks.is_empty());
+                    continue;
+                }
+                assert_eq!(chunks[0].as_ptr(), first);
+                let expected = (0..count).collect::<Vec<_>>();
+                assert!(chunks.iter().map(Vec::as_slice).eq(expected.chunks(count.div_ceil(workers))));
+            }
+        }
+    }
 
     #[test]
     fn validation_needs_keeper_time_only_for_an_unwitnessed_time_bound() {
