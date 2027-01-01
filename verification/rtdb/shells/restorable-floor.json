@@ -181,7 +181,7 @@
         "rust/crates/log/src/lib.rs"
       ],
       "require": {
-        "the scoped log forwards the supplied batch and proof to its own backend": "fn verify_payloads\\(&self, batch: &AppendBatch, proof: &CommitProof\\) -> Result<LogCursor, StorageRefusal> \\{\\s*proof::verify_payloads\\(self\\.backend\\.as_ref\\(\\), batch, proof\\)\\s*\\}"
+        "the scoped log forwards the supplied batch and proof to its own backend": "fn verify_payloads\\(&self, batch: &AppendBatch, proof: &CommitProof\\) -> Result<LogCursor, StorageRefusal> \\{\\s*proof::verify_payloads\\(self\\.port\\.reading\\(\\), batch, proof\\)\\s*\\}"
       }
     },
     {

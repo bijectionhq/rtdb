@@ -96,7 +96,7 @@
         "rust/crates/log/src/lib.rs"
       ],
       "require": {
-        "the scoped log refuses an invalid keeper interval and propagates sample failure": "impl Adapter \\{\\s+async fn sample\\(&self\\) -> Result<TimeWindow, StorageRefusal> \\{\\s+let time = self\\.backend\\.trusted_time\\(\\)\\.await\\?;\\s+public_window\\(time\\)\\s+\\}\\s+\\}\\s+fn public_window\\(time: logkeeper::TrustedTime\\) -> Result<TimeWindow, StorageRefusal> \\{\\s+TimeWindow::from_bound\\(time\\.bound_us, time\\.skew_us\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\s+\\}[\\s\\S]*?impl TimeOracle for Adapter \\{\\s+fn time_window\\(&self\\) -> futures::future::BoxFuture<'_, rtdb_value::error::Result<TimeWindow>> \\{\\s+Box::pin\\(async move \\{ self\\.sample\\(\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\) \\}\\)\\s+\\}\\s+\\}"
+        "the scoped log refuses an invalid keeper interval and propagates sample failure": "impl Adapter \\{\\s+async fn sample\\(&self\\) -> Result<TimeWindow, StorageRefusal> \\{\\s+let time = self\\.port\\.reading\\(\\)\\.trusted_time\\(\\)\\.await\\?;\\s+public_window\\(time\\)\\s+\\}\\s+\\}\\s+fn public_window\\(time: logkeeper::TrustedTime\\) -> Result<TimeWindow, StorageRefusal> \\{\\s+TimeWindow::from_bound\\(time\\.bound_us, time\\.skew_us\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\s+\\}[\\s\\S]*?impl TimeOracle for Adapter \\{\\s+fn time_window\\(&self\\) -> futures::future::BoxFuture<'_, rtdb_value::error::Result<TimeWindow>> \\{\\s+Box::pin\\(async move \\{ self\\.sample\\(\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\) \\}\\)\\s+\\}\\s+\\}"
       }
     },
     {
