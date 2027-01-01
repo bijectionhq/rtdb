@@ -7,7 +7,7 @@ use rtdb_lang::{CastPlan, CastTarget, Operand, kernel::EvaluationPolicy};
 
 use super::*;
 
-mod calls;
+pub(super) mod calls;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_step;
 mod drawn;

@@ -65277,7 +65277,12 @@
         "rtdb_eval::run::column::column_step::numeric_pair": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::plain_metadata": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::unary_supported": "rust/crates/eval/src/run/column/column_step.rs",
-        "rtdb_eval::parameters_step::previous_overlay": "rust/crates/eval/src/parameters_step.rs"
+        "rtdb_eval::parameters_step::previous_overlay": "rust/crates/eval/src/parameters_step.rs",
+        "rtdb_eval::run_step::conjunct_failure": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run_step::conjunct_value": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run_step::needs_pattern": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run_step::payload_limit": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run_step::reads_patch_member": "rust/crates/eval/src/run_step.rs"
       },
       "controls": {
         "either_bit_is_lowered_to_one_of_them": {
@@ -66214,6 +66219,41 @@
           "find": "    end.checked_sub(1)\n}",
           "replace": "    end.checked_sub(2)\n}",
           "defect": "Reject incorrect previous overlay"
+        },
+        "eval_conjunct_failure": {
+          "function": "rtdb_eval::run_step::conjunct_failure",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    if row { ConjunctOutcome::RowError } else { ConjunctOutcome::FatalError }\n}",
+          "replace": "    ConjunctOutcome::FatalError\n}",
+          "defect": "Reject incorrect conjunct failure"
+        },
+        "eval_conjunct_value": {
+          "function": "rtdb_eval::run_step::conjunct_value",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    if row { ConjunctOutcome::True } else { ConjunctOutcome::False }\n}",
+          "replace": "    ConjunctOutcome::False\n}",
+          "defect": "Reject incorrect conjunct value"
+        },
+        "eval_needs_pattern": {
+          "function": "rtdb_eval::run_step::needs_pattern",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    selecting || !input_null\n}",
+          "replace": "    !input_null\n}",
+          "defect": "Reject incorrect needs pattern"
+        },
+        "eval_payload_limit": {
+          "function": "rtdb_eval::run_step::payload_limit",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    if skip { 0 } else { first }\n}",
+          "replace": "    if skip { first } else { 0 }\n}",
+          "defect": "Reject incorrect payload limit"
+        },
+        "eval_reads_patch_member": {
+          "function": "rtdb_eval::run_step::reads_patch_member",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    named || !list\n}",
+          "replace": "    !list\n}",
+          "defect": "Reject incorrect reads patch member"
         }
       }
     },

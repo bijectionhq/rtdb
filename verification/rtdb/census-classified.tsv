@@ -14063,11 +14063,16 @@ rust/crates/eval/src/run.rs	arrow_backing	shell	thin expression evaluator conjun
 rust/crates/eval/src/run.rs	arrow_cell	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	asks_right_first	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	binary_is_literal_null	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	binary_rows	shell	Invokes bound operators with cancellation polling.
 rust/crates/eval/src/run.rs	boolean_operand	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	choose_type	shell	Projects normalize_output_choice into a logical type.
+rust/crates/eval/src/run.rs	compare_after_first	shell	Reads the memoized subject before demanding a deferred operand.
 rust/crates/eval/src/run.rs	compared	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	compile_regex_rows	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	concat_rows	shell	Consumes a right value only for a present left operand.
 rust/crates/eval/src/run.rs	conjunct_outcome	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	conjuncts	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	entity_handles	shell	Charges and copies the binary entity handle.
 rust/crates/eval/src/run.rs	eval_between	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_binary	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_binary_node	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
@@ -14100,8 +14105,11 @@ rust/crates/eval/src/run.rs	eval_like_node	shell	thin expression evaluator conju
 rust/crates/eval/src/run.rs	eval_list_node	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_logical_binary	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_lowered	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	eval_lowered_construction	shell	Routes list, struct and row-copy construction.
 rust/crates/eval/src/run.rs	eval_lowered_containers	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_lowered_ops	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	eval_lowered_predicate	shell	Invokes text score, selection or LIKE execution.
+rust/crates/eval/src/run.rs	eval_lowered_reads	shell	Dispatches correlated, cached, call and drawn values.
 rust/crates/eval/src/run.rs	eval_named_field	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_node_masked	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_one_dynamic_like	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
@@ -14127,42 +14135,59 @@ rust/crates/eval/src/run.rs	eval_truth	shell	thin expression evaluator conjuncti
 rust/crates/eval/src/run.rs	eval_unary	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_unary_node	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	fill_row_args	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	indexed_value	shell	Reads a checked list or set offset.
+rust/crates/eval/src/run.rs	is_list_node	shell	Recognizes list construction through run constants.
 rust/crates/eval/src/run.rs	is_nonnull_cast	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	is_null	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	is_null_literal	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	is_struct_or_null_arg	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	match_like	shell	Invokes the text or binary matcher on present operands.
+rust/crates/eval/src/run.rs	match_patterns	shell	Consumes patterns according to needs_pattern and applies LIKE.
 rust/crates/eval/src/run.rs	membership_comparison	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	negate_truth	shell	Applies SQL NOT to a boolean or null and refuses other payloads.
 rust/crates/eval/src/run.rs	new	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	no_truth_value	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	normalize_output_type	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	observed_type	shell	Joins the materialized row types.
 rust/crates/eval/src/run.rs	ordered	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	passes	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	passes_after_row_error	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	passes_leaf	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	patch_fields_args	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	patch_members	shell	Evaluates patch fields under reads_patch_member.
+rust/crates/eval/src/run.rs	patchable	shell	Inspects the patch policy and record arguments.
 rust/crates/eval/src/run.rs	presence	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	present_rows	shell	Builds the right-side demand mask from present left values.
 rust/crates/eval/src/run.rs	read_cell	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	read_column_row	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	read_subject	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	ready	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	regex_active_rows	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	regex_literal_flags	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	regex_pattern	shell	Borrows a text pattern or reports a typed mismatch.
+rust/crates/eval/src/run.rs	remaining_arguments	shell	Evaluates interval, deferred cast and eager arguments.
 rust/crates/eval/src/run.rs	requires_numeric_payload	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	row_missing	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	row_passes	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	scalar_case_operand_type	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	scalar_operand_type	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	scalar_type_of	shell	Projects a scalar type.
+rust/crates/eval/src/run.rs	scalar_without_payload	shell	Recognizes scalar nodes with no selected payload.
 rust/crates/eval/src/run.rs	selected_case_branch	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	selection_predicate	shell	Executes the logical or comparison selection using its row evaluator.
 rust/crates/eval/src/run.rs	selects_payload	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	settle	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	skipped_literal_null_index	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	spread	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	sql_eq_true	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	static_null_value	shell	Shares the static numeric and equality results between rows and columns.
 rust/crates/eval/src/run.rs	statically_present	shell	passes operand selection, nullability and type to null_ordering_static_known
 rust/crates/eval/src/run.rs	subscript_index	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	subscript_is_null	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	subscript_offset	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	subscript_value	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	test_presence	shell	Applies the requested presence test.
+rust/crates/eval/src/run.rs	test_truth	shell	Applies the requested truth test.
 rust/crates/eval/src/run.rs	text_score_arity	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	truth_of	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	truth_value	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
@@ -14289,6 +14314,7 @@ rust/crates/eval/src/run/column/calls.rs	differs_from_null	shell	reads four fact
 rust/crates/eval/src/run/column/calls.rs	eval_policy_call	shell	evaluates the special access, the literal NULLs or the inputs of a call, in this order
 rust/crates/eval/src/run/column/calls.rs	evaluated_for_null	shell	reads five facts of a policy and its arguments for calls_step::evaluated_for_null
 rust/crates/eval/src/run/column/calls.rs	finite_rows	shell	walks the rows and sets a bit for each finite number; run_step says when to look for a cancellation
+rust/crates/eval/src/run/column/calls.rs	null_operand	shell	Projects the other operand using the verified null_on_left rule.
 rust/crates/eval/src/run/column/calls.rs	policy_access	shell	hands each kind of operand access to its own evaluation
 rust/crates/eval/src/run/column/calls.rs	policy_deferred_cast	shell	evaluates two arguments in the order of run_step, and calls_step puts their values back
 rust/crates/eval/src/run/column/calls.rs	policy_entity_id	shell	evaluates a call by rows if its one argument is a parameter with an Arrow cell
@@ -14298,6 +14324,7 @@ rust/crates/eval/src/run/column/calls.rs	policy_null_access	shell	hands an acces
 rust/crates/eval/src/run/column/calls.rs	policy_null_if	shell	compares two operands and keeps the left values that are not equal; the demand area proves the bits
 rust/crates/eval/src/run/column/calls.rs	policy_null_ordering	shell	evaluates the operand beside a written NULL; calls_step and run_step decide its side and its signs
 rust/crates/eval/src/run/column/calls.rs	policy_payloads	shell	evaluates the leading arguments that select a payload
+rust/crates/eval/src/run/column/calls.rs	policy_remaining	shell	Routes interval and cast calls or reads eager arguments.
 rust/crates/eval/src/run/column/drawn.rs	draw_piece	shell	Reserves storage, evaluates the fresh mask and stores singleton results as scalars.
 rust/crates/eval/src/run/column/drawn.rs	drawn	shell	Reserves page storage and temporarily takes the slot, restoring it after draw and assembly errors.
 rust/crates/eval/src/run/column/drawn.rs	drawn_values	shell	Reads the requested rows from the cached column in mask order.

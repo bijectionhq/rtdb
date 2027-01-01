@@ -4,6 +4,11 @@ use super::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod calls_step;
 
+pub(in crate::run) fn null_operand<'a>(left: &'a ProgramNode, right: &'a ProgramNode) -> Option<(&'a ProgramNode, bool)> {
+    let first = calls_step::null_on_left(is_null_literal(left), is_null_literal(right))?;
+    Some((if first { right } else { left }, first))
+}
+
 impl ProgramRun<'_> {
     pub(super) fn eval_policy_call(
         &mut self,
@@ -39,8 +44,7 @@ impl ProgramRun<'_> {
                 .transpose(),
             (OperandAccess::RegexPatternFirst, _) => self.eval_vector_regex(args, batch, mask, ctx).map(Some),
             (OperandAccess::ParameterEntityId, _) => self.policy_entity_id(dispatch, args, ty, batch, mask, ctx),
-            (OperandAccess::NullIf, [left, right]) => self.policy_null_if(left, right, ty, batch, mask, ctx).map(Some),
-            (access, _) => self.policy_null_access(access, args, batch, mask, ctx),
+            (access, _) => self.policy_null_access(access, args, ty, batch, mask, ctx),
         }
     }
 
@@ -57,17 +61,14 @@ impl ProgramRun<'_> {
     }
 
     fn policy_null_access(
-        &mut self, access: OperandAccess, args: &[ProgramNode], batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+        &mut self, access: OperandAccess, args: &[ProgramNode], ty: &LogicalType, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Option<BatchValue>> {
         match (access, args) {
-            (OperandAccess::NumericType, [arg]) if !requires_numeric_payload(arg) => Ok(Some(BatchValue::Scalar(Value::Null))),
-            (OperandAccess::NullEquality, [left, right]) if differs_from_null(left, right) || differs_from_null(right, left) => {
-                Ok(Some(BatchValue::Scalar(Value::Bool(true))))
-            }
+            (OperandAccess::NullIf, [left, right]) => self.policy_null_if(left, right, ty, batch, mask, ctx).map(Some),
             (OperandAccess::NullOrdering { first }, [left, right]) => {
                 self.policy_null_ordering(first, left, right, batch, mask, ctx)
             }
-            _ => Ok(None),
+            _ => Ok(static_null_value(access, args).map(BatchValue::Scalar)),
         }
     }
 
@@ -75,10 +76,9 @@ impl ProgramRun<'_> {
         &mut self, first: bool, left: &ProgramNode, right: &ProgramNode, batch: &ColumnBatch, mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Option<BatchValue>> {
-        let Some(null_is_left) = calls_step::null_on_left(is_null_literal(left), is_null_literal(right)) else {
+        let Some((other, null_is_left)) = null_operand(left, right) else {
             return Ok(None);
         };
-        let other = if null_is_left { right } else { left };
         let sign = run_step::null_ordering_nonnull_sign(null_is_left, first);
         if statically_present(other) {
             return Ok(Some(BatchValue::Scalar(Value::I32(sign))));
@@ -127,6 +127,14 @@ impl ProgramRun<'_> {
                 let base = self.eval_demanded(base, batch, mask, &input.present(mask.len()), ctx)?;
                 Ok(vec![base, input])
             }
+            _ => self.policy_remaining(order, args, batch, mask, ctx),
+        }
+    }
+
+    fn policy_remaining(
+        &mut self, order: ArgumentOrder, args: &[ProgramNode], batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<BatchValue>> {
+        match (order, args) {
             (ArgumentOrder::IntervalOriginSource, [stride, source, origin @ ..]) => {
                 self.policy_interval(stride, source, origin.first(), batch, mask, ctx)
             }
@@ -167,7 +175,7 @@ impl ProgramRun<'_> {
     }
 }
 
-fn evaluated_for_null(policy: EvaluationPolicy, args: &[ProgramNode]) -> Option<usize> {
+pub(in crate::run) fn evaluated_for_null(policy: EvaluationPolicy, args: &[ProgramNode]) -> Option<usize> {
     calls_step::evaluated_for_null(
         skipped_literal_null_index(policy.literal_null, args),
         policy.access == OperandAccess::AlwaysNull,
@@ -178,7 +186,7 @@ fn evaluated_for_null(policy: EvaluationPolicy, args: &[ProgramNode]) -> Option<
 }
 
 /// Whether `nil` is written as NULL beside an operand that never is.
-fn differs_from_null(nil: &ProgramNode, other: &ProgramNode) -> bool {
+pub(in crate::run) fn differs_from_null(nil: &ProgramNode, other: &ProgramNode) -> bool {
     run_step::null_equality_static_true(
         is_null_literal(nil),
         *other.data_type() == LogicalType::Nothing,

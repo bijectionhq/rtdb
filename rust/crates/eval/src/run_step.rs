@@ -285,3 +285,38 @@ pub(crate) fn normalize_output_choice(
         OutputTypeChoice::Joined
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if skip { 0usize } else { first },
+))]
+pub(crate) fn payload_limit(skip: bool, first: usize) -> usize {
+    if skip { 0 } else { first }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (selecting || !input_null),
+))]
+pub(crate) fn needs_pattern(selecting: bool, input_null: bool) -> bool {
+    selecting || !input_null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (named || !list),
+))]
+pub(crate) fn reads_patch_member(named: bool, list: bool) -> bool {
+    named || !list
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (row ==> out is True), (!row ==> out is False),
+))]
+pub(crate) fn conjunct_value(row: bool) -> ConjunctOutcome {
+    if row { ConjunctOutcome::True } else { ConjunctOutcome::False }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (row ==> out is RowError), (!row ==> out is FatalError),
+))]
+pub(crate) fn conjunct_failure(row: bool) -> ConjunctOutcome {
+    if row { ConjunctOutcome::RowError } else { ConjunctOutcome::FatalError }
+}
