@@ -435,7 +435,8 @@ pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> 
         return Err(invalid());
     }
     let floor = db.retained_floor().0;
-    if !head.live().sealed_is_empty() || db.held.range(..floor).next().is_some() {
+    let oldest_held = db.held.iter().next().map(|(&at, _)| at);
+    if !fold_step::can_compact_volatile(head.live().sealed_is_empty(), oldest_held, floor) {
         return Ok(false);
     }
     let memory = db.state.memory().clone();
@@ -478,7 +479,7 @@ pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> 
         next_head = next_head.with_catalog(Arc::new(catalog));
     }
     next_head = next_head.with_lineage_erasures(Arc::new(restore_masks(&erased, db.id().0)));
-    if omitted && !fold_step::is_genesis(tip.version.0) {
+    if fold_step::rebuild_after_compaction(omitted, tip.version.0) {
         let cut = next_head.meta.head();
         let mut census = rebuild_census(&next_head, db.buffers(), &memory, cut).await?;
         census.advance_moment_time(next_head.meta.census_fold().moment_time());

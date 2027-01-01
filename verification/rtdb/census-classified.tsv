@@ -10963,6 +10963,8 @@ rust/crates/embedded/src/checkpoint.rs	charge_events	shell	Hands the events of a
 rust/crates/embedded/src/checkpoint.rs	charge_page_events	shell	Takes the outstanding reserve once and folds the stored size of every event through limits_step::event_charge.
 rust/crates/embedded/src/checkpoint.rs	charge_tables	shell	Checks same_table_layout and charges staged rows against the retained stream bounds.
 rust/crates/embedded/src/checkpoint.rs	check_delta	shell	Checks entry versions and rejects section repairs using predecessor coverage.
+rust/crates/embedded/src/checkpoint.rs	collect_table_keys	shell	Reads compact binary identifiers or page put_id values and inserts each key and its decoded place, when present, into the survivor sets.
+rust/crates/embedded/src/checkpoint.rs	compact_volatile	shell	Checks matches_cut and can_compact_volatile against the oldest held answer, masks live tables, filters covered entries, prunes metadata and rebuilds the census when rebuild_after_compaction selects it.
 rust/crates/embedded/src/checkpoint.rs	covers	shell	Resolves the index, reads the target selected by index_target for an index_candidate and passes optional membership to omit_index_entry.
 rust/crates/embedded/src/checkpoint.rs	install	shell	Checks image_tip and matches_cut, reinstalls batches, census, erase masks and answers, then rebuilds declared sections.
 rust/crates/embedded/src/checkpoint.rs	layout	shell	Collects the field names and reserves a validity bitmap and buffer alignment for every node of the captured Arrow batch.
@@ -10970,6 +10972,7 @@ rust/crates/embedded/src/checkpoint.rs	measure	shell	Measures the captured succe
 rust/crates/embedded/src/checkpoint.rs	measured	shell	Records an exact image length with its replaceable register contribution, retaining the whole charge when that contribution is unavailable.
 rust/crates/embedded/src/checkpoint.rs	of	shell	Collects surviving put keys and their encoded places from frozen batches of each reached table.
 rust/crates/embedded/src/checkpoint.rs	of_index	shell	names the index and gives the surviving keys and places of its table when an erase reached it
+rust/crates/embedded/src/checkpoint.rs	of_live	shell	Visits distinct reached tables in the live index and records their surviving keys and places, retaining empty sets for missing tables.
 rust/crates/embedded/src/checkpoint.rs	plain_slot_bytes	shell	Names the fixed Arrow slot of each scalar kind, and none for a kind that declares its own width.
 rust/crates/embedded/src/checkpoint.rs	put_id	shell	Decodes a binary identifier only for the column selected by put_column.
 rust/crates/embedded/src/checkpoint.rs	put_struct_fields	shell	Finds the struct fields of the put leg in the op union of an Arrow schema, and none under any other layout.

@@ -10,6 +10,21 @@ pub(crate) fn retained(position: u64, floor: u64) -> bool {
     position >= floor
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (sealed_empty && match oldest_held { None => true, Some(at) => floor <= at }),
+))]
+pub(crate) fn can_compact_volatile(sealed_empty: bool, oldest_held: Option<u64>, floor: u64) -> bool {
+    sealed_empty && match oldest_held {
+        None => true,
+        Some(at) => retained(at, floor),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (omitted && position > 0)))]
+pub(crate) fn rebuild_after_compaction(omitted: bool, position: u64) -> bool {
+    omitted && !is_genesis(position)
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

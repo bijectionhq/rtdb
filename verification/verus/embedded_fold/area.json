@@ -71,6 +71,8 @@
     "proof::fold_step::index_candidate": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::index_target": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::omit_index_entry": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::can_compact_volatile": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::rebuild_after_compaction": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::checkpoint_stream": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
@@ -1632,6 +1634,40 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "omit_index_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_can_compact_volatile": {
+      "defect": "Rejects a held answer exactly at the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(at) => retained(at, floor),",
+          "replace": "Some(at) => at > floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "can_compact_volatile",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_rebuild_after_compaction": {
+      "defect": "Rebuilds the census only at genesis after omitting index entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "omitted && !is_genesis(position)",
+          "replace": "omitted && is_genesis(position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "rebuild_after_compaction",
           "category": "postcondition not satisfied"
         }
       ]
