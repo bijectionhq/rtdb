@@ -580,6 +580,24 @@ mod tests {
     }
 
     #[test]
+    fn a_local_signature_uses_the_same_guarded_cache_entry_as_the_canonical_key() {
+        use crate::{local::LocalKey, signed::SigningDomain};
+
+        let _guard = sim_fast_crypto_guard(true);
+        run(|| {
+            let key = LocalKey::derive(&[2; 32], &[1; 16]);
+            let public = key.public();
+            let canonical = PublicKey::from_raw(SignatureAlgorithm::Ed25519, &public).unwrap();
+            let message = [SigningDomain::LocalFrame.as_bytes(), b"commit"].concat();
+            let bytes = key.sign(&message);
+            assert!(LocalKey::verify(&public, &message, &bytes));
+            assert!(verify_ed25519(canonical.spki(), &message, &bytes, || panic!("cache miss")));
+            assert!(!LocalKey::verify(&public, b"other", &bytes));
+            assert_eq!(with_run(|run| run.verified.len()), Some(1));
+        });
+    }
+
+    #[test]
     fn only_successful_ed25519_verifications_are_reused_for_the_exact_input() {
         let _guard = sim_fast_crypto_guard(true);
         run(|| {
