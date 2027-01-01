@@ -85,9 +85,12 @@ fn failed_lookups_request_each_prefetch_key_once() {
         assert!(needs_reads(&reads.count(count.clone()).unwrap_err()));
         assert!(needs_reads(&reads.batch_time(9).unwrap_err()));
     }
-    assert_eq!(reads.into_misses(), BTreeSet::from([
+    assert_eq!(reads.misses(), BTreeSet::from([
         ReadKey::Shown(shown), ReadKey::Carriers(carrier), count, ReadKey::BatchTime { pos: 9 },
     ]));
+    assert!(reads.misses().is_empty());
+    assert!(needs_reads(&reads.batch_time(10).unwrap_err()));
+    assert_eq!(reads.into_misses(), BTreeSet::from([ReadKey::BatchTime { pos: 10 }]));
 }
 
 #[test]

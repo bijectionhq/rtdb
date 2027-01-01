@@ -440,7 +440,9 @@ mod prefetched_reads {
             if self.set.contains(&key) { Ok(()) } else { Err(self.missing(key)) }
         }
 
-        pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
+        /// Take this round's missing reads at a decision or staging boundary.
+        /// Any nonempty set ends the round.
+        pub(in crate::transact) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.take() }
 
         pub(in crate::transact) fn into_misses(self) -> BTreeSet<ReadKey> { self.misses.into_inner() }
 

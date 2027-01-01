@@ -7,6 +7,7 @@ use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::StagedWrite};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
+use rtdb_storage_encoding::id::{Iid, Locality, PlacementClass, locality};
 use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
@@ -2836,35 +2837,122 @@ pub fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Times
 }
 
 fn router_reads(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, keys: &mut BTreeSet<ReadKey>) {
-    let routers = rtdb_index::generation::router_generations_table();
-    if snapshot.contains_table(&routers) {
-        keys.insert(whole_table(&routers));
-        keys.insert(whole_table(&rtdb_index::generation::router_models_table()));
+    let routers = rtdb_index::generation::router_generations_table_ref();
+    if snapshot.contains_table(routers) {
+        keys.insert(whole_table(routers));
+        keys.insert(whole_table(rtdb_index::generation::router_models_table_ref()));
     }
 }
 
-fn row_iid_opt(
-    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, table: &TableRef,
-    class: &rtdb_storage_encoding::id::PlacementClass, id: &EntityId, cells: Option<&StructFields<Value>>,
-) -> Option<rtdb_storage_encoding::id::Iid> {
-    match rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells) {
-        Ok(iid) => Some(iid),
-        Err(_) => None,
+/// One effect's borrowed row keying, shared by every row it names.
+/// An unknown locality leaves the read to the decision that validates the write.
+struct PrefetchRows<'a> {
+    keys: &'a rtdb_keys::lineage::LineageKeys,
+    table: &'a TableRef,
+    class: &'a PlacementClass,
+}
+
+impl PrefetchRows<'_> {
+    fn of(&self, id: &EntityId, held: Option<&EntityId>) -> Option<Iid> {
+        match locality(self.class.placed_by(), id, held) {
+            Locality::Home => Some(self.keys.row_iid(self.table, id)),
+            Locality::At(value) => Some(self.keys.row_iid_at(self.table, self.keys.place_of(self.class, value), id)),
+            Locality::Missing => None,
+        }
+    }
+
+    fn column(&self) -> Option<&str> {
+        self.class.column().filter(|_| !self.class.placed_by_id())
+    }
+
+    fn put(&self, id: &EntityId, held: Option<&Value>) -> Option<Iid> {
+        match held.filter(|_| self.column().is_some()) {
+            Some(Value::Binary(bytes)) => Some(self.keys.row_iid_at(self.table, self.keys.place_binary(self.class, bytes), id)),
+            Some(value) => self.of(id, Some(&value.owned_entity_id().ok()?)),
+            None => self.of(id, None),
+        }
+    }
+
+    fn stored_put(&self, cells: &StructFields<Value>) -> Option<Iid> {
+        let id = cells.get("_id")?;
+        let held = self.column().and_then(|column| cells.get(column));
+        let Value::Binary(key) = id else { return self.put(&id.owned_entity_id().ok()?, held) };
+        let place = match locality(self.class.placed_by(), id, held) {
+            Locality::Home => Place::Home,
+            Locality::At(Value::Binary(bytes)) => self.keys.place_binary(self.class, bytes),
+            Locality::At(value) => self.keys.place_of(self.class, &value.owned_entity_id().ok()?),
+            Locality::Missing => return None,
+        };
+        Some(self.keys.binary_iid_at(self.table, place, key))
     }
 }
 
-fn put_cell_entity_id(cells: &StructFields<Value>) -> Option<EntityId> {
-    let value = cells.get("_id")?;
-    match value.owned_entity_id() { Ok(id) => Some(id), Err(_) => None }
+#[test]
+fn borrowed_prefetch_keys_match_placement_for_native_and_stored_rows() {
+    let keys = rtdb_keys::memory::lineage_keys();
+    let table = TableRef::new("public", "items");
+    let mut document = StructFields::default();
+    for class in [
+        PlacementClass::Home,
+        PlacementClass::PartitionBy { column: "_id".into() },
+        PlacementClass::PartitionBy { column: "region".into() },
+        PlacementClass::Group { name: "shards".into(), column: "region".into() },
+    ] {
+        let expected = rtdb_storage_encoding::id::RowIids::new(keys.table(&table), class.clone());
+        let rows = PrefetchRows { keys: &keys, table: &table, class: &class };
+        assert_eq!(rows.column(), expected.locality_column());
+        for value in [Value::Binary(vec![0, 3, 0xff]), Value::Utf8("entry".into()), Value::I64(-8)] {
+            let id = value.owned_entity_id().unwrap();
+            document.insert("_id".into(), value);
+            assert_eq!(rows.of(&id, None), expected.of(&id, None));
+            for held in [Value::Binary(vec![0, 2]), Value::Utf8("east".into()), Value::I16(5), Value::Null, Value::Bool(true)] {
+                let named = held.owned_entity_id().ok();
+                let iid = expected.of(&id, named.as_ref());
+                assert_eq!(rows.of(&id, named.as_ref()), iid);
+                assert_eq!(rows.put(&id, Some(&held)), iid);
+                document.insert("region".into(), held);
+                assert_eq!(rows.stored_put(&document), iid);
+                assert_eq!(rows.stored_put(&document), rtdb_fold_persisted::live::row_iid(&keys, &table, &class, &id, Some(&document)).ok());
+            }
+        }
+        document.insert("_id".into(), Value::Null);
+        assert_eq!(rows.stored_put(&document), None);
+    }
+}
+
+#[test]
+fn a_batch_prefetch_skips_unknown_localities_and_keeps_each_valid_start() {
+    let keys = rtdb_keys::memory::lineage_keys();
+    let table = TableRef::new("public", "items");
+    let class = PlacementClass::PartitionBy { column: "region".into() };
+    let placement = PrefetchRows { keys: &keys, table: &table, class: &class };
+    let id = EntityId::Integer(7);
+    let row = |cell, valid| Row { id: id.clone(), valid, cells: StructFields::from([("region".into(), cell)]) };
+    let east = EntityId::Binary(vec![1]);
+    let west = EntityId::Binary(vec![2]);
+    let rows = [
+        row(Cell::Value(Value::Binary(vec![1])), Some(Interval::ALL.into())),
+        row(Cell::TxBasis, None), row(Cell::TxTime, None), row(Cell::Value(Value::Null), None),
+        row(Cell::Value(Value::Binary(vec![2])), None),
+    ];
+    let mut reads = BTreeSet::new();
+    let at = Timestamp(17);
+    put_row_read_keys(&placement, at, &rows, &mut reads);
+    let iid = |locality| keys.row_iid_at(&table, keys.place_of(&class, locality), &id);
+    assert_eq!(reads, BTreeSet::from([row_read(&table, iid(&east), Timestamp::MIN), row_read(&table, iid(&west), at)]));
+    collect_deleted_keys(&placement, at, None, [(&id, None), (&id, Some(&east))].into_iter(), &mut reads);
+    assert!(reads.contains(&row_read(&table, iid(&east), at)));
+    assert_eq!(reads.len(), 3);
 }
 
 fn written_effect_iid(
-    effect: &Effect, table: &TableRef, class: &rtdb_storage_encoding::id::PlacementClass,
+    effect: &Effect, table: &TableRef, class: &PlacementClass,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
-) -> Option<rtdb_storage_encoding::id::Iid> {
+) -> Option<Iid> {
+    let rows = PrefetchRows { keys: snapshot.lineage_keys(), table, class };
     match effect {
-        Effect::Put { cells, .. } => put_cell_entity_id(cells).and_then(|id| row_iid_opt(snapshot, table, class, &id, Some(cells))),
-        Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid_opt(snapshot, table, class, id, None),
+        Effect::Put { cells, .. } => rows.stored_put(cells),
+        Effect::Delete { id, .. } | Effect::Erase { id, .. } => rows.of(id, None),
         Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
         _ => None,
     }
@@ -2938,7 +3026,7 @@ fn guard_read_key(
     match guard {
         Guard::Version { table, id, valid_at, .. } => {
             let from = valid_at.map_or(head_time, |at| at.min(head_time));
-            Some(row_read(table, lineage_keys.table(table).of(id), from))
+            Some(row_read(table, lineage_keys.row_iid(table, id), from))
         }
         Guard::CountAtMost { range, .. } => range.valid_at.zip(count_index(meta, range))
             .map(|(at, index)| db_writer::count_key(range, index, at)),
@@ -2962,56 +3050,37 @@ fn catalog_read_keys(catalog: &[CatalogEffect], keys: &mut BTreeSet<ReadKey>) {
     }
 }
 
-fn written_row_read_key(
-    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
-    table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>,
-) -> Option<ReadKey> {
-    let rows = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
-    rows.of(id, locality).map(|iid| row_read(table, iid, rtdb_tx_contract::valid_time::least_start(valid, head_time).min(head_time)))
-}
-
-fn erased_row_read_keys(
-    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, learned: bool,
-    table: &TableRef, id: &EntityId, locality: Option<&EntityId>,
-) -> impl Iterator<Item = ReadKey> {
-    let rows = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
-    let iid = rows.of(id, locality);
-    let asks = learned || meta.visibility_columns(table).next().is_some();
-    let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
-    iid.map(|iid| row_read(table, iid, Timestamp::MIN)).into_iter().chain(shown)
-}
-
-fn locality_id(cell: &Cell) -> Option<EntityId> {
-    match cell {
-        Cell::Value(value) => value.owned_entity_id().ok(),
-        Cell::TxTime | Cell::TxBasis => None,
-    }
-}
-
-fn put_row_read_keys(
-    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
-    table: &TableRef, rows: &[Row], keys: &mut BTreeSet<ReadKey>,
-) {
-    let row_iids = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
-    let column = row_iids.locality_column().map(str::to_owned);
+fn put_row_read_keys(placement: &PrefetchRows<'_>, head_time: Timestamp, rows: &[Row], keys: &mut BTreeSet<ReadKey>) {
+    let column = placement.column();
     keys.extend(rows.iter().filter_map(|row| {
-        let locality = column.as_deref().and_then(|col| row.cells.get(col)).and_then(locality_id);
-        written_row_read_key(snapshot, head_time, table, &row.id, locality.as_ref(), row.valid)
+        let held = match column.and_then(|column| row.cells.get(column)) {
+            Some(Cell::Value(value)) => Some(value),
+            Some(Cell::TxTime | Cell::TxBasis) | None => None,
+        };
+        let iid = placement.put(&row.id, held)?;
+        let from = rtdb_tx_contract::valid_time::least_start(row.valid, head_time).min(head_time);
+        Some(row_read(placement.table, iid, from))
     }));
 }
 
 fn collect_deleted_keys<'a>(
-    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp, table: &TableRef, valid: Option<ValidTime>,
+    placement: &PrefetchRows<'_>, head_time: Timestamp, valid: Option<ValidTime>,
     rows: impl Iterator<Item = (&'a EntityId, Option<&'a EntityId>)>, keys: &mut BTreeSet<ReadKey>,
 ) {
-    keys.extend(rows.filter_map(|(id, locality)| written_row_read_key(snapshot, head_time, table, id, locality, valid)));
+    let from = rtdb_tx_contract::valid_time::least_start(valid, head_time).min(head_time);
+    keys.extend(rows.filter_map(|(id, held)| placement.of(id, held)).map(|iid| row_read(placement.table, iid, from)));
 }
 
 fn collect_erased_keys<'a>(
-    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, learned: bool, table: &TableRef,
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, learned: bool, placement: &PrefetchRows<'_>,
     rows: impl Iterator<Item = (&'a EntityId, Option<&'a EntityId>)>, keys: &mut BTreeSet<ReadKey>,
 ) {
-    keys.extend(rows.flat_map(|(id, locality)| erased_row_read_keys(meta, snapshot, learned, table, id, locality)));
+    let table = placement.table;
+    let asks = learned || meta.visibility_columns(table).next().is_some();
+    for iid in rows.filter_map(|(id, held)| placement.of(id, held)) {
+        keys.insert(row_read(table, iid, Timestamp::MIN));
+        if asks { keys.insert(ReadKey::Shown(shown_read(meta, snapshot, table, iid))); }
+    }
 }
 
 fn row_effect_read_keys(
@@ -3019,12 +3088,13 @@ fn row_effect_read_keys(
     learned: bool, effect: &RowEffect, keys: &mut BTreeSet<ReadKey>,
 ) {
     let table = effect.table();
+    let placement = PrefetchRows { keys: snapshot.lineage_keys(), table, class: snapshot.placement(table) };
     match effect {
-        RowEffect::Put { rows, .. } => put_row_read_keys(snapshot, head_time, table, rows, keys),
-        RowEffect::Delete { ids, valid, .. } => collect_deleted_keys(snapshot, head_time, table, *valid, ids.iter().map(|id| (id, None)), keys),
-        RowEffect::DeletePlaced { rows, valid, .. } => collect_deleted_keys(snapshot, head_time, table, *valid, rows.iter().map(|r| (&r.id, Some(&r.locality))), keys),
-        RowEffect::Erase { ids, .. } => collect_erased_keys(meta, snapshot, learned, table, ids.iter().map(|id| (id, None)), keys),
-        RowEffect::ErasePlaced { rows, .. } => collect_erased_keys(meta, snapshot, learned, table, rows.iter().map(|r| (&r.id, Some(&r.locality))), keys),
+        RowEffect::Put { rows, .. } => put_row_read_keys(&placement, head_time, rows, keys),
+        RowEffect::Delete { ids, valid, .. } => collect_deleted_keys(&placement, head_time, *valid, ids.iter().map(|id| (id, None)), keys),
+        RowEffect::DeletePlaced { rows, valid, .. } => collect_deleted_keys(&placement, head_time, *valid, rows.iter().map(|r| (&r.id, Some(&r.locality))), keys),
+        RowEffect::Erase { ids, .. } => collect_erased_keys(meta, snapshot, learned, &placement, ids.iter().map(|id| (id, None)), keys),
+        RowEffect::ErasePlaced { rows, .. } => collect_erased_keys(meta, snapshot, learned, &placement, rows.iter().map(|r| (&r.id, Some(&r.locality))), keys),
     }
     constrained(meta, table, keys);
 }
