@@ -176,7 +176,7 @@ impl SpillSchema {
     }
 
     fn read_blocking(reader: &mut BlockingReader, physical: &SchemaRef, batch_metadata: usize, width: usize) -> Result<Option<ColumnBatch>> {
-        let Some((marker, _charge)) = reader.read_frame(1)? else { return Ok(None); };
+        let Some(marker) = reader.read_marker()? else { return Ok(None) };
         if step::holds_record(&marker) {
             let record = reader.read_record(physical, batch_metadata)?
                 .ok_or_else(|| invalid(super::errors::JOIN_SPILL, "Join spill ended before its frame"))?;

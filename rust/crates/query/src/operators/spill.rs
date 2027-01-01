@@ -1,5 +1,5 @@
 use std::mem::size_of;
-use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
@@ -108,7 +108,7 @@ impl SpillFile {
     fn reader_blocking(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<BlockingReader> {
         check_cancelled(&cancellation)?;
         let file = self.scratch().open().map_err(io_error)?;
-        Ok(BlockingReader { file: BufReader::new(file), retained: Arc::clone(self), next_frame: Some(0), memory, cancellation })
+        Ok(BlockingReader { file, retained: Arc::clone(self), next_frame: Some(0), memory, cancellation })
     }
 }
 
@@ -485,7 +485,8 @@ fn spill_fragment_vector(batch: &ColumnBatch, position: usize) -> Option<Option<
 }
 
 pub(crate) struct BlockingReader {
-    file: BufReader<ScratchReader>,
+    // ScratchReader caches the current block across small reads and seeks.
+    file: ScratchReader,
     retained: Arc<SpillFile>,
     next_frame: Option<usize>,
     memory: Arc<MemoryBudget>,
@@ -544,7 +545,7 @@ impl BlockingReader {
             if start != self.retained.scratch().len() {
                 return Err(replay_fault("Spill run ended before its sealed extent"));
             }
-            self.file.get_ref().check_extent().map_err(io_error)?;
+            self.file.check_extent().map_err(io_error)?;
             self.next_frame = Some(frame);
             return Ok(None);
         };
@@ -597,13 +598,18 @@ impl BlockingReader {
         Ok(Some(FundedBatch::admit_transport(batch, reservation, None)?.with_schema_reservation(schema_reservation)))
     }
 
-    pub fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
+    pub(super) fn read_marker(&mut self) -> Result<Option<[u8; 1]>> {
         check_cancelled(&self.cancellation)?;
         let Some((next, length)) = self.begin_frame()? else { return Ok(None); };
         if !spill_step::marker_frame_length_valid(length) { return Err(replay_fault("Spill page marker must be one byte")); }
         let mut marker = [0];
-        self.file.read_exact(&mut marker).map_err(io_error)?;
+        read_frame_body(&mut self.file, &mut marker, &self.cancellation)?;
         self.next_frame = Some(next);
+        Ok(Some(marker))
+    }
+
+    pub fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
+        let Some(marker) = self.read_marker()? else { return Ok(None) };
         self.read_columns_frame(&marker, width)
     }
 
@@ -817,6 +823,27 @@ fn spill_positions_name_their_run_and_certified_end() {
     assert_eq!(reader.read_frame(1).err().unwrap().code, super::errors::SPILL_IO);
     drop((reader, first, second));
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn a_join_marker_straddling_scratch_blocks_needs_no_frame_allocation() {
+    let memory = MemoryBudget::new(0);
+    let region = Arc::new(SpillRegion::new(
+        rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), rtdb_effects::system::monotonic(), u64::MAX,
+    ).unwrap());
+    let mut writer = region.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
+    writer.write_frame(&vec![0; rtdb_scratch::SCRATCH_BLOCK_BYTES - 12]).unwrap();
+    let marker = writer.position();
+    writer.write_frame(&[3]).unwrap();
+    let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
+    for _ in 0..2 {
+        reader.seek(&marker).unwrap();
+        assert_eq!(reader.read_marker().unwrap(), Some([3]));
+        assert_eq!(reader.read_marker().unwrap(), None);
+    }
+    reader.seek(&marker).unwrap();
+    reader.cancellation[1].cancel();
+    assert_eq!(reader.read_marker().unwrap_err(), cancelled());
 }
 
 #[test]

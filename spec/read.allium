@@ -1416,6 +1416,7 @@ entity SealedSnapshotRead {
 -- Failed conformance or export retires the advancing position, and subsequent pulls on an uncancelled handle return no batch.
 -- A sealed query spill run owns a funded inventory of complete frame extents.
 -- A replay position names one frame boundary of that run.
+-- A page marker occupies one byte, including for a join record, and replay checks that length without a body reservation.
 -- Before allocating a body, the reader checks its length against that frame's remaining extent after the prefix.
 -- A complete replay ends only at the certified frame count and physical extent.
 -- An incomplete append cannot publish a manifest.
