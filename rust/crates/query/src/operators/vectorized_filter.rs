@@ -27,7 +27,7 @@ use rtdb_columnar::{
     Column, ColumnBatch, PredicateSelection,
     gather::{GatherCustody, gather_rows},
 };
-use rtdb_eval::{LoweredNode, ParameterValues, Program, ProgramNode, SelectionNode};
+use rtdb_eval::{LoweredNode, Program, ProgramNode, SelectionNode};
 use rtdb_plan::{BinaryOp, UnaryOp};
 use {
     rtdb_value::{
@@ -44,7 +44,7 @@ use {
 };
 
 use super::expression_execution_step;
-use super::expression_execution::{ExpressionExecution, ExpressionInputs};
+use super::expression_execution::ExpressionExecution;
 use super::morsel::{
     MorselConfig, run_morsels_ordered, slice_arrow_batch_for_filter, slice_arrow_batch_readonly,
 };
@@ -56,6 +56,8 @@ use super::truth_rows::{Admits, TruthRows, both, chosen, placed, words_for};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_filter_step;
 use vectorized_filter_step as step;
+#[cfg(test)]
+mod tests;
 
 impl ExpressionExecution {
     pub fn eval_program_selection(
@@ -653,19 +655,18 @@ fn exact_nulls(data_type: &DataType) -> bool {
     )
 }
 
-fn unwrap_literal_or_param(node: &ProgramNode, execution: &ExpressionExecution) -> Option<Value> {
+fn unwrap_literal_or_param<'a>(node: &'a ProgramNode, execution: &'a ExpressionExecution) -> Option<&'a Value> {
     match node {
-        ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => Some(value.clone()),
+        ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => Some(value),
         ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => {
             if let ProgramNode::Lowered(LoweredNode::Literal { value, .. }) = inner.as_ref() {
-                Some(value.clone())
+                Some(value)
             } else {
                 None
             }
         }
         ProgramNode::Lowered(LoweredNode::Parameter { index, .. }) => {
-            let inputs = ExpressionInputs { parameters: &execution.parameters, outer: &execution.outer };
-            inputs.parameter_value(*index).ok()
+            execution.parameters.get(index.as_usize()).ok().flatten()
         }
         _ => None,
     }
@@ -673,13 +674,13 @@ fn unwrap_literal_or_param(node: &ProgramNode, execution: &ExpressionExecution) 
 
 enum Operand<'a> {
     Col(FlatCol<'a>),
-    Val(Value),
+    Val(&'a Value),
 }
 
 fn bind_operand<'a>(
-    node: &ProgramNode,
+    node: &'a ProgramNode,
     batch: &'a ColumnBatch,
-    execution: &ExpressionExecution,
+    execution: &'a ExpressionExecution,
 ) -> Option<Operand<'a>> {
     if let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = node {
         return bind_flat_col(batch, *index, data_type).map(Operand::Col);
@@ -759,7 +760,7 @@ fn tested_truth(
             return Ok(column_presence(op, batch, *index, data_type, memory));
         }
         if let Some(value) = unwrap_literal_or_param(input, execution) {
-            let present = (!is_sql_null(&value)).then_some(true);
+            let present = (!is_sql_null(value)).then_some(true);
             return Ok(FundedTruth::constant(batch.len, present, memory).map(|truth| truth.map(|rows| rows.tested(test))));
         }
     }
@@ -842,9 +843,9 @@ fn eval_comparison(
         return Ok(None);
     };
     match (lhs, rhs) {
-        (Operand::Col(col), Operand::Val(val)) => eval_col_vs_scalar(admits, col, &val, batch.len, execution),
+        (Operand::Col(col), Operand::Val(val)) => eval_col_vs_scalar(admits, col, val, batch.len, execution),
         (Operand::Val(val), Operand::Col(col)) => {
-            eval_col_vs_scalar(admits.mirrored(), col, &val, batch.len, execution)
+            eval_col_vs_scalar(admits.mirrored(), col, val, batch.len, execution)
         }
         (Operand::Col(left), Operand::Col(right)) => eval_col_vs_col(admits, left, right, batch.len, execution),
         (Operand::Val(_), Operand::Val(_)) => Ok(None),
@@ -968,29 +969,25 @@ fn matched_pairs(
 /// The present values of an `IN` list: walked while they are few, sorted and searched when they are many.
 enum Members<T> {
     Few(Vec<T>),
-    Many { sorted: Vec<T>, _charge: Arc<MemoryReservation> },
+    Many(Vec<T>),
 }
 
 impl<T: Ord> Members<T> {
     /// The members that `read` finds a value in.
-    fn collect<'a>(
-        members: &[FlatScalar<'a>],
-        read: impl Fn(FlatScalar<'a>) -> Option<T>,
-        memory: &Arc<MemoryBudget>,
-    ) -> Option<Self> {
-        let mut values: Vec<T> = members.iter().copied().filter_map(read).collect();
+    fn collect<'a>(members: &[FlatScalar<'a>], read: impl Fn(FlatScalar<'a>) -> Option<T>) -> Self {
+        let mut values = Vec::with_capacity(members.len());
+        values.extend(members.iter().copied().filter_map(read));
         if step::few_members(values.len()) {
-            return Some(Self::Few(values));
+            return Self::Few(values);
         }
-        let charge = memory.try_reserve(values.len().saturating_mul(size_of::<T>() * 2))?;
         values.sort_unstable();
-        Some(Self::Many { sorted: values, _charge: charge })
+        Self::Many(values)
     }
 
     fn contains(&self, value: &T) -> bool {
         match self {
             Self::Few(values) => values.contains(value),
-            Self::Many { sorted, .. } => sorted.binary_search(value).is_ok(),
+            Self::Many(sorted) => sorted.binary_search(value).is_ok(),
         }
     }
 
@@ -998,17 +995,13 @@ impl<T: Ord> Members<T> {
     fn scan<C: Copy>(&self, cells: &[C], execution: &ExpressionExecution, read: impl Fn(C) -> T) -> Result<Vec<u64>> {
         match self {
             Self::Few(values) => cells_where(cells, |cell| values.contains(&read(cell)), || execution.context.check_cancelled()),
-            Self::Many { sorted, .. } => cells_where(cells, |cell| sorted.binary_search(&read(cell)).is_ok(), || execution.context.check_cancelled()),
+            Self::Many(sorted) => cells_where(cells, |cell| sorted.binary_search(&read(cell)).is_ok(), || execution.context.check_cancelled()),
         }
     }
 }
 
 /// The bits every float SQL calls equal to `value` shares.
 fn equality_bits(value: f64) -> u64 { float_bits::numeric(value.to_bits()) }
-
-fn listed_values(candidates: &[ProgramNode], execution: &ExpressionExecution) -> Option<Vec<Value>> {
-    candidates.iter().map(|candidate| unwrap_literal_or_param(candidate, execution)).collect()
-}
 
 fn eval_in_set(
     input: &ProgramNode,
@@ -1031,27 +1024,29 @@ fn eval_in_set(
         return Ok(FundedTruth::constant(len, Some(negated), memory));
     }
 
-    // Collect all candidate literals/parameters first. Any non-literal candidate falls back.
-    let Some(listed) = listed_values(values, execution) else {
-        return Ok(None);
-    };
-
     if col.is_absent() {
-        let comparable = listed.iter().all(|value| compares_with_absent(value, col.kind));
+        let comparable = values.iter().all(|node| {
+            unwrap_literal_or_param(node, execution).is_some_and(|value| compares_with_absent(value, col.kind))
+        });
         return Ok(if comparable { FundedTruth::constant(len, None, memory) } else { None });
     }
-    eval_members(col, &listed, negated, len, execution)
+    eval_members(col, values, negated, len, execution)
 }
 
 /// `IN` over a column that has cells, against a list that is not empty.
 fn eval_members(
     col: FlatCol<'_>,
-    listed: &[Value],
+    listed: &[ProgramNode],
     negated: bool,
     len: usize,
     execution: &ExpressionExecution,
 ) -> Result<Option<FundedTruth>> {
-    let Some(members) = col.kind.and_then(|kind| flat_members(listed, kind)) else {
+    // Both the tagged operands and the typed search keys borrow their payloads from the program or its bindings.
+    let bytes = listed.len().saturating_mul(2 * size_of::<FlatScalar<'_>>());
+    let Some(_scratch) = execution.context.memory().try_reserve(bytes) else {
+        return Ok(None);
+    };
+    let Some(members) = col.kind.and_then(|kind| flat_members(listed, kind, execution)) else {
         return Ok(None);
     };
     let absent = members.iter().any(|member| member.is_null());
@@ -1068,8 +1063,14 @@ fn eval_members(
 }
 
 /// The members in the kind of their column. `None` when one of them has another kind.
-fn flat_members(listed: &[Value], kind: FlatKind) -> Option<Vec<FlatScalar<'_>>> {
-    listed.iter().map(|value| FlatScalar::from_value(value, kind)).collect()
+fn flat_members<'a>(
+    listed: &'a [ProgramNode], kind: FlatKind, execution: &'a ExpressionExecution,
+) -> Option<Vec<FlatScalar<'a>>> {
+    let mut members = Vec::with_capacity(listed.len());
+    for node in listed {
+        members.push(FlatScalar::from_value(unwrap_literal_or_param(node, execution)?, kind)?);
+    }
+    Some(members)
 }
 
 /// The rows whose cell is a member. Every member that is not null has the column's kind, so each reading of the members
@@ -1080,25 +1081,24 @@ fn matched_members<'a>(
     len: usize,
     execution: &ExpressionExecution,
 ) -> Result<Option<Vec<u64>>> {
-    let memory = execution.context.memory();
     match cells {
         Cells::Absent => Ok(None),
-        Cells::Ticks(cells) => Members::collect(members, FlatScalar::ticks, memory)
-            .map(|set| set.scan(cells, execution, |cell| cell))
-            .transpose(),
-        Cells::Floats(cells) => Members::collect(members, |member| member.float().map(equality_bits), memory)
-            .map(|set| set.scan(cells, execution, equality_bits))
-            .transpose(),
+        Cells::Ticks(cells) => Members::collect(members, FlatScalar::ticks)
+            .scan(cells, execution, |cell| cell).map(Some),
+        Cells::Floats(cells) => Members::collect(members, |member| member.float().map(equality_bits))
+            .scan(cells, execution, equality_bits).map(Some),
         Cells::Bools(cells) => {
             let (on_true, on_false) = named_sides(members);
             Ok(Some(chosen(bit_words(cells.values()), on_true, on_false)))
         }
-        Cells::Text(cells) => Members::collect(members, FlatScalar::text, memory)
-            .map(|set| rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()))
-            .transpose(),
-        Cells::Bytes(cells) => Members::collect(members, FlatScalar::bytes, memory)
-            .map(|set| rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()))
-            .transpose(),
+        Cells::Text(cells) => {
+            let set = Members::collect(members, FlatScalar::text);
+            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()).map(Some)
+        }
+        Cells::Bytes(cells) => {
+            let set = Members::collect(members, FlatScalar::bytes);
+            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()).map(Some)
+        }
     }
 }
 
