@@ -4,7 +4,8 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{Admission, CatalogEvent, Erase, ErasedRows, OwedErase, OwedNotice, Taint};
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::StagedWrite};
+use rtdb_fold_core::temporal::time_map::receipts_table_ref;
+use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::{IndexBatch, StagedWrite}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_storage_encoding::id::{Iid, Locality, PlacementClass, locality};
@@ -88,25 +89,37 @@ enum MeasuredCensusChange {
     OfPosition { key: Vec<u8>, size: RowSize, pos_offset: usize },
 }
 
-fn measure_census_event(
-    table: &TableRef,
-    definition: Option<&BranchTable>,
-    event: rtdb_format::event::StoredEvent,
-    changes_pos_offset: Option<usize>,
-) -> Result<Option<MeasuredCensusRow>> {
-    use rtdb_format::event::StoredOperation;
+/// Measure the same physical cells as the live census fold.
+fn measure_rebind_rows(
+    table: &TableRef, definition: Option<&BranchTable>, batch: &IndexBatch, offsets: Option<&[usize]>,
+) -> Result<Option<Vec<MeasuredCensusRow>>> {
+    use rtdb_fold_persisted::census::{measure_compact_batch_put, measure_event_batch_put};
+    use rtdb_storage_encoding::time::EventOp;
 
-    let Some(pos) = event.position else { return Ok(None) };
-    let (iid, valid_time) = (event.iid, event.valid_time);
-    let change = match (event.operation, changes_pos_offset) {
-        (StoredOperation::Erase, _) => return Ok(None),
-        (StoredOperation::Put(cells), Some(pos_offset)) => {
-            let (key, size) = rtdb_fold_persisted::census::measure(table, definition, cells)?;
-            MeasuredCensusChange::OfPosition { key, size, pos_offset }
-        }
-        (operation, _) => MeasuredCensusChange::Counted(CountedChange::of(table, definition, operation)?),
-    };
-    Ok(Some(MeasuredCensusRow { iid, ordinal: pos.ordinal, valid_time, change }))
+    let mut rows = Vec::with_capacity(batch.len());
+    for (row, header) in batch.headers().iter().enumerate() {
+        let Some(pos) = header.position else { return Ok(None) };
+        let change = match header.op {
+            EventOp::Erase => return Ok(None),
+            EventOp::Delete | EventOp::Redacted => MeasuredCensusChange::Counted(CountedChange::Delete),
+            EventOp::Put => {
+                let size = if batch.is_compact() {
+                    measure_compact_batch_put(batch, row, table, definition)?
+                } else {
+                    measure_event_batch_put(batch.view(), batch.put_field_types(), row, table, definition)?
+                };
+                if let Some(offsets) = offsets {
+                    let Some(&pos_offset) = offsets.get(row) else { return Ok(None) };
+                    let Some(key) = batch.put_binary_cell(row, "_id")? else { return Ok(None) };
+                    MeasuredCensusChange::OfPosition { key: key.to_vec(), size, pos_offset }
+                } else {
+                    MeasuredCensusChange::Counted(CountedChange::Put(size))
+                }
+            }
+        };
+        rows.push(MeasuredCensusRow { iid: header.iid, ordinal: pos.ordinal, valid_time: header.valid_time, change });
+    }
+    Ok(Some(rows))
 }
 
 enum RebindableKind {
@@ -206,7 +219,7 @@ struct AdapterRebindable {
 
 use rebind_eligibility::{
     adapter_submit_before_bound, batch_column_types_unchanged, check_adapter_rebind_envelope,
-    collect_adapter_referenced_tables, measure_plain_rebind_rows, plain_rebind_payload_bytes,
+    collect_adapter_referenced_tables, plain_rebind_payload_bytes,
     plain_table_def_rebindable, rebindable_adapter_frame, same_rebindable_request,
 };
 
@@ -339,7 +352,7 @@ mod rebind_eligibility {
         })
     }
 
-    pub(super) fn batch_column_types_unchanged(head: &HeadState, table: &TableRef, batch: &rtdb_fold_persisted::live::IndexBatch) -> bool {
+    pub(super) fn batch_column_types_unchanged(head: &HeadState, table: &TableRef, batch: &IndexBatch) -> bool {
         if batch.put_types().is_empty() { return true; }
         let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
         !batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old != ty && old.join(ty) != *old))
@@ -353,18 +366,6 @@ mod rebind_eligibility {
             }
         }
         Ok(bytes)
-    }
-
-    pub(super) fn measure_plain_rebind_rows(
-        table: &TableRef, definition: Option<&BranchTable>, head: &HeadState, batch: &rtdb_fold_persisted::live::IndexBatch,
-    ) -> Result<Option<Vec<MeasuredCensusRow>>> {
-        let mut rows = Vec::with_capacity(batch.len());
-        for row in 0..batch.len() {
-            let event = batch.view().read_event(row)?;
-            let Some(measured) = measure_census_event(table, definition, event, None)? else { return Ok(None); };
-            rows.push(measured);
-        }
-        Ok(Some(rows))
     }
 
     fn adapter_request_plain(request: &GuardedWrite) -> bool {
@@ -710,11 +711,9 @@ impl<'a> RebindPostings<'a> {
     }
 
     /// The posting inserts the old position between the ordered place and the opaque row id.
-    fn posting(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<(&mut ChangeProgress, usize)> {
+    fn posting(&mut self, table: &TableRef, posting: &[u8], key: &[u8]) -> Option<(&mut ChangeProgress, usize)> {
         let (name, suffix) = table.table.rsplit_once('$')?;
         if suffix != rtdb_typed_index::seek::Index::Changes.suffix() { return None; }
-        let Value::Binary(posting) = cells.get("_id")? else { return None };
-        let Value::Binary(key) = cells.get(rtdb_typed_index::seek::ROW_CELL)? else { return None };
         let (place, id) = split_ordered_component_cow(key)?;
         let offset = key.len().checked_sub(id.len())?;
         if posting.strip_prefix(key.get(..offset)?)?.strip_prefix(self.position.as_slice())? != id { return None; }
@@ -723,14 +722,16 @@ impl<'a> RebindPostings<'a> {
         Some((&mut self.rows.get_mut(index)?.progress, offset))
     }
 
-    fn staged(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<usize> {
-        let (progress, offset) = self.posting(table, cells)?;
+    fn staged(&mut self, table: &TableRef, posting: &[u8], key: &[u8]) -> Option<usize> {
+        let (progress, offset) = self.posting(table, posting, key)?;
         *progress = rebind_step::advance_posting(*progress, PostingCopy::Row)?;
         Some(offset)
     }
 
     fn recorded(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<usize> {
-        let (progress, offset) = self.posting(table, cells)?;
+        let Value::Binary(posting) = cells.get("_id")? else { return None };
+        let Value::Binary(key) = cells.get(rtdb_typed_index::seek::ROW_CELL)? else { return None };
+        let (progress, offset) = self.posting(table, posting, key)?;
         *progress = rebind_step::advance_posting(*progress, PostingCopy::Effect)?;
         Some(offset)
     }
@@ -771,15 +772,15 @@ fn change_postings_require_one_staged_row_and_one_effect_at_the_original_positio
     let mut pending = RebindPostings::of(&writes, 7).unwrap();
     let (a, escaped) = (cells(b"a", 7), cells(b"a\0", 7));
     assert_eq!(pending.recorded(&changes, &a), None);
-    assert_eq!(pending.staged(&changes, &cells(b"a", 8)), None);
-    assert_eq!(pending.staged(&Index::Units.of(&name), &a), None);
-    assert_eq!(pending.staged(&TableRef::new("other", "records$changes"), &a), None);
-    let mut wrong = escaped.clone();
-    wrong.insert(ROW_CELL.into(), Value::Binary(row_key(b"a", id)));
-    assert_eq!(pending.staged(&changes, &wrong), None);
-    assert_eq!(pending.staged(&changes, &a), Some(row_key(b"a", &[]).len()));
-    assert_eq!(pending.staged(&changes, &a), None);
-    assert_eq!(pending.staged(&changes, &escaped), Some(row_key(b"a\0", &[]).len()));
+    let (key, posting) = (row_key(b"a", id), changes_key(b"a", 7, id));
+    let (other, second) = (row_key(b"a\0", id), changes_key(b"a\0", 7, id));
+    assert_eq!(pending.staged(&changes, &changes_key(b"a", 8, id), &key), None);
+    assert_eq!(pending.staged(&Index::Units.of(&name), &posting, &key), None);
+    assert_eq!(pending.staged(&TableRef::new("other", "records$changes"), &posting, &key), None);
+    assert_eq!(pending.staged(&changes, &second, &key), None);
+    assert_eq!(pending.staged(&changes, &posting, &key), Some(row_key(b"a", &[]).len()));
+    assert_eq!(pending.staged(&changes, &posting, &key), None);
+    assert_eq!(pending.staged(&changes, &second, &other), Some(row_key(b"a\0", &[]).len()));
     assert!(!pending.consumed());
     assert_eq!(pending.recorded(&changes, &escaped), Some(row_key(b"a\0", &[]).len()));
     assert_eq!(pending.recorded(&changes, &escaped), None);
@@ -789,15 +790,73 @@ fn change_postings_require_one_staged_row_and_one_effect_at_the_original_positio
 }
 
 fn collect_changes_pos_offsets(
-    table: &TableRef, events: &[rtdb_format::event::StoredEvent],
-    staged_changes: &mut RebindPostings<'_>,
-) -> Option<Vec<usize>> {
-    let mut pos_offsets = Vec::with_capacity(events.len());
-    for event in events {
-        let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return None };
-        pos_offsets.push(staged_changes.staged(table, cells)?);
+    table: &TableRef, batch: &IndexBatch, staged_changes: &mut RebindPostings<'_>,
+) -> Result<Option<Vec<usize>>> {
+    use rtdb_storage_encoding::logical::ScalarType;
+    use rtdb_typed_index::seek::ROW_CELL;
+    for name in ["_id", ROW_CELL] {
+        let Some(ty) = batch.put_types().get(name) else { return Ok(None) };
+        let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+        if !matches!(ty, LogicalType::Scalar(ScalarType::Binary)) { return Ok(None); }
     }
-    Some(pos_offsets)
+    let mut pos_offsets = Vec::with_capacity(batch.len());
+    for row in 0..batch.len() {
+        let Some(posting) = batch.put_binary_cell(row, "_id")? else { return Ok(None) };
+        let Some(key) = batch.put_binary_cell(row, ROW_CELL)? else { return Ok(None) };
+        let Some(offset) = staged_changes.staged(table, posting, key) else { return Ok(None) };
+        pos_offsets.push(offset);
+    }
+    Ok(Some(pos_offsets))
+}
+
+#[test]
+fn rebind_census_matches_stored_documents_without_expanding_compact_postings() -> Result<()> {
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_storage_encoding::row_key::row_key;
+    use rtdb_submit::submit::{DeleteValidTime, Write};
+    use rtdb_typed_index::seek::{Index, ROW_CELL, changes_key};
+
+    let budget = MemoryBudget::new(16 << 20);
+    let head = HeadState::empty(
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &rtdb_unit_store::memory::writer(),
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
+    );
+    let mut snapshot = head.snapshot().clone();
+    let name = rtdb_schema::model::TableName::new("app", "records").unwrap();
+    let table = Index::Changes.of(&name);
+    let (place, id) = (b"a\0b", b"k");
+    let writes = [Write::Delete {
+        table: name, key: row_key(place, id), valid: DeleteValidTime::All, units: BTreeSet::new(),
+    }];
+    for (pos, time) in [(1, 10), (2, 20)] {
+        let cut = Cut { basis: Basis::new([1; 16], pos), system_time: Timestamp(time) };
+        let mut tx = TransactionBuffer::new(snapshot.clone(), db_writer::tx_key(cut)?, Arc::clone(&budget))?;
+        let fields = StructFields::from([
+            (ROW_CELL.into(), Value::Binary(row_key(place, id))),
+            ("_id".into(), Value::Binary(changes_key(place, pos, id))),
+            (SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec())),
+        ]);
+        let (expected, size) = rtdb_fold_persisted::census::measure(&table, None, fields.clone())?;
+        tx.put_byte_key_ref(&table, fields, Interval::ALL)?;
+        let write = tx.stage()?;
+        let batch = write.tables().get(&table).unwrap().batch().unwrap();
+        assert_eq!(batch.is_compact(), pos == 2);
+        let mut pending = RebindPostings::of(&writes, pos).unwrap();
+        let offsets = collect_changes_pos_offsets(&table, batch, &mut pending)?.unwrap();
+        let measured = measure_rebind_rows(&table, None, batch, Some(&offsets))?.unwrap();
+        let [row] = measured.as_slice() else { panic!("one change") };
+        let MeasuredCensusChange::OfPosition { key, size: actual, pos_offset } = &row.change else { panic!("change posting") };
+        assert_eq!((*actual, key, *pos_offset), (size, &expected, row_key(place, &[]).len()));
+        assert_eq!(row.iid, snapshot.lineage_keys().binary_iid(&table, key));
+        assert_eq!(row.ordinal, 0);
+        let counted = measure_rebind_rows(&table, None, batch, None)?.unwrap();
+        assert!(matches!(counted.as_slice(), [MeasuredCensusRow {
+            change: MeasuredCensusChange::Counted(CountedChange::Put(plain)), ..
+        }] if *plain == size));
+        assert_eq!(batch.resident_view().is_none(), batch.is_compact());
+        snapshot = snapshot.with_applied_group(&[&write])?;
+    }
+    Ok(())
 }
 
 fn headers_all_puts(headers: &[rtdb_storage_encoding::time::EventHeader]) -> bool {
@@ -815,46 +874,24 @@ fn adapter_table_role(sets: &AdapterTableSets, table: &TableRef) -> rebind_step:
 }
 
 fn classify_adapter_table_rebind(
-    table: &TableRef, sets: &AdapterTableSets, headers: &[rtdb_storage_encoding::time::EventHeader],
-    events: &[rtdb_format::event::StoredEvent], staged_changes: &mut RebindPostings<'_>,
-) -> Option<AdapterTableRebind> {
+    table: &TableRef, sets: &AdapterTableSets, batch: &IndexBatch, staged_changes: &mut RebindPostings<'_>,
+) -> Result<Option<AdapterTableRebind>> {
     use rebind_step::TableRole;
-    match adapter_table_role(sets, table) {
+    let headers = batch.headers();
+    Ok(match adapter_table_role(sets, table) {
         TableRole::Data => rebind_step::eligible_value(headers_all_data_all_time(headers), AdapterTableRebind::Data),
         TableRole::Index => rebind_step::eligible_value(headers_all_puts(headers), AdapterTableRebind::Index),
-        TableRole::Changes => rebind_changes(table, headers, events, staged_changes),
+        TableRole::Changes => {
+            if !headers_all_puts(headers) { return Ok(None); }
+            collect_changes_pos_offsets(table, batch, staged_changes)?.map(|pos_offsets| AdapterTableRebind::Changes { pos_offsets })
+        }
         TableRole::Unknown => None,
-    }
-}
-
-fn rebind_changes(
-    table: &TableRef, headers: &[rtdb_storage_encoding::time::EventHeader], events: &[rtdb_format::event::StoredEvent],
-    staged_changes: &mut RebindPostings<'_>,
-) -> Option<AdapterTableRebind> {
-    if !headers_all_puts(headers) { return None; }
-    collect_changes_pos_offsets(table, events, staged_changes).map(|pos_offsets| AdapterTableRebind::Changes { pos_offsets })
-}
-
-fn measure_adapter_table_rows(
-    table: &TableRef, head: &HeadState, rebind: &AdapterTableRebind, events: Vec<rtdb_format::event::StoredEvent>,
-) -> Result<Option<Vec<MeasuredCensusRow>>> {
-    let definition = head.meta.table(table);
-    let mut rows = Vec::with_capacity(events.len());
-    let offsets: Option<&[usize]> = match rebind {
-        AdapterTableRebind::Changes { pos_offsets } => Some(pos_offsets.as_slice()),
-        AdapterTableRebind::Data | AdapterTableRebind::Index => None,
-    };
-    for (idx, event) in events.into_iter().enumerate() {
-        let offset = offsets.and_then(|s| s.get(idx).copied());
-        let Some(measured) = measure_census_event(table, definition, event, offset)? else { return Ok(None); };
-        rows.push(measured);
-    }
-    Ok(Some(rows))
+    })
 }
 
 fn adapter_table_home_batch<'w>(
     table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
-) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
+) -> Option<&'w IndexBatch> {
     let home = rebind_step::home_batch(
         head.snapshot().placement(table).is_home(), table_write.placement().is_home(), table_write.declared_columns().is_empty(),
     );
@@ -864,9 +901,9 @@ fn adapter_table_home_batch<'w>(
 fn adapter_table_write_batch<'w>(
     table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
     old_tx_id: rtdb_storage_encoding::position::TxId,
-) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
+) -> Option<&'w IndexBatch> {
     let batch = adapter_table_home_batch(table, table_write, head)?;
-    if !rebind_step::local_batch(batch.is_empty(), batch.view().has_origin_column()) { return None; }
+    if !rebind_step::local_batch(batch.is_empty(), batch.has_origin_column()) { return None; }
     let tx_ok = batch_column_types_unchanged(head, table, batch)
         && batch.headers().iter().all(|h| h.position.is_some_and(|p| p.transaction == old_tx_id));
     rebind_step::eligible_value(tx_ok, batch)
@@ -879,9 +916,12 @@ fn build_one_adapter_table_meta(
     staged_changes: &mut RebindPostings<'_>,
 ) -> Result<Option<(AdapterTableMeta, usize, Arc<MemoryBudget>)>> {
     let Some(batch) = adapter_table_write_batch(table, table_write, head, old_tx_id) else { return Ok(None) };
-    let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
-    let Some(rebind) = classify_adapter_table_rebind(table, sets, batch.headers(), &events, staged_changes) else { return Ok(None); };
-    let Some(rows) = measure_adapter_table_rows(table, head, &rebind, events)? else { return Ok(None); };
+    let Some(rebind) = classify_adapter_table_rebind(table, sets, batch, staged_changes)? else { return Ok(None) };
+    let offsets = match &rebind {
+        AdapterTableRebind::Changes { pos_offsets } => Some(pos_offsets.as_slice()),
+        AdapterTableRebind::Data | AdapterTableRebind::Index => None,
+    };
+    let Some(rows) = measure_rebind_rows(table, head.meta.table(table), batch, offsets)? else { return Ok(None) };
     let table_id = rtdb_fold_persisted::census::table_id(lineage_keys, table);
     let budget = Arc::clone(batch.arrow_reservation().budget());
     Ok(Some((AdapterTableMeta { table: table.clone(), table_id, rebind, rows }, batch.len(), budget)))
@@ -891,7 +931,7 @@ fn adapter_ledger_valid(write: &StagedWrite, receipts: &TableRef) -> bool {
     let Some(ledger) = write.tables().get(receipts) else { return false };
     let Some(batch) = ledger.batch() else { return false };
     state_step::adapter_ledger_batch_valid(
-        ledger.placement().is_home(), ledger.declared_columns().is_empty(), batch.len(), batch.view().has_origin_column(),
+        ledger.placement().is_home(), ledger.declared_columns().is_empty(), batch.len(), batch.has_origin_column(),
     )
 }
 
@@ -900,11 +940,11 @@ fn build_adapter_table_metas(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
     staged_changes: &mut RebindPostings<'_>,
 ) -> Result<Option<(Vec<AdapterTableMeta>, usize, Arc<MemoryBudget>)>> {
-    let receipts = receipts_table();
+    let receipts = receipts_table_ref();
     let old_tx_id = write.tx_key().tx_id;
     let mut metas = Vec::with_capacity(write.tables().len().saturating_sub(1));
     let (mut total_rows, mut budget_source) = (0usize, None);
-    for (table, table_write) in write.tables().iter().filter(|(t, _)| **t != receipts) {
+    for (table, table_write) in write.tables().iter().filter(|(t, _)| *t != receipts) {
         let Some((meta, len, budget)) = build_one_adapter_table_meta(table, table_write, head, sets, old_tx_id, lineage_keys, staged_changes)? else {
             return Ok(None);
         };
@@ -974,7 +1014,7 @@ mod rebinding {
     impl PreparedAppend {
         fn plain_rebind_batch<'s, 'h>(
             &'s self, request: &'s GuardedWrite, head: &'h HeadState,
-        ) -> Option<(&'s TableRef, Option<&'h BranchTable>, &'s rtdb_fold_persisted::live::IndexBatch, usize)> {
+        ) -> Option<(&'s TableRef, Option<&'h BranchTable>, &'s IndexBatch, usize)> {
             let (write, TransactionRecord::Tx(tx)) = (self.write(), self.record());
             let table = tx.order_independent_row(request)?;
             let definition = head.meta.table(table);
@@ -1000,7 +1040,7 @@ mod rebinding {
         fn into_rebindable_plain(self, request: &Arc<GuardedWrite>, head: &HeadState) -> Result<Option<RebindableAppend>> {
             let Some((table, definition, batch, canonical_len)) = self.plain_rebind_batch(request, head) else { return Ok(None) };
             let TransactionRecord::Tx(tx) = self.record();
-            let Some((payload, rows)) = Self::reserve_plain_rows(tx, canonical_len, table, definition, head, batch)? else {
+            let Some((payload, rows)) = Self::reserve_plain_rows(tx, canonical_len, table, definition, batch)? else {
                 return Ok(None);
             };
             let table = table.clone();
@@ -1015,11 +1055,11 @@ mod rebinding {
 
         fn reserve_plain_rows(
             tx: &ResolvedTransact, canonical_len: usize, table: &TableRef, definition: Option<&BranchTable>,
-            head: &HeadState, batch: &rtdb_fold_persisted::live::IndexBatch,
+            batch: &IndexBatch,
         ) -> Result<Option<(Arc<rtdb_budget::memory::MemoryReservation>, Vec<MeasuredCensusRow>)>> {
             let bytes = plain_rebind_payload_bytes(tx, canonical_len)?;
             let Some(payload) = batch.arrow_reservation().budget().try_reserve(bytes) else { return Ok(None) };
-            Ok(measure_plain_rebind_rows(table, definition, head, batch)?.map(|rows| (payload, rows)))
+            Ok(measure_rebind_rows(table, definition, batch, None)?.map(|rows| (payload, rows)))
         }
 
         fn adapter_rebind_inputs<'f>(
@@ -1029,7 +1069,7 @@ mod rebinding {
             let sets = collect_adapter_table_sets(referenced_tables, head, reads, old_time)?;
             if !adapter_index_delta_valid(self.write(), &sets, old_pos, old_time) { return None; }
             let changes = RebindPostings::of(frame_writes, old_pos)?;
-            if !adapter_ledger_valid(self.write(), &receipts_table()) { return None; }
+            if !adapter_ledger_valid(self.write(), receipts_table_ref()) { return None; }
             Some((sets, changes))
         }
 
@@ -1289,7 +1329,7 @@ mod rebinding {
     }
 
     fn adapter_row_slots(tables: &[AdapterTableMeta], write: &StagedWrite) -> Vec<rtdb_fold_persisted::sections::RowSlot> {
-        let mut row_slots = Vec::new();
+        let mut row_slots = Vec::with_capacity(tables.iter().map(|table| table.rows.len()).sum());
         for table_meta in tables {
             if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
                 for header in batch.headers() {
@@ -1325,13 +1365,12 @@ mod rebinding {
         include_census: bool, census_ops: &mut Vec<ReboundCensusOp>,
         footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
     ) -> Option<()> {
-        let table_iids = lineage_keys.table(&table_meta.table);
         let mut new_rows = Vec::with_capacity(table_meta.rows.len());
         for row in table_meta.rows {
             let MeasuredCensusChange::OfPosition { mut key, size, pos_offset } = row.change else { return None };
             let position = key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>())?;
             *position = new_pos_bytes;
-            let iid = table_iids.of(&EntityId::Binary(key.clone()));
+            let iid = lineage_keys.binary_iid(&table_meta.table, &key);
             if include_census {
                 census_ops.push(ReboundCensusOp {
                     row_id: (table_meta.table_id, iid), valid_time: from_commit, ordinal: row.ordinal,
@@ -1375,7 +1414,7 @@ mod rebinding {
         cut: Cut, from_commit: Interval, footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
     ) -> Option<Vec<ReboundCensusOp>> {
         let new_pos_bytes = cut.basis.position().to_be_bytes();
-        let mut census_ops = Vec::new();
+        let mut census_ops = Vec::with_capacity(tables.iter().map(|table| table.rows.len()).sum());
         for table_meta in tables {
             append_adapter_census(table_meta, lineage_keys, new_pos_bytes, from_commit, &mut census_ops, footprint)?;
         }

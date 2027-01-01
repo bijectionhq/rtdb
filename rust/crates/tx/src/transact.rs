@@ -80,6 +80,7 @@ pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, tru
 pub mod db_writer;
 pub use db_writer::HeadState;
 
+#[cfg(test)]
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
 /// The ownership key of a row (SHARD-v2 R57), under a name that leaves this module's `Cell` the value of a column.
