@@ -102,7 +102,7 @@ pub(super) fn answer_unknown(null_literal: bool, absent: bool) -> bool {
     null_literal || absent
 }
 
-/// A short IN list is walked and not hashed.
+/// A short IN list is walked and not sorted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (members <= 8),
 ))]

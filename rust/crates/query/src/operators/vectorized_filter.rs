@@ -9,10 +9,6 @@
 //! A soft miss fills its ordered slot. Only errors may stop the ordered driver
 //! before every slot is filled. Collect the entire attempt before publishing.
 
-#![allow(clippy::disallowed_types, reason = "an IN list is a membership test and is never walked")]
-
-use std::collections::HashSet;
-use std::hash::Hash;
 use std::mem::size_of;
 use std::ops::Range;
 use std::sync::Arc;
@@ -969,31 +965,32 @@ fn matched_pairs(
     Ok(Some(matched))
 }
 
-/// The present values of an `IN` list: walked while they are few, hashed when they are many.
+/// The present values of an `IN` list: walked while they are few, sorted and searched when they are many.
 enum Members<T> {
     Few(Vec<T>),
-    Many { set: HashSet<T>, _charge: Arc<MemoryReservation> },
+    Many { sorted: Vec<T>, _charge: Arc<MemoryReservation> },
 }
 
-impl<T: Eq + Hash> Members<T> {
+impl<T: Ord> Members<T> {
     /// The members that `read` finds a value in.
     fn collect<'a>(
         members: &[FlatScalar<'a>],
         read: impl Fn(FlatScalar<'a>) -> Option<T>,
         memory: &Arc<MemoryBudget>,
     ) -> Option<Self> {
-        let values: Vec<T> = members.iter().copied().filter_map(read).collect();
+        let mut values: Vec<T> = members.iter().copied().filter_map(read).collect();
         if step::few_members(values.len()) {
             return Some(Self::Few(values));
         }
         let charge = memory.try_reserve(values.len().saturating_mul(size_of::<T>() * 2))?;
-        Some(Self::Many { set: values.into_iter().collect(), _charge: charge })
+        values.sort_unstable();
+        Some(Self::Many { sorted: values, _charge: charge })
     }
 
     fn contains(&self, value: &T) -> bool {
         match self {
             Self::Few(values) => values.contains(value),
-            Self::Many { set, .. } => set.contains(value),
+            Self::Many { sorted, .. } => sorted.binary_search(value).is_ok(),
         }
     }
 
@@ -1001,7 +998,7 @@ impl<T: Eq + Hash> Members<T> {
     fn scan<C: Copy>(&self, cells: &[C], execution: &ExpressionExecution, read: impl Fn(C) -> T) -> Result<Vec<u64>> {
         match self {
             Self::Few(values) => cells_where(cells, |cell| values.contains(&read(cell)), || execution.context.check_cancelled()),
-            Self::Many { set, .. } => cells_where(cells, |cell| set.contains(&read(cell)), || execution.context.check_cancelled()),
+            Self::Many { sorted, .. } => cells_where(cells, |cell| sorted.binary_search(&read(cell)).is_ok(), || execution.context.check_cancelled()),
         }
     }
 }

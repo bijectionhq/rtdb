@@ -4,6 +4,7 @@
     "rust/crates/query/src/operators/flat_keys.rs",
     "rust/crates/query/src/operators/group_table.rs",
     "rust/crates/query/src/operators/join_storage.rs",
+    "rust/crates/query/src/operators/keys/word_places.rs",
     "rust/crates/query/src/operators/vectorized_join.rs"
   ],
   "flags": [

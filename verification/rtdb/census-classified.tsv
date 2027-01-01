@@ -23898,6 +23898,8 @@ rust/crates/query/src/operators/keys/selection.rs	key_view	shell	Resolves source
 rust/crates/query/src/operators/keys/selection.rs	needs_compaction	shell	Forwards retained and visible buffer measurements to compact_views before releasing views
 rust/crates/query/src/operators/keys/selection.rs	select_key_span	shell	Opens contiguous Arrow sources under share_span, funds extend_charge and materializes views or compact copies under compact_views and retained_bytes.
 rust/crates/query/src/operators/keys/selection.rs	select_keys	shell	Calls the span reader and the gatherers under key_span and compact_first, forwarding both failures to retry_after.
+rust/crates/query/src/operators/keys/word_places.rs	claim	shell	returns the place that SlotTable::find answers, or stores the word at the vacancy and follows group_table_step::slot_store_outcome, which decides conflict and growth
+rust/crates/query/src/operators/keys/word_places.rs	get	shell	asks SlotTable::find for the cell of the word; slot_table proves the search and vectorized_join_step::word_matches decides the match
 rust/crates/query/src/operators/mod.rs	admit_matches	shell	words the refusal that verified `join_sides::refuses_match` gives
 rust/crates/query/src/operators/mod.rs	cardinality_violation	shell	Constructs the fixed CARDINALITY_VIOLATION reported by admit_matches
 rust/crates/query/src/operators/mod.rs	column_at	shell	Maps a missing batch column to ROW_WIDTH with the requested position

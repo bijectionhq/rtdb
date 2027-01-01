@@ -6736,6 +6736,7 @@ rust/crates/query/src/operators/keys/purpose.rs	key_purpose	verus	keep	r-w4-quer
 rust/crates/query/src/operators/keys/selection.rs	batch_shape	verus	keep	r-w4-query	Project ordered source positions and compact key slices above twice their visible size plus 4096 bytes.	design	active
 rust/crates/query/src/operators/keys/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/query/src/operators/keys/selection/selection_step.rs	batch_shape	verus	keep	r-w4-query	Check source bounds, projected length and descriptor sharing, account for the larger backing measurement, and retry only memory refusals.	design	active
+rust/crates/query/src/operators/keys/word_places.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	inferred	active
 rust/crates/query/src/operators/mod.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.Decorrelate refusesMatch, single_refuses, a_page_refuses (link join_sides)	design	active
 rust/crates/query/src/operators/list.rs	row_slice	verus	keep	r-w4-query	Complete-page skips stay before the offset and skipped rows advance ordinality exactly as emitted rows do.	design	active
 rust/crates/query/src/operators/list.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	inferred	active

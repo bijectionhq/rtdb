@@ -1,9 +1,7 @@
-#![allow(clippy::disallowed_types, reason = "keys are looked up by hash or row and never walked; the rows of one hash stay in row order")]
-
 use super::super::batch_keys_step;
 use super::super::invalid;
 use super::super::BatchShape;
-use std::{borrow::Cow, collections::{HashMap, hash_map::Entry}, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
+use std::{borrow::Cow, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
 
 use arrow_array::{Array, FixedSizeListArray, ListArray};
 use arrow_buffer::BooleanBufferBuilder;
@@ -17,6 +15,7 @@ use {
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
+use super::super::flat_keys::Place;
 use super::super::{ScalarColumn, ScalarKey, join_sides::KeyReader, plain_key_metadata};
 use super::super::row_chains::{Row, Runs};
 use super::super::take_once::{Held, Search, Step, take};
@@ -24,6 +23,7 @@ use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
 use super::{equality::{KeyHash, has_uri}, member_hash::{add_member, fold_member}};
+use super::word_places::{ENTRY_BYTES, WordPlaces};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -572,25 +572,26 @@ struct Position {
 struct Positions {
     rows: Runs<Held<Position>>,
     /// The first position of each bucket.
-    firsts: HashMap<u64, usize>,
+    firsts: WordPlaces,
 }
 
 impl Default for Positions {
-    fn default() -> Self { Self { rows: Runs::new(), firsts: HashMap::new() } }
+    fn default() -> Self { Self { rows: Runs::new(), firsts: WordPlaces::default() } }
 }
 
 impl Positions {
     fn allocation_bound(rows: usize) -> Result<usize> {
-        batch_keys_step::positions_allocation_bound(rows, size_of::<Row<Held<Position>>>(), size_of::<(u64, usize)>())
+        batch_keys_step::positions_allocation_bound(rows, size_of::<Row<Held<Position>>>(), ENTRY_BYTES)
             .ok_or_else(size_error)
     }
 
     fn push(&mut self, bucket: u64, batch: usize, row: usize) -> Result<()> {
         let position = Held { item: Position { batch, row }, taken: false };
-        match self.firsts.entry(bucket) {
-            Entry::Occupied(first) => { self.rows.extend(*first.get(), position).ok_or_else(size_error)?; }
-            Entry::Vacant(first) => { first.insert(self.rows.start(position).ok_or_else(size_error)?); }
-        }
+        let next = Place::new(self.rows.len()).ok_or_else(size_error)?;
+        match self.firsts.claim(bucket, next)? {
+            Some(first) => self.rows.extend(first.number(), position),
+            None => self.rows.start(position),
+        }.ok_or_else(size_error)?;
         Ok(())
     }
 
@@ -601,7 +602,7 @@ impl Positions {
         context: &dyn KeyWork,
         mut equal: impl FnMut(usize, Position) -> Result<bool>,
     ) -> Result<Option<usize>> {
-        let mut search = Search { next: self.firsts.get(&bucket).copied(), all };
+        let mut search = Search { next: self.firsts.get(bucket).map(Place::number), all };
         let mut checked = 0usize;
         loop {
             let step = search.step(self.rows.rows());
@@ -631,7 +632,12 @@ pub struct BatchKeyIndex {
 
 /// Owned copies of stored direct keys, decoded on their first comparison, so that a key met again is not read again.
 #[derive(Default)]
-struct DecodedKeys { keys: HashMap<usize, Decoded>, charge: Option<Arc<MemoryReservation>> }
+struct DecodedKeys {
+    /// Where in `keys` the key of a stored position is.
+    places: WordPlaces,
+    keys: Vec<Decoded>,
+    charge: Option<Arc<MemoryReservation>>,
+}
 
 enum Decoded {
     Scalars(Box<[OwnedScalar]>),
@@ -722,7 +728,8 @@ impl DecodedKeys {
         &mut self, index: usize, columns: impl ExactSizeIterator<Item = Option<&'c Column>> + Clone, row: usize,
         index_temporals: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<&Decoded>> {
-        if !self.keys.contains_key(&index) {
+        let place = self.places.get(index as u64);
+        if place.is_none() {
             let read = |column| DirectKey::read_with_temporals(column, row, index_temporals);
             let mut payload = columns.len().checked_mul(size_of::<OwnedScalar>()).ok_or_else(size_error)?;
             let mut owned = true;
@@ -734,16 +741,18 @@ impl DecodedKeys {
                 };
                 payload = payload.checked_add(bytes).ok_or_else(size_error)?;
             }
-            let bytes = batch_keys_step::decoded_entry_bytes(payload, size_of::<(usize, Decoded)>()).ok_or_else(size_error)?;
+            let bytes = batch_keys_step::decoded_entry_bytes(payload, ENTRY_BYTES + size_of::<Decoded>()).ok_or_else(size_error)?;
             if !self.charge(bytes, memory)? { return Ok(None); }
             let scalars = if owned {
                 columns.map(|column| column.and_then(read).and_then(OwnedScalar::of)).collect::<Option<Box<[_]>>>()
             } else {
                 None
             };
-            self.keys.insert(index, scalars.map_or(Decoded::General, Decoded::Scalars));
+            self.places.claim(index as u64, Place::new(self.keys.len()).ok_or_else(size_error)?)?;
+            self.keys.push(scalars.map_or(Decoded::General, Decoded::Scalars));
+            return Ok(self.keys.last());
         }
-        Ok(self.keys.get(&index))
+        Ok(place.and_then(|place| self.keys.get(place.number())))
     }
 
     fn charge(&mut self, additional: usize, memory: &Arc<MemoryBudget>) -> Result<bool> {
@@ -1228,7 +1237,7 @@ impl BatchKeyIndex {
 
 fn absent_page() -> rtdb_value::error::Anomaly { super::super::broken("A stored key has no page") }
 fn absent_hash() -> rtdb_value::error::Anomaly { super::super::broken("A key row has no hash") }
-fn size_error() -> rtdb_value::error::Anomaly {
+pub(super) fn size_error() -> rtdb_value::error::Anomaly {
     invalid(super::super::errors::SET_SIZE, "Set key index exceeds addressable memory")
 }
 

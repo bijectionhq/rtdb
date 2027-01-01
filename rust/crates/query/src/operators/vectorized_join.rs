@@ -7,7 +7,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_join_step;
-pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows};
+pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows, word_matches};
 
 use std::sync::Arc;
 
@@ -20,11 +20,11 @@ use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
 use super::row_chains::{Chains, Row, Runs};
 use super::slot_table::{SlotTable, Vacancy, bytes_hash, size_for, slot_hash, word_hash};
 
-/// A key that is a word, and its first build row.
+/// A key that is a word, and its first row.
 #[derive(Clone, Copy)]
-struct WordKey {
-    word: u64,
-    first: Place,
+pub(super) struct WordKey {
+    pub(super) word: u64,
+    pub(super) first: Place,
 }
 
 // A free slot takes no more room than a taken one.

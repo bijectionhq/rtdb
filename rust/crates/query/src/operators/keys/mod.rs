@@ -17,6 +17,7 @@ mod number_word;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purpose;
 mod selection;
+mod word_places;
 
 pub(crate) use batch::partition_hashes;
 
