@@ -27,9 +27,9 @@ pub const ARROW_ORIGIN_DATABASE: &str = "_origin_database";
 #[cfg(feature = "arrow")]
 pub const ARROW_SYSTEM_FROM: &str = "_system_from";
 
-/// A zero-copy columnar Arrow row page matching the `rtdb.v1.tables` `Rows.arrow_ipc` wire schema:
-/// `_id`, `_key_prefix`, `_units`, `_valid_from`, `_valid_to`, `_expires`, all declared columns of `TableDef`,
-/// `_origin`, and `_origin_database`.
+/// A columnar Arrow row page matching the `rtdb.v1.tables` `Rows.arrow_ipc` wire schema.
+/// The `_id` column carries the complete ordered storage key, including its routing prefix.
+/// See [`arrow_read_schema`] and [`arrow_read_schema_with_system_from`] for the field order.
 #[cfg(feature = "arrow")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColumnarRows {

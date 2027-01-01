@@ -5,8 +5,8 @@ use rtdb_read::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate},
     query::{effective_limit, Answer, Projection, Query, Shape},
     read::{
-        arrow_read_schema, arrow_read_schema_with_system_from, page_bytes::PageBytes,
-        primary::{primary_cursor, primary_step}, primary_order, ARROW_SYSTEM_FROM, AccessPath, AdapterRow,
+        arrow_read_schema, page_bytes::PageBytes,
+        primary::{primary_cursor, primary_step}, primary_order, AccessPath, AdapterRow,
     },
     query_witness::{AnswerErasure, RowEvidence},
 };
@@ -17,7 +17,6 @@ use arrow_array::{
     Array, BinaryArray, BooleanArray, RecordBatch, TimestampMicrosecondArray,
 };
 use arrow_buffer::BooleanBuffer;
-use arrow_schema::{DataType, Field};
 use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
 use {rtdb_storage_encoding::{budget::Budget, index_key::KeyRange, row_key::{row_key, split_key}}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
@@ -1138,6 +1137,8 @@ fn logical_id_filters_decode_values_but_preserve_nulls_and_reject_bad_keys() {
 #[test]
 fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks() {
     use arrow_array::{BooleanArray, Decimal128Array, Float64Array, Int64Array, StringArray, UInt64Array, FixedSizeBinaryArray, builder::{BinaryBuilder, ListBuilder}};
+    use arrow_schema::{DataType, Field};
+    use rtdb_read::read::{ARROW_SYSTEM_FROM, arrow_read_schema_with_system_from};
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, TableDef, TableName};
 
     let col = |name: &str, ty: ColumnType| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
@@ -1165,11 +1166,13 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         }
         units_builder.append(true);
     }
+    let ids = |suffixes: &[u8]| BinaryArray::from_iter_values(
+        suffixes.iter().map(|suffix| row_key(b"p", std::slice::from_ref(suffix))),
+    );
     let batch = RecordBatch::try_new(
         schema,
         vec![
-            Arc::new(BinaryArray::from_vec(vec![b"a", b"b", b"c", b"d"])),
-            Arc::new(BinaryArray::from_vec(vec![b"p", b"p", b"p", b"p"])),
+            Arc::new(ids(b"abcd")),
             Arc::new(units_builder.finish()),
             Arc::new(TimestampMicrosecondArray::from(vec![None, Some(100), Some(200), Some(300)]).with_timezone("UTC")),
             Arc::new(TimestampMicrosecondArray::from(vec![None, Some(150), None, Some(400)]).with_timezone("UTC")),
@@ -1242,8 +1245,8 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     assert_eq!(terminal.finish(Some(AnswerErasure::default())).unwrap(), (None, Some(RowEvidence::default())));
 
     let mut columns = batch.columns().to_vec();
-    columns[0] = Arc::new(BinaryArray::from_vec(vec![b"a", b"b", b"b", b"b"]));
-    columns[4] = Arc::new(TimestampMicrosecondArray::from(vec![None, Some(150), Some(250), Some(400)]).with_timezone("UTC"));
+    columns[0] = Arc::new(ids(b"abbb"));
+    columns[3] = Arc::new(TimestampMicrosecondArray::from(vec![None, Some(150), Some(250), Some(400)]).with_timezone("UTC"));
     let ties = RecordBatch::try_new(batch.schema(), columns).unwrap();
     let prefix = plan.prefix(&ties, walk_for(&plan)).unwrap();
     assert_eq!((prefix.output_end, prefix.examined_end), (3, 4));
@@ -1251,9 +1254,9 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
 
     let filtered = filter_columnar_batch(&batch, &def, &f1).unwrap().unwrap();
     assert_eq!(filtered.num_rows(), 2);
-    let ids = filtered.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
-    assert_eq!(ids.value(0), row_key(b"p", b"b"));
-    assert_eq!(ids.value(1), row_key(b"p", b"d"));
+    let selected = filtered.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
+    assert_eq!(selected.value(0), row_key(b"p", b"b"));
+    assert_eq!(selected.value(1), row_key(b"p", b"d"));
 
     // RTDB total order for Float64: -0.0 < +0.0 < NaN, NaN == NaN
     let f_neg = Filter::Compare { column: Column::Field("f".into()), op: Compare::Lt, value: Value::Float64(F64(0.0)) };
