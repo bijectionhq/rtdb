@@ -17111,6 +17111,7 @@ rust/crates/fold-persisted/src/live/rows.rs	is_direct_roundtrip_type	shell	lists
 rust/crates/fold-persisted/src/live/rows.rs	is_empty	shell	delegates emptiness to the held event batch or persistent vector
 rust/crates/fold-persisted/src/live/rows.rs	is_simple_binary_list	shell	takes a list or set of binary items, null or not
 rust/crates/fold-persisted/src/live/rows.rs	is_simple_scalar	shell	lists the scalar types that Arrow gives back unchanged
+rust/crates/fold-persisted/src/live/rows.rs	join_compact_run	shell	collects the compact rows of a run and delegates one funded batch build
 rust/crates/fold-persisted/src/live/rows.rs	len	shell	2 functions of this name, each: gives back what `len` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	logical_put_types	shell	Decodes the first logical struct or empty fields from the selected Arrow field without physical children.
 rust/crates/fold-persisted/src/live/rows.rs	new	shell	gives back what `from_funded`, `admit_raw` answer for its own arguments and fields

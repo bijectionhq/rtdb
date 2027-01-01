@@ -457,6 +457,52 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
 }
 
 #[test]
+fn a_run_of_compact_batches_joins_to_their_concatenation() {
+    use rtdb_storage_encoding::{list_value::ListValue, logical::{ListKind, ScalarType}};
+    let memory = MemoryBudget::new(8 << 20);
+    let binary = LogicalType::Scalar(ScalarType::Binary);
+    let declared = StructFields::from([
+        ("_id".to_owned(), binary.clone()),
+        ("n".to_owned(), LogicalType::Scalar(ScalarType::I64).maybe()),
+        ("text".to_owned(), LogicalType::Scalar(ScalarType::Utf8).maybe()),
+        ("units".to_owned(), LogicalType::List { kind: ListKind::List, element: Box::new(binary) }),
+    ]);
+    let event = |at: u8| {
+        let id = vec![at; 16];
+        let units = (0..at % 3).map(|unit| Value::Binary(vec![unit; usize::from(at) + 1].into())).collect::<Vec<_>>();
+        StoredEvent {
+            position: Some(rtdb_storage_encoding::time::EventPosition { transaction: rtdb_storage_encoding::position::TxId(i64::from(at)), ordinal: 0 }), origin: None, entity_key: None, commit_position: 0, recency: None,
+            iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(i64::from(at))),
+            system_from: Timestamp(i64::from(at)), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".to_owned(), Value::Binary(id.into())),
+                ("n".to_owned(), if at % 2 == 0 { Value::Null } else { Value::I64(i64::from(at)) }),
+                ("text".to_owned(), if at % 3 == 0 { Value::Null } else { Value::Utf8("é".repeat(usize::from(at)).into()) }),
+                ("units".to_owned(), Value::List(ListValue::from(units))),
+            ])),
+        }
+    };
+    for horizons in [false, true] {
+        let build = |at: u8, template: Option<&IndexBatch>| {
+            let horizon = [(at % 2 == 0).then_some(Timestamp(100 + i64::from(at)))];
+            IndexBatch::copy_events_with_template(&[event(at)], &declared, template, horizons.then_some(&horizon[..]), &memory).unwrap()
+        };
+        let template = build(0, None);
+        let run: Vec<_> = (1..=8).map(|at| build(at, Some(&template))).collect();
+        assert!(run.iter().all(|batch| batch.is_compact()));
+        let run: Vec<&IndexBatch> = run.iter().map(Arc::as_ref).collect();
+        let packed = IndexBatch::try_join_live_run(&run).unwrap();
+        let expected = IndexBatch::concat_rows_of(run.iter().copied(), &memory).unwrap();
+        assert_eq!(packed.arrow(), expected.arrow());
+        assert_eq!(packed.headers(), expected.headers());
+        assert!(identical_types(packed.put_types(), expected.put_types()));
+        for (row, at) in (1..=8).enumerate() {
+            assert_eq!(packed.view().read_event(row).unwrap(), event(at));
+        }
+    }
+}
+
+#[test]
 fn repeated_appends_merge_column_types_as_a_fresh_merge_does_in_field_order() {
     use rtdb_storage_encoding::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);

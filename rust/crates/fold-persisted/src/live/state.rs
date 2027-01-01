@@ -68,7 +68,10 @@ fn position(key: TransactionKey) -> Result<u64> {
 
 /// Whether `merge_column_types(table, appended)` would give `table` back unchanged, in field and leg order too.
 pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: &StructFields<LogicalType>) -> bool {
-    if identical_types(table, appended) { return true; }
+    // A table's writes name its columns in one order almost always, and then no name is looked up.
+    if layout_step::same_arity(table.len(), appended.len()) && table.keys().eq(appended.keys()) {
+        return table.values().zip(appended.values()).all(|(ty, other)| identical_type(ty, other) || type_absorbs(ty, other));
+    }
     let appended_absent = absent_type(appended);
     appended.keys().all(|name| table.contains_key(name))
         && table.iter().all(|(name, ty)| {
