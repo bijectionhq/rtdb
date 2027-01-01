@@ -129,7 +129,8 @@ pub(crate) fn fold_seed(op: Operator, count: usize) -> Fold {
     match op {
         Operator::Add => Fold::Sum,
         Operator::Multiply => Fold::Product,
-        Operator::Subtract | Operator::Divide if count == 0 => Fold::Empty,
+        Operator::Subtract if count == 0 => Fold::Empty,
+        Operator::Divide if count == 0 => Fold::Empty,
         Operator::Subtract => Fold::Difference(count == 1),
         Operator::Divide => Fold::Quotient(count == 1),
     }
