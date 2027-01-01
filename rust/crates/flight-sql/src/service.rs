@@ -20,7 +20,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use rtdb_database::serving::ServingAttachment;
-use rtdb_grpc::flight::{arrow_error as arrow, unsupported};
+use rtdb_grpc::flight::{FlightAnswer, arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::flight::arrow as wire;
@@ -36,6 +36,7 @@ use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier,
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
 pub(crate) type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
+pub(crate) type Answer = FlightAnswer<Output<flight::FlightData>>;
 
 /// A snapshot of the Flight SQL service's calls, leased resources, and shutdown state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -701,7 +702,7 @@ pub(crate) fn action_result_stream(
 impl FlightService for Service {
     type HandshakeStream = Output<flight::HandshakeResponse>;
     type ListFlightsStream = Output<flight::FlightInfo>;
-    type DoGetStream = Output<flight::FlightData>;
+    type DoGetStream = Answer;
     type DoPutStream = Output<flight::PutResult>;
     type DoActionStream = Output<flight::Result>;
     type ListActionsStream = Output<flight::ActionType>;
@@ -756,7 +757,8 @@ impl FlightService for Service {
         let command = command(&request.into_inner().ticket).map_err(|error| call.error(error))?;
         match command {
             Command::TicketStatementQuery(ticket) => rtdb_budget::future::boxed(|| self.query_stream(call, ticket.statement_handle)).await,
-            command => self.metadata_stream(call, command).await,
+            command => Ok(self.metadata_stream(call, command).await?
+                .map(|stream| Answer::new(stream, Arc::clone(self.memory())))),
         }
     }
     async fn do_put(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoPutStream>, Status> {

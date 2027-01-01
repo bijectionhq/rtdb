@@ -121,7 +121,7 @@ impl Serve<http::Request<Body>> for ChargedFlight {
                         Err(status) => return Ok(status.into_http()),
                     };
                     Ok(match service.do_get(ticket).await {
-                        Ok(answer) => rtdb_grpc::flight::flight_response(answer, largest, service.memory().clone()),
+                        Ok(answer) => rtdb_grpc::flight::flight_response(answer, largest),
                         Err(status) => status.into_http(),
                     })
                 })

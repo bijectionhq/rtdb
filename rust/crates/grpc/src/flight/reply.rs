@@ -15,12 +15,31 @@ use tonic::{Response, Status, body::Body};
 
 use super::arrow::{add, retain};
 
+/// The answer owns the choice of budget, including for its gRPC envelopes.
+/// A parallel reader may have an isolated allowance unrelated to the listener's.
+pub struct FlightAnswer<S> {
+    source: S,
+    memory: Arc<MemoryBudget>,
+}
+
+impl<S> FlightAnswer<S> {
+    pub fn new(source: S, memory: Arc<MemoryBudget>) -> Self { Self { source, memory } }
+}
+
+impl<S: Stream<Item = Result<FlightData, Status>> + Unpin> Stream for FlightAnswer<S> {
+    type Item = S::Item;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Pin::new(&mut self.get_mut().source).poll_next(cx)
+    }
+}
+
 /// Carries a DoGet response without gathering its Arrow buffers into tonic's contiguous encode buffer.
-pub fn flight_response<S>(response: Response<S>, limit: usize, memory: Arc<MemoryBudget>) -> http::Response<Body>
+pub fn flight_response<S>(response: Response<FlightAnswer<S>>, limit: usize) -> http::Response<Body>
 where
     S: Stream<Item = Result<FlightData, Status>> + Unpin + Send + 'static,
 {
-    let (metadata, source, extensions) = response.into_parts();
+    let (metadata, FlightAnswer { source, memory }, extensions) = response.into_parts();
     let mut headers = metadata.into_headers();
     // The same reserved metadata as tonic::Response. Only the final trailers can say the stream is whole.
     for key in ["te", "grpc-message", "grpc-message-type", "grpc-status"] {
@@ -154,7 +173,7 @@ mod tests {
         let data = FlightData { data_body: bytes, ..Default::default() };
         let source = stream::iter([Ok(data), Err(Status::aborted("lost")), Ok(FlightData::default())])
             .inspect(move |_| { count.fetch_add(1, Ordering::Relaxed); });
-        let mut body = flight_response(Response::new(source), 8192, memory.clone()).into_body();
+        let mut body = flight_response(Response::new(FlightAnswer::new(source, memory.clone())), 8192).into_body();
         let prefix = next(&mut body).await.unwrap().into_data().unwrap();
         assert!(memory.used_bytes() > 4096);
         drop(prefix);
@@ -179,11 +198,11 @@ mod tests {
             FlightData::default(),
             FlightData { data_header: Bytes::from_static(b"record"), data_body: vec![93; 8193].into(), ..Default::default() },
         ];
-        let mut answer = Response::new(stream::iter(messages.clone().map(Ok)));
+        let mut answer = Response::new(FlightAnswer::new(stream::iter(messages.clone().map(Ok)), MemoryBudget::new(1024)));
         answer.metadata_mut().insert("set-cookie", "session=one".parse().unwrap());
         answer.metadata_mut().insert("grpc-status", "8".parse().unwrap());
         answer.extensions_mut().insert(12u32);
-        let response = flight_response(answer, 9000, MemoryBudget::new(1024));
+        let response = flight_response(answer, 9000);
         assert_eq!(response.version(), Version::HTTP_2);
         assert_eq!(response.headers()[CONTENT_TYPE], "application/grpc");
         assert_eq!(response.headers()["set-cookie"], "session=one");
@@ -204,7 +223,7 @@ mod tests {
         for (limit, capacity) in [(data.encoded_len() - 1, 1024), (data.encoded_len(), 1)] {
             let memory = MemoryBudget::new(capacity);
             let source = stream::iter([Ok(data.clone())]);
-            let mut body = flight_response(Response::new(source), limit, memory.clone()).into_body();
+            let mut body = flight_response(Response::new(FlightAnswer::new(source, memory.clone())), limit).into_body();
             let trailers = next(&mut body).await.unwrap().into_trailers().unwrap();
             let code = Status::from_header_map(&trailers).unwrap().code();
             if limit < data.encoded_len() { assert_eq!(code, Code::OutOfRange); }
@@ -221,7 +240,8 @@ mod tests {
 
         let memory = MemoryBudget::new(1024);
         let data = FlightData { data_body: retain(vec![42; 512], memory.reserve(512).unwrap()), ..Default::default() };
-        let response = flight_response(Response::new(stream::iter([Ok(data)])), 1024, memory.clone());
+        let answer = FlightAnswer::new(stream::iter([Ok(data)]), memory.clone());
+        let response = flight_response(Response::new(answer), 1024);
         let clock = rtdb_effects::system::monotonic();
         let deadline = clock.now() + Duration::from_secs(1);
         let expired = anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads));

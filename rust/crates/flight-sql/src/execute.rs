@@ -18,7 +18,7 @@ use tonic::{Response, Status};
 use rtdb_grpc::{attempt::AttemptError, status::{cancelled, invalid, page_status}};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::flight::arrow as wire;
-use crate::{flight_step::{self, TicketStatement}, service::{Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
+use crate::{flight_step::{self, TicketStatement}, service::{Answer, Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
 #[path = "execute_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execute_step;
@@ -1071,14 +1071,15 @@ impl Service {
         Ok(Some(FirstBatch { cursor, read, schema, first }))
     }
 
-    pub async fn query_stream(&self, call: Call, encoded: Bytes) -> Result<Response<Output<FlightData>>, Status> {
+    pub async fn query_stream(&self, call: Call, encoded: Bytes) -> Result<Response<Answer>, Status> {
         let decoded = self.memory().reserve(wire::add(wire::mul(encoded.len(), 2)?, 1024)?).map_err(status)?;
         let ticket = Ticket::decode(&encoded, &self.ticket_binding(&call)).map_err(|error| call.error(error))?;
         // The ticket of a query names the cut and the erase state that it was described at.
         let continues = matches!(ticket, Ticket::Run(_) | Ticket::PartitionRun(_));
         let redeemed = self.start_redemption(&call, &ticket, decoded, continues).await?;
         let Some(first_answer) = redeemed else {
-            return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
+            let response = crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)])?;
+            return Ok(response.map(|stream| Answer::new(stream, Arc::clone(self.memory()))));
         };
         self.answer_stream(call, first_answer, continues).await
     }
@@ -1099,9 +1100,10 @@ impl Service {
             .map_err(|error| call.error(page_status(continues, error, rtdb_database::read_progress::page_refusal)))
     }
 
-    async fn answer_stream(&self, call: Call, answer: FirstBatch, continues: bool) -> Result<Response<Output<FlightData>>, Status> {
+    async fn answer_stream(&self, call: Call, answer: FirstBatch, continues: bool) -> Result<Response<Answer>, Status> {
         let FirstBatch { mut cursor, read, schema, first } = answer;
-        let stream_memory = Arc::clone(read.answer_memory(self.memory()));
+        let answer_memory = Arc::clone(read.answer_memory(self.memory()));
+        let stream_memory = Arc::clone(&answer_memory);
         cursor.check_delivery().await.map_err(|error| page_status(continues, read.told(error), rtdb_database::read_progress::page_refusal))?;
         let headers = call.delivery_headers().await?;
         let service = self.clone();
@@ -1124,7 +1126,7 @@ impl Service {
             finish_answer(&service, &_call, &read).await?;
         });
         let stream: Output<FlightData> = Box::pin(stream.map_err(move |error| page_status(continues, error, rtdb_database::read_progress::page_refusal)));
-        let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
+        let mut response = Response::new(Answer::new(stream, answer_memory)); *response.metadata_mut() = headers; Ok(response)
     }
 }
 
@@ -1298,6 +1300,24 @@ mod tests {
     use rtdb_session::caller::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn an_isolated_answer_charges_its_grpc_prefix_to_the_reader() {
+        use tonic::codegen::Body as _;
+
+        let shared = MemoryBudget::new(1);
+        let isolated = MemoryBudget::new(1024);
+        let budget = step::answer_memory(Some(&isolated), &shared);
+        let data = FlightData { data_header: Bytes::from_static(b"schema"), ..Default::default() };
+        let answer = Answer::new(Box::pin(futures::stream::iter([Ok(data)])), Arc::clone(budget));
+        let mut body = rtdb_grpc::flight::flight_response(Response::new(answer), 1024).into_body();
+        let prefix = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await.unwrap().unwrap();
+        assert!(prefix.is_data());
+        assert!(isolated.used_bytes() > 0);
+        assert_eq!(shared.peak_bytes(), 0);
+        drop((prefix, body));
+        assert_eq!(isolated.used_bytes(), 0);
+    }
 
     #[tokio::test]
     async fn a_lost_file_starts_the_read_again_and_any_other_failure_is_told_at_once() {
