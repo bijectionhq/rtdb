@@ -382,11 +382,21 @@ fn read_leaf(read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf) -
     Ok(page)
 }
 
-fn page_events(batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Arc<MemoryReservation>)> {
-    let charge = memory.reserve(super::input_io::page_events_bound(batch.as_record_batch().num_rows())?)?;
-    let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
+/// Each event points into the funded page.
+/// The trie takes its own charge for a retained row before this cursor advances.
+fn page_events(
+    batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    mut visit: impl FnMut(PageEvent) -> Result<()>,
+) -> Result<()> {
+    let _charge = memory.reserve(super::input_io::page_events_bound(1)?)?;
+    let events = EventBatch::new(batch.as_record_batch().clone())?;
     if !layout_step::rows_agree(events.len(), leaf.rows) { return Err(crate::invalid("Merge page row count differs from its page tree")); }
-    Ok((events, charge))
+    let event_at = events.prepare_page_events()?;
+    for row in 0..events.len() {
+        if row.is_multiple_of(1024) { crate::unless_closed(cancellation)?; }
+        visit(event_at(row)?)?;
+    }
+    Ok(())
 }
 
 struct Level { depth: usize, current: usize, children: [Option<usize>; 4] }
@@ -731,9 +741,10 @@ fn write_undivided(
     output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, limit: PageLimit,
 ) -> Result<()> {
     let mut trie = StreamingTrie::new(0, limit, output.memory)?;
+    let (memory, cancellation) = (output.memory, output.cancellation);
     for leaf in &input.leaves {
-        let (events, _charge) = page_events(&read(leaf.page)?, leaf, output.memory)?;
-        for event in events { trie.add(event, output)?; }
+        crate::unless_closed(cancellation)?;
+        page_events(&read(leaf.page)?, leaf, memory, cancellation, |event| trie.add(event, output))?;
     }
     trie.finish(output)?;
     Ok(())
@@ -778,8 +789,8 @@ impl Cell {
             Visit::Passed => {}
             Visit::Later => self.wait_for(first),
             Visit::Here => {
-                let (events, _charge) = page_events(&read(leaf.page)?, leaf, output.memory)?;
-                for event in events { self.add_row(event, output)?; }
+                let (memory, cancellation) = (output.memory, output.cancellation);
+                page_events(&read(leaf.page)?, leaf, memory, cancellation, |event| self.add_row(event, output))?;
             }
         }
         Ok(())
@@ -810,6 +821,48 @@ impl Cell {
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn historical_page_replay_funds_one_event_and_observes_cancellation_inside_a_large_leaf() -> Result<()> {
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_value::time::Interval;
+        let rows: Vec<_> = (0..4096i64).rev().map(|time| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([0; 16]), system_from: Timestamp(time), valid_time: Interval::ALL,
+            recency: Some(Timestamp(5000 + time)), operation: StoredOperation::DELETE,
+        }).collect();
+        let batch = rtdb_format::batch::build_event_batch(&rows, None, None)?;
+        let mut leaf = Leaf::of(0, &[], &EventBatch::new(batch.clone())?.page_events()?)?;
+        let batch = FundedBatch::admit_raw(batch, &MemoryBudget::new(8 << 20))?;
+        let bound = super::super::input_io::page_events_bound(1)?;
+        let memory = MemoryBudget::new(bound);
+        let token = CancellationToken::new();
+        let mut seen = 0usize;
+        page_events(&batch, &leaf, &memory, &token, |event| {
+            assert_eq!(memory.used_bytes(), bound);
+            assert_eq!(event.system_from, rows[seen].system_from);
+            assert_eq!(event.recency, rows[seen].recency);
+            seen += 1;
+            Ok(())
+        })?;
+        assert_eq!(seen, rows.len());
+        assert_eq!(memory.used_bytes(), 0);
+        let short = MemoryBudget::new(bound - 1);
+        assert!(page_events(&batch, &leaf, &short, &token, |_| panic!()).unwrap_err().is_memory_exhausted());
+        leaf.rows -= 1;
+        assert!(page_events(&batch, &leaf, &memory, &token, |_| panic!()).is_err());
+        leaf.rows += 1;
+        seen = 0;
+        let error = page_events(&batch, &leaf, &memory, &token, |_| {
+            seen += 1;
+            token.cancel();
+            Ok(())
+        }).unwrap_err();
+        assert_eq!(error.code, crate::closed().code);
+        assert!(seen > 0 && seen < rows.len());
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
 
     #[test]
     fn a_streaming_trie_releases_only_written_rows_and_never_admits_an_unfunded_row() -> Result<()> {
