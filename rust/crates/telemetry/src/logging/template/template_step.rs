@@ -476,3 +476,101 @@ pub(super) fn conversion(name: &str) -> Option<Conversion> {
     if name == "L" || name == "line" { return Some(Conversion::Event(EventField::Line)); }
     None
 }
+
+pub(super) enum Clock { Hour, HalfDayHour, Minute, Second }
+pub(super) enum DateNumber { CenturyYear, Year, Month, Day, Clock(Clock) }
+pub(super) enum DateOutput { Named(&'static str), Offset, Fraction, Number(DateNumber), Empty }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match form {
+        Some(DateForm::ShortMonth) => DateOutput::Named("%b"),
+        Some(DateForm::LongMonth) => DateOutput::Named("%B"),
+        Some(DateForm::ShortDay) => DateOutput::Named("%a"),
+        Some(DateForm::LongDay) => DateOutput::Named("%A"),
+        Some(DateForm::HalfDay) => DateOutput::Named("%p"),
+        Some(DateForm::Offset) => DateOutput::Offset,
+        Some(DateForm::Fraction) => DateOutput::Fraction,
+        Some(DateForm::CenturyYear) => DateOutput::Number(DateNumber::CenturyYear),
+        Some(DateForm::Year) => DateOutput::Number(DateNumber::Year),
+        Some(DateForm::Month) => DateOutput::Number(DateNumber::Month),
+        Some(DateForm::Day) => DateOutput::Number(DateNumber::Day),
+        Some(DateForm::Hour) => DateOutput::Number(DateNumber::Clock(Clock::Hour)),
+        Some(DateForm::HalfDayHour) => DateOutput::Number(DateNumber::Clock(Clock::HalfDayHour)),
+        Some(DateForm::Minute) => DateOutput::Number(DateNumber::Clock(Clock::Minute)),
+        Some(DateForm::Second) => DateOutput::Number(DateNumber::Clock(Clock::Second)),
+        None => DateOutput::Empty,
+    },
+))]
+pub(super) fn date_output(form: Option<DateForm>) -> DateOutput {
+    match form {
+        Some(DateForm::ShortMonth) => DateOutput::Named("%b"),
+        Some(DateForm::LongMonth) => DateOutput::Named("%B"),
+        Some(DateForm::ShortDay) => DateOutput::Named("%a"),
+        Some(DateForm::LongDay) => DateOutput::Named("%A"),
+        Some(DateForm::HalfDay) => DateOutput::Named("%p"),
+        Some(DateForm::Offset) => DateOutput::Offset,
+        Some(DateForm::Fraction) => DateOutput::Fraction,
+        Some(DateForm::CenturyYear) => DateOutput::Number(DateNumber::CenturyYear),
+        Some(DateForm::Year) => DateOutput::Number(DateNumber::Year),
+        Some(DateForm::Month) => DateOutput::Number(DateNumber::Month),
+        Some(DateForm::Day) => DateOutput::Number(DateNumber::Day),
+        Some(DateForm::Hour) => DateOutput::Number(DateNumber::Clock(Clock::Hour)),
+        Some(DateForm::HalfDayHour) => DateOutput::Number(DateNumber::Clock(Clock::HalfDayHour)),
+        Some(DateForm::Minute) => DateOutput::Number(DateNumber::Clock(Clock::Minute)),
+        Some(DateForm::Second) => DateOutput::Number(DateNumber::Clock(Clock::Second)),
+        None => DateOutput::Empty,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires code == 3 || code == 4 || code == 6 || code == 7,
+    ensures
+        code == 3 ==> out@ == "ERROR"@,
+        code == 4 ==> out@ == "WARNING"@,
+        code == 6 ==> out@ == "INFO"@,
+        code == 7 ==> out@ == "DEBUG"@,
+))]
+pub(super) fn severity_keyword(code: u8) -> &'static str {
+    if code == 3 { "ERROR" }
+    else if code == 4 { "WARNING" }
+    else if code == 6 { "INFO" }
+    else { "DEBUG" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 > 0,
+    unit is Nanos ==> out.1 == 1,
+    unit is Millis || unit is MillisNanos ==> out.1 == 1_000_000,
+    unit is Secs || unit is SecsNanos ==> out.1 == 1_000_000_000,
+    out.0 is Rest <==> unit is MillisNanos || unit is SecsNanos,
+    out.0 is Fraction <==> !rounded && (unit is Millis || unit is Secs),
+))]
+pub(super) fn epoch_plan(unit: EpochUnit, rounded: bool) -> (EpochForm, i64) {
+    (epoch_form(unit, rounded), epoch_divisor(unit))
+}
+
+/// The parsed resolver, parameterized over the shell's time, text and pattern representations.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Compiled<T, S, P> {
+    Timestamp(T),
+    Basic(Basic),
+    Mdc { key: Option<S>, flatten: Option<S> },
+    Counter { start: i64, stringified: bool },
+    Pattern(P),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> resolver is Counter))]
+pub(super) fn counts<T, S, P>(resolver: &Compiled<T, S, P>) -> bool {
+    match resolver {
+        Compiled::Counter { .. } => true,
+        Compiled::Timestamp(_) | Compiled::Basic(_) | Compiled::Mdc { .. } | Compiled::Pattern(_) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if uri@ == name@ { Some(text) } else { None },
+))]
+pub(super) fn bundle_entry<T>(uri: &str, name: &str, text: T) -> Option<T> {
+    if uri == name { Some(text) } else { None }
+}

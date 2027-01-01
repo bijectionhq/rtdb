@@ -12,7 +12,7 @@ use tracing::Level;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod template_step;
-use template_step::{self as step, Basic, EventField, Plain, Reader, LevelField, TimestampOptions, DateForm, EpochForm, EpochUnit, OffsetShape, Conversion, Token, Quoted, RegexChar, Source, ZoneForm};
+use template_step::{self as step, Basic, EventField, Plain, Reader, LevelField, TimestampOptions, DateOutput, DateNumber, Clock, EpochForm, EpochUnit, OffsetShape, Conversion, Token, Quoted, RegexChar, Source, ZoneForm};
 
 const BUNDLED: [(&str, &str); 1] = [
     (DEFAULT_TEMPLATE_URI, include_str!("templates/AwsCloudWatchLayout.json")),
@@ -50,14 +50,7 @@ enum Node {
     Resolver(Resolver),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Resolver {
-    Timestamp(Timestamp),
-    Basic(Basic),
-    Mdc { key: Option<String>, flatten: Option<String> },
-    Counter { start: i64, stringified: bool },
-    Pattern(Vec<Part>),
-}
+type Resolver = step::Compiled<Timestamp, String, Vec<Part>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Timestamp {
@@ -84,15 +77,12 @@ impl JsonTemplate {
     /// Reads the template named by `uri`.
     /// - Errors: a URI that is neither a bundled `rtdb:` template nor a readable `file:`, malformed JSON, or a resolver RTDB cannot honour.
     pub(crate) fn load(uri: &str) -> Result<Self> {
-        let bundled = BUNDLED.iter().find(|(name, _)| *name == uri).map(|(_, text)| *text);
+        let bundled = BUNDLED.iter().find_map(|(name, text)| step::bundle_entry(uri, name, *text));
         let source = step::template_source(bundled.is_some(), uri.starts_with("rtdb:"), uri.starts_with("file:"));
         match (source, bundled) {
             (Source::Bundled, Some(text)) => Self::parse(uri, text),
             (Source::File, _) => Self::parse(uri, &read_file(&named_file(uri)?)?),
-            (Source::Unknown, _) => {
-                let known = BUNDLED.iter().map(|(uri, _)| *uri).collect::<Vec<_>>().join(", ");
-                Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}; the bundled templates are {known}, and any other template is read from a file: URI")))
-            }
+            (Source::Unknown, _) => Err(unknown_template(uri)),
             (Source::Refused | Source::Bundled, _) => Err(refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}, which is neither a bundled rtdb: template nor a file: URI"))),
         }
     }
@@ -110,6 +100,11 @@ impl JsonTemplate {
     pub(super) fn render(&self, event: &Event<'_>) -> Value {
         self.root.resolve(event).unwrap_or_else(|| Value::Object(Map::new()))
     }
+}
+
+fn unknown_template(uri: &str) -> Anomaly {
+    let known = BUNDLED.iter().map(|(uri, _)| *uri).collect::<Vec<_>>().join(", ");
+    refused(format!("RTDB_LOG_JSON_TEMPLATE names {uri:?}; the bundled templates are {known}, and any other template is read from a file: URI"))
 }
 
 fn named_file(uri: &str) -> Result<std::path::PathBuf> {
@@ -372,40 +367,32 @@ fn format_date(parts: &[DatePart], time: &DateTime<FixedOffset>) -> String {
 }
 
 fn date_field_text(letter: char, count: usize, time: &DateTime<FixedOffset>) -> String {
-    let named = |name: &str| time.format(name).to_string();
-    match step::date_form(letter, count) {
-        Some(DateForm::ShortMonth) => named("%b"),
-        Some(DateForm::LongMonth) => named("%B"),
-        Some(DateForm::ShortDay) => named("%a"),
-        Some(DateForm::LongDay) => named("%A"),
-        Some(DateForm::HalfDay) => named("%p"),
-        Some(DateForm::Offset) => offset_text(letter, count, time.offset().fix().local_minus_utc()),
-        Some(form) => date_number(form, count, time),
-        None => String::new(),
+    match step::date_output(step::date_form(letter, count)) {
+        DateOutput::Named(name) => time.format(name).to_string(),
+        DateOutput::Offset => offset_text(letter, count, time.offset().fix().local_minus_utc()),
+        DateOutput::Number(form) => date_number(form, count, time),
+        DateOutput::Fraction => format!("{:09}", time.nanosecond().min(999_999_999)).chars().take(count).collect(),
+        DateOutput::Empty => String::new(),
     }
 }
 
-/// A field that is written as a number.
-fn date_number(form: DateForm, count: usize, time: &DateTime<FixedOffset>) -> String {
+fn date_number(form: DateNumber, count: usize, time: &DateTime<FixedOffset>) -> String {
     let value = match form {
-        DateForm::CenturyYear => i64::from(time.year()).rem_euclid(100),
-        DateForm::Year => i64::from(time.year()),
-        DateForm::Month => i64::from(time.month()),
-        DateForm::Day => i64::from(time.day()),
-        form => i64::from(clock_number(form, time)),
+        DateNumber::CenturyYear => i64::from(time.year()).rem_euclid(100),
+        DateNumber::Year => i64::from(time.year()),
+        DateNumber::Month => i64::from(time.month()),
+        DateNumber::Day => i64::from(time.day()),
+        DateNumber::Clock(clock) => i64::from(clock_number(clock, time)),
     };
-    if matches!(form, DateForm::Fraction) { return format!("{value:09}").chars().take(count).collect(); }
     format!("{value:0count$}")
 }
 
-/// The number of a field of the time of day.
-fn clock_number(form: DateForm, time: &DateTime<FixedOffset>) -> u32 {
-    match form {
-        DateForm::Hour => time.hour(),
-        DateForm::HalfDayHour => time.hour12().1,
-        DateForm::Minute => time.minute(),
-        DateForm::Second => time.second(),
-        _ => time.nanosecond().min(999_999_999),
+fn clock_number(clock: Clock, time: &DateTime<FixedOffset>) -> u32 {
+    match clock {
+        Clock::Hour => time.hour(),
+        Clock::HalfDayHour => time.hour12().1,
+        Clock::Minute => time.minute(),
+        Clock::Second => time.second(),
     }
 }
 
@@ -571,13 +558,17 @@ impl EventField {
     }
 }
 
+fn children_use_counter<'a>(mut children: impl Iterator<Item = &'a Node>) -> bool {
+    children.any(Node::uses_counter)
+}
+
 impl Node {
     fn uses_counter(&self) -> bool {
         match self {
-            Self::Resolver(Resolver::Counter { .. }) => true,
-            Self::Object(fields) => fields.iter().any(|(_, node)| node.uses_counter()),
-            Self::Array(nodes) => nodes.iter().any(Node::uses_counter),
-            _ => false,
+            Self::Resolver(resolver) => step::counts(resolver),
+            Self::Object(fields) => children_use_counter(fields.iter().map(|(_, node)| node)),
+            Self::Array(nodes) => children_use_counter(nodes.iter()),
+            Self::Constant(_) => false,
         }
     }
 
@@ -615,15 +606,17 @@ impl Timestamp {
                 };
                 Some(Value::from(format_date(format, &event.timestamp.with_timezone(&offset))))
             }
-            Self::Epoch { unit, rounded } => {
-                let (nanos, divisor) = (event.timestamp.timestamp_nanos_opt()?, step::epoch_divisor(*unit));
-                Some(match step::epoch_form(*unit, *rounded) {
-                    EpochForm::Whole => Value::from(nanos.div_euclid(divisor)),
-                    EpochForm::Fraction => Value::from(nanos as f64 / divisor as f64),
-                    EpochForm::Rest => Value::from(nanos.rem_euclid(divisor)),
-                })
-            }
+            Self::Epoch { unit, rounded } => Some(epoch_value(event.timestamp.timestamp_nanos_opt()?, *unit, *rounded)),
         }
+    }
+}
+
+fn epoch_value(nanos: i64, unit: EpochUnit, rounded: bool) -> Value {
+    let (form, divisor) = step::epoch_plan(unit, rounded);
+    match form {
+        EpochForm::Whole => Value::from(nanos.div_euclid(divisor)),
+        EpochForm::Fraction => Value::from(nanos as f64 / divisor as f64),
+        EpochForm::Rest => Value::from(nanos.rem_euclid(divisor)),
     }
 }
 
@@ -632,7 +625,7 @@ impl LevelField {
         let code = step::severity_code(level == Level::ERROR, level == Level::WARN, level == Level::INFO);
         match self {
             Self::Name => Value::from(level.as_str()),
-            Self::SeverityKeyword => Value::from(match code { 3 => "ERROR", 4 => "WARNING", 6 => "INFO", _ => "DEBUG" }),
+            Self::SeverityKeyword => Value::from(step::severity_keyword(code)),
             Self::SeverityCode => Value::from(code),
         }
     }
@@ -694,6 +687,15 @@ mod tests {
     }
 
     #[test]
+    fn date_fields_distinguish_names_numbers_and_fractional_digits() {
+        let instant = event(Level::WARN, &[]).timestamp.fixed_offset();
+        let parts = date_format("yy MMM MMMM dd HH:mm:ss.SSS").unwrap();
+        assert_eq!(format_date(&parts, &instant), "26 Nov November 27 09:05:07.123");
+        assert_eq!(LevelField::SeverityKeyword.resolve(Level::WARN), Value::from("WARNING"));
+        assert_eq!(epoch_value(-1, EpochUnit::SecsNanos, false), Value::from(999_999_999));
+    }
+
+    #[test]
     fn unicode_literals_and_doubled_percent_preserve_converter_order() {
         let parts = pattern("α%%β%msg%n%M%line").unwrap();
         let mut out = String::new();
@@ -709,6 +711,14 @@ mod tests {
         let event = event(Level::INFO, &[]);
         assert_eq!(template.render(&event), serde_json::json!({"t": event.timestamp.timestamp_nanos_opt()}));
         assert!(JsonTemplate::parse("fixture", r#"{"t":{"$resolver":"timestamp","epoch":{"unit":""}}}"#).is_err());
+    }
+
+    #[test]
+    fn only_a_counter_resolver_needs_the_event_counter() {
+        let nested = JsonTemplate::parse("fixture", r#"{"nested":[{"$resolver":"counter"}]}"#).unwrap();
+        let other = JsonTemplate::parse("fixture", r#"{"counter":[{"$resolver":"message"}]}"#).unwrap();
+        assert!(nested.uses_counter());
+        assert!(!other.uses_counter());
     }
 
     #[test]

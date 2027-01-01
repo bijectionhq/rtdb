@@ -216193,7 +216193,12 @@
         "rtdb_telemetry::logging::template::template_step::borrowed_field": "rust/crates/telemetry/src/logging/template/template_step.rs",
         "rtdb_telemetry::logging::template::template_step::conversion": "rust/crates/telemetry/src/logging/template/template_step.rs",
         "rtdb_telemetry::logging::template::template_step::escaped": "rust/crates/telemetry/src/logging/template/template_step.rs",
-        "rtdb_telemetry::logging::template::template_step::token": "rust/crates/telemetry/src/logging/template/template_step.rs"
+        "rtdb_telemetry::logging::template::template_step::token": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::date_output": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::epoch_plan": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::severity_keyword": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::bundle_entry": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::counts": "rust/crates/telemetry/src/logging/template/template_step.rs"
       },
       "controls": {
         "w11_cfg_otlp_interval_allows_subms": {
@@ -217639,6 +217644,36 @@
           "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "PatternChar::Percent => Token::Emit('%', 2)",
           "replace": "PatternChar::Percent => Token::Emit('%', 1)"
+        },
+        "telemetry_l2_date_output": {
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "    match form {\n        Some(DateForm::ShortMonth) => DateOutput::Named(\"%b\"),",
+          "function": "rtdb_telemetry::logging::template::template_step::date_output",
+          "replace": "    match form {\n        Some(DateForm::ShortMonth) => DateOutput::Named(\"%B\"),"
+        },
+        "telemetry_l2_epoch_plan": {
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "(epoch_form(unit, rounded), epoch_divisor(unit))",
+          "function": "rtdb_telemetry::logging::template::template_step::epoch_plan",
+          "replace": "(epoch_form(unit, !rounded), epoch_divisor(unit))"
+        },
+        "telemetry_l2_severity_keyword": {
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "else if code == 4 { \"WARNING\" }",
+          "function": "rtdb_telemetry::logging::template::template_step::severity_keyword",
+          "replace": "else if code == 4 { \"INFO\" }"
+        },
+        "telemetry_l2_bundle_entry": {
+          "function": "rtdb_telemetry::logging::template::template_step::bundle_entry",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "if uri == name { Some(text) } else { None }",
+          "replace": "if uri != name { Some(text) } else { None }"
+        },
+        "telemetry_l2_counts": {
+          "function": "rtdb_telemetry::logging::template::template_step::counts",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "Compiled::Counter { .. } => true,",
+          "replace": "Compiled::Counter { .. } => false,"
         }
       },
       "left_out": {
