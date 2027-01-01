@@ -138,7 +138,7 @@ async fn catalog(
 }
 
 async fn tip(
-    db: &impl Capture, relations: &[Relation], position: u64, schema: &[TableDef], dependencies: BTreeSet<[u8; 32]>,
+    db: &impl Capture, relations: Vec<Relation>, position: u64, schema: &[TableDef], dependencies: BTreeSet<Digest>,
 ) -> Result<SourceTip, Refusal> {
     let cut = db.stamp(position).await?;
     let timestamp_us = u64::try_from(cut.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
@@ -149,10 +149,10 @@ async fn tip(
     hash.update(writer);
     let ancestry = db.ancestry(position).await?.ok_or(Refusal::OutsideArchive)?;
     hash.update(ancestry);
-    hash.update(codec().serialize(&(database, incarnation, relations, position, timestamp_us, schema))
+    hash.update(codec().serialize(&(database, incarnation, relations.as_slice(), position, timestamp_us, schema))
         .map_err(|_| Refusal::TooLarge)?);
     for unit in &dependencies { hash.update(unit); }
-    Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations: relations.to_vec(), position, timestamp_us, digest: hash.finalize().into() })
+    Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations, position, timestamp_us, digest: hash.finalize().into() })
 }
 
 /// Every page of both images uses the same place and id selection.
@@ -511,7 +511,7 @@ impl Request {
                 Ok(Observation::Baseline { tip, baseline })
             }
             Self::Resume { prior, through } => {
-                let result = resume(db, &prior, through.unwrap_or(frontier.head), bytes, turns.min(4096)).await?;
+                let result = resume(db, prior, through.unwrap_or(frontier.head), bytes, turns.min(4096)).await?;
                 Ok(Observation::Resumed(result))
             }
             Self::Standing => Ok(Observation::Standing),
@@ -573,7 +573,7 @@ pub async fn baseline_tracking(
     }
     for record in &records { observe(&mut dependencies, record)?; }
     if !db.closed(&dependencies)?.is_empty() { return Err(Refusal::InvalidHistory); }
-    let tip = tip(db, &relations, position, &schema, dependencies).await?;
+    let tip = tip(db, relations, position, &schema, dependencies).await?;
     Ok((tip, Baseline { records, schema }))
 }
 
@@ -641,28 +641,36 @@ async fn standing(db: &impl Capture, frontier: &Frontier, prior: &SourceTip) -> 
 /// The catalog of a predecessor that still stands, with those of its units that were closed. Its tip is made again from the
 /// history and has to be the one that was handed in.
 async fn opened(
-    db: &impl Capture, prior: &SourceTip, ancestry: Option<Digest>, budget: usize,
-) -> Result<(Option<Vec<TableDef>>, BTreeSet<Digest>), Refusal> {
-    let relations = &prior.relations;
-    if !names_relations(relations.len(), ancestry == Some(prior.ancestry)) { return Ok((None, BTreeSet::new())); }
-    let schema = catalog(db, relations, prior.position, budget).await?;
-    if &tip(db, relations, prior.position, &schema, prior.dependencies.clone()).await? != prior {
+    db: &impl Capture, prior: SourceTip, ancestry: Option<Digest>, budget: usize,
+) -> Result<(SourceTip, Option<Vec<TableDef>>, BTreeSet<Digest>), Refusal> {
+    if !names_relations(prior.relations.len(), ancestry == Some(prior.ancestry)) {
+        return Ok((prior, None, BTreeSet::new()));
+    }
+    let schema = catalog(db, &prior.relations, prior.position, budget).await?;
+    // Both collections are hashed and returned intact. Compare every other field of the rebuilt tip.
+    let SourceTip { writer, database, incarnation, ancestry, dependencies, relations, position, timestamp_us, digest } = prior;
+    let rebuilt = tip(db, relations, position, &schema, dependencies).await?;
+    if (writer, database, incarnation, ancestry, position, timestamp_us, digest)
+        != (rebuilt.writer, rebuilt.database, rebuilt.incarnation, rebuilt.ancestry, rebuilt.position, rebuilt.timestamp_us, rebuilt.digest)
+    {
         return Err(Refusal::InvalidHistory);
     }
-    Ok((Some(schema), db.closed(&prior.dependencies)?))
+    let closed = db.closed(&rebuilt.dependencies)?;
+    Ok((rebuilt, Some(schema), closed))
 }
 
+/// Carry the predecessor's private selection and unit inventory through admission and into the next tip.
 pub async fn resume(
-    db: &impl Capture, prior: &SourceTip, through: u64, budget: usize, turns: u64,
+    db: &impl Capture, prior: SourceTip, through: u64, budget: usize, turns: u64,
 ) -> Result<Advancement, Refusal> {
     let frontier = db.frontier();
     let budget = budget.min(MAX_BYTES);
-    let ancestry = standing(db, &frontier, prior).await?;
-    let (opened, closed) = opened(db, prior, ancestry, budget).await?;
-    let plan = frontier.plan(prior, through, turns.min(4096), |_| ancestry,
+    let ancestry = standing(db, &frontier, &prior).await?;
+    let (prior, opened, closed) = opened(db, prior, ancestry, budget).await?;
+    let plan = frontier.plan(&prior, through, turns.min(4096), |_| ancestry,
         || opened.ok_or(Refusal::InvalidHistory), || closed)?;
     match plan {
-        Continuation::Current(_) => Ok(Continuation::Current(prior.clone())),
+        Continuation::Current(_) => Ok(Continuation::Current(prior)),
         Continuation::Changes(schema) => replay(db, prior, schema, through, budget).await,
         Continuation::Invalidated { closed } => Ok(Continuation::Invalidated { closed }),
         Continuation::Collected { floor } => Ok(Continuation::Collected { floor }),
@@ -673,12 +681,12 @@ pub async fn resume(
 
 /// Reads each turn after the predecessor up to `through`, as far as the budget goes.
 async fn replay(
-    db: &impl Capture, prior: &SourceTip, schema: Vec<TableDef>, through: u64, budget: usize,
+    db: &impl Capture, prior: SourceTip, schema: Vec<TableDef>, through: u64, budget: usize,
 ) -> Result<Advancement, Refusal> {
-    let relations = prior.relations.as_slice();
-    let mut replay = Replay { db, relations, budget, remaining: budget, dependencies: prior.dependencies.clone(), schema };
+    let SourceTip { relations, dependencies, position: start, .. } = prior;
+    let mut replay = Replay { db, relations: &relations, budget, remaining: budget, dependencies, schema };
     let mut turns = Vec::new();
-    for position in prior.position + 1..=through {
+    for position in start + 1..=through {
         let Some(turn) = replay.turn(position).await? else {
             return Ok(Continuation::BudgetExceeded { through: position - 1 });
         };
@@ -1025,5 +1033,57 @@ mod tests {
         db.closed.clear();
         db.rows.get_mut(&0).unwrap().push(row(2, 1, Some(5)));
         assert!(matches!(read(&db), Err(Refusal::InvalidHistory)));
+    }
+
+    #[test]
+    fn the_owned_selection_and_inventory_survive_a_heartbeat_and_quiet_replay() {
+        let mut db = Pages { head: 5, ..Pages::default() };
+        let table = TableName::new("app", "orders").unwrap();
+        let relations = vec![relation(&table, &[5])];
+        let dependencies = (0..4096u32).map(|id| unit_id(&id.to_be_bytes())).collect::<BTreeSet<_>>();
+        let selected = relations.as_ptr();
+        let oldest = std::ptr::from_ref(dependencies.first().unwrap());
+        let (prior, _) = ready(baseline_tracking(&db, relations, dependencies, MAX_BYTES)).unwrap();
+        let expected = prior.clone();
+        let request = Request::Resume { prior, through: None };
+        let Observation::Resumed(Continuation::Current(current)) = ready(request.execute(&db, MAX_BYTES, 0)).unwrap()
+            else { panic!() };
+        assert_eq!(current, expected);
+        assert_eq!(current.relations.as_ptr(), selected);
+        assert_eq!(std::ptr::from_ref(current.dependencies.first().unwrap()), oldest);
+        db.head = 7;
+        let Continuation::Changes((next, turns)) = ready(resume(&db, current, 7, MAX_BYTES, 2)).unwrap()
+            else { panic!() };
+        assert_eq!(next.relations.as_ptr(), selected);
+        assert_eq!(std::ptr::from_ref(next.dependencies.first().unwrap()), oldest);
+        assert_eq!(next.dependencies, expected.dependencies);
+        assert_eq!(turns.iter().map(|turn| turn.position).collect::<Vec<_>>(), [6, 7]);
+        assert!(turns.iter().all(|turn| turn.edits.is_empty() && turn.schema.is_none()));
+        assert_eq!(next, ready(baseline_tracking(&db, expected.relations, expected.dependencies, MAX_BYTES)).unwrap().0);
+    }
+
+    #[test]
+    fn reopening_checks_all_tip_facts_and_denies_closed_units_before_budget_retry() {
+        let mut db = Pages { head: 5, ..Pages::default() };
+        let table = TableName::new("app", "orders").unwrap();
+        let (prior, _) = ready(baseline_tracking(&db, vec![relation(&table, &[5])], [[1; 32]].into(), MAX_BYTES)).unwrap();
+        for changed in [
+            SourceTip { writer: [9; 32], ..prior.clone() },
+            SourceTip { database: [9; 16], ..prior.clone() },
+            SourceTip { incarnation: None, ..prior.clone() },
+            SourceTip { ancestry: [9; 32], ..prior.clone() },
+            SourceTip { dependencies: BTreeSet::new(), ..prior.clone() },
+            SourceTip { relations: vec![relation(&table, &[6])], ..prior.clone() },
+            SourceTip { position: 4, ..prior.clone() },
+            SourceTip { timestamp_us: 4, ..prior.clone() },
+            SourceTip { digest: [9; 32], ..prior.clone() },
+        ] {
+            let ancestry = Some(changed.ancestry);
+            assert!(matches!(ready(opened(&db, changed, ancestry, MAX_BYTES)), Err(Refusal::InvalidHistory)));
+        }
+        db.head = 6;
+        db.closed = [[1; 32], [2; 32]].into();
+        assert!(matches!(ready(resume(&db, prior, 6, MAX_BYTES, 0)),
+            Ok(Continuation::Invalidated { closed }) if closed == BTreeSet::from([[1; 32]])));
     }
 }
