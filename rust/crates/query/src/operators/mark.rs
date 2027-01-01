@@ -335,11 +335,9 @@ impl BatchMembership {
         let bytes = mark_step::mark_batch_reservation_bytes(batch.len).ok_or_else(mark_size)?;
         let reservation = memory.reserve(bytes)?;
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
-        for row in 0..batch.len {
-            context.check_cancelled_at(row)?;
-            let equal = index.mark_column(&batch, probe_key, row, shape, context)?;
+        index.mark_column(&batch, probe_key, shape, context, |equal| {
             marks.append_option(self.facts.membership(equal));
-        }
+        })?;
         let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &logical)?);
         batch.append_column(Column::Arrow { array: Arc::new(marks.finish()), field, logical: Some(logical) }, reservation, memory)?;

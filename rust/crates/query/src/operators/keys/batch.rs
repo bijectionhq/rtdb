@@ -72,6 +72,24 @@ impl<'a> From<&'a ColumnBatch> for KeyColumns<'a> {
     }
 }
 
+fn flat_key_span(column: &Column, len: usize) -> Option<(ScalarColumn<'_>, Range<usize>)> {
+    let (array, field, logical, rows) = match column {
+        Column::Arrow { array, field, logical } => (array, field, logical, 0..len),
+        Column::Selected(selected) => {
+            let ((array, field, logical, _), rows) = selected.contiguous_source(0..len)?;
+            (array, field, logical, rows)
+        }
+    };
+    if rows.len() != len || rows.end > array.len() { return None; }
+    Some((ScalarColumn::bind(array.as_ref(), field, logical.as_ref())?, rows))
+}
+
+fn single_key_hash(hashing: KeyHash, key: ScalarKey<'_>) -> Result<u32> {
+    #[cfg(test)]
+    hash_failure::check()?;
+    Ok(combine_cell_hash(0, hashing.scalar(key) as i32))
+}
+
 enum TypedKeyColumn<'a> {
     Flat(ScalarColumn<'a>),
     Selected { column: &'a Column, reader: ScalarColumn<'a> },
@@ -900,11 +918,19 @@ impl BatchKeyIndex {
         // Every row is hashed before the index changes, so a row that fails leaves the index as it was.
         let _scratch = context.memory().reserve(batch.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
         let mut hashes = Vec::with_capacity(batch.len);
-        for row in 0..batch.len {
-            if row != 0 {
-                context.check_cancelled_at(row)?;
+        if let [column] = batch.columns.as_slice()
+            && let Some((reader, rows)) = flat_key_span(column, batch.len)
+        {
+            reader.visit(rows.map(Some), |key| -> Result<()> {
+                if !hashes.is_empty() { context.check_cancelled_at(hashes.len())?; }
+                hashes.push(single_key_hash(self.hashing, key)?);
+                Ok(())
+            })?;
+        } else {
+            for row in 0..batch.len {
+                if row != 0 { context.check_cancelled_at(row)?; }
+                hashes.push(Key::bind(&batch, row, shape, context, self.hashing, true)?.0);
             }
-            hashes.push(Key::bind(&batch, row, shape, context, self.hashing, true)?.0);
         }
         self.append(batch, shape, &hashes)
     }
@@ -926,6 +952,59 @@ impl BatchKeyIndex {
     }
 
     pub fn mark_column(
+        &mut self, batch: &ColumnBatch, position: usize, shape: BatchShape, context: &dyn KeyWork,
+        mut emit: impl FnMut(Option<bool>),
+    ) -> Result<()> {
+        if batch.len == 0 { return Ok(()); }
+        context.check_cancelled_at(0)?;
+        let Some((reader, rows)) = flat_key_span(super::super::column_at(batch, position)?, batch.len) else {
+            for row in 0..batch.len {
+                if row != 0 { context.check_cancelled_at(row)?; }
+                emit(self.mark_cell(batch, position, row, shape, context)?);
+            }
+            return Ok(());
+        };
+        let hashing = self.hashing;
+        let batches = &self.batches;
+        let mut last: Option<(usize, Option<ScalarColumn<'_>>)> = None;
+        let mut row = 0;
+        reader.visit(rows.map(Some), |cell| {
+            if row != 0 { context.check_cancelled_at(row)?; }
+            if matches!(cell, ScalarKey::Null) {
+                emit(None);
+            } else {
+                let hash = single_key_hash(hashing, cell)?;
+                let found = self.positions.find(u64::from(hash), false, context, |_, at| {
+                    let (stored, stored_shape) = batches.get(at.batch).ok_or_else(absent_page)?;
+                    // A borrowed reader cannot outlive this probe or pin a decoded copy of a build key.
+                    let right = match last {
+                        Some((page, reader)) if page == at.batch => reader,
+                        _ => {
+                            let reader = match stored.columns.as_slice() {
+                                [column @ Column::Arrow { .. }] => flat_key_span(column, stored.len).map(|(reader, _)| reader),
+                                _ => None,
+                            };
+                            last = Some((at.batch, reader));
+                            reader
+                        }
+                    };
+                    if let Some(right) = right && at.row < stored.len
+                        && let Some(equal) = DirectKey::Scalar(cell).equal(DirectKey::Scalar(right.read(at.row)), hashing.equality())
+                    {
+                        return Ok(equal == Some(true));
+                    }
+                    Key::for_columns(batch, row, shape, &[position], context)?.equals(
+                        ArrowKey { columns: &stored.columns, row: at.row, shape: *stored_shape }, None, hashing, context,
+                    )
+                })?;
+                emit(Some(found.is_some()));
+            }
+            row += 1;
+            Ok(())
+        })
+    }
+
+    fn mark_cell(
         &mut self,
         batch: &ColumnBatch,
         position: usize,
@@ -1549,8 +1628,61 @@ mod tests {
         ] {
             let mut index = BatchKeyIndex::membership(&context).unwrap();
             index.build(page(&build), BatchShape::Native, &context).unwrap();
-            assert_eq!(index.mark_column(&page(&probe), 0, 0, BatchShape::Native, &context).unwrap(), Some(equal), "{probe:?} in {build:?}");
+            let mut marks = Vec::new();
+            index.mark_column(&page(&probe), 0, BatchShape::Native, &context, |mark| marks.push(mark)).unwrap();
+            assert_eq!(marks, [Some(equal)], "{probe:?} in {build:?}");
         }
+    }
+
+    #[test]
+    fn membership_borrows_key_windows_and_checks_collisions_across_pages() {
+        let context = context();
+        let mut index = BatchKeyIndex::membership(&context).unwrap();
+        let n = 1_i64 << 55;
+        for values in [vec![Value::I64(n), Value::Null], vec![Value::I32(3)], vec![Value::F64(-0.0)]] {
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(&values, &context.memory).unwrap();
+            let page = ColumnBatch::settled(vec![column], values.len(), charge).unwrap();
+            index.build(page, BatchShape::Native, &context).unwrap();
+        }
+        let input = batch(Arc::new(Int64Array::from(vec![Some(3), Some(n + 1), Some(n), None, Some(0), Some(3), Some(n)])),
+            vec![Some("payload"); 7], &context);
+        let Column::Arrow { array, field, logical } = &input.columns[0] else { panic!("Expected an Arrow vector") };
+        let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(input.column_reservation(0))));
+        let selected = Column::Selected(SelectedColumn::new(vec![Some(source)], Arc::new((1..6).map(|row| (0, row)).collect())));
+        let mut probe = input.project(&[1], &context.memory).unwrap().slice(1, 5, &context.memory).unwrap();
+        probe.append_column(selected, context.memory.reserve(4096).unwrap(), &context.memory).unwrap();
+        let mut marks = Vec::new();
+        index.mark_column(&probe, 1, BatchShape::Projected, &context, |mark| marks.push(mark)).unwrap();
+        assert_eq!(marks, [Some(false), Some(true), None, Some(true), Some(true)]);
+        assert!(index.decoded.keys.is_empty());
+        assert_eq!(context.comparisons.load(Ordering::Relaxed), 0);
+        drop((probe, index));
+        assert_eq!(context.memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn membership_probes_text_without_budget_for_a_decoded_key() {
+        let context = context();
+        let key = "page".repeat(8192);
+        let input = |values: [Option<&str>; 3]| {
+            let texts = StringArray::from_iter(values);
+            let schema = Arc::new(Schema::new(vec![Field::new("k", DataType::Utf8, true)]));
+            let page = RecordBatch::try_new(schema, vec![Arc::new(texts)]).unwrap();
+            ColumnBatch::from_funded(FundedBatch::admit_raw(page, &context.memory).unwrap(), &context.memory).unwrap()
+        };
+        let mut index = BatchKeyIndex::membership(&context).unwrap();
+        let k = Some(key.as_str());
+        index.build(input([k, None, k]), BatchShape::Native, &context).unwrap();
+        let probe = input([k, Some("absent"), None]);
+        let pressure = context.memory.reserve(context.memory.available_bytes()).unwrap();
+        let mut marks = Vec::new();
+        index.mark_column(&probe, 0, BatchShape::Native, &context, |mark| marks.push(mark)).unwrap();
+        assert_eq!(marks, [Some(true), Some(false), None]);
+        drop(pressure);
+        index.mark_column(&probe, 0, BatchShape::Native, &context, |_| {}).unwrap();
+        assert!(index.decoded.keys.is_empty());
+        drop((probe, index));
+        assert_eq!(context.memory.used_bytes(), 0);
     }
 
     #[test]
@@ -1641,9 +1773,9 @@ mod tests {
         }
         let mut joined = BatchKeyIndex::membership(&context).unwrap();
         joined.build(page(&rows[2..3]), BatchShape::Native, &context).unwrap();
-        for row in 0..rows.len() {
-            assert_eq!(joined.mark_column(&page(&rows), 0, row, BatchShape::Native, &context).unwrap(), Some(true), "a membership test compares instants");
-        }
+        let mut marks = Vec::new();
+        joined.mark_column(&page(&rows), 0, BatchShape::Native, &context, |mark| marks.push(mark)).unwrap();
+        assert_eq!(marks, [Some(true); 4], "a membership test compares instants");
     }
 
     #[test]
