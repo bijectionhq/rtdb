@@ -44520,6 +44520,47 @@ rust/crates/cell-registers/src/records/retained_history.rs	stamped	shell	transla
 rust/crates/cell-registers/src/standing/mod.rs	deserialize	shell	reads the seal bytes with byte_text and translates KeptSeal::decode errors for Serde
 rust/crates/cell-registers/src/standing/mod.rs	require_at	shell	delegates placement and coverage checks for live standings to check_live_standing_place and check_live_standing_covers
 rust/crates/cell-registers/src/standing/mod.rs	serialize	shell	passes the encoded seal to the byte_text serializer
+rust/crates/cell-registers/src/extension.rs	new	shell	Stores the family rendered by Wording::worded and the original payload bytes.
+rust/crates/cell-registers/src/founder_declaration.rs	invalid	shell	Wraps the supplied message in the fixed FOUNDER_DECLARATION anomaly.
+rust/crates/cell-registers/src/probe.rs	no_word	shell	Forwards the supplied reason to Anomaly::from_code with LOG_UNAVAILABLE.
+rust/crates/cell-registers/src/records.rs	membership_log	shell	Returns the typed register from RegisterStore::family for MembershipHistory(Delta).
+rust/crates/cell-registers/src/records.rs	membership_summaries	shell	Returns the typed register from RegisterStore::family for MembershipSummary.
+rust/crates/cell-registers/src/records.rs	membership_views	shell	Returns the typed register from RegisterStore::family for MembershipHistory(Checkpoint).
+rust/crates/cell-registers/src/records.rs	pool_domains	shell	Returns the typed register from RegisterStore::family for PoolDomainRecord::FAMILY.
+rust/crates/cell-registers/src/records.rs	receipt_watermarks	shell	Returns the typed register from RegisterStore::family for ReceiptWatermark.
+rust/crates/cell-registers/src/records.rs	route_journal	shell	Returns the typed register from RegisterStore::family for RouteJournal.
+rust/crates/cell-registers/src/records.rs	route_journal_bounds	shell	Returns the typed register from RegisterStore::family for RouteJournalBounds.
+rust/crates/cell-registers/src/records.rs	route_pool_closures	shell	Returns the typed register from RegisterStore::family for RoutePoolClosure.
+rust/crates/cell-registers/src/records.rs	terminal_evidence	shell	Returns the typed register from RegisterStore::family for TerminalSealEvidence.
+rust/crates/cell-registers/src/records/control_members.rs	control_roster	shell	Pairs the ControlMembers register with its fixed CONTROL_POOL roster key and propagates key errors.
+rust/crates/cell-registers/src/records/database_standing.rs	loss_proof	shell	Maps present proof bytes to a Loss CommitProof, preserving absence and copying the bytes unchanged.
+rust/crates/cell-registers/src/records/database_standing.rs	standings	shell	Returns the typed register from RegisterStore::family for DatabaseStanding.
+rust/crates/cell-registers/src/records/domain_media.rs	refused	shell	Wraps the supplied detail in the fixed POOL_DOMAIN anomaly.
+rust/crates/cell-registers/src/records/ended.rs	ended_databases	shell	Returns the typed register from RegisterStore::family for EndedDatabase.
+rust/crates/cell-registers/src/records/ended.rs	unborn_births	shell	Returns the typed register from RegisterStore::family for UnbornBirth.
+rust/crates/cell-registers/src/records/founder_authority.rs	founder_trust	shell	Returns the typed register from RegisterStore::family for FounderTrust.
+rust/crates/cell-registers/src/records/founder_authority.rs	founders	shell	Returns the typed register from RegisterStore::family for FounderAuthority.
+rust/crates/cell-registers/src/records/founder_authority.rs	unavailable	shell	Wraps the supplied message in the fixed STORE anomaly.
+rust/crates/cell-registers/src/records/names.rs	name_taken	shell	Formats NAME_TAKEN and attaches the same supplied name as metadata.
+rust/crates/cell-registers/src/records/names.rs	route_names	shell	Returns the typed register from RegisterStore::family for RouteName.
+rust/crates/cell-registers/src/records/pool_kek.rs	pool_kek_orders	shell	Returns the typed register from RegisterStore::family for PoolKekOrder.
+rust/crates/cell-registers/src/records/principal_receipt_births.rs	as_identified	shell	Copies the lease into the identified floor row, retaining tenure, pass, policy, tag and write and projecting witnessed times to microseconds.
+rust/crates/cell-registers/src/records/principal_receipt_births.rs	receipt_birth_floors	shell	Returns the typed register from RegisterStore::family for PrincipalReceiptBirthFloor.
+rust/crates/cell-registers/src/records/quarantine.rs	quarantine_evidence	shell	Returns the typed register from RegisterStore::family for QuarantineEvidence.
+rust/crates/cell-registers/src/records/receipt_clock.rs	pool_clock_policies	shell	Returns the typed register from RegisterStore::family for PoolClockPolicy.
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_backlog_cursors	shell	Returns the typed register from RegisterStore::family for ReceiptSweep for PoolBacklogCursor.
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_receipt_sweeps	shell	Returns the typed register from RegisterStore::family for ReceiptSweep for PoolReceiptSweepRow.
+rust/crates/cell-registers/src/records/routes.rs	route_pool_drains	shell	Returns the typed register from RegisterStore::family for RoutePoolDrain.
+rust/crates/cell-registers/src/records/routes.rs	unavailable	shell	Wraps the supplied detail in the fixed ROUTE anomaly.
+rust/crates/cell-registers/src/records/store_admission.rs	store_admissions	shell	Returns the typed register from RegisterStore::family for StoreAdmission.
+rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	revocations	shell	Returns the typed register from RegisterStore::family for TerminalPrincipalRevocation.
+rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	unavailable	shell	Wraps the supplied message in the fixed STORE anomaly.
+rust/crates/cell-registers/src/standing/mod.rs	line	shell	Delegates alignment of the head position and cut version to FrameCoordinates::aligned_at and returns its result unchanged.
+rust/crates/cell-registers/src/standing/mod.rs	of	shell	Copies the verified append position and clones its commit proof into KeptSeal.
+rust/crates/cell-registers/src/standing/mod.rs	of_packet	shell	Copies the committed packet start and clones its commit proof into KeptSeal.
+rust/crates/cell-registers/src/standing/mod.rs	told	shell	Projects the cut to its fence and delegates terminal representation to SuspensionFence::told.
+rust/crates/cell-registers/src/timing.rs	covers	shell	Both wrappers delegate to ClockBounds::covers on the inner validated bounds or the witness policy floor respectively.
+rust/crates/cell-registers/src/timing.rs	safe_upper	shell	Passes the stored high endpoint as a Timestamp to WitnessedUpper::from_widened without further widening.
 rust/crates/tx-derive/src/adapter/fingerprint.rs	bind_publication	shell	feeds the manifest, submission and optional intent in order when publishing
 rust/crates/tx-derive/src/adapter/fingerprint.rs	bind_submit_premises	shell	Binds the expected incarnation to the base digest when supplied.
 rust/crates/tx-derive/src/adapter/fingerprint.rs	committed	shell	encodes the selected identity and commitment fields with the window and lineage
