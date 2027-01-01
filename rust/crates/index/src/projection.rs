@@ -756,8 +756,11 @@ pub fn analyze_document(analyzer: Analyzer, text: &str) -> (u32, BTreeMap<String
     let mut frequencies = BTreeMap::<String, u32>::new();
     let mut length = 0u32;
     analyzer.visit_tokens(text, |token| {
-        let frequency = frequencies.entry(token.to_owned()).or_default();
-        *frequency = projection_step::saturating_inc_u32(*frequency);
+        if let Some(frequency) = frequencies.get_mut(token) {
+            *frequency = projection_step::saturating_inc_u32(*frequency);
+        } else {
+            frequencies.insert(token.to_owned(), 1);
+        }
         length = projection_step::saturating_inc_u32(length);
     });
     (length, frequencies)
@@ -933,6 +936,15 @@ mod tests {
         assert_eq!(document.2.length, 3, "the document entry carries the token count");
         let red = derived.entries.iter().find(|(key, ..)| key.windows(3).any(|bytes| bytes == b"red")).unwrap();
         assert_eq!(red.2.length, 2, "a term entry carries its frequency");
+    }
+
+    #[test]
+    fn document_counts_include_repeated_normalized_tokens_in_lexical_order() {
+        let text = "Straße zinc STRASSE Blue blue Straße ﬁle file";
+        assert_eq!(analyze_document(Analyzer::Standard, text), (8, BTreeMap::from([
+            ("blue".into(), 2), ("file".into(), 2), ("strasse".into(), 3), ("zinc".into(), 1),
+        ])));
+        assert_eq!(analyze_document(Analyzer::Simple, "?!"), (0, BTreeMap::new()));
     }
 
     #[test]
