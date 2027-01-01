@@ -12,7 +12,7 @@ use tracing::Level;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod template_step;
-use template_step::{self as step, Basic, EventField, Plain, Reader, LevelField, TimestampOptions, DateForm, EpochForm, EpochUnit, OffsetShape, PatternChar, Quoted, RegexChar, Source, ZoneForm};
+use template_step::{self as step, Basic, EventField, Plain, Reader, LevelField, TimestampOptions, DateForm, EpochForm, EpochUnit, OffsetShape, Conversion, Token, Quoted, RegexChar, Source, ZoneForm};
 
 const BUNDLED: [(&str, &str); 1] = [
     (DEFAULT_TEMPLATE_URI, include_str!("templates/AwsCloudWatchLayout.json")),
@@ -74,11 +74,8 @@ enum DatePart { Literal(String), Field(char, usize) }
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Part {
     Literal(String),
-    Newline,
     Level(Vec<(String, String)>),
-    Event(EventField),
-    /// `tracing` records no function name, which log4j writes as empty, as for an unknown location.
-    Method,
+    Plain(Conversion),
     /// `%replace{pattern}{^literal$}{replacement}`: only a whole-value literal match.
     Replace { inner: Vec<Part>, whole: String, replacement: String },
 }
@@ -430,31 +427,35 @@ fn pattern(text: &str) -> Result<Vec<Part>> {
     Ok(parts)
 }
 
+fn flush_literal(parts: &mut Vec<Part>, literal: &mut String) {
+    if !literal.is_empty() { parts.push(Part::Literal(std::mem::take(literal))); }
+}
+
 struct PatternParser<'a> { text: &'a str, position: usize }
 impl PatternParser<'_> {
-    #[allow(clippy::indexing_slicing, reason = "The parser moves its position only past characters that it read.")]
-    fn rest(&self) -> &str { &self.text[self.position..] }
+    fn rest(&self) -> Result<&str> {
+        self.text.get(self.position..).ok_or_else(|| invalid("invalid UTF-8 position in the log pattern"))
+    }
     fn parts(&mut self, nested: bool) -> Result<Vec<Part>> {
         let mut parts = Vec::new();
         let mut literal = String::new();
-        while let Some(character) = self.rest().chars().next() {
-            match step::pattern_char(nested, character, self.rest().starts_with("%%")) {
-                PatternChar::Close => break,
-                PatternChar::Literal => { self.position += character.len_utf8(); literal.push(character); }
-                PatternChar::Percent => { self.position += 2; literal.push('%'); }
-                PatternChar::Converter => {
+        while let Some(character) = self.rest()?.chars().next() {
+            match step::token(nested, character, self.rest()?.starts_with("%%"), character.len_utf8()) {
+                Token::Close => break,
+                Token::Emit(text, width) => { self.position += width; literal.push(text); }
+                Token::Converter => {
                     self.position += 1;
                     let name = self.converter_name()?;
-                    if !literal.is_empty() { parts.push(Part::Literal(std::mem::take(&mut literal))); }
+                    flush_literal(&mut parts, &mut literal);
                     parts.push(self.converter(&name)?);
                 }
             }
         }
-        if !literal.is_empty() { parts.push(Part::Literal(literal)); }
+        flush_literal(&mut parts, &mut literal);
         Ok(parts)
     }
     fn converter_name(&mut self) -> Result<String> {
-        let name: String = self.rest().chars().take_while(char::is_ascii_alphabetic).collect();
+        let name: String = self.rest()?.chars().take_while(char::is_ascii_alphabetic).collect();
         if name.is_empty() { return Err(invalid(format!("the pattern {:?} has a converter RTDB does not support", self.text))); }
         self.position += name.len();
         Ok(name)
@@ -462,8 +463,8 @@ impl PatternParser<'_> {
     fn converter(&mut self, name: &str) -> Result<Part> {
         match name {
             "p" | "level" | "le" => self.level(),
-            "c" | "logger" => { self.option()?; Ok(Part::Event(EventField::Logger)) }
-            "C" | "class" => { self.option()?; Ok(Part::Event(EventField::Class)) }
+            "c" | "logger" => { self.option()?; Ok(Part::Plain(Conversion::Event(EventField::Logger))) }
+            "C" | "class" => { self.option()?; Ok(Part::Plain(Conversion::Event(EventField::Class))) }
             "replace" => self.replace(),
             name => plain_converter(name),
         }
@@ -483,17 +484,17 @@ impl PatternParser<'_> {
         Ok(Part::Replace { inner, whole, replacement })
     }
     fn expect_open(&mut self) -> Result<()> {
-        if !self.rest().starts_with('{') { return Err(invalid(format!("the pattern {:?} is missing a {{", self.text))); }
+        if !self.rest()?.starts_with('{') { return Err(invalid(format!("the pattern {:?} is missing a {{", self.text))); }
         self.position += 1;
         Ok(())
     }
     fn expect_close(&mut self) -> Result<()> {
-        if !self.rest().starts_with('}') { return Err(invalid(format!("the pattern {:?} is missing a }}", self.text))); }
+        if !self.rest()?.starts_with('}') { return Err(invalid(format!("the pattern {:?} is missing a }}", self.text))); }
         self.position += 1;
         Ok(())
     }
     fn option(&mut self) -> Result<Option<String>> {
-        let Some(rest) = self.rest().strip_prefix('{') else { return Ok(None); };
+        let Some(rest) = self.rest()?.strip_prefix('{') else { return Ok(None); };
         let (option, _) = rest.split_once('}').ok_or_else(|| invalid(format!("the pattern {:?} is missing a }}", self.text)))?;
         let option = option.to_owned();
         self.position += option.len() + 2;
@@ -509,15 +510,8 @@ fn level_name(options: &str, entry: &str) -> Result<(String, String)> {
 
 /// A converter without options.
 fn plain_converter(name: &str) -> Result<Part> {
-    Ok(match name {
-        "m" | "msg" | "message" => Part::Event(EventField::Message),
-        "n" => Part::Newline,
-        "t" | "thread" | "tn" | "threadName" => Part::Event(EventField::Thread),
-        "M" | "method" => Part::Method,
-        "F" | "file" => Part::Event(EventField::File),
-        "L" | "line" => Part::Event(EventField::Line),
-        other => return Err(invalid(format!("the pattern converter %{other} is not supported"))),
-    })
+    step::conversion(name).map(Part::Plain)
+        .ok_or_else(|| invalid(format!("the pattern converter %{name} is not supported")))
 }
 
 /// The literal a `^…$` regular expression matches exactly, with `\` escapes; `None` for anything else.
@@ -527,7 +521,7 @@ fn whole_literal(regex: &str) -> Option<String> {
     let mut characters = body.chars();
     while let Some(character) = characters.next() {
         match step::regex_char(character) {
-            RegexChar::Escape => literal.push(characters.next().filter(|escaped| !escaped.is_ascii_alphanumeric())?),
+            RegexChar::Escape => literal.push(characters.next().and_then(|c| step::escaped(c, c.is_ascii_alphanumeric()))?),
             RegexChar::Refused => return None,
             RegexChar::Literal => literal.push(character),
         }
@@ -538,12 +532,19 @@ fn whole_literal(regex: &str) -> Option<String> {
 fn render_parts(parts: &[Part], event: &Event<'_>, out: &mut String) {
     parts.iter().for_each(|part| match part {
         Part::Literal(text) => out.push_str(text),
-        Part::Newline => out.push('\n'),
         Part::Level(mapping) => out.push_str(renamed(mapping, event.level.as_str())),
-        Part::Event(field) => out.push_str(&field.text(event).unwrap_or(Cow::Borrowed("?"))),
-        Part::Method => {}
+        Part::Plain(conversion) => render_conversion(conversion, event, out),
         Part::Replace { inner, whole, replacement } => render_replaced(inner, whole, replacement, event, out),
     });
+}
+
+fn render_conversion(conversion: &Conversion, event: &Event<'_>, out: &mut String) {
+    match conversion {
+        Conversion::Newline => out.push('\n'),
+        Conversion::Event(field) => out.push_str(&step::with_default(field.text(event), Cow::Borrowed("?"))),
+        // Tracing events carry no method name.
+        Conversion::Method => {}
+    }
 }
 
 /// The name that `mapping` gives a level, or its own.
@@ -560,14 +561,8 @@ fn render_replaced(inner: &[Part], whole: &str, replacement: &str, event: &Event
 impl EventField {
     /// What `event` says there, or `None` when it does not know it.
     fn text<'a>(self, event: &Event<'a>) -> Option<Cow<'a, str>> {
-        match self {
-            Self::Logger => Some(Cow::from(event.logger)),
-            Self::Message => Some(Cow::from(event.message)),
-            Self::Thread => Some(Cow::from(event.thread)),
-            Self::File => event.file.map(Cow::from),
-            Self::Line => event.line.map(|line| Cow::from(line.to_string())),
-            Self::Class => event.module.map(Cow::from),
-        }
+        if self == Self::Line { return event.line.map(|line| Cow::from(line.to_string())); }
+        step::borrowed_field(self, event.logger, event.message, event.thread, event.file, event.module).map(Cow::from)
     }
 
     /// The same as JSON, where the line is a number.
@@ -696,6 +691,16 @@ mod tests {
             level, logger: "rtdb.node.database", message: "Slow", thread: "main", context,
             file: Some("node/src/database.rs"), line: Some(42), module: Some("rtdb_node::database"), counter: 3,
         }
+    }
+
+    #[test]
+    fn unicode_literals_and_doubled_percent_preserve_converter_order() {
+        let parts = pattern("α%%β%msg%n%M%line").unwrap();
+        let mut out = String::new();
+        render_parts(&parts, &event(Level::INFO, &[]), &mut out);
+        assert_eq!(out, "α%βSlow\n42");
+        assert_eq!(whole_literal(r"^\d$"), None);
+        assert_eq!(whole_literal(r"^\.$").as_deref(), Some("."));
     }
 
     #[test]

@@ -216074,7 +216074,11 @@
         "rtdb_telemetry::logging::template::template_step::epoch_unit": "rust/crates/telemetry/src/logging/template/template_step.rs",
         "rtdb_telemetry::logging::template::template_step::reader_for": "rust/crates/telemetry/src/logging/template/template_step.rs",
         "rtdb_telemetry::logging::template::template_step::timestamp_options": "rust/crates/telemetry/src/logging/template/template_step.rs",
-        "rtdb_telemetry::logging::template::template_step::with_default": "rust/crates/telemetry/src/logging/template/template_step.rs"
+        "rtdb_telemetry::logging::template::template_step::with_default": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::borrowed_field": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::conversion": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::escaped": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::token": "rust/crates/telemetry/src/logging/template/template_step.rs"
       },
       "controls": {
         "w11_cfg_otlp_interval_allows_subms": {
@@ -217496,6 +217500,30 @@
           "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "match supplied { Some(value) => value, None => default_value }",
           "replace": "match supplied { Some(_) => default_value, None => default_value }"
+        },
+        "telemetry_l2_borrowed_field": {
+          "function": "rtdb_telemetry::logging::template::template_step::borrowed_field",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "EventField::File => file,",
+          "replace": "EventField::File => module,"
+        },
+        "telemetry_l2_conversion": {
+          "function": "rtdb_telemetry::logging::template::template_step::conversion",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "    if name == \"m\" || name == \"msg\" || name == \"message\" { return Some(Conversion::Event(EventField::Message)); }",
+          "replace": "    if name == \"m\" || name == \"msg\" || name == \"message\" { return Some(Conversion::Newline); }"
+        },
+        "telemetry_l2_escaped": {
+          "function": "rtdb_telemetry::logging::template::template_step::escaped",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "if alphanumeric { None } else { Some(character) }\n}",
+          "replace": "if alphanumeric { Some(character) } else { None }\n}"
+        },
+        "telemetry_l2_token": {
+          "function": "rtdb_telemetry::logging::template::template_step::token",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "PatternChar::Percent => Token::Emit('%', 2)",
+          "replace": "PatternChar::Percent => Token::Emit('%', 1)"
         }
       },
       "left_out": {

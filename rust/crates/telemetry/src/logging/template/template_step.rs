@@ -406,3 +406,73 @@ pub(super) fn timestamp_options<T>(epoch: Option<T>, pattern: Option<T>) -> Time
 pub(super) fn with_default<T>(supplied: Option<T>, default_value: T) -> T {
     match supplied { Some(value) => value, None => default_value }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Conversion { Event(EventField), Newline, Method }
+
+pub(super) enum Token { Close, Emit(char, usize), Converter }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= width <= 4,
+    ensures
+        out is Close <==> nested && character == '}',
+        out is Converter <==> character == '%' && !doubled,
+        out matches Token::Emit(c, n) ==> 1 <= n <= 4
+            && (if character == '%' { c == '%' && n == 2 } else { c == character && n == width }),
+))]
+pub(super) fn token(nested: bool, character: char, doubled: bool, width: usize) -> Token {
+    match pattern_char(nested, character, doubled) {
+        PatternChar::Close => Token::Close,
+        PatternChar::Converter => Token::Converter,
+        PatternChar::Percent => Token::Emit('%', 2),
+        PatternChar::Literal => Token::Emit(character, width),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if alphanumeric { None } else { Some(character) },
+))]
+pub(super) fn escaped(character: char, alphanumeric: bool) -> Option<char> {
+    if alphanumeric { None } else { Some(character) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match field {
+        EventField::Logger => out == Some(logger),
+        EventField::Message => out == Some(message),
+        EventField::Thread => out == Some(thread),
+        EventField::File => out == file,
+        EventField::Class => out == module,
+        EventField::Line => out == None,
+    },
+))]
+pub(super) fn borrowed_field<T>(field: EventField, logger: T, message: T, thread: T, file: Option<T>, module: Option<T>) -> Option<T> {
+    match field {
+        EventField::Logger => Some(logger),
+        EventField::Message => Some(message),
+        EventField::Thread => Some(thread),
+        EventField::File => file,
+        EventField::Class => module,
+        EventField::Line => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "m"@ || name@ == "msg"@ || name@ == "message"@ { Some(Conversion::Event(EventField::Message)) }
+        else if name@ == "n"@ { Some(Conversion::Newline) }
+        else if name@ == "t"@ || name@ == "thread"@ || name@ == "tn"@ || name@ == "threadName"@ { Some(Conversion::Event(EventField::Thread)) }
+        else if name@ == "M"@ || name@ == "method"@ { Some(Conversion::Method) }
+        else if name@ == "F"@ || name@ == "file"@ { Some(Conversion::Event(EventField::File)) }
+        else if name@ == "L"@ || name@ == "line"@ { Some(Conversion::Event(EventField::Line)) }
+        else { None },
+))]
+pub(super) fn conversion(name: &str) -> Option<Conversion> {
+    if name == "m" || name == "msg" || name == "message" { return Some(Conversion::Event(EventField::Message)); }
+    if name == "n" { return Some(Conversion::Newline); }
+    if name == "t" || name == "thread" || name == "tn" || name == "threadName" { return Some(Conversion::Event(EventField::Thread)); }
+    if name == "M" || name == "method" { return Some(Conversion::Method); }
+    if name == "F" || name == "file" { return Some(Conversion::Event(EventField::File)); }
+    if name == "L" || name == "line" { return Some(Conversion::Event(EventField::Line)); }
+    None
+}
