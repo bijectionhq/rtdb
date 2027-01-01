@@ -72,7 +72,7 @@ pub async fn retained_table_history<T: Send>(
         if !step::project_header(reader.admits_header(header), header.op == EventOp::Put, header.op == EventOp::Erase) {
             return Ok(());
         }
-        let Some(event) = open(batch, row, header)? else { return Ok(()); };
+        let Some(event) = open(EventSource::Batch(batch), row, header)? else { return Ok(()); };
         let Some(document) = step::charge_document(event.put.is_some(), event.header.op == EventOp::Erase) else {
             return Ok(());
         };

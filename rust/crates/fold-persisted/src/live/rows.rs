@@ -51,10 +51,16 @@ pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
 
 /// Zero-allocation receipt horizon check directly over a `CompactPuts` batch.
 pub fn compact_receipt_horizon(batch: &IndexBatch, row: usize) -> Result<Option<Timestamp>> {
-    use rtdb_domain::retry_identity::ReceiptKey;
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
 
-    let source = match batch.compact_cell(row, RECEIPT_KEY) {
+    compact_receipt_horizon_at(batch, row, batch.compact_col_index(RECEIPT_KEY))
+}
+
+/// As [`compact_receipt_horizon`], using a pre-resolved column ordinal for `RECEIPT_KEY`.
+pub fn compact_receipt_horizon_at(batch: &IndexBatch, row: usize, key_col: Option<usize>) -> Result<Option<Timestamp>> {
+    use rtdb_domain::retry_identity::ReceiptKey;
+
+    let source = match key_col.and_then(|col| batch.compact_cell_at(row, col)) {
         Some(CompactCellRef::Binary(bytes)) => ReceiptKey::Visible(bytes),
         _ => ReceiptKey::Missing,
     };
@@ -1269,6 +1275,19 @@ impl IndexBatch {
     /// Returns the stored retry horizon for one compact row without materializing Arrow.
     pub fn compact_retry_horizon(&self, row: usize) -> Option<Timestamp> {
         rows_step::compact_source(&self.storage)?.retry_horizon(row)
+    }
+
+    /// Returns true if this batch is compact and holds zero list items across every row and column.
+    pub fn compact_list_spans_empty(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.list_spans_empty(),
+            BatchStorage::Arrow(_) => false,
+        }
+    }
+
+    /// Resolves a put column name to its compact ordinal once per batch.
+    pub fn compact_col_index(&self, name: &str) -> Option<usize> {
+        self.put_types.get_index_of(name)
     }
 
     /// Borrows one cell by column name from compact storage without materializing Arrow.

@@ -25,6 +25,27 @@ static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&reser
 static WITHHELD_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&withheld()).0);
 
 const NAMED_LEN: usize = DOMAIN.len() + 1 + 32;
+pub(super) const RAW_SUFFIX_LEN: usize = 1 + 32;
+
+/// Reusable SHA-256 prefix state for one table's named receipt dependencies.
+#[derive(Clone)]
+pub(super) struct TableHasher(Sha256);
+
+impl TableHasher {
+    pub(super) fn new(table: &TableRef) -> Self { Self(table_hasher(table)) }
+
+    /// The `1 + 32` byte suffix following [`DOMAIN`] in the raw named dependency entry.
+    pub(super) fn raw_suffix(&self, iid: Option<Iid>) -> [u8; RAW_SUFFIX_LEN] {
+        let full = named_array_from_hasher(self.0.clone(), iid);
+        let mut out = [0u8; RAW_SUFFIX_LEN];
+        out.copy_from_slice(&full[DOMAIN.len()..]);
+        out
+    }
+
+    pub(super) fn digest(&self, iid: Option<Iid>) -> [u8; 32] {
+        KeyId::of(&named_array_from_hasher(self.0.clone(), iid)).0
+    }
+}
 
 fn reserved(kind: u8) -> Vec<u8> { [DOMAIN, &[kind]].concat() }
 

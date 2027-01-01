@@ -171,6 +171,40 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     ).await
 }
 
+/// Variant of [`seek_projected_with_zone_map_prefetch`] that also accepts a zero-Arrow
+/// compact projector for `CompactPuts` live batches.
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_projected_with_compact<T: Send>(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp,
+    counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
+    allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+    project_compact: impl Fn(&crate::live::IndexBatch, usize, EventHeader) -> Result<Option<T>> + Send + Sync,
+    retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<RangeSeek<ProjectedEvent<T>>> {
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = seek_reader(head, storage, table, at, admission)?
+        .with_prefetch(crate::persisted::page_reader::PrefetchConfig::default())
+        .from_valid(valid_from)
+        .standing();
+    let open = reader.projection_with_compact(table, &project, &project_compact);
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek_projecting_with_zone_map(
+        table, seeks, counts, SeekVersions::VisibleWithin(valid), allowance, &open, zone_map, stats,
+        &mut |event| charge.hold(step::event_charge(EVENT_OVERHEAD, event.put.as_ref().map(&retained_bytes))),
+    ).await
+}
+
 /// Fetches visible projected histories directly in caller order, probing each distinct physical [`Iid`] once
 /// without a Pass-1 `_id` nomination scan, loading each overlapping persisted leaf page
 /// at most once with optional `RTDBDIR3` zone-map pruning and put-column projection.
@@ -242,6 +276,65 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     };
     let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
     let open = reader.projection(table, &project);
+    let mut charge = Charge { admission, bytes: 0 };
+    let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + 2 * size_of::<Vec<ProjectedEvent<T>>>();
+    let scratch = if !iids.is_sorted_by(|left, right| left < right) {
+        Some(reader.memory.reserve(step::capped_product(iids.len(), scratch_per_key))?)
+    } else {
+        None
+    };
+    let order = scratch.as_ref().map(|_| rtdb_format::probe::permutation(iids));
+    let unique;
+    let probes = if let Some(indices) = &order {
+        unique = distinct(iids, indices, |a, b| a == b);
+        unique.as_slice()
+    } else {
+        iids
+    };
+    let size = |event: &ProjectedEvent<T>| step::event_charge(EVENT_OVERHEAD, event.put.as_ref().map(&retained_bytes));
+    let (histories, work) = reader.seek_iids_projecting_with_zone_map(
+        table, probes, put_columns, SeekVersions::VisibleWithin(valid), &open, zone_map, stats,
+        &mut |event| charge.hold(size(event)),
+    ).await?;
+    let Some(order) = order else { return Ok((histories, work)) };
+    let histories = restore_order(iids, &order, histories, |event| charge.hold(size(event)))?;
+    Ok((histories, work))
+}
+
+/// Variant of [`seek_iids_projected_with_zone_map`] that also accepts a zero-Arrow
+/// compact projector for `CompactPuts` live batches.
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_iids_projected_with_compact<T: Send + Clone>(
+    head: &impl ReadBasis,
+    storage: &Arc<BufferPool>,
+    table: &TableRef,
+    at: Cut,
+    valid: rtdb_read::filter::ValidSelect,
+    valid_from: Timestamp,
+    iids: &[Iid],
+    put_columns: Option<&[String]>,
+    admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+    project_compact: impl Fn(&crate::live::IndexBatch, usize, EventHeader) -> Result<Option<T>> + Send + Sync,
+    retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<(Vec<Vec<ProjectedEvent<T>>>, OrderedWork)> {
+    if iids.is_empty() {
+        return Ok((Vec::new(), OrderedWork::default()));
+    }
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = seek_reader(head, storage, table, at, admission)?
+        .with_prefetch(crate::persisted::page_reader::PrefetchConfig::default())
+        .from_valid(valid_from);
+    let open = reader.projection_with_compact(table, &project, &project_compact);
     let mut charge = Charge { admission, bytes: 0 };
     let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + 2 * size_of::<Vec<ProjectedEvent<T>>>();
     let scratch = if !iids.is_sorted_by(|left, right| left < right) {

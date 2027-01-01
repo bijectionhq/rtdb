@@ -275,7 +275,8 @@ impl Reader<'_> {
         let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
         let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
         let nothing = |_: &EventRef<'_>| Ok::<_, Anomaly>(Some(()));
-        let open = self.projection(table, &nothing);
+        let nothing_compact = |_: &crate::live::IndexBatch, _: usize, _: EventHeader| Ok::<_, Anomaly>(Some(()));
+        let open = self.projection_with_compact(table, &nothing, &nothing_compact);
         let newest = SeekVersions::VisibleWithin(ValidSelect::At(self.cut.system_time.0));
         let sought = self.seek_projecting_with_zone_map(
             table, &seeks, &|_: &[ProjectedEvent<()>]| true, newest, None, &open, None, None, &mut |_| charge.hold(EVENT_OVERHEAD),

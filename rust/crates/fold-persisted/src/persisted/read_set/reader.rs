@@ -751,9 +751,13 @@ mod range_reads {
             charge: &mut ChargeEvent<'_>,
         ) -> Result<RangeSeek> {
             let erased = self.snapshot.lineage_erasures();
-            let open = |page: &EventBatch, row, header: EventHeader| {
+            let open = |source: EventSource<'_>, row, header: EventHeader| {
                 // The page holds the valid time that was written. The header holds what the cap of a fork leaves of it.
-                let event = StoredEvent { valid_time: header.valid_time, ..page.read_event(row)? };
+                let raw = match source {
+                    EventSource::Batch(page) => page.read_event(row)?,
+                    EventSource::Compact(batch) => batch.read_event(row)?,
+                };
+                let event = StoredEvent { valid_time: header.valid_time, ..raw };
                 Ok(masked_stored_event(erased, table, event))
             };
             self.seek_projecting_with_zone_map(table, seeks, counts, versions, allowance, &open, zone_map, stats, charge).await
@@ -1080,8 +1084,9 @@ mod range_reads {
 
         pub(in crate::persisted::read_set) fn projection<'p, T>(
             &'p self, table: &'p TableRef, project: &'p (impl Fn(&EventRef<'_>) -> Result<Option<T>> + Sync),
-        ) -> impl Fn(&EventBatch, usize, EventHeader) -> Result<Option<ProjectedEvent<T>>> + Send + Sync + 'p {
-            move |page, row, mut header| {
+        ) -> impl Fn(EventSource<'_>, usize, EventHeader) -> Result<Option<ProjectedEvent<T>>> + Send + Sync + 'p {
+            move |source, row, mut header| {
+                let page = source.event_batch();
                 let event = page.borrow_event(row)?;
                 let erased = self.snapshot.lineage_erasures();
                 let Some(op) = crate::erasure::masked_event_op(erased, table, header, || {
@@ -1090,6 +1095,36 @@ mod range_reads {
                 header.op = op;
                 let put = if op == EventOp::Put { project(&event)? } else { None };
                 Ok(Some(ProjectedEvent { header, put }))
+            }
+        }
+
+        pub(in crate::persisted::read_set) fn projection_with_compact<'p, T>(
+            &'p self,
+            table: &'p TableRef,
+            project: &'p (impl Fn(&EventRef<'_>) -> Result<Option<T>> + Sync),
+            project_compact: &'p (impl Fn(&crate::live::IndexBatch, usize, EventHeader) -> Result<Option<T>> + Sync),
+        ) -> impl Fn(EventSource<'_>, usize, EventHeader) -> Result<Option<ProjectedEvent<T>>> + Send + Sync + 'p {
+            move |source, row, mut header| {
+                let erased = self.snapshot.lineage_erasures();
+                match source {
+                    EventSource::Compact(batch) => {
+                        let Some(op) = crate::erasure::masked_compact_event_op(erased, table, batch, row, header)? else {
+                            return Ok(None);
+                        };
+                        header.op = op;
+                        let put = if op == EventOp::Put { project_compact(batch, row, header)? } else { None };
+                        Ok(Some(ProjectedEvent { header, put }))
+                    }
+                    EventSource::Batch(page) => {
+                        let event = page.borrow_event(row)?;
+                        let Some(op) = crate::erasure::masked_event_op(erased, table, header, || {
+                            rtdb_catalog::erasure_units_of(table, &event, &self.memory)
+                        })? else { return Ok(None); };
+                        header.op = op;
+                        let put = if op == EventOp::Put { project(&event)? } else { None };
+                        Ok(Some(ProjectedEvent { header, put }))
+                    }
+                }
             }
         }
     }
@@ -1246,7 +1281,7 @@ mod history_reads {
                                     let rows_ref = rows.as_ref().ok_or_else(miss)?;
                                     let pos = *rows_ref.located.get(*row_index).ok_or_else(miss)?;
                                     let row = segment.row_at(pos)?;
-                                    if let Some(event) = open(row.batch.view(), row.row, *header)? {
+                                    if let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, *header)? {
                                         offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
                                         settled = history.settled_system_from().is_some();
                                     }
@@ -1306,7 +1341,7 @@ mod history_reads {
                 }
                 let located = *rows.located.get(row_index).ok_or_else(miss)?;
                 let row = segment.row_at(located)?;
-                if let Some(event) = open(row.batch.view(), row.row, header)? {
+                if let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, header)? {
                     offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
                 }
                 return Ok(());
@@ -1327,7 +1362,7 @@ mod history_reads {
                 if !history.wants(&header) { break; }
                 let pos = *rows.located.get(row_index).ok_or_else(miss)?;
                 let row = segment.row_at(pos)?;
-                if let Some(event) = open(row.batch.view(), row.row, header)? {
+                if let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, header)? {
                     offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
                 }
             }
@@ -1494,7 +1529,7 @@ mod history_reads {
             decoded.insert((trie, page), events.len() as u64);
             let held = collect_matching_page_rows(source, &events, iids_sorted, &[iid], Some((iid, iid)), admitted)?;
             for (_, row, header) in held {
-                if let Some(event) = open(&events, row, header)? { collected.push(event); }
+                if let Some(event) = open(EventSource::Batch(&events), row, header)? { collected.push(event); }
             }
             Ok(())
         }
@@ -1518,7 +1553,7 @@ mod history_reads {
                     located.sort_by(|(left, _), (right, _)| right.precedence().cmp(&left.precedence()));
                     for (header, row) in located {
                         if !self.admits_header(header) || !history.wants(&header) { continue; }
-                        let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
+                        let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, header)? else { continue; };
                         offer(history, event, charge)?;
                     }
                 }
@@ -1619,7 +1654,7 @@ mod history_reads {
             for (index, row, header) in held {
                 let history = numbered_mut(histories, index)?;
                 if !history.wants(&header) { continue; }
-                if let Some(event) = open(events.as_ref(), row, header)? {
+                if let Some(event) = open(EventSource::Batch(events.as_ref()), row, header)? {
                     offer(history, event, charge)?;
                 }
             }

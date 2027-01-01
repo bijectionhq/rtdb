@@ -50,8 +50,9 @@ pub use read_set::{
     batch_label, count_rows_erased_after, entities_ever, feed_iid_bounds, feed_put_key, file_row_groups,
     label_index_versions, located_entities_ever, output_section_rows, prefetch, prefetch_from, rebuild_census,
     rebuild_census_tables,
-    retained_histories, retained_table_history, seek_iid_window, seek_iids_projected_with_zone_map,
-    seek_iids_projected_with_zone_map_prefetch, seek_projected_with_zone_map,
+    retained_histories, retained_table_history, seek_iid_window, seek_iids_projected_with_compact,
+    seek_iids_projected_with_zone_map, seek_iids_projected_with_zone_map_prefetch,
+    seek_projected_with_compact, seek_projected_with_zone_map,
     seek_projected_with_zone_map_prefetch, seek_ranges, seek_row_window, stored_expiry, unmasked_row_keys,
     whole_rows_at_cut,
 };

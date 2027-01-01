@@ -1401,10 +1401,10 @@ impl SectionSource for DurableSections<'_> {
         while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
-            let found = self.range.seek_projected(
+            let found = self.range.seek_projected_compact(
                 &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance),
                 zone_map, zone_map.map(|_| &mut local_stats), budget,
-                typed_put(def, visibility, access), put_bytes,
+                typed_put(def, visibility, access), compact_typed_put(def, access), put_bytes,
             ).await?;
             let entries = single_primary_range(found.entries)?;
             let consumed = self.append_primary_range(def, walk, live_at, budget, &mut window, entries).await?;
@@ -1563,10 +1563,11 @@ async fn seek_rank_rows(
     let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
     let visibility = scope_column_at_cut(head, table, cut.basis);
     let access = scope.access();
-    let found = captured.seek_projected(
+    let found = captured.seek_projected_compact(
         table, &seeks, rtdb_read::filter::ValidSelect::All,
         shown_from(def, rtdb_read::filter::ValidSelect::All, cut), &|_| true, None,
-        zone_map, stats, budget, holds.put(typed_put(def, visibility, access)), put_bytes,
+        zone_map, stats, budget, holds.put(typed_put(def, visibility, access)),
+        holds.compact_put(compact_typed_put(def, access)), put_bytes,
     ).await?.entries;
     decode_rank_groups(captured, cut, def, live_at, found, budget).await
 }
@@ -1610,6 +1611,16 @@ impl Holds {
             Ok(put)
         }
     }
+
+    fn compact_put<'a>(
+        self, whole: impl Fn(&rtdb_fold_persisted::live::IndexBatch, usize, EventHeader) -> Result<Option<TypedPut>> + Send + Sync + 'a,
+    ) -> impl Fn(&rtdb_fold_persisted::live::IndexBatch, usize, EventHeader) -> Result<Option<TypedPut>> + Send + Sync + 'a {
+        move |batch, row, header| {
+            let mut put = whole(batch, row, header)?;
+            if let (Self::Units, Some((r, _))) = (self, &mut put) { r.columns = BTreeMap::new(); }
+            Ok(put)
+        }
+    }
 }
 
 fn typed_put<'a>(
@@ -1622,6 +1633,40 @@ fn typed_put<'a>(
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let row = cells::event_row(defined, event, key)?;
         Ok(Some((row, cells::event_written_basis(event))))
+    }
+}
+
+fn compact_typed_put<'a>(
+    defined: &'a Defined, access: RowAccess,
+) -> impl Fn(&rtdb_fold_persisted::live::IndexBatch, usize, EventHeader) -> Result<Option<TypedPut>> + Send + Sync + 'a {
+    move |batch, row_idx, header| {
+        if !access.is_allowed() {
+            return Ok(None);
+        }
+        let key = cells::compact_binary(batch, row_idx, ID).ok_or_else(|| not_typed(&defined.def.table))?;
+        let row = cells::compact_batch_row_selected(defined, batch, row_idx, key, header.valid_time, None)?;
+        Ok(Some((row, cells::compact_written_basis(batch, row_idx))))
+    }
+}
+
+fn compact_projected_typed_put<'a>(
+    defined: &'a Defined, access: RowAccess, needed_cols: &'a [bool],
+) -> impl Fn(&rtdb_fold_persisted::live::IndexBatch, usize, EventHeader) -> Result<Option<TypedPut>> + Send + Sync + 'a {
+    let selected: BTreeSet<String> = defined
+        .def
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|&(idx, _)| needed_cols.get(idx).copied().unwrap_or(false))
+        .map(|(_, col)| col.name.clone())
+        .collect();
+    move |batch, row_idx, header| {
+        if !access.is_allowed() {
+            return Ok(None);
+        }
+        let key = cells::compact_binary(batch, row_idx, ID).ok_or_else(|| not_typed(&defined.def.table))?;
+        let row = cells::compact_batch_row_selected(defined, batch, row_idx, key, header.valid_time, Some(&selected))?;
+        Ok(Some((row, cells::compact_written_basis(batch, row_idx))))
     }
 }
 

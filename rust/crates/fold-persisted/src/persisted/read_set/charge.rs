@@ -28,9 +28,36 @@ pub(super) fn event_bytes(event: &StoredEvent) -> Result<usize> {
     Ok(document.saturating_add(event.entity_key.as_ref().map_or(0, |key| key.len())).saturating_add(EVENT_OVERHEAD))
 }
 
+/// Borrowed batch backing an [`OpenEvent`] callback, allowing compact live batches
+/// to be decoded without materializing Arrow.
+#[derive(Clone, Copy)]
+pub(super) enum EventSource<'a> {
+    Batch(&'a EventBatch),
+    Compact(&'a crate::live::IndexBatch),
+}
+
+impl<'a> EventSource<'a> {
+    #[inline]
+    pub(super) fn from_index_batch(batch: &'a crate::live::IndexBatch) -> Self {
+        if batch.is_compact() {
+            Self::Compact(batch)
+        } else {
+            Self::Batch(batch.view())
+        }
+    }
+
+    #[inline]
+    pub(super) fn event_batch(self) -> &'a EventBatch {
+        match self {
+            Self::Batch(batch) => batch,
+            Self::Compact(batch) => batch.view(),
+        }
+    }
+}
+
 pub(super) type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
 pub(super) type ChargeEvent<'v, E = StoredEvent> = dyn FnMut(&E) -> Result<()> + Send + 'v;
-pub(super) type OpenEvent<'v, E> = dyn Fn(&EventBatch, usize, EventHeader) -> Result<Option<E>> + Send + Sync + 'v;
+pub(super) type OpenEvent<'v, E> = dyn Fn(EventSource<'_>, usize, EventHeader) -> Result<Option<E>> + Send + Sync + 'v;
 pub(super) type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
 
 pub(super) fn feed_event_bytes(event: &StoredEvent) -> Result<usize> {

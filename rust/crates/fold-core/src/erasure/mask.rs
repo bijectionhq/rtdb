@@ -281,9 +281,29 @@ impl PartialEq for ClosureStamp {
 
 impl Eq for ClosureStamp {}
 
+/// Raw suffix bounds matching [`ClosedDependencies`] without `KeyId` double-hashing.
+#[derive(Debug, Default)]
+struct RawClosedDependencies {
+    any: u64,
+    named: BTreeMap<[u8; dependency::RAW_SUFFIX_LEN], u64>,
+}
+
+impl RawClosedDependencies {
+    fn close_any(&mut self, bound: u64) {
+        if self.any < bound { self.any = bound; }
+    }
+
+    fn close_named(&mut self, key: [u8; dependency::RAW_SUFFIX_LEN], bound: u64) {
+        note(&mut self.named, key, bound, further);
+    }
+}
+
 /// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
 #[derive(Debug, Default)]
-struct Dependents(std::sync::OnceLock<ClosedDependencies>);
+struct Dependents {
+    digests: std::sync::OnceLock<ClosedDependencies>,
+    raw: std::sync::OnceLock<RawClosedDependencies>,
+}
 
 // A derived index: a copy derives its own, and two masks are equal by what they mask.
 impl Clone for Dependents {
@@ -682,14 +702,18 @@ impl LineageErasures {
                 }
                 if tag == super::attachment_step::marker_tag(super::attachment_step::Marker::Lineage) {
                     return self.has_unresolved()
-                        || version < self.dependents().any
+                        || version < self.raw_dependents().any
                         || (self.has_closed_units() && self.closes_in_memory(&dependency::any_digest()));
                 }
             }
-            let deps = self.dependents();
-            if version >= deps.any || deps.named.is_empty() {
+            let raw_deps = self.raw_dependents();
+            if version >= raw_deps.any || raw_deps.named.is_empty() {
                 return false;
             }
+            if let Ok(key) = <[u8; dependency::RAW_SUFFIX_LEN]>::try_from(suffix) {
+                return raw_deps.named.get(&key).is_some_and(|&below| version < below);
+            }
+            let deps = self.dependents();
             return deps.named.get(&KeyId::of(raw).0).is_some_and(|&below| version < below);
         }
         if !self.has_closed_units() {
@@ -698,7 +722,9 @@ impl LineageErasures {
         self.closes_in_memory(&KeyId::of(raw).0)
     }
 
-    fn dependents(&self) -> &ClosedDependencies { self.dependents.0.get_or_init(|| self.closed_dependencies()) }
+    fn dependents(&self) -> &ClosedDependencies { self.dependents.digests.get_or_init(|| self.closed_dependencies()) }
+
+    fn raw_dependents(&self) -> &RawClosedDependencies { self.dependents.raw.get_or_init(|| self.raw_closed_dependencies()) }
 
     fn entry_standing(&self, issuer: [u8; 16], version: Version) -> Standing {
         let projected = self.projected_entries.as_ref().map(|entries| {
@@ -713,16 +739,51 @@ impl LineageErasures {
         let mut closed = ClosedDependencies::default();
         for &(issuer, version) in &self.entries { closed.close_any(standing(issuer, version).below); }
         let Ok(closed) = each_entry(&self.boundaries, closed, |mut closed: ClosedDependencies, (table, rows)| {
-            closed.close(dependency::aggregate_digest(table), rows, |iid| dependency::subject_digest(table, *iid), |_, row| row_bound(row, &standing));
+            let hasher = dependency::TableHasher::new(table);
+            closed.close(hasher.digest(None), rows, |iid| hasher.digest(Some(*iid)), |_, row| row_bound(row, &standing));
             Ok::<_, Infallible>(closed)
         });
         // An erase the receiving history authored itself is at its own coordinate.
         let Ok(closed) = each_entry(&self.local, closed, |mut closed: ClosedDependencies, (table, rows)| {
-            let aggregate = dependency::aggregate_digest(table);
-            closed.close(aggregate, &rows.erased, |iid| dependency::subject_digest(table, *iid), |_, mark| Some(mark.version));
-            closed.close(aggregate, &rows.versions, |(iid, _)| dependency::subject_digest(table, *iid), |_, &(_, version)| Some(version));
+            let hasher = dependency::TableHasher::new(table);
+            let aggregate = hasher.digest(None);
+            closed.close(aggregate, &rows.erased, |iid| hasher.digest(Some(*iid)), |_, mark| Some(mark.version));
+            closed.close(aggregate, &rows.versions, |(iid, _)| hasher.digest(Some(*iid)), |_, &(_, version)| Some(version));
             Ok::<_, Infallible>(closed)
         });
+        closed
+    }
+
+    fn raw_closed_dependencies(&self) -> RawClosedDependencies {
+        let standing = |issuer, version: Version| self.entry_standing(issuer, version);
+        let mut closed = RawClosedDependencies::default();
+        for &(issuer, version) in &self.entries { closed.close_any(standing(issuer, version).below); }
+        for (table, rows) in &self.boundaries {
+            let hasher = dependency::TableHasher::new(table);
+            let aggregate = hasher.raw_suffix(None);
+            for (iid, row) in rows {
+                if let Some(bound) = row_bound(row, &standing) {
+                    closed.close_any(bound);
+                    closed.close_named(aggregate, bound);
+                    closed.close_named(hasher.raw_suffix(Some(*iid)), bound);
+                }
+            }
+        }
+        for (table, rows) in &self.local {
+            let hasher = dependency::TableHasher::new(table);
+            let aggregate = hasher.raw_suffix(None);
+            for (iid, mark) in &rows.erased {
+                let bound = mark.version;
+                closed.close_any(bound);
+                closed.close_named(aggregate, bound);
+                closed.close_named(hasher.raw_suffix(Some(*iid)), bound);
+            }
+            for ((iid, _), &(_, version)) in &rows.versions {
+                closed.close_any(version);
+                closed.close_named(aggregate, version);
+                closed.close_named(hasher.raw_suffix(Some(*iid)), version);
+            }
+        }
         closed
     }
 

@@ -96,6 +96,25 @@ impl<'a> OrderedRanges<'a> {
         Ok(seek)
     }
 
+    /// Zero-Arrow compact variant of [`Self::seek_projected`] for `CompactPuts` live batches.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn seek_projected_compact<T: Send>(
+        &self, table: &TableRef, seeks: &[KeySeek<'_>], valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp,
+        counts: &(dyn Fn(&[rtdb_fold_persisted::persisted::ProjectedEvent<T>]) -> bool + Send + Sync),
+        allowance: Option<&mut RowWindowAllowance>,
+        zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
+        project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+        project_compact: impl Fn(&rtdb_fold_persisted::live::IndexBatch, usize, rtdb_storage_encoding::time::EventHeader) -> Result<Option<T>> + Send + Sync,
+        retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+    ) -> Result<rtdb_fold_persisted::persisted::RangeSeek<rtdb_fold_persisted::persisted::ProjectedEvent<T>>> {
+        let seek = rtdb_fold_persisted::persisted::seek_projected_with_compact(
+            self.head.fold(), self.storage.engine_files(), table, self.cut, seeks, valid, valid_from, counts, allowance, &mut budget.0,
+            zone_map, stats, project, project_compact, retained_bytes,
+        ).await?;
+        tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
+        Ok(seek)
+    }
+
     /// The versions of each row of `iids`, in their order, over the head and at the cut of this read.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn seek_iids<T: Send + Clone>(
@@ -107,6 +126,22 @@ impl<'a> OrderedRanges<'a> {
         let (histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
             self.head.fold(), self.storage.engine_files(), table, self.cut, valid, valid_from, iids, Some(put_columns), &mut budget.0,
             zone_map, stats, project, retained_bytes,
+        ).await?;
+        Ok(histories)
+    }
+
+    /// Zero-Arrow compact variant of [`Self::seek_iids`] for `CompactPuts` live batches.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn seek_iids_compact<T: Send + Clone>(
+        &self, table: &TableRef, valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp, iids: &[Iid], put_columns: &[String],
+        zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
+        project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+        project_compact: impl Fn(&rtdb_fold_persisted::live::IndexBatch, usize, rtdb_storage_encoding::time::EventHeader) -> Result<Option<T>> + Send + Sync,
+        retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+    ) -> Result<Vec<Vec<rtdb_fold_persisted::persisted::ProjectedEvent<T>>>> {
+        let (histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_compact(
+            self.head.fold(), self.storage.engine_files(), table, self.cut, valid, valid_from, iids, Some(put_columns), &mut budget.0,
+            zone_map, stats, project, project_compact, retained_bytes,
         ).await?;
         Ok(histories)
     }

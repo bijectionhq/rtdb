@@ -401,10 +401,11 @@ impl<'a> Scan<'a, '_> {
         iids.sort_unstable();
         iids.dedup();
         let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        let histories = self.source.range.seek_iids(
+        let histories = self.source.range.seek_iids_compact(
             self.table, query.predicate.valid, shown_from(defined, query.predicate.valid, self.source.cut),
             &iids, &late.put_columns, (!late.zones.is_unrestricted()).then_some(&late.zones), Some(&mut stats), budget,
-            projected_typed_put(defined, self.visibility, self.access, &late.needed), put_bytes,
+            projected_typed_put(defined, self.visibility, self.access, &late.needed),
+            compact_projected_typed_put(defined, self.access, &late.needed), put_bytes,
         ).await?;
         self.source.record_zone_map_stats(stats);
         self.plan.require_histories(iids.len(), histories.len())?;

@@ -1,6 +1,6 @@
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
-use crate::erasure::{compact_event_mask_with_table, page_event_mask_with_table};
+use crate::erasure::{arrow_unit_column_is_empty, compact_event_mask_indexed, page_event_mask_with_table, unit_mask_columns};
 use rtdb_unit_store::decoded_page::PutBounds;
 
 /// What a rewrite leaves of a put that an erase named.
@@ -1015,8 +1015,19 @@ impl LiveTable {
         is_receipts: bool,
         memory: &Arc<MemoryBudget>,
     ) -> Result<bool> {
+        let unit_cols = unit_mask_columns(erased, &self.table);
+        let has_closed = erased.has_closed_units();
         if batch.is_compact() {
-            for (row, header) in batch.headers().iter().enumerate() {
+            let unit_col = unit_cols.first().and_then(|c| batch.compact_col_index(c));
+            if table_erased.is_none() && !is_receipts {
+                if !has_closed || unit_col.is_none() || batch.compact_list_spans_empty() {
+                    return Ok(false);
+                }
+            }
+            let receipt_key_col = is_receipts
+                .then(|| batch.compact_col_index(rtdb_fold_core::temporal::time_map::RECEIPT_KEY))
+                .flatten();
+            for (row, &header) in batch.headers().iter().enumerate() {
                 if header.op == EventOp::Erase {
                     if is_receipts && batch.compact_retry_horizon(row).is_some() {
                         return Ok(true);
@@ -1032,17 +1043,31 @@ impl LiveTable {
                     }
                 }
                 if is_receipts {
-                    let expected = crate::live::rows::compact_receipt_horizon(batch, row)?;
+                    let expected = crate::live::rows::compact_receipt_horizon_at(batch, row, receipt_key_col)?;
                     if batch.compact_retry_horizon(row) != expected {
                         return Ok(true);
                     }
                 }
-                let mask = masked_row(compact_event_mask_with_table(erased, table_erased, &self.table, batch, row)?, false, false);
+                let mask = masked_row(
+                    compact_event_mask_indexed(erased, table_erased, is_receipts, has_closed, unit_col, batch, row, header),
+                    false,
+                    false,
+                );
                 if mask_changes_row(mask) {
                     return Ok(true);
                 }
             }
             return Ok(false);
+        }
+        if table_erased.is_none() && !is_receipts {
+            if !has_closed {
+                return Ok(false);
+            }
+            if !batch.has_delete_units()
+                && unit_cols.first().is_none_or(|c| arrow_unit_column_is_empty(batch.view(), c))
+            {
+                return Ok(false);
+            }
         }
         let view = batch.view();
         for (row, header) in batch.headers().iter().enumerate() {
@@ -1178,6 +1203,9 @@ impl LiveTable {
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
         let table_erased = erased.table(&self.table);
+        if table_erased.is_none() && !is_receipts && !erased.has_closed_units() {
+            return Ok(None);
+        }
         enum MaskSlot {
             Keep(Arc<IndexBatch>),
             Rebuilt(Vec<PageEvent>),

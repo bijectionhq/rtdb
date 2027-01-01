@@ -70,6 +70,18 @@ pub fn masked_event_op(
     Ok(read_op::operation(captured_mask(masks, table, header, read_event_units)?, header.op))
 }
 
+/// Zero-Arrow compact variant of [`masked_event_op`].
+pub fn masked_compact_event_op(
+    masks: &LineageErasures, table: &TableRef, batch: &crate::live::IndexBatch, row: usize, header: EventHeader,
+) -> Result<Option<EventOp>> {
+    let table_erased = masks.table(table);
+    let unit_col = unit_mask_columns(masks, table).first().and_then(|c| batch.compact_col_index(c));
+    let mask = compact_event_mask_indexed(
+        masks, table_erased, is_receipts_table(table), masks.has_closed_units(), unit_col, batch, row, header,
+    );
+    Ok(read_op::operation(mask, header.op))
+}
+
 fn captured_mask(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
     read_event_units: impl FnOnce() -> Result<Vec<KeyId>>,
@@ -233,19 +245,38 @@ pub(crate) fn compact_event_mask_with_table(
     row: usize,
 ) -> Result<EventMask> {
     let header = batch.header(row)?;
+    let unit_col = unit_mask_columns(masks, table).first().and_then(|c| batch.compact_col_index(c));
+    Ok(compact_event_mask_indexed(
+        masks, table_erased, is_receipts_table(table), masks.has_closed_units(), unit_col, batch, row, header,
+    ))
+}
+
+/// Inner zero-allocation compact mask check with all per-table / per-batch lookups hoisted.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compact_event_mask_indexed(
+    masks: &LineageErasures,
+    table_erased: Option<&rtdb_fold_core::erasure::ErasedIids>,
+    is_receipts: bool,
+    has_closed_units: bool,
+    unit_col: Option<usize>,
+    batch: &crate::live::IndexBatch,
+    row: usize,
+    header: EventHeader,
+) -> EventMask {
     let version = header.version();
     let slot = table_erased.and_then(|erased| {
         erased.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal())
     });
-    let columns = unit_mask_columns(masks, table);
-    let closed = match read_op::attachments(header.op, slot.is_some(), !columns.is_empty(), masks.has_closed_units()) {
+    let closed = match read_op::attachments(header.op, slot.is_some(), unit_col.is_some(), has_closed_units) {
         read_op::Attachments::Columns => {
-            if let Some(&column) = columns.first()
-                && let Some(crate::live::CompactCellRef::BinaryList(list)) = batch.compact_cell(row, column)
+            if let Some(col) = unit_col
+                && let Some(crate::live::CompactCellRef::BinaryList(list)) = batch.compact_cell_at(row, col)
+                && !list.is_empty()
             {
-                match event_step::seen_of(is_receipts_table(table), version.transaction_version().0) {
+                match event_step::seen_of(is_receipts, version.transaction_version().0) {
                     Some(recorded) => list.iter().any(|unit| masks.closes_raw_dependency(unit, recorded)),
-                    None => masks.has_closed_units() && list.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
+                    None => has_closed_units && list.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
                 }
             } else {
                 false
@@ -253,7 +284,51 @@ pub(crate) fn compact_event_mask_with_table(
         }
         read_op::Attachments::DeleteUnits | read_op::Attachments::Skip => false,
     };
-    Ok(EventMask::of(header.op, slot, closed))
+    EventMask::of(header.op, slot, closed)
+}
+
+/// Returns `true` when an Arrow `EventBatch` definitely holds zero attachment unit items across
+/// all rows for `unit_col`, allowing whole-batch O(1) skips when `table_erased.is_none()`.
+pub(crate) fn arrow_unit_column_is_empty(view: &rtdb_format::batch::EventBatch, unit_col: &str) -> bool {
+    use arrow_array::{Array, ListArray, StructArray, UnionArray};
+    use arrow_schema::DataType;
+
+    let Ok(ops) = view.operations() else {
+        return false;
+    };
+    let DataType::Union(legs, _) = ops.data_type() else {
+        return false;
+    };
+    let Some((put_id, _)) = legs.iter().find(|(_, f)| f.name() == "put") else {
+        return true;
+    };
+    let Some(put_struct) = ops.child(put_id).as_any().downcast_ref::<StructArray>() else {
+        return false;
+    };
+    if put_struct.is_empty() {
+        return true;
+    }
+    let Some(col) = put_struct.column_by_name(unit_col) else {
+        return true;
+    };
+    fn array_is_empty_unit_list(array: &dyn Array) -> bool {
+        if array.is_empty() || array.null_count() == array.len() {
+            return true;
+        }
+        match array.data_type() {
+            DataType::Null => true,
+            DataType::List(_) => array
+                .as_any()
+                .downcast_ref::<ListArray>()
+                .is_some_and(|list| list.values().is_empty()),
+            DataType::Union(legs, _) => array
+                .as_any()
+                .downcast_ref::<UnionArray>()
+                .is_some_and(|u| legs.iter().all(|(id, _)| array_is_empty_unit_list(u.child(id).as_ref()))),
+            _ => false,
+        }
+    }
+    array_is_empty_unit_list(col.as_ref())
 }
 
 #[allow(clippy::unreachable, reason = "`event_mask` opens units only for a put, with its one attachment column, or a delete. A guess here would show or lose a row.")]

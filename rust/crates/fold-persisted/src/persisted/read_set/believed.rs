@@ -847,7 +847,7 @@ pub(super) mod tests {
             let mut decoded = BTreeMap::new();
             let histories = reader.seek_histories(
                 &store.table, &tries, &mut keyed, &[ROW], &mut decoded, SeekVersions::Visible, Some(&mut allowance),
-                &|page: &EventBatch, row, _: EventHeader| page.read_event(row).map(Some), &mut |_| Ok(()),
+                &|source: EventSource<'_>, row, _: EventHeader| source.event_batch().read_event(row).map(Some), &mut |_| Ok(()),
             ).await.unwrap();
             assert_eq!(histories[0].iter().map(|event| event.system_from.0).collect::<Vec<_>>(), [cut]);
             assert!(decoded.len() <= 2, "a bounded read of one row is not refused for the age of its cut");

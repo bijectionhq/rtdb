@@ -324,6 +324,20 @@ pub fn compact_batch_row(
     key: &[u8],
 ) -> Result<Row> {
     let valid = batch.header(row)?.valid_time;
+    compact_batch_row_selected(defined, batch, row, key, valid, None)
+}
+
+/// Decodes one typed row (optionally restricted to `selected` column names) directly from a
+/// compact [`rtdb_fold_persisted::live::IndexBatch`] using the caller-supplied `valid` interval,
+/// without materializing Arrow.
+pub fn compact_batch_row_selected(
+    defined: &Defined,
+    batch: &IndexBatch,
+    row: usize,
+    key: &[u8],
+    valid: Interval,
+    selected: Option<&BTreeSet<String>>,
+) -> Result<Row> {
     let not_a_list = || invalid(format!("A row of {} holds units that are not a list", defined.def.table));
     read_row(
         defined,
@@ -335,23 +349,27 @@ pub fn compact_batch_row(
         },
         || compact_expiry(batch, row),
         || compact_written_position(batch, row),
-        None,
+        selected,
         |_| Ok(()),
         |name, ty| compact_value(batch, row, name, ty),
     )
 }
 
 /// The bytes of a binary cell of a compact batch, and none where the cell holds anything else.
-pub(super) fn compact_binary<'b>(batch: &'b IndexBatch, row: usize, name: &str) -> Option<&'b [u8]> {
+pub fn compact_binary<'b>(batch: &'b IndexBatch, row: usize, name: &str) -> Option<&'b [u8]> {
     match batch.compact_cell(row, name) {
         Some(CompactCellRef::Binary(bytes)) => Some(bytes),
         _ => None,
     }
 }
 
-pub(super) fn compact_written_position(batch: &IndexBatch, row: usize) -> Option<u64> {
+pub fn compact_written_basis(batch: &IndexBatch, row: usize) -> Option<Basis> {
     let basis = compact_binary(batch, row, SystemColumn::WrittenBasis.name())?;
-    Basis::from_bytes(basis).ok().map(|basis| basis.position())
+    Basis::from_bytes(basis).ok()
+}
+
+pub(super) fn compact_written_position(batch: &IndexBatch, row: usize) -> Option<u64> {
+    compact_written_basis(batch, row).map(|basis| basis.position())
 }
 
 /// The units cell of a compact row, none where it has none, and the refusal of `malformed` where it holds no list.

@@ -701,6 +701,8 @@ impl CompactPuts {
 
     pub(super) fn schema(&self) -> &Arc<EventSchema> { &self.schema }
 
+    pub(super) fn list_spans_empty(&self) -> bool { self.list_spans.as_slice().is_empty() }
+
     pub(super) fn resident_view(&self) -> Option<&EventBatch> {
         self.materialized.get().map(|batch| &batch.1)
     }

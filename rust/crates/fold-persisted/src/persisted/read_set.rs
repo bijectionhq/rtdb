@@ -91,7 +91,8 @@ pub use self::scan::{
 };
 pub use self::seek::{
     IidWindow, KeySeek, OrderedWork, ProjectedEvent, RangeSeek, RowWindowAllowance, batch_label,
-    seek_iid_window, seek_iids_projected_with_zone_map, seek_iids_projected_with_zone_map_prefetch,
+    seek_iid_window, seek_iids_projected_with_compact, seek_iids_projected_with_zone_map,
+    seek_iids_projected_with_zone_map_prefetch, seek_projected_with_compact,
     seek_projected_with_zone_map, seek_projected_with_zone_map_prefetch, seek_ranges, seek_row_window,
 };
 pub(crate) use self::scan::live_section_rows;
