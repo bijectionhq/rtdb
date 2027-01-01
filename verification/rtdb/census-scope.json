@@ -1901,9 +1901,14 @@
       "reason": "compiled only under a test feature (rust/crates/net/src/lib.rs:12)"
     },
     {
+      "prefix": "rust/crates/arrow-ipc/src/gen/",
+      "tier": "out-of-scope",
+      "reason": "FlatBuffers accessors that flatc generates from Apache Arrow's schemas"
+    },
+    {
       "prefix": "rust/crates/arrow-ipc/",
-      "tier": "trusted",
-      "reason": "Apache Arrow's IPC library with RTDB's changes, assumed to meet its specification at the proof boundary; the Verus areas decoder_counts and decoder_types prove two modules"
+      "tier": "kernel",
+      "reason": "RTDB's Arrow IPC reader and writer, derived from Apache Arrow arrow-ipc 58.4.1"
     },
     {
       "prefix": "lang/",

@@ -34033,6 +34033,264 @@ rust/crates/trust/src/operator.rs	authorize	shell	Passes both cell names and the
 rust/crates/trust/src/operator.rs	certificate_expired	shell	constructs expired operator Anomaly via denied
 rust/crates/trust/src/operator.rs	denied	shell	Wraps the supplied message in the typed operator refusal.
 rust/crates/adapter-services/src/admin/root_admin.rs	operator_actor	shell	takes the fields of an OperatorActor from the CertifiedOperator of its mTLS handshake
+rust/crates/arrow-ipc/src/compression.rs	compress	shell	Hands the bytes to the codec that the value names.
+rust/crates/arrow-ipc/src/compression.rs	compress_lz4	shell	Writes one frame through lz4_flex, or refuses where the lz4 feature is off.
+rust/crates/arrow-ipc/src/compression.rs	compress_to_vec	shell	Puts the length in front of the compressed bytes, and the marker -1 in front of the plain ones where compression did not shorten them.
+rust/crates/arrow-ipc/src/compression.rs	compress_zstd	shell	Writes one frame through the cached zstd compressor, or refuses where the zstd feature is off.
+rust/crates/arrow-ipc/src/compression.rs	decompress	shell	Hands the bytes to the codec that the value names and refuses a result of another length than the prefix states.
+rust/crates/arrow-ipc/src/compression.rs	decompress_bytes	shell	Decompresses into memory of the caller's allocator where there is one, and into a vector otherwise.
+rust/crates/arrow-ipc/src/compression.rs	decompress_into	shell	Hands the bytes and the caller's memory to the codec that the value names.
+rust/crates/arrow-ipc/src/compression.rs	decompress_into_room	shell	Hands the bytes and the caller's memory to the codec that the value names.
+rust/crates/arrow-ipc/src/compression.rs	decompress_lz4	shell	Reads at most one byte past the stated size into the room that justified_room allows, or refuses where the lz4 feature is off.
+rust/crates/arrow-ipc/src/compression.rs	decompress_lz4_into	shell	Fills the caller's memory from the lz4 decoder, and refuses a frame that ends before it or goes on behind it.
+rust/crates/arrow-ipc/src/compression.rs	decompress_to_buffer	shell	Carries out the case that compressed_content selects for the length in the prefix.
+rust/crates/arrow-ipc/src/compression.rs	decompress_zstd	shell	Decompresses at once within the room that justified_room allows, and as a bounded stream past it, or refuses where the zstd feature is off.
+rust/crates/arrow-ipc/src/compression.rs	decompress_zstd_into	shell	Fills the caller's memory through the cached zstd decompressor and refuses another length than the memory has.
+rust/crates/arrow-ipc/src/compression.rs	default	shell	Starts a context without a cached decompressor.
+rust/crates/arrow-ipc/src/compression.rs	fmt	shell	Renders a context without the state of its codec.
+rust/crates/arrow-ipc/src/compression.rs	new	shell	Starts a decompression context, or the block decoder of a frame, with nothing held.
+rust/crates/arrow-ipc/src/compression.rs	next_length	shell	Releases the block it gave before, decodes the next one and gives its length; refuses where the lz4 feature is off.
+rust/crates/arrow-ipc/src/compression.rs	other_length	shell	Renders the refusal of a buffer with another length than it states.
+rust/crates/arrow-ipc/src/compression.rs	read_lz4	shell	Reads a frame through lz4_flex up to the caller's limit, or refuses where the lz4 feature is off.
+rust/crates/arrow-ipc/src/compression.rs	read_uncompressed_size	shell	Decodes the little-endian word that compression_prefix places, and refuses a buffer without a whole one.
+rust/crates/arrow-ipc/src/compression.rs	read_zstd	shell	Reads a frame through the cached zstd decompressor, or refuses where the zstd feature is off.
+rust/crates/arrow-ipc/src/compression.rs	try_from	shell	Maps the two compression types of the wire to codecs by name and refuses every other number.
+rust/crates/arrow-ipc/src/compression.rs	zstd_compressor	shell	Gives the cached zstd context and makes it on first use.
+rust/crates/arrow-ipc/src/compression.rs	zstd_decompressor	shell	Gives the cached zstd context and makes it on first use.
+rust/crates/arrow-ipc/src/convert.rs	as_ref	shell	Borrows the message at the root that was verified with the same bytes.
+rust/crates/arrow-ipc/src/convert.rs	binary_to_fb	shell	Writes the table of a binary type under its own tag, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	binary_type	shell	Names the binary type of a tag, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	build_field	shell	Writes the name, type, dictionary, children and metadata of a field in the order that FlatBuffers needs.
+rust/crates/arrow-ipc/src/convert.rs	check_children	shell	Sends run ends, map entries and union legs to their own checks; the other types were decided by stated_type.
+rust/crates/arrow-ipc/src/convert.rs	check_entries	shell	Reads the entry field of a map and its key for the proved rule map_entries.
+rust/crates/arrow-ipc/src/convert.rs	check_field	shell	Applies the index, type and children checks to a field and then to each child, and names the field in a refusal.
+rust/crates/arrow-ipc/src/convert.rs	check_index	shell	Reads the stated width of dictionary indices for the proved rule integer.
+rust/crates/arrow-ipc/src/convert.rs	check_legs	shell	Reads the ids of a union for the proved rules numbered_legs and leg_ids.
+rust/crates/arrow-ipc/src/convert.rs	check_run_ends	shell	Reads the first child of a run-end encoded field for the proved rule run_ends.
+rust/crates/arrow-ipc/src/convert.rs	checked_schema	shell	Refuses a schema of the other byte order or without fields, checks each field and then converts it.
+rust/crates/arrow-ipc/src/convert.rs	child_count	shell	Counts the children that a field states, and none where the list is left out.
+rust/crates/arrow-ipc/src/convert.rs	child_fields	shell	Lists the child fields of each Arrow type in schema order.
+rust/crates/arrow-ipc/src/convert.rs	clock_to_fb	shell	Writes the table of a date, time or timestamp type under its own tag, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	clock_type	shell	Names the date, time, timestamp or duration type of a tag, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	composite_to_fb	shell	Writes the children of a struct, union or run-end encoded type and then the table of the type.
+rust/crates/arrow-ipc/src/convert.rs	composite_type	shell	Names the struct, run-end encoded, map or union type of a tag, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	date_to_fb	shell	Writes a date table with the given unit.
+rust/crates/arrow-ipc/src/convert.rs	date_type	shell	Maps the two date units of the wire to Arrow's date types by name.
+rust/crates/arrow-ipc/src/convert.rs	decimal_shape	shell	Projects the width, precision and scale of a decimal type, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	decimal_to_fb	shell	Writes a decimal table with the shape of the type.
+rust/crates/arrow-ipc/src/convert.rs	decimal_type	shell	Maps the four decimal widths that the proved rule decimal admits to Arrow's types.
+rust/crates/arrow-ipc/src/convert.rs	default	shell	Makes an encoder without a dictionary tracker.
+rust/crates/arrow-ipc/src/convert.rs	duration_to_fb	shell	Writes a duration table with the mapped unit.
+rust/crates/arrow-ipc/src/convert.rs	encapsulated	shell	Takes the length word of a message and skips the one continuation marker that may stand before it.
+rust/crates/arrow-ipc/src/convert.rs	fb_to_schema	shell	Converts each field and the metadata of a schema message in order.
+rust/crates/arrow-ipc/src/convert.rs	field_type	shell	Puts the children of a type into one vector beside its finished table.
+rust/crates/arrow-ipc/src/convert.rs	first_child	shell	Gives the first child field where there is one.
+rust/crates/arrow-ipc/src/convert.rs	fixed_binary_to_fb	shell	Writes a fixed size binary table with the given width.
+rust/crates/arrow-ipc/src/convert.rs	fixed_type	shell	Names the interval, decimal, fixed size binary or fixed size list type of a tag, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	float_to_fb	shell	Writes a floating point table with the precision of the type, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	float_type	shell	Maps the three precisions of the wire to Arrow's types by name.
+rust/crates/arrow-ipc/src/convert.rs	fmt	shell	Renders the message that the buffer holds.
+rust/crates/arrow-ipc/src/convert.rs	from	shell	Copies the name, type, nullability, dictionary id and metadata of a field message into an Arrow field.
+rust/crates/arrow-ipc/src/convert.rs	get_data_type	shell	Wraps the value type of a field in its index type where the field states a dictionary.
+rust/crates/arrow-ipc/src/convert.rs	get_fb_dictionary	shell	Writes the index type, the id and the order flag of a dictionary encoding.
+rust/crates/arrow-ipc/src/convert.rs	get_fb_field_type	shell	Tries the writer of each family of types; every type belongs to one.
+rust/crates/arrow-ipc/src/convert.rs	index_type	shell	Takes the index width and sign that dictionary_index gives and names the integer type.
+rust/crates/arrow-ipc/src/convert.rs	integer_pair	shell	Maps the four widths that the proved rule integer admits to Arrow's signed and unsigned types.
+rust/crates/arrow-ipc/src/convert.rs	integer_shape	shell	Projects the width and the sign of an integer type, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	integer_to_fb	shell	Writes an integer table with the width and the sign of the type.
+rust/crates/arrow-ipc/src/convert.rs	integer_type	shell	Takes the signed or the unsigned type of a pair by the stated sign.
+rust/crates/arrow-ipc/src/convert.rs	interval_to_fb	shell	Writes an interval table with the unit mapped by name.
+rust/crates/arrow-ipc/src/convert.rs	interval_unit	shell	Maps the three interval units of the wire to Arrow's by name.
+rust/crates/arrow-ipc/src/convert.rs	key_values	shell	Copies the metadata pairs that state both a key and a value.
+rust/crates/arrow-ipc/src/convert.rs	list_to_fb	shell	Writes the child of a list type and then the table of the type, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	list_type	shell	Names the list type of a tag over its only child, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	metadata_to_fb	shell	Writes each metadata pair as a table and then the vector of them.
+rust/crates/arrow-ipc/src/convert.rs	native_field	shell	Converts one field, and stops at a decimal of the other byte order, which checked_schema refuses earlier.
+rust/crates/arrow-ipc/src/convert.rs	new	shell	Makes an encoder without a dictionary tracker.
+rust/crates/arrow-ipc/src/convert.rs	number_type	shell	Names the null, boolean, integer or floating point type of a tag, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	only_child	shell	Converts the one child that stated_type demands of a list or a map.
+rust/crates/arrow-ipc/src/convert.rs	plain_to_fb	shell	Writes the empty table of a null or boolean type, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	run_type	shell	Converts the two children that stated_type demands of a run-end encoded type.
+rust/crates/arrow-ipc/src/convert.rs	schema_to_fb	shell	Writes a schema as the root of a new builder.
+rust/crates/arrow-ipc/src/convert.rs	schema_to_fb_offset	shell	Writes the fields of a schema in order and its metadata where there is some.
+rust/crates/arrow-ipc/src/convert.rs	span_to_fb	shell	Writes the table of an interval or duration type under its own tag, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	stated	shell	Copies the numbers that a field message states for its type into the input of the proved rule stated_type.
+rust/crates/arrow-ipc/src/convert.rs	stated_dictionary	shell	Takes the next id of the tracker for a dictionary field, and nothing for any other field.
+rust/crates/arrow-ipc/src/convert.rs	stated_integer	shell	Names the integer type of a width and sign that the proved rule integer admits.
+rust/crates/arrow-ipc/src/convert.rs	stated_metadata	shell	Writes metadata, and leaves the vector out where there is none.
+rust/crates/arrow-ipc/src/convert.rs	text_to_fb	shell	Writes the empty table of a text type under its own tag, and passes on any other type.
+rust/crates/arrow-ipc/src/convert.rs	text_type	shell	Names the text type of a tag, and passes on any other tag.
+rust/crates/arrow-ipc/src/convert.rs	time_to_fb	shell	Writes a time table with the mapped unit and the width that the proved rule time_bits gives.
+rust/crates/arrow-ipc/src/convert.rs	time_type	shell	Takes the 32-bit or 64-bit time type by the width once the proved rule time_of_day admits the pair.
+rust/crates/arrow-ipc/src/convert.rs	time_unit	shell	Maps the four time units of the wire to Arrow's by name.
+rust/crates/arrow-ipc/src/convert.rs	time_unit_to_fb	shell	Maps Arrow's four time units to those of the wire by name.
+rust/crates/arrow-ipc/src/convert.rs	timestamp_to_fb	shell	Writes a timestamp table with the mapped unit, and its time zone where it is not empty.
+rust/crates/arrow-ipc/src/convert.rs	timestamp_type	shell	Copies the unit and the time zone of a timestamp message.
+rust/crates/arrow-ipc/src/convert.rs	try_new	shell	Verifies the message in a buffer and keeps the position of its root with the bytes.
+rust/crates/arrow-ipc/src/convert.rs	try_schema_from_flatbuffer_bytes	shell	Verifies a message, demands a schema header and converts it through checked_schema.
+rust/crates/arrow-ipc/src/convert.rs	try_schema_from_ipc_buffer	shell	Takes the framing apart, applies message_extent and converts the schema of the verified message through checked_schema.
+rust/crates/arrow-ipc/src/convert.rs	union_mode	shell	Maps the two union modes of the wire to Arrow's by name.
+rust/crates/arrow-ipc/src/convert.rs	union_to_fb	shell	Writes a union table with the mode mapped by name and the ids of its legs in order.
+rust/crates/arrow-ipc/src/convert.rs	union_type	shell	Converts the legs of a union with the ids that checked_schema has admitted.
+rust/crates/arrow-ipc/src/convert.rs	unknown	shell	Renders the refusal of a schema.
+rust/crates/arrow-ipc/src/convert.rs	value_type	shell	Tries the reader of each family of types; a tag belongs to one at most.
+rust/crates/arrow-ipc/src/convert.rs	wrapper_to_fb	shell	Writes the child and the parameter of a fixed size list or a map, and the values type of a dictionary in its place.
+rust/crates/arrow-ipc/src/dictionary.rs	clear	shell	Forgets the ids and the dictionaries of the stream.
+rust/crates/arrow-ipc/src/dictionary.rs	compare_dictionaries	shell	Measures both dictionaries, compares the common prefix and gives the result to dictionary_comparison.
+rust/crates/arrow-ipc/src/dictionary.rs	insert_column	shell	Carries out the action that dictionary_action selects and keeps the dictionary that is written.
+rust/crates/arrow-ipc/src/dictionary.rs	replacement_refused	shell	Renders the refusal of a second dictionary in a file.
+rust/crates/arrow-ipc/src/lib.rs	create_struct_vector	shell	Writes the bytes of the structs as little-endian words in reverse order and counts whole structs.
+rust/crates/arrow-ipc/src/lib.rs	equals_to_target_endianness	shell	Compares the stated byte order with the one of the build, and takes an unknown one as different.
+rust/crates/arrow-ipc/src/lib.rs	push_slot	shell	Writes the two words of an inline buffer struct and records its slot at the offset word.
+rust/crates/arrow-ipc/src/reader.rs	align_data_buffers	shell	Aligns each buffer to its layout where the caller's allocator has to fund the copies, and leaves it to the builder otherwise.
+rust/crates/arrow-ipc/src/reader.rs	aligned	shell	Keeps an aligned buffer, and copies one that is not into memory of the allocator or of its own.
+rust/crates/arrow-ipc/src/reader.rs	all_columns	shell	Reads the array of every field of the schema in order.
+rust/crates/arrow-ipc/src/reader.rs	all_read	shell	Refuses a message of which the proved rule all_read finds something left over.
+rust/crates/arrow-ipc/src/reader.rs	assemble	shell	Hands a column to the constructor of its type.
+rust/crates/arrow-ipc/src/reader.rs	batch	shell	Checks the buffers where the reader demands its own, and decodes a record batch with the state of the stream.
+rust/crates/arrow-ipc/src/reader.rs	block_body	shell	Slices the block where the proved rule body_start places its body.
+rust/crates/arrow-ipc/src/reader.rs	body_length	shell	Converts the stated length of a body and refuses a negative one.
+rust/crates/arrow-ipc/src/reader.rs	buffer_count	shell	Takes the stated count of a view column, union_buffers for a union and the fixed number of any other type.
+rust/crates/arrow-ipc/src/reader.rs	buffer_missing	shell	Renders one refusal.
+rust/crates/arrow-ipc/src/reader.rs	build	shell	Reads the footer of a file, then its schema and its dictionaries, and keeps the blocks of its batches.
+rust/crates/arrow-ipc/src/reader.rs	check_own_buffers	shell	Refuses compression, and adds the buffers up through the proved rule taken.
+rust/crates/arrow-ipc/src/reader.rs	create_array	shell	Takes the node, the buffers and the children of a column in the order in which a message states them.
+rust/crates/arrow-ipc/src/reader.rs	create_array_from_builder	shell	Lets the checked builder align where neither the caller forbids it nor an allocator funds it.
+rust/crates/arrow-ipc/src/reader.rs	create_data_array	shell	Gives the length, the nulls, the buffers and the children of a column to Arrow's checked builder.
+rust/crates/arrow-ipc/src/reader.rs	create_dictionary_array	shell	Looks up the values by the id of the field and builds the indices over them.
+rust/crates/arrow-ipc/src/reader.rs	create_null_array	shell	Refuses a null column whose count of nulls is not its length, and builds it.
+rust/crates/arrow-ipc/src/reader.rs	create_struct_array	shell	Checks the lengths of the children and builds the struct through Arrow's checked constructor.
+rust/crates/arrow-ipc/src/reader.rs	create_union_array	shell	Takes the type ids and the offsets that union_buffers counted and builds the union through Arrow's checked constructor.
+rust/crates/arrow-ipc/src/reader.rs	decode	shell	Hands a message to the decoder that its header type names and refuses any other.
+rust/crates/arrow-ipc/src/reader.rs	decode_batch	shell	Decodes one record batch with the schema, the dictionaries and the settings of the file.
+rust/crates/arrow-ipc/src/reader.rs	default	shell	Takes the limits of the FlatBuffers verifier and no projection.
+rust/crates/arrow-ipc/src/reader.rs	dictionary	shell	Decodes a dictionary batch and keeps its values for the batches behind it.
+rust/crates/arrow-ipc/src/reader.rs	dictionary_value_type	shell	Finds the field with the id of a dictionary and gives the type of its values.
+rust/crates/arrow-ipc/src/reader.rs	empty_array_data_funded	shell	Rebuilds an array with its buffers, nulls and children in memory of the allocator.
+rust/crates/arrow-ipc/src/reader.rs	empty_values	shell	Makes the empty values of a dictionary that the message leaves out, funded where there is an allocator.
+rust/crates/arrow-ipc/src/reader.rs	exact_child_lengths	shell	Refuses the first child whose length is not that of its parent.
+rust/crates/arrow-ipc/src/reader.rs	file_decoder	shell	Converts the schema of a footer through checked_schema and starts a decoder with it.
+rust/crates/arrow-ipc/src/reader.rs	first_schema	shell	Refuses a stream that is empty or begins with another message than a schema.
+rust/crates/arrow-ipc/src/reader.rs	fixed_buffers	shell	Counts the validity, offsets, sizes and values that the Arrow format gives each type.
+rust/crates/arrow-ipc/src/reader.rs	fmt	shell	Renders the fields of a reader without its source.
+rust/crates/arrow-ipc/src/reader.rs	footer	shell	Verifies the footer under the limits of the caller.
+rust/crates/arrow-ipc/src/reader.rs	fund_buffer	shell	Copies a buffer into memory of the allocator unless it has no memory at all.
+rust/crates/arrow-ipc/src/reader.rs	fund_data	shell	Rebuilds an array with its buffers, nulls and children in memory of the allocator.
+rust/crates/arrow-ipc/src/reader.rs	fund_nulls	shell	Copies a bitmap into memory of the allocator and keeps its offset and length.
+rust/crates/arrow-ipc/src/reader.rs	funded_copy	shell	Fills memory of the allocator with the same bytes.
+rust/crates/arrow-ipc/src/reader.rs	get_dictionary_values	shell	Decodes the one column of a dictionary batch under the type that the schema gives it.
+rust/crates/arrow-ipc/src/reader.rs	header_missing	shell	Renders one refusal.
+rust/crates/arrow-ipc/src/reader.rs	invalid_metadata_length	shell	Renders one refusal.
+rust/crates/arrow-ipc/src/reader.rs	legacy_unions	shell	Compares the stated metadata version with V5.
+rust/crates/arrow-ipc/src/reader.rs	maybe_next	shell	Reads the next block of a file, or the next message of a stream with its metadata and its body.
+rust/crates/arrow-ipc/src/reader.rs	metadata_length	shell	Gives the length that the proved rule frame found, the end, or a refusal.
+rust/crates/arrow-ipc/src/reader.rs	new	shell	Starts a decoder, a builder or a message reader with nothing read.
+rust/crates/arrow-ipc/src/reader.rs	next	shell	Gives the next batch until the reader has none.
+rust/crates/arrow-ipc/src/reader.rs	next_batch	shell	Reads messages up to the next record batch or the end of the stream, and refuses a second schema.
+rust/crates/arrow-ipc/src/reader.rs	next_buffer	shell	Takes the next buffer that the message states and reads it.
+rust/crates/arrow-ipc/src/reader.rs	next_charged	shell	Reads the next batch with the allocator of the caller.
+rust/crates/arrow-ipc/src/reader.rs	next_ipc_message	shell	Reads one message and decodes it with the state of the stream.
+rust/crates/arrow-ipc/src/reader.rs	next_node	shell	Takes the next node and refuses one that the proved rule node does not admit.
+rust/crates/arrow-ipc/src/reader.rs	node_missing	shell	Renders one refusal.
+rust/crates/arrow-ipc/src/reader.rs	parse_message	shell	Skips the framing of a message and verifies the rest.
+rust/crates/arrow-ipc/src/reader.rs	projected_columns	shell	Reads the columns of a projection, skips the others and puts them in the order of the projection.
+rust/crates/arrow-ipc/src/reader.rs	read_block	shell	Reads as many bytes at the offset of a block as the proved rule block_bytes gives.
+rust/crates/arrow-ipc/src/reader.rs	read_buffer	shell	Slices the body where the proved rule place puts the buffer, and decompresses it where the batch names a codec.
+rust/crates/arrow-ipc/src/reader.rs	read_dictionary	shell	Decodes a dictionary batch without demanding aligned buffers, or the one in a block of a file.
+rust/crates/arrow-ipc/src/reader.rs	read_dictionary_impl	shell	Decodes the values of a dictionary batch and adds them to the dictionaries.
+rust/crates/arrow-ipc/src/reader.rs	read_dictionary_values_funded	shell	Decodes the values of a dictionary with the allocator of the caller.
+rust/crates/arrow-ipc/src/reader.rs	read_first_word	shell	Reads the word before a message, and takes the end of the source there for the end of the stream.
+rust/crates/arrow-ipc/src/reader.rs	read_footer	shell	Reads the trailer of a file and then the footer whose length it states.
+rust/crates/arrow-ipc/src/reader.rs	read_footer_length	shell	Compares the magic bytes of the trailer, and converts the stated length or refuses a negative one.
+rust/crates/arrow-ipc/src/reader.rs	read_message	shell	Parses a message and refuses another metadata version than the one of the file.
+rust/crates/arrow-ipc/src/reader.rs	read_meta_len	shell	Reads one more word where the proved rule frame finds a continuation marker.
+rust/crates/arrow-ipc/src/reader.rs	read_record_batch	shell	Decodes a record batch whole or under the projection, and refuses what the schema does not take.
+rust/crates/arrow-ipc/src/reader.rs	read_record_batch_funded	shell	Decodes a record batch with the allocator of the caller.
+rust/crates/arrow-ipc/src/reader.rs	read_stated	shell	Reads the stated bytes in the steps that the proved rule next_room gives.
+rust/crates/arrow-ipc/src/reader.rs	read_word	shell	Reads four bytes as a little-endian word.
+rust/crates/arrow-ipc/src/reader.rs	record_batch_missing	shell	Renders one refusal.
+rust/crates/arrow-ipc/src/reader.rs	schema	shell	Gives the shared schema of the reader.
+rust/crates/arrow-ipc/src/reader.rs	second_schema	shell	Renders one refusal.
+rust/crates/arrow-ipc/src/reader.rs	set_index	shell	Moves to a batch of the file and refuses one past the last.
+rust/crates/arrow-ipc/src/reader.rs	sized_buffer	shell	Refuses a buffer shorter than the rows need, and cuts a longer one.
+rust/crates/arrow-ipc/src/reader.rs	skip_field	shell	Takes the node, the buffers and the children of a column that is not read.
+rust/crates/arrow-ipc/src/reader.rs	stated_alignment	shell	Projects the alignment of a fixed width layout, and one byte for any other.
+rust/crates/arrow-ipc/src/reader.rs	stated_schema	shell	Converts the schema of a message through checked_schema.
+rust/crates/arrow-ipc/src/reader.rs	struct_nulls	shell	Refuses a struct whose bitmap holds another number of nulls than its node states.
+rust/crates/arrow-ipc/src/reader.rs	try_new	shell	Takes the parts of a record batch, or opens a file or a stream and keeps its projection.
+rust/crates/arrow-ipc/src/reader.rs	try_new_buffered	shell	Puts a buffered reader around the source.
+rust/crates/arrow-ipc/src/reader.rs	union_offsets	shell	Cuts the offsets of a dense union to its rows and aligns them.
+rust/crates/arrow-ipc/src/reader.rs	update_dictionaries	shell	Keeps whole values under their id, and appends a delta to the values that are there.
+rust/crates/arrow-ipc/src/reader.rs	validity	shell	Reads the bitmap of a column that states nulls, with the size that the proved rule bitmap_bytes gives.
+rust/crates/arrow-ipc/src/reader.rs	view_buffers	shell	Gives the count that the proved rule view_buffers admits, or a refusal.
+rust/crates/arrow-ipc/src/reader.rs	with_own_buffers	shell	Records that compressed and shared buffers are refused.
+rust/crates/arrow-ipc/src/reader/stream.rs	decode	shell	Takes parts of messages from the buffer up to the next record batch.
+rust/crates/arrow-ipc/src/reader/stream.rs	decode_batch	shell	Decodes a record batch with the schema and the dictionaries of the stream.
+rust/crates/arrow-ipc/src/reader/stream.rs	default	shell	Starts before the first word of a message.
+rust/crates/arrow-ipc/src/reader/stream.rs	finish	shell	Refuses a stream that stops inside a message.
+rust/crates/arrow-ipc/src/reader/stream.rs	next_state	shell	Takes the header or the metadata of a message as far as it has arrived.
+rust/crates/arrow-ipc/src/reader/stream.rs	schema_missing	shell	Renders the refusal of a batch before its schema.
+rust/crates/arrow-ipc/src/reader/stream.rs	step	shell	Takes the next part of a message and moves to the state behind it.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_body	shell	Decodes a message once its whole body is here and returns to the state before a header.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_dictionary	shell	Decodes a dictionary batch with the schema of the stream and keeps its values.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_header	shell	Maps what the proved rule frame says of a word to the next state.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_message	shell	Hands a message to the decoder that its header type names and refuses any other.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_part	shell	Moves as many bytes as the proved rule part gives.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_schema	shell	Converts the first schema of a stream through checked_schema and refuses a second one.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_whole	shell	Slices a part that has arrived at once, and joins one that came in pieces.
+rust/crates/arrow-ipc/src/reader/stream.rs	take_word	shell	Moves as many bytes of a word as the proved rule part gives, and decodes it once it is whole.
+rust/crates/arrow-ipc/src/writer.rs	append_variadic_buffer_counts	shell	Counts the data buffers of each view array below a column, and none of a dictionary's values.
+rust/crates/arrow-ipc/src/writer.rs	buffer_need_truncate	shell	Says whether the rows of an array leave out bytes of its buffer.
+rust/crates/arrow-ipc/src/writer.rs	close	shell	Ends the file or the stream.
+rust/crates/arrow-ipc/src/writer.rs	compression_to_fb	shell	Writes the compression table with the codec of the options.
+rust/crates/arrow-ipc/src/writer.rs	default	shell	Takes an alignment of 64 bytes, metadata V5 and no compression.
+rust/crates/arrow-ipc/src/writer.rs	dictionary_batch_to_bytes	shell	Writes the values of a dictionary as the record batch inside a dictionary message.
+rust/crates/arrow-ipc/src/writer.rs	encode	shell	Writes the dictionaries that the columns of a batch need and then the batch.
+rust/crates/arrow-ipc/src/writer.rs	encode_children	shell	Walks the child arrays beside their fields.
+rust/crates/arrow-ipc/src/writer.rs	encode_field	shell	Writes the dictionaries below a field before its own, which is the order of the ids.
+rust/crates/arrow-ipc/src/writer.rs	encode_update	shell	Writes the whole dictionary or its delta as insert_column reports, and nothing where it is unchanged.
+rust/crates/arrow-ipc/src/writer.rs	field_node	shell	States the rows and nulls of an array, and every row of a null array as null.
+rust/crates/arrow-ipc/src/writer.rs	finish	shell	Writes the end mark and the footer once, or the nodes and buffers of a finished body.
+rust/crates/arrow-ipc/src/writer.rs	finish_message	shell	Writes the version, header and body length of a message as its root.
+rust/crates/arrow-ipc/src/writer.rs	flush	shell	Flushes the underlying writer.
+rust/crates/arrow-ipc/src/writer.rs	footer	shell	Writes the schema, the blocks and the metadata of a file as the root of a new builder.
+rust/crates/arrow-ipc/src/writer.rs	get_buffer_element_width	shell	Projects the byte width of a fixed width layout, and none for any other.
+rust/crates/arrow-ipc/src/writer.rs	get_byte_array_buffers	shell	Cuts the values to those that the rows reach, and writes one zero offset for no rows.
+rust/crates/arrow-ipc/src/writer.rs	get_list_array_buffers	shell	Cuts the child to the values that the rows reach, and writes one zero offset for no rows.
+rust/crates/arrow-ipc/src/writer.rs	get_list_view_array_buffers	shell	Cuts the offsets and sizes to the rows and keeps the child whole.
+rust/crates/arrow-ipc/src/writer.rs	get_or_truncate_buffer	shell	Cuts the first buffer of an array to its rows.
+rust/crates/arrow-ipc/src/writer.rs	has_validity_bitmap	shell	Lists the types without a bitmap: nulls, and from V5 on unions and run-end encoded arrays.
+rust/crates/arrow-ipc/src/writer.rs	into_inner	shell	Finishes what is not finished and gives the writer back.
+rust/crates/arrow-ipc/src/writer.rs	into_zero_offset_run_array	shell	Rebuilds a sliced run array through Arrow's checked builder from its sliced run ends and values.
+rust/crates/arrow-ipc/src/writer.rs	not_a_run_array	shell	Renders the refusal of an array without runs.
+rust/crates/arrow-ipc/src/writer.rs	rebased	shell	Rebuilds a run array under the type of its run ends.
+rust/crates/arrow-ipc/src/writer.rs	record_batch_to_bytes	shell	Writes each column of a batch into one body and states it in a record batch message.
+rust/crates/arrow-ipc/src/writer.rs	reencode_offsets	shell	Subtracts the first offset of the rows, and slices the buffer where that is zero.
+rust/crates/arrow-ipc/src/writer.rs	schema_to_bytes_with_dictionary_tracker	shell	Writes a schema as the header of a message without a body.
+rust/crates/arrow-ipc/src/writer.rs	try_new	shell	Starts a writer with the default options, a body with those given, or options that writer_alignment admits.
+rust/crates/arrow-ipc/src/writer.rs	try_new_buffered	shell	Puts a buffered writer around the destination.
+rust/crates/arrow-ipc/src/writer.rs	try_new_with_options	shell	Writes the magic bytes of a file, and the schema of a file or a stream.
+rust/crates/arrow-ipc/src/writer.rs	try_with_compression	shell	Records the codec and refuses one below metadata V5.
+rust/crates/arrow-ipc/src/writer.rs	unslice_run_array	shell	Takes the array under the type of its run ends and refuses one without runs.
+rust/crates/arrow-ipc/src/writer.rs	write	shell	Writes the dictionaries of a batch and then the batch, and refuses both once the writer is finished.
+rust/crates/arrow-ipc/src/writer.rs	write_array	shell	Writes the node and the validity of an array and hands it to the writer of its layout.
+rust/crates/arrow-ipc/src/writer.rs	write_bits	shell	Writes the bits of the rows from the first one on.
+rust/crates/arrow-ipc/src/writer.rs	write_body_buffers	shell	Writes the body of a message and the padding that pad_to_alignment gives.
+rust/crates/arrow-ipc/src/writer.rs	write_buffer	shell	Writes a buffer, compressed where the options name a codec, and states its place before the padding.
+rust/crates/arrow-ipc/src/writer.rs	write_byte_array	shell	Writes the offsets and the values of a byte array.
+rust/crates/arrow-ipc/src/writer.rs	write_children	shell	Writes each child array in order.
+rust/crates/arrow-ipc/src/writer.rs	write_column	shell	Writes an array and counts its view buffers.
+rust/crates/arrow-ipc/src/writer.rs	write_continuation	shell	Writes the length of a message, behind the continuation marker unless the framing is the legacy one.
+rust/crates/arrow-ipc/src/writer.rs	write_fixed_or_nested	shell	Hands a fixed size list, a run array, a nested array or an array of fixed width to its writer.
+rust/crates/arrow-ipc/src/writer.rs	write_fixed_size_list	shell	Writes the child values that the rows of a fixed size list cover.
+rust/crates/arrow-ipc/src/writer.rs	write_list	shell	Writes the offsets of a list and the child values that they reach.
+rust/crates/arrow-ipc/src/writer.rs	write_list_view	shell	Writes the offsets, the sizes and the whole child of a list view.
+rust/crates/arrow-ipc/src/writer.rs	write_message	shell	Frames a message with the widths of prefix_width and pad_to_alignment, and refuses an unaligned body.
+rust/crates/arrow-ipc/src/writer.rs	write_metadata	shell	Keeps one pair for the footer.
+rust/crates/arrow-ipc/src/writer.rs	write_unlisted	shell	Hands a byte array, a view array or a boolean array to its writer, and any other on.
+rust/crates/arrow-ipc/src/writer.rs	write_validity	shell	Writes the bitmap of an array with nulls, and an empty buffer for one without.
+rust/crates/arrow-ipc/src/writer.rs	write_values	shell	Writes the one buffer of an array of fixed width, cut to its rows.
+rust/crates/arrow-ipc/src/writer.rs	write_views	shell	Writes the views of the rows and every data buffer whole.
 rust/crates/trust/src/operator.rs	principal	shell	formats stable operator lifecycle principal string
 rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
 rust/crates/trust/src/operator.rs	require_live	shell	delegates certificate cutoff check to verified operator_step::is_live
