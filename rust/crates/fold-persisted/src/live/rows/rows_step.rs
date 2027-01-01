@@ -293,6 +293,19 @@ pub(super) fn append_extent(count: u32, len: u32) -> Option<(u32, bool)> {
     }
 }
 
+/// A selected byte or list extent must fit both the packed offset and the source arena.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (start as int + len as int <= u32::MAX as int
+        && start as int + len as int <= available as int),
+    out matches Some(end) ==> end as int == start as int + len as int,
+))]
+pub(super) fn selected_extent_end(start: u32, len: u32, available: usize) -> Option<usize> {
+    match start.checked_add(len) {
+        Some(end) if end as usize <= available => Some(end as usize),
+        Some(_) | None => None,
+    }
+}
+
 /// Only compatible parts contribute to the concatenated header count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> (!compatible || rows as int + added as int > usize::MAX as int),

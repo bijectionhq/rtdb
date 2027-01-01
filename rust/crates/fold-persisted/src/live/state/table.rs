@@ -859,13 +859,17 @@ impl LiveTable {
                 FilterSlot::Keep(batch) => new_batches.push(batch),
                 FilterSlot::CompactSubset(batch, kept_rows) => {
                     let headers = batch.headers();
-                    for group in kept_rows.chunk_by(|&a, &b| headers[a].system_from == headers[b].system_from) {
+                    for group in kept_rows.chunk_by(|&a, &b| {
+                        headers.get(a).zip(headers.get(b)).is_some_and(|(x, y)| x.system_from == y.system_from)
+                    }) {
                         if group.is_empty() { continue; }
                         if let Some(compact) = batch.filter_compact_rows(group, memory)? {
                             new_batches.push(compact);
                         } else {
                             let all_events = batch.view().page_events()?;
-                            let subset: Vec<PageEvent> = group.iter().map(|&r| all_events[r].clone()).collect();
+                            let subset = group.iter().map(|&row| {
+                                all_events.get(row).cloned().ok_or_else(|| invalid("Selected live event is absent"))
+                            }).collect::<Result<Vec<_>>>()?;
                             new_batches.push(IndexBatch::copy_page_events(&subset, &self.column_types, memory)?);
                         }
                     }

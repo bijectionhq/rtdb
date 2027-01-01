@@ -1399,6 +1399,16 @@ mod tests {
     use rtdb_storage_encoding::{id::Iid, position::TxId, time::EventPosition};
     use rtdb_value::time::Interval;
 
+    #[test]
+    fn selected_extent_accepts_the_arena_end_but_rejects_overrun_and_offset_wrap() {
+        use super::rows_step::selected_extent_end;
+
+        assert_eq!(selected_extent_end(3, 5, 8), Some(8));
+        assert_eq!(selected_extent_end(8, 0, 8), Some(8));
+        assert_eq!(selected_extent_end(3, 6, 8), None);
+        assert_eq!(selected_extent_end(u32::MAX, 1, usize::MAX), None);
+    }
+
     fn event(at: u8, bytes: usize) -> StoredEvent {
         StoredEvent {
             position: Some(EventPosition { transaction: TxId(i64::from(at)), ordinal: 0 }),

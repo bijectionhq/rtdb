@@ -556,22 +556,36 @@ impl CompactPuts {
         let num_cols = self.num_cols;
         let has_retry_horizons = self.retry_horizons.is_some();
 
+        let cells_for = |row| -> Result<Option<&[CompactCell]>> {
+            let start = rows_step::cell_offset(row, num_cols, 0)
+                .ok_or_else(|| invalid("Compact row offset overflow"))?;
+            let end = rows_step::cell_offset(row, num_cols, num_cols)
+                .ok_or_else(|| invalid("Compact row offset overflow"))?;
+            Ok(src_cells.get(start..end))
+        };
+        let spans_for = |start, len| {
+            let end = rows_step::selected_extent_end(start, len, src_spans.len())?;
+            src_spans.get(start as usize..end)
+        };
+        let bytes_for = |start, len| {
+            let end = rows_step::selected_extent_end(start, len, src_bytes.len())?;
+            src_bytes.get(start as usize..end)
+        };
+
         let mut total_bytes = 0usize;
         let mut total_spans = 0usize;
         for &row in kept_rows {
             if row >= headers.len() {
                 return Ok(None);
             }
-            let row_start = row.checked_mul(num_cols).ok_or_else(|| invalid("Compact row offset overflow"))?;
-            let row_end = row_start.checked_add(num_cols).ok_or_else(|| invalid("Compact row offset overflow"))?;
-            let Some(row_cells) = src_cells.get(row_start..row_end) else { return Ok(None); };
+            let Some(row_cells) = cells_for(row)? else { return Ok(None); };
             for &cell in row_cells {
                 match cell {
                     CompactCell::Bytes(_, len) => {
                         total_bytes = total_bytes.saturating_add(len as usize);
                     }
                     CompactCell::BinaryList(start, len) | CompactCell::BinarySet(start, len) => {
-                        let Some(spans) = src_spans.get(start as usize..(start + len) as usize) else {
+                        let Some(spans) = spans_for(start, len) else {
                             return Ok(None);
                         };
                         total_spans = total_spans.saturating_add(spans.len());
@@ -606,37 +620,37 @@ impl CompactPuts {
         let mut out_horizons = has_retry_horizons.then(|| Vec::with_capacity(total_rows));
 
         for &row in kept_rows {
-            out_headers.push(headers[row]);
+            let Some(&header) = headers.get(row) else { return Ok(None); };
+            out_headers.push(header);
             if let (Some(dst), Some(src)) = (out_horizons.as_mut(), self.retry_horizons.as_deref()) {
                 dst.push(src.get(row).copied().flatten());
             }
-            let row_start = row * num_cols;
-            for &cell in &src_cells[row_start..row_start + num_cols] {
+            let Some(row_cells) = cells_for(row)? else { return Ok(None); };
+            for &cell in row_cells {
                 let remapped = match cell {
                     CompactCell::Bytes(start, len) => {
                         let dst_start = out_bytes.len() as u32;
-                        out_bytes.extend_from_slice(&src_bytes[start as usize..(start + len) as usize]);
+                        let Some(bytes) = bytes_for(start, len) else { return Ok(None); };
+                        out_bytes.extend_from_slice(bytes);
                         CompactCell::Bytes(dst_start, len)
                     }
-                    CompactCell::BinaryList(start, len) => {
+                    CompactCell::BinaryList(start, len) | CompactCell::BinarySet(start, len) => {
                         let dst_span = out_spans.len() as u32;
-                        for &(bstart, blen) in &src_spans[start as usize..(start + len) as usize] {
+                        let Some(spans) = spans_for(start, len) else { return Ok(None); };
+                        for &(bstart, blen) in spans {
                             let dst_start = out_bytes.len() as u32;
-                            out_bytes.extend_from_slice(&src_bytes[bstart as usize..(bstart + blen) as usize]);
+                            let Some(bytes) = bytes_for(bstart, blen) else { return Ok(None); };
+                            out_bytes.extend_from_slice(bytes);
                             out_spans.push((dst_start, blen));
                         }
-                        CompactCell::BinaryList(dst_span, len)
-                    }
-                    CompactCell::BinarySet(start, len) => {
-                        let dst_span = out_spans.len() as u32;
-                        for &(bstart, blen) in &src_spans[start as usize..(start + len) as usize] {
-                            let dst_start = out_bytes.len() as u32;
-                            out_bytes.extend_from_slice(&src_bytes[bstart as usize..(bstart + blen) as usize]);
-                            out_spans.push((dst_start, blen));
+                        if matches!(cell, CompactCell::BinarySet(..)) {
+                            CompactCell::BinarySet(dst_span, len)
+                        } else {
+                            CompactCell::BinaryList(dst_span, len)
                         }
-                        CompactCell::BinarySet(dst_span, len)
                     }
-                    other => other,
+                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_)
+                    | CompactCell::F64(_) | CompactCell::Timestamp(_) => cell,
                 };
                 out_cells.push(remapped);
             }

@@ -1860,6 +1860,7 @@ rust/crates/embedded/src/site.rs	claim_error	shell	Maps standalone lock contenti
 rust/crates/embedded/src/site.rs	directory_layout	shell	Feeds directory sightings to observe and returns layout_of.
 rust/crates/fold-persisted/src/census.rs	measure_compact_batch_put	shell	Reads compact cells through the batch schema and applies census_step field and index predicates and the existing value size codecs.
 rust/crates/fold-persisted/src/census/fold.rs	check_advance_at	shell	Maps fold_step::check_clocks to the typed cut and commit time anomalies.
+rust/crates/fold-persisted/src/live/rows.rs	filter_compact_rows	shell	Borrows compact storage and schema, funds the selected headers and installs the copied batch with batch_charge accounting.
 rust/crates/fold-persisted/src/live/rows.rs	page_puts	shell	Borrows the page rows and put cache for PagePuts::of only when known_ordered confirms the cached order.
 rust/crates/fold-persisted/src/live/rows.rs	consecutive_operations	shell	Reads the cached result of rows_step::operation_at_offset for page headers and reports no evidence for inline or boxed headers.
 rust/crates/fold-persisted/src/live/rows.rs	from_page	shell	Rebinds Arrow custody and reserves headers, then caches decoded rows using row_rank::precedes, rows_step::extend_page_order and rows_step::operation_at_offset.
@@ -1890,6 +1891,7 @@ rust/crates/fold-persisted/src/live/rows.rs	reserve_event_read	shell	Routes the 
 rust/crates/fold-persisted/src/live/rows.rs	schema_ref	shell	Borrows the schema from the funded batch or shared compact event schema.
 rust/crates/fold-persisted/src/live/rows.rs	schema_reservation	shell	Borrows the reservation held by the Arrow or compact schema owner.
 rust/crates/fold-persisted/src/live/rows.rs	view	shell	Borrows the Arrow event view after lazy materialization for compact storage.
+rust/crates/fold-persisted/src/live/rows/compact.rs	filter_rows	shell	Copies selected headers, cells and horizons using cell_offset and selected_extent_end for source slices, concat_cells for capacity and concat_reservation for budget settlement.
 rust/crates/fold-persisted/src/live/rows/compact.rs	approx_array_memory_size	shell	Feeds the occupied byte slice length and row estimate to compact_charge.
 rust/crates/fold-persisted/src/live/rows/compact.rs	as_slice	shell	All three accessors borrow the initialized prefix of inline cells, bytes or spans, or the entire boxed slice.
 rust/crates/fold-persisted/src/live/rows/compact.rs	cell_at	shell	Uses cell_offset and the physical field type to project a borrowed scalar or list from packed buffers.
@@ -1916,6 +1918,7 @@ rust/crates/fold-persisted/src/live/state/staged.rs	apply_types	shell	Reuses the
 rust/crates/fold-persisted/src/live/state/staged.rs	from_batch_with_types	shell	Builds a shared batch write and applies the supplied declarations.
 rust/crates/fold-persisted/src/live/state/staged.rs	from_batch	shell	Shares the batch schema and lazy empty declarations and constructs a home placement write.
 rust/crates/fold-persisted/src/live/state/staged.rs	with_declarations_if_nonempty	shell	Keeps the existing write for an empty field map and passes supplied fields to the declaration merger.
+rust/crates/fold-persisted/src/live/state/table.rs	filter_rows	shell	Runs compact or decoded predicates and realizes filter_action by sharing batches, dropping them or copying retained system-time groups.
 rust/crates/fold-persisted/src/live/state/table.rs	bounds	shell	Projects header times, transaction positions, put tags, interval equality and IID comparisons into table_step::initial_put_span and extend_put_span, then stores their bounds.
 rust/crates/fold-persisted/src/live/state/table.rs	collect_compact_keys	shell	Scans put headers and stages missing binary directory entries from compact ID slices, reporting unavailable IDs to the caller.
 rust/crates/fold-persisted/src/live/state/table.rs	filter_events	shell	Runs the fallible predicate over decoded events and realizes filter_action by sharing, copying time groups or omitting the batch.
@@ -17292,6 +17295,7 @@ rust/crates/fold-persisted/src/live/state.rs	invalid	shell	puts one fixed error 
 rust/crates/fold-persisted/src/live/state.rs	layout_of	shell	names the outside of each type variant and borrows what it holds
 rust/crates/fold-persisted/src/live/state.rs	position	shell	projects the version from TransactionKey::version and maps a negative position to INVALID_LIVE_INDEX
 rust/crates/fold-persisted/src/live/state.rs	type_absorbs	shell	layout_step::absorption decides; recurses into the types it names, compares scalars and list kinds, or builds the join where only that tells
+rust/crates/fold-persisted/src/live/state/index.rs	filter_active_table_rows	shell	Looks up the unsealed active table, runs its row predicates and installs the replacement with filtered_rows accounting.
 rust/crates/fold-persisted/src/live/state/index.rs	absorb	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	apply	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	apply_group	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark

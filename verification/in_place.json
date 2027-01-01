@@ -73342,6 +73342,7 @@
         "rtdb_fold_persisted::live::rows::rows_step::compact_fits": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::compact_shape": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::transaction::pending::pending_step::append_event": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::selected_extent_end": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::append_extent": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::durable": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
         "rtdb_fold_persisted::live::state::table_step::filter_action": "rust/crates/fold-persisted/src/live/state/table_step.rs",
@@ -87961,6 +87962,13 @@
           "find": "pair.push(first);\n            pair.push(event);",
           "replace": "pair.push(event);\n            pair.push(first);",
           "defect": "Reverse the first two buffered events on promotion."
+        },
+        "fold_persisted_selected_extent_end": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::selected_extent_end",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "Some(end) if end as usize <= available => Some(end as usize)",
+          "replace": "Some(end) if (end as usize) < available => Some(end as usize)",
+          "defect": "Reject a selected extent ending exactly at the arena boundary."
         },
         "fold_persisted_append_extent_mutant": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::append_extent",
