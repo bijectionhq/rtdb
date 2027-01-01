@@ -569,17 +569,36 @@ fn publish_collected<T: Clone>(out: Option<&mut T>, collected: Option<&std::sync
 /// The registry and the answer schemas derived from that same set of rows.
 struct TypedDefinitions {
     definitions: Arc<BTreeMap<TableName, Defined>>,
-    table_defs: BTreeMap<TableName, std::sync::OnceLock<Arc<rtdb_schema::model::TableDef>>>,
+    tables: Box<[TypedTableSlot]>,
+}
+
+struct TypedTableSlot {
+    address: TableRef,
+    schema: std::sync::OnceLock<Arc<rtdb_schema::model::TableDef>>,
 }
 
 impl TypedDefinitions {
     fn new(definitions: BTreeMap<TableName, Defined>) -> Self {
-        let table_defs = definitions.keys().map(|name| (name.clone(), std::sync::OnceLock::new())).collect();
-        Self { definitions: Arc::new(definitions), table_defs }
+        let tables = definitions.keys().map(|name| TypedTableSlot {
+            address: name.table_ref(), schema: std::sync::OnceLock::new(),
+        }).collect();
+        Self { definitions: Arc::new(definitions), tables }
+    }
+
+    fn table_slot(&self, name: &TableName) -> Option<&TypedTableSlot> {
+        // The registry orders names by schema and then by table, just like their storage addresses.
+        let index = self.tables.binary_search_by(|slot| {
+            (&slot.address.schema, &slot.address.table).cmp(&(&name.schema, &name.name))
+        }).ok()?;
+        self.tables.get(index)
+    }
+
+    fn storage_table(&self, name: &TableName) -> Result<&TableRef> {
+        self.table_slot(name).map(|slot| &slot.address).ok_or_else(|| unknown_table(name))
     }
 
     fn shared_schema(&self, name: &TableName) -> Option<Arc<rtdb_schema::model::TableDef>> {
-        let slot = self.table_defs.get(name)?;
+        let slot = &self.table_slot(name)?.schema;
         if let Some(schema) = slot.get() { return Some(Arc::clone(schema)); }
         let defined = self.definitions.get(name)?;
         Some(Arc::clone(slot.get_or_init(|| Arc::new(defined.def.clone()))))
@@ -759,11 +778,12 @@ async fn definitions_at_cut(
 
 async fn open_typed_sections<'a>(
     head: &'a HeadAt<'a>, storage: &'a DatabaseFiles, scope: &'a ScopeFilter,
-    names: &BTreeSet<TableName>, expiry_at: Timestamp, admission: &mut ReadBudget,
+    names: &BTreeSet<impl std::borrow::Borrow<TableName> + Sync>, expiry_at: Timestamp, admission: &mut ReadBudget,
 ) -> Result<(DurableSections<'a>, Arc<BTreeMap<TableName, Defined>>)> {
     let cut = head.selected();
     let mut opened: BTreeSet<TableRef> = names.iter()
-        .filter(|_| scope.access() != RowAccess::Hidden).map(TableName::table_ref).collect();
+        .filter(|_| scope.access() != RowAccess::Hidden)
+        .map(|name| TableName::table_ref(std::borrow::Borrow::borrow(name))).collect();
     let defs_table = cells::definitions_table_ref();
     // Every read opens the definitions, so a memoized answer passes the same pending-erasure check as a decoded one.
     opened.insert(defs_table.clone());
@@ -851,11 +871,11 @@ impl DurableSections<'_> {
     async fn ranked_rows(
         &self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, holds: Holds, budget: &mut ReadBudget,
     ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-        let table = def.def.table.table_ref();
-        let zone_map = self.restricted_zone_map(&table);
+        let table = self.registry.storage_table(&def.def.table)?;
+        let zone_map = self.restricted_zone_map(table);
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         let rows = seek_rank_rows(
-            self.head, &self.range, self.cut, self.scope, def, ranges, live_at, holds,
+            self.head, &self.range, self.cut, self.scope, table, def, ranges, live_at, holds,
             zone_map, Some(&mut local_stats), budget,
         ).await?;
         self.record_zone_map_stats(local_stats);
@@ -1029,7 +1049,8 @@ impl TypedReadView for DurableSections<'_> {
     }
 
     async fn direct(&self, read: DirectRead<'_>, budget: &mut ReadBudget) -> Result<Option<DirectAnswer>> {
-        let visibility = scope_column_at_cut(self.head, &read.defined.def.table.table_ref(), self.cut.basis);
+        let table = self.registry.storage_table(&read.defined.def.table)?;
+        let visibility = scope_column_at_cut(self.head, table, self.cut.basis);
         let access = self.scope.access();
         if access == RowAccess::Hidden { return Ok(None); }
         if let Some(answer) = self.covered(&read, visibility, access, budget).await? { return Ok(Some(answer)); }
@@ -1105,7 +1126,7 @@ impl DurableSections<'_> {
         if !adapter_read_w30_step::walks_columns(false, batch.columns, query.section_after.is_some(), access == RowAccess::Hidden) {
             return Ok(None);
         }
-        let reads_cells = self.reads_point_cells(&defined.def.table.table_ref());
+        let reads_cells = self.reads_point_cells(self.registry.storage_table(&defined.def.table)?);
         let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, defined, reads_cells, None, access) else { return Ok(None); };
         let can_record = read.records();
         let now = || self.storage.engine_files().monotonic().now();
@@ -1184,7 +1205,7 @@ impl SectionSource for DurableSections<'_> {
         let version = self.cut.basis.version();
         let head = self.head.fold();
         head.meta.check_retained_version(version)?;
-        let label = self.visibility_column(&query.predicate.table.table_ref());
+        let label = self.visibility_column(self.registry.storage_table(&query.predicate.table)?);
         let masks = head.snapshot().lineage_erasures();
         head.meta.instant_series().read_samples(query, version, self.expiry_at,
             self.scope.access(), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose).await
@@ -1299,15 +1320,15 @@ impl SectionSource for DurableSections<'_> {
     ) -> Result<RowWindow> {
         // A page can read many windows, and the deadline of its read ends it between them.
         rtdb_effects::consume_budget().await;
-        let table = def.def.table.table_ref();
+        let table = self.registry.storage_table(&def.def.table)?;
         let limit = walk.limit();
         let mut window = RowWindow::new(limit);
-        let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
+        let visibility = scope_column_at_cut(self.head, table, self.cut.basis);
         let access = self.scope.access();
         let mut allowance = RowWindowAllowance::new(limit);
         let live_at = live_at.map(|time| time.max(self.expiry_at));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
-        let zone_map = self.restricted_zone_map(&table);
+        let zone_map = self.restricted_zone_map(table);
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
@@ -1464,19 +1485,18 @@ fn shown_from(def: &Defined, valid: rtdb_read::filter::ValidSelect, cut: Cut) ->
 
 #[allow(clippy::too_many_arguments)]
 async fn seek_rank_rows(
-    head: &CapturedHead, captured: &OrderedRanges<'_>, cut: Cut, scope: &ScopeFilter, def: &Defined,
+    head: &CapturedHead, captured: &OrderedRanges<'_>, cut: Cut, scope: &ScopeFilter, table: &TableRef, def: &Defined,
     ranges: Vec<KeyRange>, live_at: Option<Timestamp>, holds: Holds,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
     stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     budget: &mut ReadBudget,
 ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-    let table = def.def.table.table_ref();
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
     let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
-    let visibility = scope_column_at_cut(head, &table, cut.basis);
+    let visibility = scope_column_at_cut(head, table, cut.basis);
     let access = scope.access();
     let found = captured.seek_projected(
-        &table, &seeks, rtdb_read::filter::ValidSelect::All,
+        table, &seeks, rtdb_read::filter::ValidSelect::All,
         shown_from(def, rtdb_read::filter::ValidSelect::All, cut), &|_| true, None,
         zone_map, stats, budget, holds.put(typed_put(def, visibility, access)), put_bytes,
     ).await?.entries;
@@ -2472,19 +2492,19 @@ async fn columnar_window(
     rtdb_effects::consume_budget().await;
     let defined = plan.defined();
     let predicate = plan.predicate();
-    let table = defined.def.table.table_ref();
+    let table = source.registry.storage_table(&defined.def.table)?;
     let mut allowance = RowWindowAllowance::new(walk.limit());
     let mut remaining_slices = adapter_read_step::slice_budget_limit(plan.limit());
     let mut slices = Vec::new();
     let counts = |events: &[ProjectedEvent<ColumnarPut>]| holds_live_put(events, source.expiry_at.0);
-    let zone_map = build_zone_map_query(source.head, &table, defined, predicate, visibility, access, source.cut);
+    let zone_map = build_zone_map_query(source.head, table, defined, predicate, visibility, access, source.cut);
     let zone_map_ref = pruning_restriction(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
     while let Some((range, remaining)) = walk.current() {
         let keys = byte_range(&range.keys)?;
         let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let found = source.range.seek_projected(
-            &table, &[seek], predicate.valid, shown_from(defined, predicate.valid, source.cut),
+            table, &[seek], predicate.valid, shown_from(defined, predicate.valid, source.cut),
             &counts, Some(&mut allowance), zone_map_ref, Some(&mut local_stats), budget,
             columnar_put(defined, visibility, access, needed_cols), columnar_put_bytes,
         ).await?;
@@ -2590,7 +2610,7 @@ async fn eval_primary_columnar(
     budget: &mut ReadBudget,
 ) -> Result<(read::ColumnarRows, Option<rtdb_read::query_witness::RowEvidence>, u64)> {
     let defined = first.defined();
-    let table = defined.def.table.table_ref();
+    let table = source.registry.storage_table(&defined.def.table)?;
     let needed_cols = first.project().input_columns(&defined.def, first.predicate().row_filter());
     let mut examined = 0u64;
     let mut erasure = rtdb_read::query_witness::AnswerErasure::default();
@@ -2608,7 +2628,7 @@ async fn eval_primary_columnar(
         let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
         let window = plan.prefix(&batch, walk)?;
         examined = examined.saturating_add(window.examined_end as u64);
-        record_window_erasure(track_erasure, &mut erasure, &table, &slices, window.examined_end, budget)?;
+        record_window_erasure(track_erasure, &mut erasure, table, &slices, window.examined_end, budget)?;
         append_columnar_part(&mut parts, filter_columnar_prefix(&batch, window.output_end, window.mask.as_ref())?);
         let Some(next) = window.next_window(plan) else {
             break window.finish(page_erasure(track_erasure, erasure))?;
@@ -3196,7 +3216,7 @@ fn plan_typed_covering_query(
     use rtdb_typed_index::index_projection::section_key;
 
     let (place_access, has_fork_ancestry) = eligible_covering_walk(head, query, visibility, access)?;
-    let generation = source.generation(&defined.def.table.table_ref());
+    let generation = source.generation(&source.registry.table_slot(&defined.def.table)?.address);
     let walk = covering_walk(defined, query, visibility, access, place_access, has_fork_ancestry, request_query_witnesses)?;
     let (index_name, index_columns, window, predicate_in_ranges, ordered_page, use_primary_resume, shape) = match walk {
         CoveringWalk::Count { index, columns, window, predicate_in_ranges } =>
@@ -7201,7 +7221,7 @@ mod covering_scan_tests {
 
         let mut admission2 = files.read_budget().unwrap();
         let (_, defs2) = open_typed_sections(
-            &head2.read_at(cut2), &files, &ScopeFilter::Database, &BTreeSet::from([items_def.def.table.clone()]), Timestamp(20), &mut admission2,
+            &head2.read_at(cut2), &files, &ScopeFilter::Database, &BTreeSet::from([&items_def.def.table]), Timestamp(20), &mut admission2,
         ).await.unwrap();
         assert!(Arc::ptr_eq(&defs1, &defs2));
         assert!(Arc::ptr_eq(&cached, &memo.entries.lock()[0].cached));
@@ -7209,6 +7229,10 @@ mod covering_scan_tests {
         assert_eq!(admission1.0.charged(), admission2.0.charged());
         let again = registry_at(&head2, &files, cut2, &mut files.read_budget().unwrap()).await.unwrap();
         assert!(Arc::ptr_eq(&cached.shared, &again));
+        let address = cached.shared.storage_table(&items_def.def.table).unwrap();
+        assert_eq!(address, &items_table);
+        assert!(std::ptr::eq(address, again.storage_table(&items_def.def.table).unwrap()));
+        assert!(again.table_slot(&TableName::new("other", "items").unwrap()).is_none());
 
         // Commit 3: add `app.extra` to `sys.definitions` — must miss and return the new definition.
         let cut3 = Cut { basis: Basis::new(db_id, 3), system_time: Timestamp(30) };
@@ -7228,9 +7252,12 @@ mod covering_scan_tests {
 
         assert!(!Arc::ptr_eq(&cached, &memo.entries.lock()[0].cached));
         let shared = Arc::clone(&memo.entries.lock()[0].cached.shared);
-        assert!(shared.table_defs[&extra_def.def.table].get().is_none());
+        let extra = shared.table_slot(&extra_def.def.table).unwrap();
+        assert_eq!(extra.address, extra_def.def.table.table_ref());
+        assert!(extra.schema.get().is_none());
         let schema = shared.answer_schema(&items_def.def.table).unwrap();
-        assert!(shared.table_defs[&extra_def.def.table].get().is_none());
+        assert_eq!(shared.storage_table(&items_def.def.table).unwrap(), &items_table);
+        assert!(extra.schema.get().is_none());
 
         let mut changed = items_def.clone();
         changed.def.columns.push(ColumnDef { name: "new".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });

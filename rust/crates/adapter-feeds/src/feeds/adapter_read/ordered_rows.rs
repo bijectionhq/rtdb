@@ -38,7 +38,7 @@ struct Scan<'a, 'head> {
     project: &'a Projection,
     order: &'a [OrderKey],
     after: Option<&'a Keyset>,
-    table: TableRef,
+    table: &'a TableRef,
     limit: usize,
     visibility: Option<&'a ScopeTagColumn>,
     access: RowAccess,
@@ -60,7 +60,7 @@ pub(super) async fn evaluate_rows(
     let Shape::Rows { project, order, limit, after } = &read.query.shape else { return Err(broken_read(wrong_shape)); };
     let plan = planned.ordered_page.as_ref().ok_or_else(|| broken_read(missing_order))?;
     let scan = Scan {
-        source, read, planned, plan, project, order, after: after.as_ref(), table: read.defined.def.table.table_ref(),
+        source, read, planned, plan, project, order, after: after.as_ref(), table: source.registry.storage_table(&read.defined.def.table)?,
         limit: effective_limit(*limit), visibility, access, executor, started, now,
     };
     scan.run(fetch, budget).await
@@ -268,7 +268,7 @@ impl<'a> Scan<'a, '_> {
         out.progress.examined += 1;
         if self.read.records() {
             let units: Vec<Vec<u8>> = base.into_iter().flat_map(|row| row.units.iter().cloned()).collect();
-            PrimaryColumnarPlan::record_erasure(&mut out.erasure, &self.table, version, &units, budget)?;
+            PrimaryColumnarPlan::record_erasure(&mut out.erasure, self.table, version, &units, budget)?;
         }
         Ok(())
     }
@@ -302,7 +302,7 @@ impl<'a> Scan<'a, '_> {
         let keeps_all = defined.def.columns.iter().zip(&needed)
             .all(|(col, needed)| adapter_read_w30_step::leaves_column(*needed, self.project.keeps(&col.name)));
         let zones = build_zone_map_query(
-            self.source.head, &self.table, defined, &query.predicate, self.visibility, self.access, self.source.cut,
+            self.source.head, self.table, defined, &query.predicate, self.visibility, self.access, self.source.cut,
         );
         Late {
             put_columns: late_materialize_put_columns(defined, self.visibility, &needed),
@@ -404,7 +404,7 @@ impl<'a> Scan<'a, '_> {
         iids.dedup();
         let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         let histories = self.source.range.seek_iids(
-            &self.table, query.predicate.valid, shown_from(defined, query.predicate.valid, self.source.cut),
+            self.table, query.predicate.valid, shown_from(defined, query.predicate.valid, self.source.cut),
             &iids, &late.put_columns, (!late.zones.is_unrestricted()).then_some(&late.zones), Some(&mut stats), budget,
             projected_typed_put(defined, self.visibility, self.access, &late.needed), put_bytes,
         ).await?;

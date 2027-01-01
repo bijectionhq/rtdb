@@ -58,7 +58,7 @@ async fn prefetch_rows<'q>(
     let mut names = BTreeSet::new();
     for query in queries.clone() {
         engine_read::TypedPages::plan(std::slice::from_ref(query)).with_max_page_bytes(options.max_page_bytes).check()?;
-        if !names.contains(&query.predicate.table) { names.insert(query.predicate.table.clone()); }
+        names.insert(&query.predicate.table);
     }
     let mut admission = storage.read_budget()?;
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, head.expiry_at(cut), &mut admission).await?;
@@ -75,7 +75,7 @@ async fn prefetch_rows<'q>(
         query.check(&defined.def).map_err(read::invalid_predicate)?;
     }
     // Schema defaults are charged once per distinct table by the joint planner.
-    let shared_defaults = read_policy::may_share_defaults(names.len(), queries.len()) && names.iter().any(|name| {
+    let shared_defaults = read_policy::may_share_defaults(names.len(), queries.len()) && names.iter().copied().any(|name| {
         definitions.get(name).is_some_and(|defined| defined.def.columns.iter().any(|column| column.backfill.is_some()))
     });
     let answers = if shared_defaults {
@@ -150,16 +150,16 @@ impl DurableSections<'_> {
         ) {
             return Ok(None);
         }
-        let table = def.def.table.table_ref();
-        let placed = self.reads_point_cells(&table);
+        let table = self.registry.storage_table(&def.def.table)?;
+        let placed = self.reads_point_cells(table);
         let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, def, placed, None, access) else { return Ok(None); };
         let mut walk = plan.walk()?;
         let Some((range, remaining)) = walk.current() else { return Ok(None); };
         if !rtdb_format::key_bound::is_point(&range.keys.0, &range.keys.1) { return Ok(None); }
 
         rtdb_effects::consume_budget().await;
-        let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
-        let zone = build_zone_map_query(self.head, &table, def, predicate, visibility, access, self.cut);
+        let visibility = scope_column_at_cut(self.head, table, self.cut.basis);
+        let zone = build_zone_map_query(self.head, table, def, predicate, visibility, access, self.cut);
         let valid = predicate.valid;
         let live_at = Some(self.expiry_at.max(self.cut.system_time));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
@@ -167,7 +167,7 @@ impl DurableSections<'_> {
         let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let mut allowance = RowWindowAllowance::new(walk.limit());
         let found = self.range.seek_projected(
-            &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance),
+            table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance),
             pruning_restriction(&zone), None, budget, typed_put(def, visibility, access), put_bytes,
         ).await?;
         let entries = single_primary_range(found.entries)?;
@@ -185,7 +185,7 @@ impl DurableSections<'_> {
         if let Some((version, (row, origin))) = point.0
             && plan.admits_slice(&range.keys.0, &row.key.prefix, &row.valid)
         {
-            erasure.add_version(&table, version, &row.units, budget)?;
+            erasure.add_version(table, version, &row.units, budget)?;
             let tests = rtdb_read::filter::SpatialTests::new(predicate).map_err(read::invalid_predicate)?;
             if tests.check(&row)? {
                 if let Some(times) = &mut row_system_from { times.push(Some(version.system_from)); }

@@ -115,18 +115,18 @@ pub async fn read_strict_scan_at(
     let head = &head.read_at(cut);
     let started = report.enabled().then(|| storage.engine_files().monotonic().now());
     let mut budget = storage.read_budget()?;
-    let table = query.predicate.table.table_ref();
     let version = cut.basis.version();
     let context = strict_context(head, scope, query);
     let (remaining, predecessor) = scan_start(query, cut, context, cells)?;
     let start = remaining.start;
     let registry = registry_at(head, storage, cut, &mut budget).await?;
     let defined = scan_definition(&registry, query)?;
-    let visibility = scope_column_at_cut(head, &table, cut.basis);
+    let table = registry.storage_table(&query.predicate.table)?;
+    let visibility = scope_column_at_cut(head, table, cut.basis);
     require_unrestricted(scope)?;
     let limit = effective_limit(limit);
     let (end, resume, examined, delivered) = strict_window(
-        head, storage, query, project, defined, visibility, remaining, limit, &mut budget,
+        head, storage, query, project, table, defined, visibility, remaining, limit, &mut budget,
     ).await?;
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| scan_work(examined, delivered.len(), plan_page_step::told_nanos(
@@ -151,15 +151,14 @@ pub async fn read_strict_scan_at(
 
 #[allow(clippy::too_many_arguments)]
 async fn strict_window(
-    head: &HeadAt<'_>, storage: &DatabaseFiles, query: &Query, project: &Projection, defined: &Defined,
+    head: &HeadAt<'_>, storage: &DatabaseFiles, query: &Query, project: &Projection, table: &TableRef, defined: &Defined,
     visibility: Option<&ScopeTagColumn>, run: CellRange, limit: usize, budget: &mut ReadBudget,
 ) -> Result<(Option<u64>, Option<u64>, usize, Vec<AdapterRow>)> {
     let cut = head.selected();
-    let table = query.predicate.table.table_ref();
     let tables = BTreeSet::from([table.clone()]);
     let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
     let page = captured.seek_iid_window(
-        &table, super::shown_from(defined, rtdb_read::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, budget,
+        table, super::shown_from(defined, rtdb_read::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, budget,
         typed_put(defined, visibility, RowAccess::All), put_bytes,
     ).await?;
     let (end, resume) = plan_page_step::scan_page(page.next, run.end);
