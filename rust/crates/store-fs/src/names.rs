@@ -237,6 +237,35 @@ impl RootGuard<'_> {
         object_metadata::read(&file, &self.root.join(key.as_str()), key)
     }
 
+    /// Hold the page until every observation, including a vanished file, has settled.
+    pub(crate) fn inventory_files(
+        &mut self, keys: &[ObjectKey], caller: &Weak<()>, mut entries: Vec<BlobMeta>,
+    ) -> Result<Vec<BlobMeta>> {
+        #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+        {
+            let Some((first, rest)) = keys.split_first() else { return Ok(entries) };
+            let directory = directory_of(self.root, first)?;
+            let before = entries.len();
+            member_directory::visit_siblings(self.root, first, rest, caller, |file, path, key| {
+                entries.push(object_metadata::read(file, path, key)?);
+                Ok(())
+            })?;
+            let found = entries.len() != before;
+            self.settle(&directory, Unsettled::new(entries, found, Step::Before))
+        }
+        #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+        {
+            for key in keys {
+                match self.meta(key, caller, Step::Before) {
+                    Ok(meta) => entries.push(meta),
+                    Err(Error::MissingObject(_)) => (),
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(entries)
+        }
+    }
+
     /// Links `staged` at `key` iff that is absent, durably.
     pub(crate) fn create(&mut self, key: &ObjectKey, staged: Synced<Publication<'_>>) -> Result<bool> {
         let directory = directory_of(self.root, key)?;
@@ -339,6 +368,33 @@ mod tests {
                 assert_eq!(directory_of(root, &key).unwrap(), root.join(name).parent().unwrap());
             }
         }
+    }
+
+    #[test]
+    fn an_inventory_group_settles_again_after_another_handle_removes_a_sibling() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let (one, two) = (RootLock::open(root, FSYNC).unwrap(), RootLock::open(root, FSYNC).unwrap());
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        fs::create_dir(root.join("data")).unwrap();
+        fs::write(root.join("data/a"), b"a").unwrap();
+        fs::write(root.join("data/b"), b"bb").unwrap();
+        let keys = ["data/a", "data/gone", "data/b"].map(|key| ObjectKey::new(key).unwrap());
+        let inventory = || one.lock(Custody::Durable).unwrap().inventory_files(&keys, &worker, Vec::new());
+        let (first, ran) = syncing(inventory);
+        assert!(ran);
+        let first = first.unwrap();
+        assert_eq!(first.iter().map(|m| (m.key.as_str(), m.size)).collect::<Vec<_>>(), [("data/a", 1), ("data/b", 2)]);
+        let (same, ran) = syncing(inventory);
+        assert!(!ran);
+        assert_eq!(same.unwrap(), first);
+        assert!(two.lock(Custody::Durable).unwrap().remove(&keys[0]).unwrap());
+        let (next, ran) = syncing(inventory);
+        assert!(ran);
+        assert_eq!(next.unwrap(), first[1..]);
+        drop(caller);
+        assert!(matches!(inventory(), Err(Error::Closed(_))));
     }
 
     #[test]

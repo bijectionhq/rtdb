@@ -130,6 +130,35 @@ mod platform {
         Ok(opened.flatten())
     }
 
+    /// Open siblings one at a time under a single parent observation.
+    /// The caller holds all observations until the directory is confirmed.
+    pub(crate) fn visit_siblings(
+        root: &Path,
+        first: &ObjectKey,
+        rest: &[ObjectKey],
+        caller: &Weak<()>,
+        mut visit: impl FnMut(&File, &Path, &ObjectKey) -> Result<()>,
+    ) -> Result<()> {
+        with_parent(root, first, caller, |directory, (prefix, name)| {
+            let mut path = root.join(prefix);
+            let mut open = |key: &ObjectKey, component: &str| -> Result<()> {
+                path.push(component);
+                if let Some(file) = open_at(directory, component, &path, OFlags::NONBLOCK, caller)? {
+                    visit(&file, &path, key)?;
+                }
+                path.pop();
+                Ok(())
+            };
+            open(first, name)?;
+            for key in rest {
+                let (parent, name) = crate::settled::path_pair(key.as_str().rsplit_once('/'), ("", key.as_str()));
+                if parent != prefix { return Err(Error::InvalidKey(key.to_string())); }
+                open(key, name)?;
+            }
+            Ok(())
+        }).map(|_| ())
+    }
+
     fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> Result<bool> {
         let Some(current) = open_directory(root, prefix, caller)? else { return Ok(false); };
         require_read_caller(caller)?;
@@ -289,6 +318,35 @@ mod platform {
         assert!(open("members/missing").unwrap().is_none());
         assert!(open("alias/data").is_err());
         assert!(open("members/link").is_err());
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn sibling_opens_stay_on_the_original_directory_and_refuse_a_change_of_identity() {
+        use std::{fs, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        fs::create_dir(root.join("members")).unwrap();
+        fs::write(root.join("members/a"), b"a").unwrap();
+        fs::write(root.join("members/b"), b"bb").unwrap();
+        let [a, b, away] = ["members/a", "members/b", "other/b"].map(|key| ObjectKey::new(key).unwrap());
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        assert!(matches!(visit_siblings(root, &a, &[away], &caller, |_, _, _| Ok(())), Err(Error::InvalidKey(_))));
+        let mut lengths = Vec::new();
+        let result = visit_siblings(root, &a, &[b], &caller, |file, path, key| {
+            assert_eq!(path, root.join(key.as_str()));
+            lengths.push(file.metadata().unwrap().len());
+            if key == &a {
+                fs::rename(root.join("members"), root.join("old")).unwrap();
+                fs::create_dir(root.join("members")).unwrap();
+                fs::write(root.join("members/b"), b"replacement").unwrap();
+            }
+            Ok(())
+        });
+        assert_eq!(lengths, [1, 2]);
+        assert!(matches!(result, Err(Error::InvalidKey(_))));
     }
 
     #[cfg(test)]
@@ -547,3 +605,5 @@ mod platform {
 }
 
 pub(crate) use platform::{Directory, Entry, open_regular};
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+pub(crate) use platform::visit_siblings;

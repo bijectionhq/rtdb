@@ -349,13 +349,17 @@ struct Inventory<'a> {
     entries: Vec<BlobMeta>,
 }
 
+/// Bound the number of consecutive metadata reads that can exclude a publisher.
+const INVENTORY_GROUP: usize = 32;
+
 impl Inventory<'_> {
-    fn object(&mut self, key: ObjectKey) -> Result<()> {
-        match self.cas_lock.lock(self.custody)?.meta(&key, self.caller, Step::Before) {
-            Ok(meta) => self.entries.push(meta),
-            Err(Error::MissingObject(_)) => (),
-            Err(error) => return Err(error),
-        }
+    fn objects(&mut self, keys: &mut Vec<ObjectKey>) -> Result<()> {
+        if keys.is_empty() { return Ok(()); }
+        require_read_caller(self.caller)?;
+        let mut guard = self.cas_lock.lock(self.custody)?;
+        self.entries = guard.inventory_files(keys, self.caller, std::mem::take(&mut self.entries))?;
+        drop(guard);
+        keys.clear();
         Ok(())
     }
 
@@ -388,14 +392,16 @@ impl Inventory<'_> {
             ordered.select_nth_unstable_by(needed, |a, b| a.0.cmp(&b.0));
         }
         let (first, rest) = ordered.split_at_mut(needed);
+        let mut files = Vec::new();
         for batch in [first, rest] {
             if self.entries.len() >= self.bound { break; }
             batch.sort_unstable_by(|a, b| a.0.cmp(&b.0));
             for (suffix, kind) in batch {
                 name.truncate(prefix);
                 name.push_str(suffix);
-                if !self.visit_one(&name, *kind)? { return Ok(()); }
+                if !self.visit_one(&name, *kind, &mut files)? { return Ok(()); }
             }
+            self.objects(&mut files)?;
         }
         Ok(())
     }
@@ -422,13 +428,28 @@ impl Inventory<'_> {
         inventory_visit(self.entries.len(), self.bound, at_or_before, contains_cursor, kind.is_dir(), kind.is_file())
     }
 
-    fn visit_one(&mut self, name: &str, kind: fs::FileType) -> Result<bool> {
+    fn visit_one(&mut self, name: &str, kind: fs::FileType, files: &mut Vec<ObjectKey>) -> Result<bool> {
         match self.visit_action(name, kind) {
             InventoryVisit::Stop => return Ok(false),
             InventoryVisit::Skip => {}
-            InventoryVisit::Directory => self.directory(Some(&ObjectKey::new(name.trim_end_matches('/'))?))?,
-            InventoryVisit::Object => self.object(ObjectKey::new(name)?)?,
-            InventoryVisit::Invalid => return Err(Error::InvalidKey(name.to_owned())),
+            InventoryVisit::Directory => {
+                self.objects(files)?;
+                self.directory(Some(&ObjectKey::new(name.trim_end_matches('/'))?))?;
+            }
+            InventoryVisit::Object => {
+                match ObjectKey::new(name) {
+                    Ok(key) => files.push(key),
+                    Err(error) => {
+                        self.objects(files)?;
+                        return Err(error);
+                    }
+                }
+                if files.len() == INVENTORY_GROUP.min(self.bound - self.entries.len()) { self.objects(files)?; }
+            }
+            InventoryVisit::Invalid => {
+                self.objects(files)?;
+                return Err(Error::InvalidKey(name.to_owned()));
+            }
         }
         Ok(true)
     }
@@ -437,7 +458,11 @@ impl Inventory<'_> {
         let (directory, kind) = inventory_kind(self.root, &prefix)?;
         match kind.map(|kind| (kind.is_dir(), kind.is_file(), kind)) {
             Some((true, _, _)) => self.directory(Some(&prefix)),
-            Some((false, true, kind)) => self.visit_one(prefix.as_str(), kind).map(|_| ()),
+            Some((false, true, kind)) => {
+                let mut files = Vec::new();
+                self.visit_one(prefix.as_str(), kind, &mut files)?;
+                self.objects(&mut files)
+            }
             Some((false, false, _)) => Err(Error::InvalidKey(prefix.to_string())),
             None => self.cas_lock.lock(self.custody)?.settle(&directory, Unsettled::new((), false, Step::Before)),
         }
@@ -1573,6 +1598,30 @@ mod tests {
                 assert_eq!(page.next.as_ref().map(ListContinuation::as_str), (end < remaining.len()).then(|| remaining[end - 1]));
             }
         }
+    }
+
+    #[test]
+    fn a_vanished_sibling_releases_its_place_in_the_page_before_the_next_lookup() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let lock = RootLock::open(root, AppleSync::Fsync).unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        for key in ["a", "c"] { fs::write(root.join(key), key.as_bytes()).unwrap(); }
+        let file = fs::metadata(root.join("a")).unwrap().file_type();
+        let mut inventory = Inventory {
+            root, after: None, bound: PageSize(1).ask(), caller: &caller, cas_lock: &lock,
+            custody: Custody::Durable, entries: Vec::new(),
+        };
+        let mut group = Vec::new();
+        assert!(inventory.visit_one("a", file, &mut group).unwrap());
+        assert_eq!((group.len(), inventory.entries.len()), (1, 0));
+        assert!(inventory.visit_one("b", file, &mut group).unwrap());
+        assert_eq!((group.len(), inventory.entries.len()), (0, 1));
+        assert!(inventory.visit_one("c", file, &mut group).unwrap());
+        assert_eq!((group.len(), inventory.entries.len()), (0, 2));
+        assert!(!inventory.visit_one("d", file, &mut group).unwrap());
+        assert!(inventory.entries.iter().map(|m| m.key.as_str()).eq(["a", "c"]));
     }
 
     #[test]
