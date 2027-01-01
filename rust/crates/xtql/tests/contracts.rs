@@ -125,6 +125,23 @@ fn xtdb_xtql_plan_test_from_normalizes_aliases_and_preserves_duplicate_projectio
 }
 
 #[test]
+fn repeated_scan_bindings_keep_their_first_position_ahead_of_wildcard_columns() {
+    for (bindings, expected, scanned) in [
+        ("age {:first-name label} age {:first-name label}", vec!["age", "label"], vec!["age", "first_name"]),
+        ("* age {:first-name label} age {:first-name label}",
+            vec!["age", "label", "_id", "first_name", "last_name"], vec!["_id", "age", "first_name", "last_name"]),
+    ] {
+        let relation = plan(&format!("(from :docs [{bindings}])"));
+        let fields = |fields: &[rtdb_plan::Field]| fields.iter().map(|field| field.name.clone()).collect::<Vec<_>>();
+        assert_eq!(fields(relation.schema().fields()), expected);
+        let node = find(&relation, &|node| matches!(node, RelationNode::Scan(_))).unwrap();
+        let RelationNode::Scan(scan) = node.node() else { panic!("Expected scan") };
+        assert_eq!(fields(&scan.columns), scanned);
+        assert!(find(&relation, &|node| matches!(node, RelationNode::Filter { .. })).is_none());
+    }
+}
+
+#[test]
 fn xtdb_xtql_plan_test_from_unification_adds_a_value_predicate_after_the_scan() {
     let relation = plan("(from :docs [{:first-name name :last-name name}])");
     let filtered = find(&relation, &|node| matches!(node, RelationNode::Filter { predicate: PlanExpr::Binary { op: BinaryOp::Eq, .. }, .. })).unwrap();

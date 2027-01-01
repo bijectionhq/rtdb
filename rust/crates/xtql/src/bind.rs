@@ -224,14 +224,14 @@ impl Compiler<'_, '_> {
 
     fn from(&mut self, from: &From, parameters: &Parameters) -> Result<Bound> {
         let table = self.source_binding(from)?;
-        let star_names: BTreeSet<_> = table.columns.keys().cloned().collect();
+        let star_names = from.star.then(|| table.columns.keys().cloned().collect::<BTreeSet<_>>());
         let valid_time = self.temporal(from.valid_time.as_ref(), parameters)?;
         let system_time = self.temporal(from.system_time.as_ref(), parameters)?;
         let columns = self.from_scan_columns(from, &table, &system_time)?;
         let scan = Scan { table, columns, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false };
         let bound = Bound::from_relation(Relation::shown_scan(scan, |name, ty| self.binder.field(name, None, ty))?);
         let bound = self.append_from_periods(from, bound)?;
-        self.outputs(bound, &from.bindings, from.star.then_some(&star_names), parameters)
+        self.outputs(bound, &from.bindings, star_names.as_ref(), parameters)
     }
 
     fn source_binding(&self, from: &From) -> Result<TableBinding> {
@@ -241,7 +241,7 @@ impl Compiler<'_, '_> {
         };
         if !self.catalog.databases().contains(&database) { return Err(error(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))); }
         let name = QualifiedTable { database, table: from.table.clone() };
-        Ok(self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new())))
+        Ok(self.catalog.table(&name)?.unwrap_or_else(|| TableBinding::new(name, None, StructFields::new())))
     }
 
     fn temporal_endpoint(&mut self, expr: &Expr, parameters: &Parameters) -> Result<PExpr> {
@@ -292,9 +292,10 @@ impl Compiler<'_, '_> {
             let source = sources.get(&normal(&binding.name)).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, format!("Missing source column {}", binding.name)))?;
             if let Some(variable) = binding_variable(&binding.expression, parameters) {
                 let variable = normal(variable);
-                if !order.contains(&variable) { order.push(variable.clone()); }
                 self.output_variable(&variable, source, output, predicates)?;
-                expression_scope.insert(variable, source.clone());
+                if expression_scope.insert(variable.clone(), source.clone()).is_none() {
+                    order.push(variable);
+                }
             }
         }
         Ok(expression_scope)
@@ -335,7 +336,7 @@ impl Compiler<'_, '_> {
     }
 
     fn outputs(&mut self, mut bound: Bound, bindings: &[Binding], star: Option<&BTreeSet<String>>, parameters: &Parameters) -> Result<Bound> {
-        let sources = bound.variables.clone();
+        let sources = std::mem::take(&mut bound.variables);
         let mut output: BTreeMap<String, NamedExpr> = BTreeMap::new();
         let mut order = Vec::new();
         self.seed_star_outputs(&sources, star, &mut output)?;
@@ -349,7 +350,8 @@ impl Compiler<'_, '_> {
 
     fn finish_outputs(mut bound: Bound, predicates: Vec<PExpr>, order: Vec<String>, mut output: BTreeMap<String, NamedExpr>) -> Result<Bound> {
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
-        let mut projections: Vec<_> = order.iter().filter_map(|name| output.remove(name)).collect();
+        let mut projections = Vec::with_capacity(output.len());
+        projections.extend(order.iter().filter_map(|name| output.remove(name)));
         projections.extend(output.into_values());
         Ok(Bound::from_relation(bound.relation.project(projections)?))
     }
@@ -492,14 +494,13 @@ impl Compiler<'_, '_> {
     }
 
     fn projection(&mut self, mut bound: Bound, bindings: &[Binding], keep: bool, unify: bool, parameters: &Parameters) -> Result<Bound> {
-        let old = bound.variables.clone();
         // In the reference's projection order: passed-through variables, then each new binding as written.
         let mut projections: Vec<(String, NamedExpr)> = if keep { pass_through(&bound).into_iter().map(|projection| (projection.field.name.clone(), projection)).collect() } else { Vec::new() };
         let mut predicates = Vec::new();
         for binding in bindings {
             let name = normal(&binding.name);
             let expr = self.expr_with_demand(&binding.expression, &mut bound, parameters, ExpressionDemand::Projection)?;
-            if let Some(existing) = bind_step::projection_source(unify, old.get(&name)) {
+            if let Some(existing) = bind_step::projection_source(unify, bound.variables.get(&name)) {
                 predicates.push(PExpr::binary(BinaryOp::Eq, existing.expression(), expr));
                 continue;
             }
@@ -836,8 +837,9 @@ impl Compiler<'_, '_> {
         let mut groups = BTreeMap::new();
         for binding in bindings {
             if let Some(name) = binding_variable(&binding.expression, parameters) {
-                let field = bound.variables.get(&normal(name)).cloned().ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Not all variables in expression are in scope"))?;
-                groups.insert(normal(name), NamedExpr { expr: field.expression(), field });
+                let name = normal(name);
+                let field = bound.variables.get(&name).cloned().ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Not all variables in expression are in scope"))?;
+                groups.insert(name, NamedExpr { expr: field.expression(), field });
             }
         }
         Ok(groups)
