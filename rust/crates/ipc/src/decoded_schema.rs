@@ -1,18 +1,24 @@
 #[path = "decoded_schema_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decoded_schema_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rebase_step;
 
 use std::{borrow::Cow, sync::Arc};
 
-use arrow_array::{RecordBatch, RecordBatchOptions, make_array};
+use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::ArrayData;
-use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
+use arrow_schema::{DataType, FieldRef, Fields, Schema, SchemaRef, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{run_end_within, runs_of_rows};
+use rtdb_storage_encoding::column_type::{ColumnKind, EndWidth};
 use rtdb_value::error::Result;
 
-use super::{buffer_of, child_of, invalid, slice_rules::moved_offset};
+use super::{
+    buffer_of, buffers::row_offsets, child_of, invalid, slice_rules::moved_offset, type_children::child_types,
+};
+use rebase_step::{Rebase, rebase_rule};
 
 pub const MAX_DEPTH: usize = 128;
 
@@ -24,15 +30,9 @@ pub fn adapt(schema: &SchemaRef) -> Result<SchemaRef> {
 }
 
 fn adapt_schema(schema: &SchemaRef, omit_empty_timezone: bool) -> Result<SchemaRef> {
-    let mut fields = None;
-    for (index, field) in schema.fields().iter().enumerate() {
-        let adapted = adapt_field(field, 0, FieldPosition::TopLevel, omit_empty_timezone)?;
-        if !Arc::ptr_eq(&adapted, field) {
-            let fields = fields.get_or_insert_with(|| schema.fields().to_vec());
-            if let Some(field) = fields.get_mut(index) { *field = adapted; }
-        }
-    }
-    let Some(fields) = fields else { return Ok(Arc::clone(schema)); };
+    let fields = schema.fields().iter().map(|field| adapt_field(field, 0, FieldPosition::TopLevel, omit_empty_timezone))
+        .collect::<Result<Vec<_>>>()?;
+    if fields.iter().zip(schema.fields()).all(|(adapted, field)| Arc::ptr_eq(adapted, field)) { return Ok(Arc::clone(schema)); }
     Ok(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())))
 }
 
@@ -84,62 +84,55 @@ pub fn normalize_stream_slices<'a>(
 }
 
 fn rebased_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
-    let mut columns = None;
-    for (index, column) in batch.columns().iter().enumerate() {
-        if needs_stream_rebase(column.data_type(), false, column.is_empty()) {
-            let rebased = make_array(rebase_stream_array(column.to_data())?);
-            let columns = columns.get_or_insert_with(|| batch.columns().to_vec());
-            if let Some(column) = columns.get_mut(index) { *column = rebased; }
-        }
-    }
-    let Some(columns) = columns else { return Ok(Cow::Borrowed(batch)); };
+    let stale = |column: &ArrayRef| needs_stream_rebase(column.data_type(), false, column.is_empty());
+    if !batch.columns().iter().any(stale) { return Ok(Cow::Borrowed(batch)); }
+    let columns = batch.columns().iter()
+        .map(|column| if stale(column) { rebase_stream_array(column.to_data()).map(make_array) } else { Ok(Arc::clone(column)) })
+        .collect::<Result<Vec<_>>>()?;
     let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
     RecordBatch::try_new_with_options(batch.schema(), columns, &options).map(Cow::Owned).map_err(invalid)
 }
 
 fn needs_stream_rebase(data_type: &DataType, in_list: bool, possibly_empty: bool) -> bool {
-    match data_type {
-        DataType::Union(fields, mode) => in_list || fields.iter().any(|(_, field)| {
-            needs_stream_rebase(field.data_type(), in_list, decoded_schema_step::union_may_be_empty(possibly_empty, *mode == UnionMode::Dense))
-        }),
-        DataType::Struct(fields) => fields.iter().any(|field| needs_stream_rebase(field.data_type(), in_list, possibly_empty)),
-        DataType::List(field) | DataType::LargeList(field) | DataType::Map(field, _) =>
-            needs_stream_rebase(field.data_type(), true, true),
-        DataType::FixedSizeList(field, width) => needs_stream_rebase(field.data_type(), true, decoded_schema_step::list_may_be_empty(possibly_empty, *width)),
-        _ => encoded_rebase(data_type, in_list, possibly_empty),
-    }
-}
-
-fn encoded_rebase(data_type: &DataType, in_list: bool, possibly_empty: bool) -> bool {
-    match data_type {
-        DataType::ListView(field) | DataType::LargeListView(field) => needs_stream_rebase(field.data_type(), in_list, true),
-        DataType::RunEndEncoded(_, field) => possibly_empty || needs_stream_rebase(field.data_type(), in_list, false),
-        DataType::Dictionary(_, values) => needs_stream_rebase(values, false, true),
-        _ => false,
+    match ColumnKind::of(data_type).map_or(Rebase::Never, |kind| rebase_rule(kind, in_list, possibly_empty)) {
+        Rebase::Never => false,
+        Rebase::Now => true,
+        Rebase::Below { in_list, may_be_empty } => child_types(data_type).any(|child| needs_stream_rebase(child, in_list, may_be_empty)),
     }
 }
 
 fn rebase_stream_array(data: ArrayData) -> Result<ArrayData> {
     match data.data_type() {
-        DataType::List(_) | DataType::Map(_, _) => return rebase_list::<i32>(data),
-        DataType::LargeList(_) => return rebase_list::<i64>(data),
+        DataType::List(_) | DataType::Map(_, _) => rebase_list::<i32>(data),
+        DataType::LargeList(_) => rebase_list::<i64>(data),
+        DataType::Union(_, mode) => {
+            let sparse = *mode == UnionMode::Sparse;
+            rebase_union(data, sparse)
+        }
+        _ => rebase_unmoved(data),
+    }
+}
+
+/// A column without offsets or tags of its own.
+fn rebase_unmoved(data: ArrayData) -> Result<ArrayData> {
+    match data.data_type() {
         DataType::ListView(_) | DataType::LargeListView(_) if data.is_empty() => {
             let child = rebase_stream_array(child_of(&data, 0)?.slice(0, 0))?;
-            return data.into_builder().child_data(vec![child]).build().map_err(invalid);
+            data.into_builder().child_data(vec![child]).build().map_err(invalid)
         }
         DataType::FixedSizeList(_, width) => {
             let width = usize::try_from(*width).map_err(invalid)?;
-            let start = super::allocation_mul(data.offset(), width)?;
-            let length = super::allocation_mul(data.len(), width)?;
-            let child = rebase_stream_array(child_of(&data, 0)?.slice(start, length))?;
-            return data.into_builder().offset(0).child_data(vec![child]).build().map_err(invalid);
-        }
-        DataType::Union(_, mode) => {
-            let sparse = *mode == UnionMode::Sparse;
-            return rebase_union(data, sparse);
+            rebase_fixed_list(data, width)
         }
         _ => rebase_children(data),
     }
+}
+
+fn rebase_fixed_list(data: ArrayData, width: usize) -> Result<ArrayData> {
+    let start = super::allocation_mul(data.offset(), width)?;
+    let length = super::allocation_mul(data.len(), width)?;
+    let child = rebase_stream_array(child_of(&data, 0)?.slice(start, length))?;
+    data.into_builder().offset(0).child_data(vec![child]).build().map_err(invalid)
 }
 
 fn rebase_union(data: ArrayData, sparse: bool) -> Result<ArrayData> {
@@ -160,37 +153,36 @@ fn rebase_union(data: ArrayData, sparse: bool) -> Result<ArrayData> {
 }
 
 fn rebase_children(data: ArrayData) -> Result<ArrayData> {
-    match data.data_type() {
-        DataType::RunEndEncoded(ends, _) => return match ends.data_type() {
-            DataType::Int16 => rebase_runs::<i16>(data),
-            DataType::Int32 => rebase_runs::<i32>(data),
-            DataType::Int64 => rebase_runs::<i64>(data),
-            _ => Err(invalid("Unsupported Arrow run-end width")),
-        },
-        _ if data.child_data().is_empty() => return Ok(data),
-        _ => {}
-    }
+    if matches!(data.data_type(), DataType::RunEndEncoded(..)) { return rebase_run_ends(data); }
+    if data.child_data().is_empty() { return Ok(data); }
     let offset = decoded_schema_step::child_offset(matches!(data.data_type(), DataType::Struct(_)), data.offset());
     let children = data.child_data().iter().map(|child| rebase_stream_array(child.clone()))
         .collect::<Result<Vec<_>>>()?;
     data.into_builder().offset(offset).child_data(children).build().map_err(invalid)
 }
 
-fn rebase_list<T: ArrowNativeType>(data: ArrayData) -> Result<ArrayData> {
-    if data.is_empty() && buffer_of(&data, 0)?.is_empty() {
-        let offsets = stream_offsets::<T>(1, std::iter::once(Some(0)))?;
-        let child = rebase_stream_array(child_of(&data, 0)?.slice(0, 0))?;
-        return data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid);
+fn rebase_run_ends(data: ArrayData) -> Result<ArrayData> {
+    match ColumnKind::of(data.data_type()) {
+        Some(ColumnKind::RunEnds(EndWidth::Int16)) => rebase_runs::<i16>(data),
+        Some(ColumnKind::RunEnds(EndWidth::Int32)) => rebase_runs::<i32>(data),
+        Some(ColumnKind::RunEnds(EndWidth::Int64)) => rebase_runs::<i64>(data),
+        _ => Err(invalid("Unsupported Arrow run-end width")),
     }
-    let offset_count = super::allocation_add(data.len(), 1)?;
-    let offsets = data.buffer::<T>(0).get(..offset_count).unwrap_or_default();
-    let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else {
-        return Err(invalid("Arrow column has fewer offsets than rows"));
-    };
-    let base = first.as_usize();
-    let (start, end) = decoded_schema_step::list_window(data.is_empty(), base, last.as_usize());
+}
+
+fn rebase_list<T: ArrowNativeType>(data: ArrayData) -> Result<ArrayData> {
+    if data.is_empty() && buffer_of(&data, 0)?.is_empty() { return list_without_offsets::<T>(data); }
+    let (offsets, base, last) = row_offsets::<T>(&data)?;
+    let (start, end) = decoded_schema_step::list_window(data.is_empty(), base, last);
     let child = rebase_stream_array(child_of(&data, 0)?.slice(start, moved_offset(end, start, 0).ok_or_else(|| invalid("Arrow offsets fall"))?))?;
     let offsets = list_offsets(&data, offsets, base)?;
+    data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid)
+}
+
+/// An empty list may come without any offset, and a stream states the first one.
+fn list_without_offsets<T: ArrowNativeType>(data: ArrayData) -> Result<ArrayData> {
+    let offsets = stream_offsets::<T>(1, std::iter::once(Some(0)))?;
+    let child = rebase_stream_array(child_of(&data, 0)?.slice(0, 0))?;
     data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid)
 }
 
@@ -244,28 +236,25 @@ pub fn with_schema(batch: &RecordBatch, schema: SchemaRef) -> Result<RecordBatch
 
 fn retype(data: ArrayData, target: &DataType) -> Result<ArrayData> {
     if data.data_type() == target { return Ok(data); }
-    if let (DataType::Timestamp(from, Some(zone)), DataType::Timestamp(to, None)) = (data.data_type(), target)
-        && from == to && zone.is_empty()
-    {
-        return data.into_builder().data_type(target.clone()).build().map_err(invalid);
-    }
-    let types = child_types(target)?;
+    if drops_empty_zone(data.data_type(), target) { return data.into_builder().data_type(target.clone()).build().map_err(invalid); }
+    let types = stored_child_types(target)?;
     if !decoded_schema_step::same_arity(data.child_data().len(), types.len()) { return Err(invalid("Arrow decoding schema changed the number of children")); }
     let children = data.child_data().iter().zip(types).map(|(child, target)| retype(child.clone(), target))
         .collect::<Result<Vec<_>>>()?;
     data.into_builder().data_type(target.clone()).child_data(children).build().map_err(invalid)
 }
 
-fn child_types(target: &DataType) -> Result<Vec<&DataType>> {
-    Ok(match target {
-        DataType::Struct(fields) => fields.iter().map(|field| field.data_type()).collect::<Vec<_>>(),
-        DataType::Union(fields, _) => fields.iter().map(|(_, field)| field.data_type()).collect(),
-        DataType::List(field) | DataType::LargeList(field) | DataType::ListView(field) | DataType::LargeListView(field)
-        | DataType::FixedSizeList(field, _) | DataType::Map(field, _) => vec![field.data_type()],
-        DataType::RunEndEncoded(ends, values) => vec![ends.data_type(), values.data_type()],
-        DataType::Dictionary(_, values) => vec![values.as_ref()],
-        _ => return Err(invalid("Arrow decoding schema changed a storage type")),
-    })
+fn drops_empty_zone(from: &DataType, target: &DataType) -> bool {
+    matches!((from, target), (DataType::Timestamp(from, Some(zone)), DataType::Timestamp(to, None)) if from == to && zone.is_empty())
+}
+
+/// The types below `target`, which must be one whose rows lie in children.
+fn stored_child_types(target: &DataType) -> Result<Vec<&DataType>> {
+    let types: Vec<_> = child_types(target).collect();
+    if types.is_empty() && !matches!(target, DataType::Struct(_) | DataType::Union(..)) {
+        return Err(invalid("Arrow decoding schema changed a storage type"));
+    }
+    Ok(types)
 }
 
 fn adapt_field(field: &FieldRef, depth: usize, position: FieldPosition, omit_empty_timezone: bool) -> Result<FieldRef> {
@@ -284,32 +273,43 @@ fn dense_union_can_be_null(data_type: &DataType) -> bool {
 
 fn adapt_type(data_type: &DataType, depth: usize, position: FieldPosition, omit_empty_timezone: bool) -> Result<DataType> {
     let next = decoded_schema_step::next_depth(depth, MAX_DEPTH).ok_or_else(|| invalid("Arrow decoding schema exceeds 128 levels"))?;
-    let child = |field| adapt_field(field, next, FieldPosition::Child, omit_empty_timezone);
-    Ok(match data_type {
-        DataType::Struct(fields) => DataType::Struct(fields.iter().enumerate().map(|(index, field)| {
-            let position = if decoded_schema_step::map_key(matches!(position, FieldPosition::MapEntries), index) { FieldPosition::MapKey } else { FieldPosition::Child };
-            adapt_field(field, next, position, omit_empty_timezone)
-        }).collect::<Result<Vec<_>>>()?.into()),
-        DataType::Union(fields, mode) => DataType::Union(UnionFields::try_new(
-            fields.iter().map(|(id, _)| id),
-            fields.iter().map(|(_, field)| child(field)).collect::<Result<Vec<_>>>()?,
-        ).map_err(invalid)?, *mode),
-        _ => return adapt_container(data_type, next, position, omit_empty_timezone),
-    })
+    match data_type {
+        DataType::Struct(fields) => adapt_struct(fields, next, position, omit_empty_timezone),
+        DataType::Union(legs, mode) => adapt_union(legs, *mode, next, omit_empty_timezone),
+        _ => adapt_container(data_type, next, position, omit_empty_timezone),
+    }
+}
+
+fn adapt_struct(fields: &Fields, next: usize, position: FieldPosition, omit_empty_timezone: bool) -> Result<DataType> {
+    let entries = matches!(position, FieldPosition::MapEntries);
+    Ok(DataType::Struct(fields.iter().enumerate().map(|(index, field)| {
+        let position = if decoded_schema_step::map_key(entries, index) { FieldPosition::MapKey } else { FieldPosition::Child };
+        adapt_field(field, next, position, omit_empty_timezone)
+    }).collect::<Result<Vec<_>>>()?.into()))
+}
+
+fn adapt_union(legs: &UnionFields, mode: UnionMode, next: usize, omit_empty_timezone: bool) -> Result<DataType> {
+    let fields = legs.iter().map(|(_, leg)| adapt_field(leg, next, FieldPosition::Child, omit_empty_timezone)).collect::<Result<Vec<_>>>()?;
+    Ok(DataType::Union(UnionFields::try_new(legs.iter().map(|(id, _)| id), fields).map_err(invalid)?, mode))
 }
 
 fn adapt_container(data_type: &DataType, next: usize, position: FieldPosition, omit_empty_timezone: bool) -> Result<DataType> {
+    let child = |field, position| adapt_field(field, next, position, omit_empty_timezone);
+    Ok(match data_type {
+        DataType::FixedSizeList(field, size) => DataType::FixedSizeList(child(field, FieldPosition::Child)?, *size),
+        DataType::Map(field, ordered) => DataType::Map(child(field, FieldPosition::MapEntries)?, *ordered),
+        DataType::RunEndEncoded(ends, values) => DataType::RunEndEncoded(child(ends, FieldPosition::Child)?, child(values, FieldPosition::Child)?),
+        _ => return adapt_list(data_type, next, position, omit_empty_timezone),
+    })
+}
+
+fn adapt_list(data_type: &DataType, next: usize, position: FieldPosition, omit_empty_timezone: bool) -> Result<DataType> {
     let child = |field| adapt_field(field, next, FieldPosition::Child, omit_empty_timezone);
     Ok(match data_type {
         DataType::List(field) => DataType::List(child(field)?),
         DataType::LargeList(field) => DataType::LargeList(child(field)?),
         DataType::ListView(field) => DataType::ListView(child(field)?),
         DataType::LargeListView(field) => DataType::LargeListView(child(field)?),
-        DataType::FixedSizeList(field, size) => DataType::FixedSizeList(child(field)?, *size),
-        DataType::Map(field, ordered) => DataType::Map(
-            adapt_field(field, next, FieldPosition::MapEntries, omit_empty_timezone)?, *ordered,
-        ),
-        DataType::RunEndEncoded(ends, values) => DataType::RunEndEncoded(child(ends)?, child(values)?),
         _ => return adapt_leaf(data_type, next, position, omit_empty_timezone),
     })
 }

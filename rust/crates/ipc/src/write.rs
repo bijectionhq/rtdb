@@ -380,7 +380,7 @@ pub fn write_prefixed_arrow_stream(
     }
     writer.finish().map_err(invalid)?;
     let mut bytes = writer.into_inner().map_err(invalid)?;
-    patch_schema_frame(bytes.get_mut(prefix.len()..).unwrap_or_default(), &decimal_schema)?;
+    patch_schema_frame(bytes.get_mut(prefix.len()..).ok_or_else(|| invalid("Arrow stream lost its transport prefix"))?, &decimal_schema)?;
     Ok(bytes)
 }
 
@@ -489,6 +489,13 @@ pub fn write_stream_to<'a, W: Write>(
     if matches!(write_step::stream_writer_mode(canonical::supports(schema)), write_step::StreamWriterMode::Canonical) {
         return canonical::write_stream(schema, pages, memory, sink);
     }
+    write_native_stream(schema, pages, sink, memory)
+}
+
+/// Writes a stream with Arrow's own encoder, for a schema that the canonical one does not state.
+fn write_native_stream<'a, W: Write>(
+    schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W, memory: &Arc<MemoryBudget>,
+) -> Result<W> {
     let decimal_schema = Arc::new(crate::decimal::DecimalSchema::new(schema)?);
     let output = FirstSchemaWriter {
         inner: sink,

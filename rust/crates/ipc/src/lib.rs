@@ -57,6 +57,9 @@ pub mod slice_rules;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod validity;
+mod type_children;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod type_rules_step;
 pub mod write;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_step;

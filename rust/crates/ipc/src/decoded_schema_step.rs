@@ -39,7 +39,7 @@ pub fn union_may_be_empty(parent: bool, dense: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (parent || width == 0),
 ))]
-pub fn list_may_be_empty(parent: bool, width: i32) -> bool {
+pub fn list_may_be_empty(parent: bool, width: u32) -> bool {
     parent || width == 0
 }
 

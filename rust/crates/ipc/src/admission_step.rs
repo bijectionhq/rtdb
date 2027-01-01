@@ -80,6 +80,43 @@ pub fn block_body_length_matches(message_body_len: usize, extent_body_len: usize
     message_body_len == extent_body_len
 }
 
+/// How a message disagrees with the footer block that holds it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy)]
+pub enum BlockMismatch {
+    Header,
+    Kind,
+    BodyLength,
+}
+
+/// The first disagreement of a block's message with its footer: a header past the metadata, another kind, then another body length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(BlockMismatch::Header) <==> header_end > metadata_length,
+        out matches Some(BlockMismatch::Kind) <==> header_end <= metadata_length && expected_dict != actual_dict,
+        out matches Some(BlockMismatch::BodyLength) <==> header_end <= metadata_length && expected_dict == actual_dict
+            && message_body_len != extent_body_len,
+        out is None <==> header_end <= metadata_length && expected_dict == actual_dict && message_body_len == extent_body_len,
+))]
+pub fn block_mismatch(
+    header_end: usize,
+    metadata_length: usize,
+    expected_dict: bool,
+    actual_dict: bool,
+    message_body_len: usize,
+    extent_body_len: usize,
+) -> Option<BlockMismatch> {
+    if !block_header_fits(header_end, metadata_length) {
+        Some(BlockMismatch::Header)
+    } else if !block_kind_matches(expected_dict, actual_dict) {
+        Some(BlockMismatch::Kind)
+    } else if !block_body_length_matches(message_body_len, extent_body_len) {
+        Some(BlockMismatch::BodyLength)
+    } else {
+        None
+    }
+}
+
 /// Whether a message's declared body length fits inside the available body slice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (declared_body_len <= body_length),
@@ -108,6 +145,34 @@ pub fn null_batch_fast_path(
 ))]
 pub fn stream_end_marker_valid(terminated: bool, position: usize, bytes_len: usize) -> bool {
     !terminated || position == bytes_len
+}
+
+/// What follows the last frame of a stream.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy)]
+pub enum StreamEnd {
+    Whole,
+    /// Bytes stand behind the end marker.
+    Trailing,
+    /// The bytes ended without the marker that the caller requires.
+    Unmarked,
+}
+
+/// Judges the end of a stream, where `marked` says that an end marker and not the last byte ended it at `position`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Trailing <==> terminated && marked && position != bytes_len,
+        out is Unmarked <==> terminated && !marked,
+        out is Whole <==> !terminated || (marked && position == bytes_len),
+))]
+pub fn stream_end(marked: bool, terminated: bool, position: usize, bytes_len: usize) -> StreamEnd {
+    if marked {
+        if stream_end_marker_valid(terminated, position, bytes_len) { StreamEnd::Whole } else { StreamEnd::Trailing }
+    } else if stream_eof_valid(terminated) {
+        StreamEnd::Whole
+    } else {
+        StreamEnd::Unmarked
+    }
 }
 
 /// Whether reaching EOF without seeing an explicit end marker is valid for `terminated`.

@@ -23,6 +23,7 @@ use super::{
     allocation::BLOCK_ALIGNMENT, column_projection::ColumnProjection, decoded_schema, retained::sole_grant, invalid, nulls,
     read_error,
     read_step::{self, StreamBodyAction, StreamSourceKind},
+    type_children::child_types,
     within,
 };
 
@@ -38,14 +39,15 @@ impl<R: Read> StreamInput<R> {
                 let Some((metadata, length)) = read_message_header(reader)? else { return Ok(None); };
                 Ok(Some((Cow::Owned(metadata), read_message_body(reader, length)?)))
             }
-            Self::Retained { bytes, position } => {
-                if *position == bytes.len() { return Ok(None); }
-                let Some(StreamFrame { header, body, .. }) = stream_message(bytes, position)? else { return Ok(None); };
-                let body = slice_retained_stream_body(bytes, body, alignment);
-                Ok(Some((Cow::Borrowed(header), body)))
-            }
+            Self::Retained { bytes, position } => next_retained(bytes, position, alignment),
         }
     }
+}
+
+fn next_retained<'a>(bytes: &'a Bytes, position: &mut usize, alignment: usize) -> Result<Option<(Cow<'a, [u8]>, Buffer)>> {
+    if *position == bytes.len() { return Ok(None); }
+    let Some(StreamFrame { header, body, .. }) = stream_message(bytes, position)? else { return Ok(None); };
+    Ok(Some((Cow::Borrowed(header), slice_retained_stream_body(bytes, body, alignment))))
 }
 
 pub struct ArrowStream<R = Cursor<Arc<[u8]>>> {
@@ -112,22 +114,8 @@ fn stream_body_alignment(schema: &Schema) -> usize {
 }
 
 fn wide(data_type: &DataType) -> bool {
-    match data_type {
-        DataType::Decimal128(..) | DataType::Decimal256(..) | DataType::Utf8View | DataType::BinaryView => true,
-        DataType::Dictionary(_, values) => wide(values),
-        DataType::List(child) | DataType::LargeList(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)
-        | DataType::ListView(child) | DataType::LargeListView(child) => wide(child.data_type()),
-        _ => wide_composite(data_type),
-    }
-}
-
-fn wide_composite(data_type: &DataType) -> bool {
-    match data_type {
-        DataType::Struct(fields) => fields.iter().any(|field| wide(field.data_type())),
-        DataType::Union(fields, _) => fields.iter().any(|(_, field)| wide(field.data_type())),
-        DataType::RunEndEncoded(ends, values) => wide(ends.data_type()) || wide(values.data_type()),
-        _ => false,
-    }
+    matches!(data_type, DataType::Decimal128(..) | DataType::Decimal256(..) | DataType::Utf8View | DataType::BinaryView)
+        || child_types(data_type).any(wide)
 }
 
 fn slice_retained_stream_body(bytes: &Bytes, body: Range<usize>, alignment: usize) -> Buffer {
@@ -177,13 +165,16 @@ fn check_stated_buffers(metadata: &[u8], body: &[u8]) -> Result<()> {
     let Some(batch) = stream_batch_header(&message) else { return Ok(()); };
     let compression = batch.compression();
     let zstd = compression.is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::ZSTD);
-    for buffer in batch.buffers().into_iter().flatten() {
-        let (span, decoded, decompresses) =
-            decoded_buffer_span(buffer, body.len(), compression.is_some(), |start| compressed_buffer_length(body, start))?;
-        // The decoded length stands in the first eight bytes of the buffer.
-        if !read_step::zstd_buffer_valid(zstd, decompresses, may_decode_to(span.len().saturating_sub(8), decoded)) {
-            return Err(invalid("A compressed Arrow buffer states more bytes than it can hold"));
-        }
+    for buffer in batch.buffers().into_iter().flatten() { check_stated_buffer(buffer, body, compression.is_some(), zstd)?; }
+    Ok(())
+}
+
+fn check_stated_buffer(buffer: &rtdb_arrow_ipc::Buffer, body: &[u8], compressed: bool, zstd: bool) -> Result<()> {
+    let (span, decoded, decompresses) =
+        decoded_buffer_span(buffer, body.len(), compressed, |start| compressed_buffer_length(body, start))?;
+    // The decoded length stands in the first eight bytes of the buffer.
+    if !read_step::zstd_buffer_valid(zstd, decompresses, may_decode_to(span.len().saturating_sub(8), decoded)) {
+        return Err(invalid("A compressed Arrow buffer states more bytes than it can hold"));
     }
     Ok(())
 }
@@ -249,27 +240,32 @@ impl<'a> StreamSource<'a> {
     }
 
     pub fn body(
-        self,
-        range: Range<usize>,
-        dense_unions: bool,
-        grant: &mut MemoryReservation,
+        self, range: Range<usize>, dense_unions: bool, grant: &mut MemoryReservation,
     ) -> Result<(Buffer, Option<Arc<FundedAllocation>>)> {
         if range.is_empty() { return Ok((Buffer::default(), None)); }
         let bytes = within(self.bytes(), range.clone())?;
-        if self.needs_copy(bytes, dense_unions) {
-            let mut backing = grant.split_off(allocation_add(bytes.len(), 256)?)?;
-            let body = Buffer::from_slice_ref(bytes);
-            sole_grant(&mut backing)?.settle_to(body.capacity())?;
-            return Ok(rtdb_columnar::ipc::fund_ipc_body(&body, backing, None));
-        }
-        let raw = match self {
-            Self::Bytes(bytes) => Buffer::from(bytes.slice(range)),
-            Self::Buffer(bytes) => bytes.slice_with_length(range.start, range.len()),
-            Self::Borrowed(_) => return Err(invalid("A borrowed Arrow body was not copied")),
-        };
+        if self.needs_copy(bytes, dense_unions) { return copied_body(bytes, grant); }
+        let raw = self.lent(range)?;
         let zero = grant.budget().reserve(0)?;
         Ok(rtdb_columnar::ipc::fund_ipc_body(&raw, zero, None))
     }
+
+    /// The bytes of `range` as a slice of the input, which keeps the input alive.
+    fn lent(self, range: Range<usize>) -> Result<Buffer> {
+        match self {
+            Self::Bytes(bytes) => Ok(Buffer::from(bytes.slice(range))),
+            Self::Buffer(bytes) => Ok(bytes.slice_with_length(range.start, range.len())),
+            Self::Borrowed(_) => Err(invalid("A borrowed Arrow body was not copied")),
+        }
+    }
+}
+
+/// A copy of a body, paid for out of `grant`.
+fn copied_body(bytes: &[u8], grant: &mut MemoryReservation) -> Result<(Buffer, Option<Arc<FundedAllocation>>)> {
+    let mut backing = grant.split_off(allocation_add(bytes.len(), 256)?)?;
+    let body = Buffer::from_slice_ref(bytes);
+    sole_grant(&mut backing)?.settle_to(body.capacity())?;
+    Ok(rtdb_columnar::ipc::fund_ipc_body(&body, backing, None))
 }
 
 /// Ensures dense union offsets can be read before Arrow aligns the decoded arrays.

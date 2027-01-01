@@ -71,16 +71,18 @@ pub fn validate(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<()> {
     if schema.custom_metadata().is_some_and(|entries| has_reserved_key(entries.iter())) {
         return Err(invalid("External schema contains reserved decimal metadata"));
     }
-    visit(schema, |field| {
-        if field.custom_metadata().is_some_and(|entries| has_reserved_key(entries.iter())) {
-            return Err(invalid("External field contains reserved decimal metadata"));
-        }
-        if field.type_type() == rtdb_arrow_ipc::Type::Decimal {
-            let decimal = field.type_as_decimal().ok_or_else(|| invalid("Arrow decimal field has no metadata"))?;
-            bit_width(schema, decimal)?;
-        }
-        Ok(())
-    })
+    visit(schema, |field| validate_field(schema, field))
+}
+
+fn validate_field(schema: rtdb_arrow_ipc::Schema<'_>, field: rtdb_arrow_ipc::Field<'_>) -> Result<()> {
+    if field.custom_metadata().is_some_and(|entries| has_reserved_key(entries.iter())) {
+        return Err(invalid("External field contains reserved decimal metadata"));
+    }
+    if field.type_type() == rtdb_arrow_ipc::Type::Decimal {
+        let decimal = field.type_as_decimal().ok_or_else(|| invalid("Arrow decimal field has no metadata"))?;
+        bit_width(schema, decimal)?;
+    }
+    Ok(())
 }
 
 pub fn decode(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<Schema> {
@@ -95,15 +97,7 @@ pub fn decode(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<Schema> {
         }
         Ok(())
     })?;
-    let native = if step::needs_copy(replacements.len()) {
-        let mut bytes = schema.table().buf().to_vec();
-        apply(&mut bytes, &replacements)?;
-        let root = u32::try_from(schema.table().loc()).map_err(invalid)?.to_le_bytes();
-        step::write_root(&mut bytes, root).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
-        rtdb_arrow_ipc::convert::checked_schema(rtdb_arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
-    } else {
-        rtdb_arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)?
-    };
+    let native = native_schema(schema, replacements)?;
     let mut decimals = decimals.into_iter();
     let restored = map_schema_fields(&native, |field| {
         if decimal_parameters(field.data_type()).is_some() { with_decimal_parameters(field, decimals.next().ok_or_else(|| invalid("Decimal schema field count differs"))?) }
@@ -111,6 +105,19 @@ pub fn decode(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<Schema> {
     })?;
     if !step::all_consumed(decimals.len()) { return Err(invalid("Decimal schema field count differs")); }
     Ok(restored)
+}
+
+/// Arrow's schema with the native carriers of its decimals, in a copy only where a parameter does not fit its carrier.
+fn native_schema(schema: rtdb_arrow_ipc::Schema<'_>, replacements: Vec<(usize, i32)>) -> Result<Schema> {
+    if step::needs_copy(replacements.len()) {
+        let mut bytes = schema.table().buf().to_vec();
+        apply(&mut bytes, &replacements)?;
+        let root = u32::try_from(schema.table().loc()).map_err(invalid)?.to_le_bytes();
+        step::write_root(&mut bytes, root).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
+        rtdb_arrow_ipc::convert::checked_schema(rtdb_arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)
+    } else {
+        rtdb_arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)
+    }
 }
 
 fn patches(schema: rtdb_arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -> Result<Vec<(usize, i32)>> {

@@ -221,27 +221,24 @@ impl FilePages {
         &self, block: &rtdb_arrow_ipc::Block, bytes: Buffer, header: Range<usize>, body_start: usize,
         normalized: Option<Vec<u8>>,
     ) -> Result<RecordBatch> {
-        match read_step::normalized_header_route(normalized.is_some(), self.dictionaries.is_empty()) {
+        match read_step::normalized_header_route(normalized, self.dictionaries.is_empty()) {
             NormalizedHeaderRoute::UseOriginal => self.decode_prepared(block, bytes),
-            NormalizedHeaderRoute::DirectZeroCopy => {
-                let Some(normalized) = normalized else { return self.decode_prepared(block, bytes); };
-                // Normalize only the small metadata header so aligned body buffers stay zero-copy slices of `bytes`.
-                let message = rtdb_arrow_ipc::root_as_message(&normalized).map_err(invalid)?;
-                if !self.native(message.version()) {
-                    return Err(invalid("Could not read IPC message as metadata versions mismatch"));
-                }
-                let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
-                let body = align_ipc_body(bytes.slice(body_start));
-                let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
-                rtdb_arrow_ipc::reader::read_record_batch(
-                    &body, record_batch, Arc::clone(&self.decoded_schema), &Default::default(), projection, &message.version(),
-                ).map_err(invalid)
-            }
-            NormalizedHeaderRoute::RewriteHeader => {
-                let Some(normalized) = normalized else { return self.decode_prepared(block, bytes); };
-                self.decode_prepared(block, with_header(bytes, header, &normalized)?)
-            }
+            NormalizedHeaderRoute::DirectZeroCopy(normalized) => self.decode_beside(&normalized, bytes.slice(body_start)),
+            NormalizedHeaderRoute::RewriteHeader(normalized) => self.decode_prepared(block, with_header(bytes, header, &normalized)?),
         }
+    }
+
+    /// Decodes a page under a header that lies beside its block, so the aligned buffers of `body` stay slices of the block.
+    fn decode_beside(&self, header: &[u8], body: Buffer) -> Result<RecordBatch> {
+        let message = rtdb_arrow_ipc::root_as_message(header).map_err(invalid)?;
+        if !self.native(message.version()) {
+            return Err(invalid("Could not read IPC message as metadata versions mismatch"));
+        }
+        let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
+        let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
+        rtdb_arrow_ipc::reader::read_record_batch(
+            &align_ipc_body(body), record_batch, Arc::clone(&self.decoded_schema), &Default::default(), projection, &message.version(),
+        ).map_err(invalid)
     }
 
     fn decode_prepared(&self, block: &rtdb_arrow_ipc::Block, bytes: Buffer) -> Result<RecordBatch> {

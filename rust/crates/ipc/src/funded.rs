@@ -22,11 +22,17 @@ fn breaks_declaration(declared: &Field, array: &dyn Array) -> bool {
     if step::null_is_undeclared(declared.is_nullable(), array.null_count()) { return true; }
     match declared.data_type() {
         DataType::Struct(fields) => struct_breaks(fields, array),
+        DataType::Union(legs, _) => union_breaks(legs, array),
+        data_type => item_breaks(data_type, array),
+    }
+}
+
+fn item_breaks(declared: &DataType, array: &dyn Array) -> bool {
+    match declared {
         DataType::List(item) => list_breaks::<i32>(item, array),
         DataType::FixedSizeList(item, _) => fixed_list_breaks(item, array),
         DataType::LargeList(item) => list_breaks::<i64>(item, array),
         DataType::Map(entry, _) => map_breaks(entry, array),
-        DataType::Union(legs, _) => union_breaks(legs, array),
         _ => false,
     }
 }
@@ -195,6 +201,22 @@ impl DigestOutput<'_> {
         Ok(())
     }
 
+    /// Takes what the frame that is being read still lacks, and returns the rest. The body of the record batch takes everything.
+    fn take<'b>(&mut self, bytes: &'b [u8]) -> io::Result<&'b [u8]> {
+        match step::frame_end(self.framing) {
+            FrameEnd::Overflow => Err(exceeds()),
+            FrameEnd::Unheld => {
+                self.hash.update(bytes);
+                Ok(&[])
+            }
+            FrameEnd::At(end) => {
+                let rest = self.hold(bytes, end)?;
+                if self.prefix.len() >= end { self.framing = self.next_framing()?; }
+                Ok(rest)
+            }
+        }
+    }
+
     /// Holds the bytes of `bytes` that the frame up to `end` still lacks, and returns the rest.
     fn hold<'b>(&mut self, bytes: &'b [u8], end: usize) -> io::Result<&'b [u8]> {
         let count = step::taken(end, self.prefix.len(), bytes.len());
@@ -240,19 +262,7 @@ impl Write for DigestOutput<'_> {
     fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
         let written = bytes.len();
         self.admit(written)?;
-        while !bytes.is_empty() {
-            let end = match step::frame_end(self.framing) {
-                FrameEnd::At(end) => end,
-                FrameEnd::Overflow => return Err(exceeds()),
-                FrameEnd::Unheld => {
-                    self.hash.update(bytes);
-                    break;
-                }
-            };
-            bytes = self.hold(bytes, end)?;
-            if self.prefix.len() < end { break; }
-            self.framing = self.next_framing()?;
-        }
+        while !bytes.is_empty() { bytes = self.take(bytes)?; }
         Ok(written)
     }
 

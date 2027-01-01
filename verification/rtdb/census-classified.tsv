@@ -22030,112 +22030,120 @@ rust/crates/index/src/total.rs	observed_sum	shell	projects the wide value and po
 rust/crates/index/src/total.rs	partial	shell	projects the wide partial without its evidence
 rust/crates/index/src/total.rs	partial_with_contributors	shell	folds each range summary together with its contributor evidence
 rust/crates/index-section/src/zone_map.rs	from_keys	shell	decodes consecutive place prefixes and feeds place bits and intervals to the zone map
-rust/crates/ipc/src/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	add_block	shell	Converts the stated lengths, words the refusal of admission_step::block_mismatch and hands the bounded block to count_block.
 rust/crates/ipc/src/buffers.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/buffers.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/buffers.rs	allocation_mul	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	admit	shell	Decodes dictionary values and installs them, behind the earlier ones for a delta.
 rust/crates/ipc/src/admission.rs	append	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	block_message_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	block_message_bound	shell	Selects the uncompressed bound, checks message_body_fits and passes the copies and the unknown null counts to BlockCopies::total.
 rust/crates/ipc/src/framing.rs	check_lz4_frame	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/framing.rs	checked_buffer_layout	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	codec_workspace	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	codec_workspace_bytes	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/framing.rs	compressed_buffer_length	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	contains_dense_union	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	contains_dense_union	shell	Recurses through type_children::child_types until a dense union is found.
+rust/crates/ipc/src/admission.rs	count_block	shell	Files the size and the bound of an admitted block under pages or dictionaries by its message header.
 rust/crates/ipc/src/admission.rs	data_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	decode	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	decode_with_schema	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	decode	shell	Opens the schema frame of a stream under its charge, or decodes one admitted frame and hands a dictionary message to StreamDictionaries::admit.
+rust/crates/ipc/src/admission.rs	decode_pages	shell	Reserves StreamCost::reserved once and splits the stated storage off for each frame in order.
+rust/crates/ipc/src/admission.rs	decode_with_schema	shell	Charges the given schema and hands every frame to decode_pages.
 rust/crates/ipc/src/admission.rs	decoded_buffer_length	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/framing.rs	decoded_buffer_span	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	descriptors	shell	Projects the batch into admission_step::null_batch_fast_path, which decides between one descriptor per field and the batch bound.
 rust/crates/ipc/src/admission.rs	dictionary_count	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	empty	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	file_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	footer_blocks	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	frame_cost	shell	Sums the verified FrameCost of a frame from its schema, its batch and its copied body.
 rust/crates/ipc/src/admission.rs	framed_message_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	full_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	inspect_file	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	inspect_file_reserved	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	is_end_marker	shell	Projects the bytes into read_step::is_stream_end_marker, which also sees their length.
 rust/crates/ipc/src/admission.rs	message_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	mismatched	shell	Words each BlockMismatch.
 rust/crates/ipc/src/admission.rs	new	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	new_with_schema	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	opening_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	push	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/admission.rs	push_batch_cost	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	push	shell	Adds the frame cost to the verified StreamCost and keeps the frame, or the first refusal to keep one.
+rust/crates/ipc/src/admission.rs	push_batch_cost	shell	Adds descriptors, codec workspace and each decoded buffer to the verified FrameCost.
 rust/crates/ipc/src/admission.rs	push_schema_cost	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	record_batch_descriptor_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	record_field_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	retained_stream_schema_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	sole_frame	shell	Reads one message and refuses bytes behind it.
+rust/crates/ipc/src/admission.rs	stated_length	shell	Reads the eight bytes at a checked position of the block body.
 rust/crates/ipc/src/admission.rs	stream_allocation_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	stream_ended	shell	Words the refusals of admission_step::stream_end.
 rust/crates/ipc/src/framing.rs	stream_message	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_metadata_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_schema_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	stream_schema_fields_bound	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/framing.rs	validate_lz4_batch	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	validate_lz4_batch	shell	Places each buffer through decoded_buffer_span and has each LZ4 one read to its stated length.
 rust/crates/ipc/src/framing.rs	validate_lz4_frame	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/framing.rs	validate_lz4_lengths	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/admission.rs	uncompressed_copies	shell	Folds the span of each buffer into the verified BlockCopies.
 rust/crates/ipc/src/admission.rs	visit_decoded_buffer_lengths	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
-rust/crates/ipc/src/framing.rs	visit_stream_frames	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
+rust/crates/ipc/src/framing.rs	visit_stream_frames	shell	Visits frames until the marker or the last byte, and hands the end to stream_ended.
 rust/crates/ipc/src/canonical.rs	bitmap	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	bytes	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	children	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	clear	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	column	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	column_body	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	column_compound_or_fixed	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	column	shell	Appends the node of a column, its bitmap where ColumnShape has one, and its body.
+rust/crates/ipc/src/canonical.rs	column_body	shell	type_rules_step::body_walk decides how the values lie; calls the writer of that layout.
+rust/crates/ipc/src/canonical.rs	column_children	shell	Checks child_count_matches and writes each child with its field.
 rust/crates/ipc/src/canonical.rs	column_fixed_size_list	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	column_fixed_width	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	column_nested	shell	Selects the writer of a fixed list, of runs, of a union or of plain children.
 rust/crates/ipc/src/canonical.rs	column_run_end	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	column_struct_children	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	column_union	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_date_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	column_union	shell	Writes tags and offsets, then the whole legs of a dense union or the sliced ones of a sparse union.
+rust/crates/ipc/src/canonical.rs	encode_date	shell	Writes the verified unit into a Date table.
 rust/crates/ipc/src/canonical.rs	encode_decimal_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	encode_duration	shell	Writes the verified unit into a Duration table.
+rust/crates/ipc/src/canonical.rs	encode_extent	shell	Hands the parameter of a verified Extent to the builder of its table.
 rust/crates/ipc/src/canonical.rs	encode_field	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_float_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_int_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_interval_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_list_or_map_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_nested_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_numeric_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	encode_fixed_bytes	shell	Writes the verified width into a FixedSizeBinary table.
+rust/crates/ipc/src/canonical.rs	encode_fixed_list	shell	Writes the verified size into a FixedSizeList table.
+rust/crates/ipc/src/canonical.rs	encode_interval	shell	Writes the verified unit into an Interval table.
+rust/crates/ipc/src/canonical.rs	encode_map	shell	Writes the order flag into a Map table.
+rust/crates/ipc/src/canonical.rs	encode_number	shell	Writes the fields of a verified Number into its table.
 rust/crates/ipc/src/canonical.rs	encode_padded_record_batch	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	encode_record_batch	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	encode_schema	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_simple_or_binary_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_temporal_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_time_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_timestamp_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	encode_union_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	encode_temporal	shell	Hands the fields of a verified Temporal to the builder of its table.
+rust/crates/ipc/src/canonical.rs	encode_time	shell	Writes the verified unit and width into a Time table.
+rust/crates/ipc/src/canonical.rs	encode_timestamp	shell	Writes the verified unit and a zone that is not empty into a Timestamp table.
+rust/crates/ipc/src/canonical.rs	encode_type	shell	type_rules_step::encoding decides the table; builds it, or refuses a type without one.
+rust/crates/ipc/src/canonical.rs	encode_union_type	shell	Writes the mode of a union and the tags of its legs where stated_leg_ids has any.
 rust/crates/ipc/src/canonical.rs	file_footer	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	finish	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	frame	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	int_type_spec	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	io_error	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	ipc_time_unit	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	key_values	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	len	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	list	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	message	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	message_of_length	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	new	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	offsets	shell	Writes a child or the bytes behind offsets of one width, as body_walk said.
 rust/crates/ipc/src/canonical.rs	page	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	push	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	rebase	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	rebase	shell	Slices by rebase_zero_slice_bounds where the offsets start at zero, and otherwise moves each by slice_rules::moved_offset.
 rust/crates/ipc/src/canonical.rs	record_block	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	reserved	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	schema_message	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	stated_leg_ids	shell	Collects the tags of the legs unless each is its own place.
 rust/crates/ipc/src/canonical.rs	supports	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	supports_data_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	supports_nested_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	supports_primitive_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	supports_run_end_type	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	unsigned_int_type_spec	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	unslice_run_end	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	supports_data_type	shell	Asks type_rules_step::encoding for the type and each type below it, so the encoder states whatever this accepts.
+rust/crates/ipc/src/canonical.rs	unslice_by_width	shell	Selects the native width of the run ends.
+rust/crates/ipc/src/canonical.rs	unslice_run_end	shell	Takes the two children of a run-end column and returns them empty for an empty one.
 rust/crates/ipc/src/canonical.rs	unslice_runs	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	validate	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	validate_batch	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	validate_schema	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
-rust/crates/ipc/src/canonical.rs	write	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/ipc/src/canonical.rs	validity	shell	patch_room::stores_bitmap decides whether the bitmap is stored; slices it or builds a full one.
+rust/crates/ipc/src/canonical.rs	write	shell	Writes one part as it is kept, or every part with the padding of canonical_step::align8_padding.
 rust/crates/ipc/src/canonical.rs	write_batch	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	write_pages	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/ipc/src/canonical.rs	write_prepared	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
@@ -22153,33 +22161,43 @@ rust/crates/ipc/src/decimal.rs	decode	shell	feeds validated decimal fields to na
 rust/crates/ipc/src/decimal.rs	descend	shell	Walks Arrow children at the depth allowed by child_depth and propagates visitor failures.
 rust/crates/ipc/src/decimal.rs	has_reserved_key	shell	iterates Arrow key-value entries and delegates each present key to reserved_key through reserved
 rust/crates/ipc/src/decimal.rs	invalid	shell	formats the decimal metadata anomaly
+rust/crates/ipc/src/decimal.rs	invalid_schema	shell	Words an Arrow schema error under the invalid-Arrow code.
+rust/crates/ipc/src/decimal.rs	native_schema	shell	decimal_step::needs_copy decides; applies the replacements to a copy, rebases it with write_root and converts the schema.
 rust/crates/ipc/src/decimal.rs	new	shell	collects decimal_field_parameters in Arrow traversal order before removing both reserved annotations from the wire fields
 rust/crates/ipc/src/decimal.rs	patch_error	shell	translates each patch::Fault into its decimal metadata diagnostic
 rust/crates/ipc/src/decimal.rs	patch_message	shell	Opens the Arrow schema and passes the computed decimal patches to apply.
 rust/crates/ipc/src/decimal.rs	patches	shell	pairs each visited decimal with its next parameter, delegates carrier checks to patch::wire and checks all_consumed
-rust/crates/ipc/src/decimal.rs	validate	shell	visits Arrow metadata and decimal fields, propagating reserved-key, missing-field and read_width failures
+rust/crates/ipc/src/decimal.rs	validate	shell	Refuses a reserved key of the schema and visits each field with validate_field.
 rust/crates/ipc/src/decimal.rs	validate_batch	shell	compares the Arrow schema to the native stream schema and reports the schema mismatch
+rust/crates/ipc/src/decimal.rs	validate_field	shell	Refuses a reserved key, and a decimal whose width read_width refuses.
 rust/crates/ipc/src/decimal.rs	visit	shell	Traverses the Arrow schema in postorder and forwards each field to the visitor.
 rust/crates/ipc/src/decoded_schema.rs	adapt	shell	enters schema adaptation with zones retained
 rust/crates/ipc/src/decoded_schema.rs	adapt_batch	shell	rebuilds the batch only when schema adaptation returned a new schema
-rust/crates/ipc/src/decoded_schema.rs	adapt_container	shell	rebuilds list, map and run containers with adapted children
+rust/crates/ipc/src/decoded_schema.rs	adapt_container	shell	Rebuilds fixed lists, maps and runs with adapted children.
 rust/crates/ipc/src/decoded_schema.rs	adapt_field	shell	copies only fields whose type or nullability changed
 rust/crates/ipc/src/decoded_schema.rs	adapt_leaf	shell	descends through dictionaries and strips only admitted time zones
-rust/crates/ipc/src/decoded_schema.rs	adapt_schema	shell	collects adapted fields and preserves schema metadata
-rust/crates/ipc/src/decoded_schema.rs	adapt_type	shell	checks depth before descending into fields or union legs
-rust/crates/ipc/src/decoded_schema.rs	child_types	shell	projects child types from Arrow container variants
+rust/crates/ipc/src/decoded_schema.rs	adapt_list	shell	Rebuilds the four kinds of list with an adapted item.
+rust/crates/ipc/src/decoded_schema.rs	adapt_schema	shell	Adapts each field and keeps the schema where no field changed.
+rust/crates/ipc/src/decoded_schema.rs	adapt_struct	shell	Adapts the fields of a struct, with map_key deciding the position of each.
+rust/crates/ipc/src/decoded_schema.rs	adapt_type	shell	Takes the next verified depth and selects the walk of a struct, a union or another type.
+rust/crates/ipc/src/decoded_schema.rs	adapt_union	shell	Adapts the legs of a union and keeps their tags.
 rust/crates/ipc/src/decoded_schema.rs	dense_union_can_be_null	shell	checks dense union legs with nullable_leg
-rust/crates/ipc/src/decoded_schema.rs	encoded_rebase	shell	descends through encoded values with their slice context
+rust/crates/ipc/src/decoded_schema.rs	drops_empty_zone	shell	Compares two timestamp types that differ by an empty zone alone.
 rust/crates/ipc/src/decoded_schema.rs	list_offsets	shell	borrows or rebuilds offsets according to reuse_offsets
-rust/crates/ipc/src/decoded_schema.rs	needs_stream_rebase	shell	dispatches the child traversal with the union and list emptiness rules
+rust/crates/ipc/src/decoded_schema.rs	list_without_offsets	shell	States the first offset of an empty list that came without any.
+rust/crates/ipc/src/decoded_schema.rs	needs_stream_rebase	shell	rebase_step::rebase_rule decides for the type and says how to ask the types below it.
 rust/crates/ipc/src/decoded_schema.rs	normalize_stream_slices	shell	keeps the row reservations beside borrowed or owned rebased slices
-rust/crates/ipc/src/decoded_schema.rs	rebase_children	shell	selects the run width or rebuilds children at the adjusted offset
-rust/crates/ipc/src/decoded_schema.rs	rebase_list	shell	reads the list bounds and slices the selected child window
+rust/crates/ipc/src/decoded_schema.rs	rebase_children	shell	Rebuilds the children at child_offset; runs go to their own walk.
+rust/crates/ipc/src/decoded_schema.rs	rebase_fixed_list	shell	Slices the child of a fixed list at checked products.
+rust/crates/ipc/src/decoded_schema.rs	rebase_list	shell	Cuts the child at list_window and moved_offset, and rebuilds the offsets.
+rust/crates/ipc/src/decoded_schema.rs	rebase_run_ends	shell	Selects the native width of the run ends and refuses any other.
 rust/crates/ipc/src/decoded_schema.rs	rebase_runs	shell	collects selected runs and reuses ends only under whole_runs
-rust/crates/ipc/src/decoded_schema.rs	rebase_stream_array	shell	dispatches array slices to their storage-specific rebasing operations
+rust/crates/ipc/src/decoded_schema.rs	rebase_stream_array	shell	Selects the walk of a list by its offset width, of a union or of a column without offsets.
 rust/crates/ipc/src/decoded_schema.rs	rebase_union	shell	slices tag and offset buffers and rebases union children
-rust/crates/ipc/src/decoded_schema.rs	rebased_slices	shell	replaces only columns selected by the rebase traversal
-rust/crates/ipc/src/decoded_schema.rs	retype	shell	rebuilds matching child arity under the target storage type
+rust/crates/ipc/src/decoded_schema.rs	rebase_unmoved	shell	Empties the child of an empty list view, and selects the walk of a fixed list or of plain children.
+rust/crates/ipc/src/decoded_schema.rs	rebased_slices	shell	Rebases the columns that needs_stream_rebase names, and lends a batch without one.
+rust/crates/ipc/src/decoded_schema.rs	retype	shell	Rebuilds the children under their target types where same_arity holds.
+rust/crates/ipc/src/decoded_schema.rs	stored_child_types	shell	Collects the types below a target and refuses a leaf.
 rust/crates/ipc/src/decoded_schema.rs	stream_offsets	shell	converts each checked offset to its Arrow width
 rust/crates/ipc/src/decoded_schema.rs	with_schema	shell	retypes changed arrays and preserves the batch length
 rust/crates/ipc/src/errors.rs	unread	shell	Projects the I/O error and dispatches the result of errors_step::read_failure to the corresponding anomaly constructor
@@ -22192,9 +22210,10 @@ rust/crates/ipc/src/file.rs	block_range	shell	read_step decides
 rust/crates/ipc/src/file.rs	block_slice	shell	read_step decides
 rust/crates/ipc/src/file.rs	check_block_message	shell	read_step decides
 rust/crates/ipc/src/file.rs	copy_block	shell	read_step decides
+rust/crates/ipc/src/file.rs	decode_beside	shell	Checks the version through native and decodes the aligned body under the separate header.
 rust/crates/ipc/src/file.rs	decode_page	shell	read_step decides
 rust/crates/ipc/src/file.rs	decode_prepared	shell	read_step decides
-rust/crates/ipc/src/file.rs	decode_prepared_header	shell	read_step decides
+rust/crates/ipc/src/file.rs	decode_prepared_header	shell	read_step::normalized_header_route decides and carries the header that each route uses.
 rust/crates/ipc/src/file.rs	decode_unexpanded_page	shell	read_step decides
 rust/crates/ipc/src/file.rs	dictionary	shell	read_step decides
 rust/crates/ipc/src/file.rs	dictionary_bound	shell	read_step decides
@@ -22224,6 +22243,7 @@ rust/crates/ipc/src/file_layout.rs	read_footer_place	shell	read_step decides
 rust/crates/ipc/src/file.rs	record_block	shell	read_step decides
 rust/crates/ipc/src/file.rs	seek	shell	read_step decides
 rust/crates/ipc/src/file.rs	with_header	shell	read_step decides
+rust/crates/ipc/src/fragment.rs	capacity	shell	Reads the capacity of the paid vector.
 rust/crates/ipc/src/fragment.rs	flush	shell	the fragment has no pending output after append
 rust/crates/ipc/src/fragment.rs	fmt	shell	writes the byte count from PaidVec's slice to the debug formatter without inspecting the payload
 rust/crates/ipc/src/fragment.rs	into_ipc_buffer	shell	transfers the fragment and its reservation to Bytes::from_owner and wraps the bytes in an Arrow Buffer
@@ -22235,7 +22255,7 @@ rust/crates/ipc/src/funded.rs	admit	shell	funded_step::extended and outgrows dec
 rust/crates/ipc/src/funded.rs	after_metadata	shell	funded_step::after_message decides; reads the message and starts the digest with the length of the stream
 rust/crates/ipc/src/funded.rs	append_bytes	shell	reserves, then copies the bytes
 rust/crates/ipc/src/funded.rs	batch	shell	refuses a batch of another schema, then encodes it; open callees: encode_reserved (this file)
-rust/crates/ipc/src/funded.rs	breaks_declaration	shell	funded_step::null_is_undeclared decides; one arm for each nested type
+rust/crates/ipc/src/funded.rs	breaks_declaration	shell	null_is_undeclared decides for the column itself; selects the walk of a struct, a union or items.
 rust/crates/ipc/src/funded.rs	check_declared_nulls	shell	breaks_declaration decides through funded_step::null_is_undeclared; names the first column that breaks it
 rust/crates/ipc/src/funded.rs	declared_batch	shell	refuses a batch of another schema or with an undeclared null, then encodes it; open callees: encode_reserved (this file)
 rust/crates/ipc/src/funded.rs	decode	shell	passes the bytes to the stream reader and returns its pages
@@ -22248,6 +22268,8 @@ rust/crates/ipc/src/retained.rs	from_retained	shell	funded_step::covers decides;
 rust/crates/ipc/src/funded.rs	hash_batch	shell	funded_step::is_whole decides; writes one stream into the digest
 rust/crates/ipc/src/funded.rs	hold	shell	funded_step::taken decides; moves the bytes into the prefix
 rust/crates/ipc/src/funded.rs	holds_leg	shell	reads whether the type of the array lists the leg
+rust/crates/ipc/src/funded.rs	invalid_receipt	shell	Words a refused receipt under the invalid-IPC code.
+rust/crates/ipc/src/funded.rs	item_breaks	shell	Selects the walk of each kind of list or of a map.
 rust/crates/ipc/src/funded.rs	leg_breaks	shell	asks breaks_declaration of the whole leg, then of each row that shows it
 rust/crates/ipc/src/funded.rs	list_breaks	shell	asks shows_break of the items
 rust/crates/ipc/src/funded.rs	map_breaks	shell	asks shows_break of the entries
@@ -22260,32 +22282,42 @@ rust/crates/ipc/src/funded.rs	reserve_batch	shell	reserves the checked sum of th
 rust/crates/ipc/src/funded.rs	reserve_growth	shell	funded_step::preferred_capacity and asks_exactly decide; a refused preferred size is asked again exactly
 rust/crates/ipc/src/funded.rs	reserved_singleton	shell	funded_step::covers decides; refuses a batch of another schema, then encodes it; open callees: encode_reserved (this file)
 rust/crates/ipc/src/funded.rs	shows_break	shell	asks breaks_declaration of the whole column, then of each valid row
+rust/crates/ipc/src/retained.rs	reservation_bytes	shell	Reads the size of the held reservation.
 rust/crates/ipc/src/retained.rs	sole_grant	shell	refuses a grant that Arc::get_mut shows as shared
 rust/crates/ipc/src/funded.rs	struct_breaks	shell	asks shows_break of each field
+rust/crates/ipc/src/funded.rs	take	shell	funded_step::frame_end decides; hashes the body, or holds the bytes of the frame and asks for the next framing.
 rust/crates/ipc/src/funded.rs	union_breaks	shell	asks leg_breaks of each declared leg that the array has
 rust/crates/ipc/src/retained.rs	with_reservation	shell	passes the call on with no prefix
 rust/crates/ipc/src/retained.rs	with_reserved_suffix	shell	funded_step::covers decides; slices the bytes
-rust/crates/ipc/src/funded.rs	write	shell	funded_step::frame_end decides the frame of a digest; hashes or holds the bytes, and the buffered output appends them
+rust/crates/ipc/src/funded.rs	write	shell	Takes frames until no byte is left, or appends the bytes to the buffered output.
 rust/crates/ipc/src/funded.rs	write_stream	shell	reserves the schema, then passes the call on to the stream writer
 rust/crates/ipc/src/file_layout.rs	block_root	shell	Passes the range selected by block_header to Arrow's message parser.
 rust/crates/ipc/src/buffers.rs	buffer_of	shell	Borrows one supplied Arrow buffer index and reports a missing buffer.
 rust/crates/ipc/src/buffers.rs	child_of	shell	Borrows one supplied Arrow child index and reports a missing child.
 rust/crates/ipc/src/buffers.rs	invalid	shell	Attaches the Arrow error code to supplied diagnostic text.
 rust/crates/ipc/src/buffers.rs	read_error	shell	Passes the I/O error and the Arrow diagnostic constructor to errors::unread.
+rust/crates/ipc/src/buffers.rs	row_offsets	shell	Borrows the offsets of the rows and their end, and maps missing ones to the layout anomaly.
 rust/crates/ipc/src/buffers.rs	within	shell	Borrows the requested slice with get and maps an absent range to the Arrow error.
 rust/crates/ipc/src/buffers.rs	zeros	shell	Supplies the static zero buffer and requested alignment gap to padding.
 rust/crates/ipc/src/nulls.rs	advance_buffers	shell	reads the variadic count for views under in_inventory and advances by ColumnShape::buffers through checked_allocation_add
-rust/crates/ipc/src/nulls.rs	children	shell	visits the physical Arrow children in wire order at the depth supplied by next_depth
-rust/crates/ipc/src/nulls.rs	collect_patches	shell	walks the dictionary value or record fields and releases the collected patches only after exhausted validates all three inventories
-rust/crates/ipc/src/nulls.rs	field	shell	reads a node under next_depth and in_inventory, uses needs_patch and nulls_without_bitmap to select count reads and records patch_offset before advancing
-rust/crates/ipc/src/nulls.rs	normalize	shell	opens the Arrow batch, folds observe over all counts and applies the collected patches through patch_end
-rust/crates/ipc/src/nulls.rs	validity_count	shell	Borrows or decompresses decoded_buffer_span under probe_limit and decoded_exact, then delegates bitmap counting to null_rows.
+rust/crates/ipc/src/nulls.rs	children	shell	Visits type_children::child_fields at the depth supplied by next_depth.
+rust/crates/ipc/src/nulls.rs	collect_patches	shell	Walks the roots and releases the patches only after exhausted validates all three inventories.
+rust/crates/ipc/src/nulls.rs	field	shell	Reads a node under next_depth and in_inventory, has needs_patch decide on a patch, and advances.
+rust/crates/ipc/src/nulls.rs	normalize	shell	Opens the Arrow batch, folds observe over all counts and hands the collected patches to write_patches.
+rust/crates/ipc/src/nulls.rs	patch	shell	Takes nulls_without_bitmap or the counted bitmap and records the count at patch_offset.
+rust/crates/ipc/src/nulls.rs	roots	shell	Walks the fields of a record or the values of the stated dictionary.
+rust/crates/ipc/src/nulls.rs	unpacked	shell	Decompresses into a fallible allocation under probe_limit and requires decoded_exact.
+rust/crates/ipc/src/nulls.rs	validity_bits	shell	Lends the stated bytes of the body, or has the codec unpack them.
+rust/crates/ipc/src/nulls.rs	validity_count	shell	Places the bitmap by in_inventory and decoded_buffer_span, skips an omitted one and has null_rows count.
+rust/crates/ipc/src/nulls.rs	write_patches	shell	Writes each count into the slot that patch_end admits.
 rust/crates/ipc/src/read.rs	adapt_stream_batch	shell	read_step decides
 rust/crates/ipc/src/read.rs	align_ipc_block	shell	read_step decides
 rust/crates/ipc/src/read.rs	align_ipc_body	shell	read_step decides
-rust/crates/ipc/src/read.rs	body	shell	read_step decides
+rust/crates/ipc/src/read.rs	body	shell	needs_copy decides between copied_body and a slice of the input.
 rust/crates/ipc/src/read.rs	bytes	shell	read_step decides
-rust/crates/ipc/src/read.rs	check_stated_buffers	shell	read_step decides
+rust/crates/ipc/src/read.rs	check_stated_buffer	shell	Places the buffer through decoded_buffer_span; read_step::zstd_buffer_valid and may_decode_to judge its stated length.
+rust/crates/ipc/src/read.rs	check_stated_buffers	shell	Hands each buffer of a batch to check_stated_buffer with its codec.
+rust/crates/ipc/src/read.rs	copied_body	shell	Copies the body under a charge split off the grant and settled to its capacity.
 rust/crates/ipc/src/read.rs	decode_schema_message	shell	read_step decides
 rust/crates/ipc/src/read.rs	decode_stream_batch	shell	read_step decides
 rust/crates/ipc/src/read.rs	from_bytes	shell	read_step decides
@@ -22293,10 +22325,12 @@ rust/crates/ipc/src/read.rs	from_input	shell	read_step decides
 rust/crates/ipc/src/read.rs	from_reader	shell	read_step decides
 rust/crates/ipc/src/read.rs	ipc_body_aligned	shell	read_step decides
 rust/crates/ipc/src/framing.rs	message_fault	shell	read_step decides
+rust/crates/ipc/src/read.rs	lent	shell	Slices the input that the source retains, and refuses a borrowed one.
 rust/crates/ipc/src/read.rs	needs_copy	shell	read_step decides
 rust/crates/ipc/src/read.rs	next	shell	read_step decides
 rust/crates/ipc/src/read.rs	next_batch	shell	read_step decides
-rust/crates/ipc/src/read.rs	next_message	shell	read_step decides
+rust/crates/ipc/src/read.rs	next_message	shell	Reads the next message from a reader, or hands retained bytes to next_retained.
+rust/crates/ipc/src/read.rs	next_retained	shell	Reads the next frame of retained bytes and slices its body.
 rust/crates/ipc/src/read.rs	normalize_message_null_counts	shell	read_step decides
 rust/crates/ipc/src/read.rs	open	shell	read_step decides
 rust/crates/ipc/src/admission.rs	read	shell	read_step decides
@@ -22305,7 +22339,7 @@ rust/crates/ipc/src/admission.rs	read_buffer_with_schema	shell	read_step decides
 rust/crates/ipc/src/admission.rs	read_bytes	shell	read_step decides
 rust/crates/ipc/src/admission.rs	read_contiguous	shell	read_step decides
 rust/crates/ipc/src/admission.rs	read_contiguous_with_schema	shell	read_step decides
-rust/crates/ipc/src/admission.rs	read_frames	shell	read_step decides
+rust/crates/ipc/src/admission.rs	read_frames	shell	Checks the end marker and admits each remaining buffer as one frame.
 rust/crates/ipc/src/read.rs	read_message_body	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_message_header	shell	read_step decides
 rust/crates/ipc/src/read.rs	read_schema_header	shell	read_step decides
@@ -22320,33 +22354,41 @@ rust/crates/ipc/src/read.rs	stream_batch_header	shell	read_step decides
 rust/crates/ipc/src/read.rs	stream_batch_needs_normalization	shell	read_step decides
 rust/crates/ipc/src/read.rs	stream_body_alignment	shell	read_step decides
 rust/crates/ipc/src/read.rs	validate_decimal_metadata	shell	read_step decides
-rust/crates/ipc/src/read.rs	wide	shell	read_step decides
-rust/crates/ipc/src/read.rs	wide_composite	shell	read_step decides
+rust/crates/ipc/src/read.rs	wide	shell	Recurses through type_children::child_types until a wide type is found.
 rust/crates/ipc/src/record_spans.rs	bits	shell	joins the value bits of the sources
-rust/crates/ipc/src/record_spans.rs	column	shell	dispatches the Arrow type to the helper of its layout after node and validity
+rust/crates/ipc/src/record_spans.rs	child_span	shell	Takes the child rows of a list from its offsets, and those of a fixed list from fixed_span.
+rust/crates/ipc/src/record_spans.rs	column	shell	Appends the node and the validity of a column and hands its type to values.
+rust/crates/ipc/src/record_spans.rs	columns	shell	Plans each column of the pages in order and stops at the first that cannot be lent.
 rust/crates/ipc/src/record_spans.rs	concat	shell	retains the input pages and copy reservations while forwarding the cleared views to plan
 rust/crates/ipc/src/record_spans.rs	exact	shell	reserves the schema and borrows only a cleared batch accepted by exact_span_layout
+rust/crates/ipc/src/record_spans.rs	exact_bits	shell	Passes the first buffer to slice_rules::span_bitmap_matches.
 rust/crates/ipc/src/record_spans.rs	exact_child_span	shell	Forwards the first child and the checked interval to exact_span_layout only if both exist.
-rust/crates/ipc/src/record_spans.rs	exact_span_layout	shell	Checks validity through inspect_tail and exact_tail and passes the checked tail_index and span_walk to exact_span_values.
-rust/crates/ipc/src/record_spans.rs	exact_span_list	shell	Passes the checked terminal offset and moved_offset length to exact_child_span.
-rust/crates/ipc/src/record_spans.rs	exact_span_values	shell	Projects the buffers and fields selected by span_walk, using fixed_span for fixed lists and the corresponding Arrow offset width otherwise.
+rust/crates/ipc/src/record_spans.rs	exact_span_layout	shell	Checks the validity, and passes the checked tail_index and span_walk to exact_span_values.
+rust/crates/ipc/src/record_spans.rs	exact_span_values	shell	Checks the bitmap, the fields or the child that span_walk selects.
+rust/crates/ipc/src/record_spans.rs	exact_validity	shell	Checks a bitmap through inspect_tail, tail_index, span_bitmap_matches and exact_tail.
+rust/crates/ipc/src/record_spans.rs	falls	shell	Words the refusal of offsets that fall.
 rust/crates/ipc/src/record_spans.rs	fields	shell	plans each child of a struct in order
 rust/crates/ipc/src/record_spans.rs	fixed_list	shell	cuts each child by record_spans_step::fixed_span and plans it
 rust/crates/ipc/src/record_spans.rs	fixed_values	shell	record_spans_w35_step::value_width gives the width and record_spans_step::fixed_span the cut of each buffer
 rust/crates/ipc/src/record_spans.rs	framed_metadata	shell	frames the record metadata with checked padding and Arrow V5 options
 rust/crates/ipc/src/record_spans.rs	lent_offsets	shell	record_spans_step::share_offsets decides whether the source lends; else pays for a vector
+rust/crates/ipc/src/record_spans.rs	list_span	shell	Projects the first and the terminal offset through tail_index and moved_offset.
 rust/crates/ipc/src/record_spans.rs	metadata	shell	emits Arrow metadata and uses placed_buffer for the stored lengths and next positions
+rust/crates/ipc/src/record_spans.rs	nested	shell	Selects the planner of a struct or of a fixed list and refuses any other nested type.
 rust/crates/ipc/src/record_spans.rs	node	shell	pays by record_spans_step::column_allocation and appends the counted node
-rust/crates/ipc/src/record_spans.rs	offset_column	shell	record_spans_w35_step::column_offsets picks the offsets; hands the selected spans on
+rust/crates/ipc/src/record_spans.rs	offset_column	shell	record_spans_w35_step::column_offsets picks the offsets; slices the child or the bytes at the selected spans.
 rust/crates/ipc/src/record_spans.rs	pad	shell	maps overflow from record_spans_step::padded to an invalid span
-rust/crates/ipc/src/record_spans.rs	plan	shell	Projects valid_alignment and shared_layout into schema and page reservations before dispatching each column. The column and offset_column walks remain open.
-rust/crates/ipc/src/record_spans.rs	row_offsets	shell	borrows the inclusive offset slice and maps missing endpoints to the layout anomaly
-rust/crates/ipc/src/record_spans.rs	selected_spans	shell	slice_rules::moved_offset moves each offset and measures each span; copies nothing of the values
+rust/crates/ipc/src/record_spans.rs	plan	shell	Projects valid_alignment and shared_layout into schema and page reservations and hands the pages to columns.
+rust/crates/ipc/src/record_spans.rs	push_moved	shell	Appends each offset that slice_rules::moved_offset moves, and reports one past the width.
+rust/crates/ipc/src/record_spans.rs	selected_spans	shell	slice_rules::moved_offset measures the span of each source; offsets that are not lent go through push_moved.
 rust/crates/ipc/src/record_spans.rs	shared_layout	shell	Checks Arrow schema identity for every page and calls supported for every field before concatenation under rows-only.
-rust/crates/ipc/src/record_spans.rs	supported	shell	Applies concatenable to each translated column and recurses through Arrow struct and list fields.
+rust/crates/ipc/src/record_spans.rs	supported	shell	Applies concatenable to the translated column and recurses through type_children::child_fields.
 rust/crates/ipc/src/record_spans.rs	validity	shell	record_spans_step::needs_validity decides; joins the marks of the sources
+rust/crates/ipc/src/record_spans.rs	values	shell	type_rules_step::body_walk decides how the values lie; calls the planner of that layout.
 rust/crates/ipc/src/record_spans.rs	write_body	shell	writes the borrowed spans and the exact zero gap selected by record_spans_step::padding
 rust/crates/ipc/src/record_spans.rs	write_stream	shell	checks stream alignment with record_spans_step and emits schema, record, body and end marker in order
+rust/crates/ipc/src/type_children.rs	child_fields	shell	Lends the fields that Arrow keeps below a type, in the order of its field nodes.
+rust/crates/ipc/src/type_children.rs	child_types	shell	Projects child_fields to their types and adds the values of a dictionary.
 rust/crates/ipc/src/write.rs	advance_schema_buffer	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	build_uncompressed_batch_message	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	check_empty	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
@@ -22379,15 +22421,16 @@ rust/crates/ipc/src/write.rs	write_event_page	shell	thin Arrow IPC writer wrappe
 rust/crates/ipc/src/write.rs	write_file	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_file_pages	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_file_pages_to	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
+rust/crates/ipc/src/write.rs	write_native_stream	shell	Writes validated pages through Arrow's stream writer and requires the patched schema to be complete.
 rust/crates/ipc/src/write.rs	write_options	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_page	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
-rust/crates/ipc/src/write.rs	write_prefixed_arrow_stream	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
+rust/crates/ipc/src/write.rs	write_prefixed_arrow_stream	shell	Validates every page, writes them behind the prefix and patches the schema frame.
 rust/crates/ipc/src/write.rs	write_prepared	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_schema_header_with_options	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_schema_message	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_schema_message_with_options	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_stream	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
-rust/crates/ipc/src/write.rs	write_stream_to	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
+rust/crates/ipc/src/write.rs	write_stream_to	shell	write_step::stream_writer_mode decides between the canonical and the native encoder.
 rust/crates/ipc/src/write.rs	write_uncompressed_buffer	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/ipc/src/write.rs	write_uncompressed_stream_from_buffers	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/embedded/src/journal/contract/mod.rs	append	shell	next_decision and ends_with decide around the publication

@@ -7,7 +7,7 @@ use rtdb_columnar::ipc::message_place::{MessageFault, body_place, metadata_place
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
-    admission_step, buffers::allocation_add, invalid, within,
+    admission_step::{self, StreamEnd}, buffers::allocation_add, invalid, within,
     buffer_layout::{LayoutFault, content, decoded_after, placed, prefixed},
 };
 
@@ -69,13 +69,11 @@ pub fn validate_lz4_lengths(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) 
 
 pub fn validate_lz4_batch(batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<()> {
     if !batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME) { return Ok(()); }
-    if let Some(buffers) = batch.buffers() {
-        for buffer in buffers {
-            let (span, expected, decompresses) = decoded_buffer_span(buffer, body.len(), true, |start| {
-                compressed_buffer_length(body, start)
-            })?;
-            if decompresses { validate_lz4_frame(within(body, span.start + 8..span.end)?, expected)?; }
-        }
+    for buffer in batch.buffers().into_iter().flatten() {
+        let (span, expected, decompresses) = decoded_buffer_span(buffer, body.len(), true, |start| {
+            compressed_buffer_length(body, start)
+        })?;
+        if decompresses { validate_lz4_frame(within(body, span.start + 8..span.end)?, expected)?; }
     }
     Ok(())
 }
@@ -109,15 +107,18 @@ pub fn check_lz4_frame(bytes: &[u8], expected: usize) -> std::result::Result<(),
 pub fn visit_stream_frames<'a>(bytes: &'a [u8], terminated: bool, mut visit: impl FnMut(StreamFrame<'a>) -> Result<()>) -> Result<()> {
     let mut position = 0;
     while position < bytes.len() {
-        let Some(frame) = stream_message(bytes, &mut position)? else {
-            if !admission_step::stream_end_marker_valid(terminated, position, bytes.len()) {
-                return Err(invalid("Bytes follow IPC stream end marker"));
-            }
-            return Ok(());
-        };
+        let Some(frame) = stream_message(bytes, &mut position)? else { return stream_ended(true, terminated, position, bytes.len()); };
         visit(frame)?;
     }
-    if admission_step::stream_eof_valid(terminated) { Ok(()) } else { Err(invalid("IPC stream has no end marker")) }
+    stream_ended(false, terminated, position, bytes.len())
+}
+
+fn stream_ended(marked: bool, terminated: bool, position: usize, length: usize) -> Result<()> {
+    match admission_step::stream_end(marked, terminated, position, length) {
+        StreamEnd::Whole => Ok(()),
+        StreamEnd::Trailing => Err(invalid("Bytes follow IPC stream end marker")),
+        StreamEnd::Unmarked => Err(invalid("IPC stream has no end marker")),
+    }
 }
 
 pub struct StreamFrame<'a> {

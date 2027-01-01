@@ -9,8 +9,8 @@ use arrow_buffer::Buffer;
 use bytes::Bytes;
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
-use rtdb_columnar::{FundedBatch, FundedColumn};
-use rtdb_value::error::Result;
+use rtdb_columnar::{FundedAllocation, FundedBatch, FundedColumn};
+use rtdb_value::error::{Anomaly, Result};
 
 pub use crate::buffers::{addressable, allocation_add, allocation_mul};
 pub use crate::framing::{
@@ -24,14 +24,14 @@ use crate::file_block::FileBlock;
 
 use super::{
     read_step,
-    admission_step,
+    admission_step::{self, BlockMismatch},
     allocation::{
         BlockCopies, FrameCost, StreamCost, arrow_descriptors, decoded_buffer_bound, full_bound, message_base, metadata_bound,
         opening_bound, row_descriptors,
     },
     decoded_schema,
     file_layout::{block_header, file_block, read_footer_place},
-    retained::sole_grant, invalid, nulls, read_error, within,
+    retained::sole_grant, invalid, nulls, read_error, type_children::child_types, within,
     read::{
         OwnedStream, StreamSource, decode_schema_message, revalidate_normalized_message,
         stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
@@ -113,27 +113,47 @@ impl FileLayout {
     ) -> Result<()> {
         let metadata_length = usize::try_from(extent.metadata_length()).map_err(invalid)?;
         let body_length = usize::try_from(extent.body_length()).map_err(invalid)?;
-        if !admission_step::block_header_fits(header_end, metadata_length) { return Err(invalid("Arrow block header exceeds its metadata")); }
-        if !admission_step::block_kind_matches(dictionary, message.header_as_dictionary_batch().is_some()) { return Err(invalid("Arrow block type differs from its footer inventory")); }
-        if !admission_step::block_body_length_matches(usize::try_from(message.bodyLength()).map_err(invalid)?, body_length) { return Err(invalid("Arrow block and message body lengths differ")); }
+        let message_length = usize::try_from(message.bodyLength()).map_err(invalid)?;
+        let kind = message.header_as_dictionary_batch().is_some();
+        if let Some(fault) = admission_step::block_mismatch(header_end, metadata_length, dictionary, kind, message_length, body_length) {
+            return Err(mismatched(fault));
+        }
         let body_start = extent.metadata().end;
-        let bound = block_message_bound(message, metadata_length, body_length, |start| {
-            reader.seek(SeekFrom::Start(body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?)).map_err(read_error)?;
-            let mut bytes = [0; 8]; reader.read_exact(&mut bytes).map_err(read_error)?;
-            Ok(i64::from_le_bytes(bytes))
-        })?;
-        let block_size = allocation_add(metadata_length, body_length)?;
+        let bound = block_message_bound(message, metadata_length, body_length, |start| stated_length(reader, body_start, start))?;
+        self.count_block(message, allocation_add(metadata_length, body_length)?, bound)
+    }
+
+    /// Adds a block of `size` bytes, whose decoding takes `bound`, to the pages or to the dictionaries.
+    fn count_block(&mut self, message: &rtdb_arrow_ipc::Message<'_>, size: usize, bound: usize) -> Result<()> {
         if let Some(batch) = message.header_as_record_batch() {
             self.uncompressed &= batch.compression().is_none();
-            self.page_encoded_bytes.push(block_size);
+            self.page_encoded_bytes.push(size);
             self.page_decoding_bounds.push(bound);
-        } else if let Some(dictionary) = message.header_as_dictionary_batch() {
-            self.uncompressed &= dictionary.data().ok_or_else(|| invalid("Arrow dictionary has no batch"))?.compression().is_none();
-            self.dictionary_encoded_bytes = allocation_add(self.dictionary_encoded_bytes, block_size)?;
-            self.dictionary_decoding_bound = allocation_add(self.dictionary_decoding_bound, bound)?;
-        } else { return Err(invalid("Arrow data block has no record batch")); }
+            return Ok(());
+        }
+        let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Arrow data block has no record batch"))?;
+        self.uncompressed &= dictionary.data().ok_or_else(|| invalid("Arrow dictionary has no batch"))?.compression().is_none();
+        self.dictionary_encoded_bytes = allocation_add(self.dictionary_encoded_bytes, size)?;
+        self.dictionary_decoding_bound = allocation_add(self.dictionary_decoding_bound, bound)?;
         Ok(())
     }
+}
+
+fn mismatched(fault: BlockMismatch) -> Anomaly {
+    invalid(match fault {
+        BlockMismatch::Header => "Arrow block header exceeds its metadata",
+        BlockMismatch::Kind => "Arrow block type differs from its footer inventory",
+        BlockMismatch::BodyLength => "Arrow block and message body lengths differ",
+    })
+}
+
+/// The decoded length that a compressed buffer states at `start` in the body of a block.
+fn stated_length(reader: &mut (impl Read + Seek + ?Sized), body_start: u64, start: usize) -> Result<i64> {
+    let position = body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?;
+    reader.seek(SeekFrom::Start(position)).map_err(read_error)?;
+    let mut bytes = [0; 8];
+    reader.read_exact(&mut bytes).map_err(read_error)?;
+    Ok(i64::from_le_bytes(bytes))
 }
 
 struct AdmittedFrame<'a> {
@@ -177,17 +197,7 @@ impl<'a> StreamAdmission<'a> {
         mut cost: FrameCost,
     ) -> Result<FrameCost> {
         let workspace = codec_workspace(batch)?;
-        let descriptors = match self.bufferless_fields {
-            Some(fields) if admission_step::null_batch_fast_path(
-                message.header_type() == rtdb_arrow_ipc::MessageHeader::RecordBatch,
-                body.is_empty(),
-                batch.compression().is_none(),
-                batch.buffers().is_some_and(|buffers| buffers.is_empty()),
-                batch.nodes().is_some_and(|nodes| nodes.len() == fields),
-            ) => allocation_mul(fields, addressable(arrow_descriptors(0))?)?,
-            _ => record_batch_descriptor_bound(batch)?,
-        };
-        cost = addressable(cost.batch(descriptors, workspace))?;
+        cost = addressable(cost.batch(self.descriptors(message, batch, body)?, workspace))?;
         visit_decoded_buffer_lengths(batch, body.len(), |start| compressed_buffer_length(body, start), |decoded| {
             cost = addressable(cost.buffer(decoded))?;
             Ok(())
@@ -195,21 +205,35 @@ impl<'a> StreamAdmission<'a> {
         Ok(cost)
     }
 
-    pub fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
-        let body = within(source.bytes(), frame.body.clone())?;
+    /// What the descriptors of a batch take. A batch of nothing but Null columns has one for each field and no buffer.
+    fn descriptors(&self, message: &rtdb_arrow_ipc::Message<'_>, batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<usize> {
+        let record = message.header_type() == rtdb_arrow_ipc::MessageHeader::RecordBatch;
+        let bufferless = batch.buffers().is_some_and(|buffers| buffers.is_empty());
+        let nodes = batch.nodes().map(|nodes| nodes.len());
+        match self.bufferless_fields {
+            Some(fields) if admission_step::null_batch_fast_path(record, body.is_empty(), batch.compression().is_none(), bufferless, nodes == Some(fields)) =>
+                allocation_mul(fields, addressable(arrow_descriptors(0))?),
+            _ => record_batch_descriptor_bound(batch),
+        }
+    }
+
+    /// What one frame takes. A schema also says whether the batches behind it can have buffers.
+    fn frame_cost(&mut self, source: StreamSource<'a>, frame: &StreamFrame<'a>, body: &[u8]) -> Result<FrameCost> {
         let message = &frame.message;
         let header_work = addressable(metadata_bound(frame.header.len()))?;
         let mut cost = match message.header_as_schema() {
             Some(schema) => self.push_schema_cost(schema, header_work)?,
             None => FrameCost::message(header_work),
         };
-        if let Some(batch) = stream_batch_header(message) {
-            cost = self.push_batch_cost(message, batch, body, cost)?;
-        }
-        if source.needs_copy(body, true) {
-            cost = addressable(cost.copied(body.len()))?;
-        }
-        let kind = message.header_type();
+        if let Some(batch) = stream_batch_header(message) { cost = self.push_batch_cost(message, batch, body, cost)?; }
+        if source.needs_copy(body, true) { cost = addressable(cost.copied(body.len()))?; }
+        Ok(cost)
+    }
+
+    pub fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
+        let body = within(source.bytes(), frame.body.clone())?;
+        let cost = self.frame_cost(source, &frame, body)?;
+        let kind = frame.message.header_type();
         self.cost = addressable(self.cost.with(cost, kind == rtdb_arrow_ipc::MessageHeader::RecordBatch, kind == rtdb_arrow_ipc::MessageHeader::DictionaryBatch))?;
         let storage = cost.storage();
         if let Ok(frames) = &mut self.frames && let Err(error) = frames.push(AdmittedFrame { source, frame, storage }) {
@@ -226,49 +250,38 @@ impl<'a> StreamAdmission<'a> {
         let mut schema_charge = memory.reserve(first.storage)?;
         let schema = decoded_schema::adapt(&Arc::new(decode_schema_message(first.frame.message)?))?;
         sole_grant(&mut schema_charge)?.settle_to(retained_stream_schema_bound(&schema)?)?;
-        let bound = addressable(self.cost.reserved(first.storage))?;
-        let mut charge = memory.reserve(bound)?;
-        let grant = sole_grant(&mut charge)?;
-        let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
-        let mut dictionaries = StreamDictionaries::new();
-        let mut pages = Vec::with_capacity(self.cost.pages());
-        for frame in frames {
-            let frame_charge = grant.split_off(frame.storage)?;
-            if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)? {
-                pages.push(page);
-            }
-        }
-        Ok(OwnedStream { schema, pages, _schema_reservation: schema_charge })
+        decode_pages(frames, self.cost, first.storage, schema, schema_charge, memory)
     }
 
     pub fn decode_with_schema(self, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
         let frames = self.frames?;
         let schema_charge = memory.reserve(retained_stream_schema_bound(&schema)?)?;
-        let bound = addressable(self.cost.reserved(0))?;
-        let mut charge = memory.reserve(bound)?;
-        let grant = sole_grant(&mut charge)?;
-        let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
-        let mut dictionaries = StreamDictionaries::new();
-        let mut pages = Vec::with_capacity(self.cost.pages());
-        for frame in frames {
-            let frame_charge = grant.split_off(frame.storage)?;
-            if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)? {
-                pages.push(page);
-            }
-        }
-        Ok(OwnedStream { schema, pages, _schema_reservation: schema_charge })
+        decode_pages(frames.into_iter(), self.cost, 0, schema, schema_charge, memory)
     }
+}
+
+/// Decodes the frames behind the schema under one charge for all of them. `opened` is the part of `cost` that paid for the schema.
+fn decode_pages<'a>(
+    frames: impl Iterator<Item = AdmittedFrame<'a>>, cost: StreamCost, opened: usize, schema: SchemaRef,
+    schema_charge: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
+) -> Result<OwnedStream> {
+    let bound = addressable(cost.reserved(opened))?;
+    let mut charge = memory.reserve(bound)?;
+    let grant = sole_grant(&mut charge)?;
+    let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
+    let mut dictionaries = StreamDictionaries::new();
+    let mut pages = Vec::with_capacity(cost.pages());
+    for frame in frames {
+        let frame_charge = grant.split_off(frame.storage)?;
+        pages.extend(frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)?);
+    }
+    Ok(OwnedStream { schema, pages, _schema_reservation: schema_charge })
 }
 
 impl AdmittedFrame<'_> {
     fn decode(
-        self,
-        schema: &SchemaRef,
-        schema_charge: &Arc<MemoryReservation>,
-        dense_unions: bool,
-        dictionaries: &mut StreamDictionaries,
-        mut frame_charge: Arc<MemoryReservation>,
-        memory: &Arc<MemoryBudget>,
+        self, schema: &SchemaRef, schema_charge: &Arc<MemoryReservation>, dense_unions: bool, dictionaries: &mut StreamDictionaries,
+        mut frame_charge: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<FundedBatch>> {
         let grant = sole_grant(&mut frame_charge)?;
         let (body, body_owner) = self.source.body(self.frame.body, dense_unions, grant)?;
@@ -282,38 +295,14 @@ impl AdmittedFrame<'_> {
         } else {
             self.frame.message
         };
-        if let Some(batch) = message.header_as_record_batch() {
-            let funded = rtdb_columnar::ipc::decode_funded_record_batch(
-                &body,
-                body_owner.as_ref(),
-                batch,
-                Arc::clone(schema),
-                &dictionaries.values,
-                None,
-                &message.version(),
-                memory,
-                None,
-            )?;
-            return Ok(Some(funded.with_schema_reservation(Arc::clone(schema_charge))));
-        }
-        let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Unexpected Arrow stream message"))?;
-        let incoming = rtdb_columnar::ipc::decode_funded_dictionary_values(
-            &body,
-            body_owner.as_ref(),
-            dictionary,
-            schema.as_ref(),
-            &dictionaries.values,
-            &message.version(),
-            memory,
-            None,
-        )?;
-        let next = if dictionary.isDelta() {
-            dictionaries.append(dictionary.id(), &incoming, memory)?
-        } else {
-            incoming
+        let Some(batch) = message.header_as_record_batch() else {
+            dictionaries.admit(message, &body, body_owner.as_ref(), schema, memory)?;
+            return Ok(None);
         };
-        dictionaries.install(dictionary.id(), next);
-        Ok(None)
+        let funded = rtdb_columnar::ipc::decode_funded_record_batch(
+            &body, body_owner.as_ref(), batch, Arc::clone(schema), &dictionaries.values, None, &message.version(), memory, None,
+        )?;
+        Ok(Some(funded.with_schema_reservation(Arc::clone(schema_charge))))
     }
 }
 
@@ -324,6 +313,20 @@ struct StreamDictionaries {
 impl StreamDictionaries {
     fn new() -> Self {
         Self { values: BTreeMap::new() }
+    }
+
+    /// Decodes the values of a dictionary message, and appends them to those before if it is a delta.
+    fn admit(
+        &mut self, message: rtdb_arrow_ipc::Message<'_>, body: &Buffer, body_owner: Option<&Arc<FundedAllocation>>, schema: &Schema,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
+        let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Unexpected Arrow stream message"))?;
+        let incoming = rtdb_columnar::ipc::decode_funded_dictionary_values(
+            body, body_owner, dictionary, schema, &self.values, &message.version(), memory, None,
+        )?;
+        let next = if dictionary.isDelta() { self.append(dictionary.id(), &incoming, memory)? } else { incoming };
+        self.install(dictionary.id(), next);
+        Ok(())
     }
 
     fn install(&mut self, id: i64, values: FundedColumn) {
@@ -378,16 +381,7 @@ pub fn retained_stream_schema_bound(schema: &Schema) -> Result<usize> {
 }
 
 pub fn contains_dense_union(ty: &DataType) -> bool {
-    match ty {
-        DataType::Union(_, UnionMode::Dense) => true,
-        DataType::Union(legs, UnionMode::Sparse) => legs.iter().any(|(_, field)| contains_dense_union(field.data_type())),
-        DataType::Struct(fields) => fields.iter().any(|field| contains_dense_union(field.data_type())),
-        DataType::List(field) | DataType::LargeList(field) | DataType::ListView(field)
-        | DataType::LargeListView(field) | DataType::FixedSizeList(field, _)
-        | DataType::Map(field, _) | DataType::RunEndEncoded(_, field) => contains_dense_union(field.data_type()),
-        DataType::Dictionary(_, value) => contains_dense_union(value),
-        _ => false,
-    }
+    matches!(ty, DataType::Union(_, UnionMode::Dense)) || child_types(ty).any(contains_dense_union)
 }
 
 fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: usize) -> Result<usize> {
@@ -410,14 +404,19 @@ pub fn block_message_bound(
     };
     if !admission_step::message_body_fits(usize::try_from(message.bodyLength()).map_err(invalid)?, body_length) { return Err(invalid("Arrow message body is truncated")); }
     let described = record_field_bound(addressable(metadata_bound(metadata_length))?, batch, arrow_descriptors)?;
+    // Unknown null counts are written into a copy of the whole block where the file has dictionaries.
+    let unknown = batch.nodes().into_iter().flatten().any(|node| node.null_count() < 0);
+    addressable(uncompressed_copies(batch, body_length)?.total(described, unknown))
+}
+
+/// What the copies of a block without compression take, from the place and the length of each buffer.
+fn uncompressed_copies(batch: rtdb_arrow_ipc::RecordBatch<'_>, body_length: usize) -> Result<BlockCopies> {
     let mut copies = addressable(BlockCopies::of(body_length))?;
     for buffer in batch.buffers().into_iter().flatten() {
         let (span, length, _) = decoded_buffer_span(buffer, body_length, false, |_| Err(invalid("An uncompressed Arrow buffer has no length prefix")))?;
         copies = addressable(copies.with(span.start, length))?;
     }
-    // Unknown null counts are written into a copy of the whole block where the file has dictionaries.
-    let unknown = batch.nodes().is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0));
-    addressable(copies.total(described, unknown))
+    Ok(copies)
 }
 
 /// How many times a read of an uncompressed page holds its bytes: as they were fetched, and as they are decoded. The descriptors
@@ -524,6 +523,19 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
 
 pub fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }
 
+fn is_end_marker(bytes: &[u8]) -> bool {
+    let at = |i: usize| bytes.get(i).copied().unwrap_or(0);
+    read_step::is_stream_end_marker(bytes.len(), at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7))
+}
+
+/// The one message that fills `bytes`.
+fn sole_frame(bytes: &[u8]) -> Result<StreamFrame<'_>> {
+    let mut position = 0;
+    let frame = stream_message(bytes, &mut position)?.ok_or_else(|| invalid("Arrow stream ended before its last frame"))?;
+    if position != bytes.len() { return Err(invalid("Arrow stream frame contains trailing bytes")); }
+    Ok(frame)
+}
+
 impl OwnedStream {
     /// The input must end with an IPC end marker. Its allocation belongs to the caller.
     pub fn read(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -578,19 +590,9 @@ impl OwnedStream {
     /// Reads a complete IPC stream with each message held in a separate funded buffer.
     pub fn read_frames(frames: &[Buffer], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let (end, frames) = frames.split_last().ok_or_else(|| invalid("Arrow stream has no end marker"))?;
-        let end_bytes = end.as_slice();
-        let at = |i: usize| end_bytes.get(i).copied().unwrap_or(0);
-        if !read_step::is_stream_end_marker(end_bytes.len(), at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7)) {
-            return Err(invalid("Arrow stream has no end marker"));
-        }
+        if !is_end_marker(end) { return Err(invalid("Arrow stream has no end marker")); }
         let mut admission = StreamAdmission::new(memory);
-        for frame in frames {
-            let mut position = 0;
-            let parsed = stream_message(frame, &mut position)?
-                .ok_or_else(|| invalid("Arrow stream ended before its last frame"))?;
-            if position != frame.len() { return Err(invalid("Arrow stream frame contains trailing bytes")); }
-            admission.push(StreamSource::Buffer(frame), parsed)?;
-        }
+        for frame in frames { admission.push(StreamSource::Buffer(frame), sole_frame(frame)?)?; }
         admission.decode(memory)
     }
 }

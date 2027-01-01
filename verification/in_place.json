@@ -115868,7 +115868,15 @@
         "rtdb_ipc::write_step::stream_is_empty": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::stream_writer_mode": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::uncompressed_span_remaining": "rust/crates/ipc/src/write_step.rs",
-        "rtdb_ipc::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
+        "rtdb_ipc::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::admission_step::block_mismatch": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::admission_step::stream_end": "rust/crates/ipc/src/admission_step.rs",
+        "rtdb_ipc::decoded_schema::rebase_step::rebase_rule": "rust/crates/ipc/src/decoded_schema/rebase_step.rs",
+        "rtdb_ipc::type_rules_step::body_walk": "rust/crates/ipc/src/type_rules_step.rs",
+        "rtdb_ipc::type_rules_step::encoding": "rust/crates/ipc/src/type_rules_step.rs",
+        "rtdb_ipc::type_rules_step::interval_number": "rust/crates/ipc/src/type_rules_step.rs",
+        "rtdb_ipc::type_rules_step::signed_width": "rust/crates/ipc/src/type_rules_step.rs",
+        "rtdb_ipc::type_rules_step::unit_number": "rust/crates/ipc/src/type_rules_step.rs"
       },
       "controls": {
         "a_marker_need_not_continue": {
@@ -117206,12 +117214,12 @@
           "replace": "    message_matches_footer && footer_is_v1\n}",
           "defect": "Refuses a message of the version that its footer names."
         },
-        "an_absent_header_is_decoded_directly": {
+        "a_header_is_rewritten_without_dictionaries": {
           "function": "rtdb_ipc::read_step::normalized_header_route",
           "file": "rust/crates/ipc/src/read_step.rs",
-          "find": "    if !has_normalized {\n        NormalizedHeaderRoute::UseOriginal",
-          "replace": "    if !has_normalized {\n        NormalizedHeaderRoute::DirectZeroCopy",
-          "defect": "Decodes a normalized header where there is none."
+          "find": "    if dictionaries_empty {\n        NormalizedHeaderRoute::DirectZeroCopy(header)",
+          "replace": "    if !dictionaries_empty {\n        NormalizedHeaderRoute::DirectZeroCopy(header)",
+          "defect": "Copies a block to rewrite its header where no dictionary needs it, and decodes directly where one does."
         },
         "a_message_may_declare_a_longer_body": {
           "function": "rtdb_ipc::read_step::block_message_matches",
@@ -117401,6 +117409,111 @@
           "find": "Some(storage) => Some(Self { storage, scratch: self.scratch }),",
           "replace": "Some(storage) => Some(Self { storage, scratch: 0 }),",
           "defect": "Drop the scratch bytes of a copied frame."
+        },
+        "large_text_has_narrow_offsets": {
+          "function": "rtdb_ipc::type_rules_step::body_walk",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "ColumnKind::LargeUtf8 | ColumnKind::LargeBinary => BodyWalk::Offsets { wide: true, lists: false }",
+          "replace": "ColumnKind::LargeUtf8 | ColumnKind::LargeBinary => BodyWalk::Offsets { wide: false, lists: false }",
+          "defect": "Reads the eight-byte offsets of large texts as four-byte ones."
+        },
+        "a_map_is_cut_as_bytes": {
+          "function": "rtdb_ipc::type_rules_step::body_walk",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "ColumnKind::List | ColumnKind::Map { .. } => BodyWalk::Offsets { wide: false, lists: true }",
+          "replace": "ColumnKind::List | ColumnKind::Map { .. } => BodyWalk::Offsets { wide: false, lists: false }",
+          "defect": "Writes the rows of a list as bytes of a second buffer."
+        },
+        "utf8_is_tagged_binary": {
+          "function": "rtdb_ipc::type_rules_step::encoding",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "ColumnKind::Utf8 => Some(Encoding::Bare(5))",
+          "replace": "ColumnKind::Utf8 => Some(Encoding::Bare(4))",
+          "defect": "States a text column as bytes."
+        },
+        "an_unsigned_byte_is_signed": {
+          "function": "rtdb_ipc::type_rules_step::encoding",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "ColumnKind::UInt8 => Some(Encoding::Number(Number::Int { width: 8, signed: false }))",
+          "replace": "ColumnKind::UInt8 => Some(Encoding::Number(Number::Int { width: 8, signed: true }))",
+          "defect": "States an unsigned column as signed."
+        },
+        "a_view_is_encoded_as_text": {
+          "function": "rtdb_ipc::type_rules_step::encoding",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "ColumnKind::BinaryView | ColumnKind::Utf8View | ColumnKind::ListView | ColumnKind::LargeListView\n            | ColumnKind::Dictionary(_) => None,",
+          "replace": "ColumnKind::BinaryView | ColumnKind::Utf8View | ColumnKind::ListView | ColumnKind::LargeListView\n            | ColumnKind::Dictionary(_) => Some(Encoding::Bare(5)),",
+          "defect": "Takes a view or a dictionary into the canonical encoder as plain text."
+        },
+        "microseconds_are_milliseconds_on_the_wire": {
+          "function": "rtdb_ipc::type_rules_step::unit_number",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "        TimeUnit::Microsecond => 2,\n        TimeUnit::Nanosecond => 3,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == interval_of(unit)))]",
+          "replace": "        TimeUnit::Microsecond => 1,\n        TimeUnit::Nanosecond => 3,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == interval_of(unit)))]",
+          "defect": "States microseconds as milliseconds."
+        },
+        "day_time_is_year_month_on_the_wire": {
+          "function": "rtdb_ipc::type_rules_step::interval_number",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "        IntervalUnit::DayTime => 1,\n        IntervalUnit::MonthDayNano => 2,\n    }\n}\n\n/// The table that",
+          "replace": "        IntervalUnit::DayTime => 0,\n        IntervalUnit::MonthDayNano => 2,\n    }\n}\n\n/// The table that",
+          "defect": "States intervals of days as intervals of months."
+        },
+        "an_unstatable_width_wraps": {
+          "function": "rtdb_ipc::type_rules_step::signed_width",
+          "file": "rust/crates/ipc/src/type_rules_step.rs",
+          "find": "if width <= i32::MAX as u32 { Some(width as i32) } else { None }",
+          "replace": "Some(width as i32)",
+          "defect": "States a width past the signed field as a negative one."
+        },
+        "a_union_below_a_list_is_kept": {
+          "function": "rtdb_ipc::decoded_schema::rebase_step::rebase_rule",
+          "file": "rust/crates/ipc/src/decoded_schema/rebase_step.rs",
+          "find": "if in_list { Rebase::Now } else { Rebase::Below { in_list, may_be_empty: union_may_be_empty",
+          "replace": "if !in_list { Rebase::Now } else { Rebase::Below { in_list, may_be_empty: union_may_be_empty",
+          "defect": "Sends a union below a list with the rows that its slice left out."
+        },
+        "runs_without_rows_are_kept": {
+          "function": "rtdb_ipc::decoded_schema::rebase_step::rebase_rule",
+          "file": "rust/crates/ipc/src/decoded_schema/rebase_step.rs",
+          "find": "if may_be_empty { Rebase::Now } else { Rebase::Below { in_list, may_be_empty: false } }",
+          "replace": "Rebase::Below { in_list, may_be_empty: false }",
+          "defect": "Sends the runs of a column without rows as they lie."
+        },
+        "a_large_list_does_not_cut_its_child": {
+          "function": "rtdb_ipc::decoded_schema::rebase_step::rebase_rule",
+          "file": "rust/crates/ipc/src/decoded_schema/rebase_step.rs",
+          "find": "ColumnKind::Map { .. } => Rebase::Below { in_list: true, may_be_empty: true }",
+          "replace": "ColumnKind::Map { .. } => Rebase::Below { in_list, may_be_empty: true }",
+          "defect": "Asks the child of a list as if no list cut it."
+        },
+        "a_block_of_another_kind_is_admitted": {
+          "function": "rtdb_ipc::admission_step::block_mismatch",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "        Some(BlockMismatch::Kind)\n",
+          "replace": "        None\n",
+          "defect": "Counts a dictionary that the footer lists as a page."
+        },
+        "a_short_message_body_is_admitted": {
+          "function": "rtdb_ipc::admission_step::block_mismatch",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "        Some(BlockMismatch::BodyLength)\n",
+          "replace": "        None\n",
+          "defect": "Admits a message whose body length differs from its block."
+        },
+        "a_stream_may_end_without_its_marker": {
+          "function": "rtdb_ipc::admission_step::stream_end",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "        StreamEnd::Unmarked\n",
+          "replace": "        StreamEnd::Whole\n",
+          "defect": "Accepts a truncated stream that had to end with a marker."
+        },
+        "bytes_may_follow_the_marker": {
+          "function": "rtdb_ipc::admission_step::stream_end",
+          "file": "rust/crates/ipc/src/admission_step.rs",
+          "find": "{ StreamEnd::Whole } else { StreamEnd::Trailing }",
+          "replace": "{ StreamEnd::Whole } else { StreamEnd::Whole }",
+          "defect": "Ignores the bytes behind an end marker."
         }
       }
     },

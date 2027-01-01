@@ -516,7 +516,7 @@
     },
     "ipc_normalized_header_route_ignores_dicts": {
       "defect": "Uses zero-copy direct decode even when dictionaries are present.",
-      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    } else if dictionaries_empty {\n        NormalizedHeaderRoute::DirectZeroCopy", "replace": "    } else if true {\n        NormalizedHeaderRoute::DirectZeroCopy"}],
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    if dictionaries_empty {\n        NormalizedHeaderRoute::DirectZeroCopy(header)", "replace": "    if true {\n        NormalizedHeaderRoute::DirectZeroCopy(header)"}],
       "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "normalized_header_route", "category": "postcondition not satisfied"}]
     },
     "ipc_block_message_matches_ignores_header": {

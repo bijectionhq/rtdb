@@ -6,14 +6,14 @@ use arrow_data::ArrayData;
 use rtdb_arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
 use arrow_schema::{DataType, Schema};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use {rtdb_storage_encoding::column_type::ColumnKind, rtdb_value::error::Result};
+use {rtdb_storage_encoding::column_type::ColumnKind, rtdb_value::error::{Anomaly, Result}};
 
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
-use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffer_of, canonical, child_of,
+use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffer_of, buffers::row_offsets, canonical, child_of,
     column_shape::{ColumnShape, SpanWalk, concatenable, span_walk}, retained::sole_grant, invalid,
     record_spans_step as step,
-    slice_rules::{moved_offset, span_bitmap_matches}, zeros};
+    slice_rules::{moved_offset, span_bitmap_matches}, type_children::child_fields, type_rules_step::{BodyWalk, body_walk}, zeros};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_spans_w35_step;
@@ -79,13 +79,17 @@ impl RecordSpans {
             charge: memory.reserve(allocation_add(schema_bound, page_bound)?)?,
             _copies: copies,
         };
-        for index in 0..first.num_columns() {
+        let whole = plan.columns(pages, first.num_columns())?;
+        Ok(whole.then_some(plan))
+    }
+
+    /// Plans every column of the pages. False says that one of them cannot be lent.
+    fn columns(&mut self, pages: &[&RecordBatch], count: usize) -> Result<bool> {
+        for index in 0..count {
             let sources = pages.iter().map(|page| page.column(index).to_data()).collect::<Vec<_>>();
-            if !plan.column(&sources)? {
-                return Ok(None);
-            }
+            if !self.column(&sources)? { return Ok(false); }
         }
-        Ok(Some(plan))
+        Ok(true)
     }
 
     fn column(&mut self, sources: &[ArrayData]) -> Result<bool> {
@@ -96,13 +100,25 @@ impl RecordSpans {
             return Ok(true);
         }
         self.validity(sources, rows, nulls);
+        self.values(sources, data_type, rows)
+    }
+
+    fn values(&mut self, sources: &[ArrayData], data_type: &DataType, rows: usize) -> Result<bool> {
+        let kind = ColumnKind::of(data_type).ok_or_else(|| invalid("Arrow column has a type that no column has"))?;
+        match body_walk(kind) {
+            BodyWalk::Bits => self.bits(sources, rows),
+            BodyWalk::Offsets { wide: false, lists } => self.offset_column::<i32>(sources, rows, lists),
+            BodyWalk::Offsets { wide: true, lists } => self.offset_column::<i64>(sources, rows, lists),
+            BodyWalk::Nested => self.nested(sources, data_type),
+            BodyWalk::Fixed => self.fixed_values(sources, data_type),
+        }
+    }
+
+    fn nested(&mut self, sources: &[ArrayData], data_type: &DataType) -> Result<bool> {
         match data_type {
-            DataType::Boolean => self.bits(sources, rows),
-            DataType::Utf8 | DataType::Binary | DataType::List(_) | DataType::Map(_, _) => self.offset_column::<i32>(sources, rows),
-            DataType::LargeUtf8 | DataType::LargeBinary | DataType::LargeList(_) => self.offset_column::<i64>(sources, rows),
             DataType::Struct(fields) => self.fields(sources, fields.len()),
             DataType::FixedSizeList(_, width) => self.fixed_list(sources, *width),
-            _ => self.fixed_values(sources, data_type),
+            _ => Err(invalid("Arrow span planning has no walk for this type")),
         }
     }
 
@@ -182,20 +198,17 @@ impl RecordSpans {
         Ok(true)
     }
 
-    fn offset_column<O: OffsetSizeTrait>(&mut self, sources: &[ArrayData], rows: usize) -> Result<bool> {
+    /// The offsets of a column, and then the child rows or the bytes that they select.
+    fn offset_column<O: OffsetSizeTrait>(&mut self, sources: &[ArrayData], rows: usize, lists: bool) -> Result<bool> {
         let (shared, mut offsets) = self.lent_offsets::<O>(sources, rows)?;
-        let has_child = sources.first()
-            .is_some_and(|source| matches!(source.data_type(), DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _)));
-        let mut values = Vec::with_capacity(sources.len());
-        let mut children = Vec::new();
-        if !selected_spans(sources, &shared, &mut offsets, has_child, &mut children, &mut values)? {
-            return Ok(false);
-        }
+        let Some(spans) = selected_spans(sources, &shared, &mut offsets)? else { return Ok(false) };
         self.buffers.push(vec![column_offsets(shared, Buffer::from_vec(offsets))]);
-        if has_child {
+        let selected = sources.iter().zip(spans);
+        if lists {
+            let children = selected.map(|(source, (start, size))| Ok(child_of(source, 0)?.slice(start, size))).collect::<Result<Vec<_>>>()?;
             return self.column(&children);
         }
-        self.buffers.push(values);
+        self.buffers.push(selected.map(|(source, (start, size))| Ok(buffer_of(source, 1)?.slice_with_length(start, size))).collect::<Result<Vec<_>>>()?);
         Ok(true)
     }
 
@@ -290,42 +303,34 @@ impl RecordSpans {
     }
 }
 
-/// Takes from every source the values or the child rows that its offsets select, and moves the offsets behind those of the
-/// sources before it unless they are lent. False says that an offset does not fit in the width of the column.
+/// The first value or child row that the offsets of each source select, and how many. Moves the offsets behind those of the
+/// sources before it unless they are lent. `None` says that an offset does not fit in the width of the column.
 fn selected_spans<O: OffsetSizeTrait>(
-    sources: &[ArrayData], shared: &Option<Buffer>, offsets: &mut Vec<O>, has_child: bool,
-    children: &mut Vec<ArrayData>, values: &mut Vec<Buffer>,
-) -> Result<bool> {
-    let falls = || invalid("Arrow offsets fall or exceed their width");
+    sources: &[ArrayData], shared: &Option<Buffer>, offsets: &mut Vec<O>,
+) -> Result<Option<Vec<(usize, usize)>>> {
     let mut length = 0;
+    let mut spans = Vec::with_capacity(sources.len());
     for source in sources {
         let (source_offsets, start, end) = row_offsets::<O>(source)?;
-        if shared.is_none() {
-            for offset in source_offsets.iter().skip(1) {
-                let rebased = moved_offset(offset.as_usize(), start, length).ok_or_else(falls)?;
-                let Some(rebased) = O::from_usize(rebased) else { return Ok(false) };
-                offsets.push(rebased);
-            }
-        }
+        if shared.is_none() && !push_moved(source_offsets, start, length, offsets)? { return Ok(None); }
         let size = moved_offset(end, start, 0).ok_or_else(falls)?;
         length = allocation_add(length, size)?;
-        if has_child {
-            children.push(child_of(source, 0)?.slice(start, size));
-        } else {
-            values.push(buffer_of(source, 1)?.slice_with_length(start, size));
-        }
+        spans.push((start, size));
+    }
+    Ok(Some(spans))
+}
+
+/// Appends the ends of a source's rows, moved from `start` to `length`. False says that one does not fit in the width.
+fn push_moved<O: OffsetSizeTrait>(source_offsets: &[O], start: usize, length: usize, offsets: &mut Vec<O>) -> Result<bool> {
+    for offset in source_offsets.iter().skip(1) {
+        let rebased = moved_offset(offset.as_usize(), start, length).ok_or_else(falls)?;
+        let Some(rebased) = O::from_usize(rebased) else { return Ok(false) };
+        offsets.push(rebased);
     }
     Ok(true)
 }
 
-/// The offsets of a column's rows, with the first and the last of them.
-fn row_offsets<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(&[O], usize, usize)> {
-    let offsets = data.buffer::<O>(0).get(..=data.len()).unwrap_or_default();
-    let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else {
-        return Err(invalid("Arrow column has fewer offsets than rows"));
-    };
-    Ok((offsets, first.as_usize(), last.as_usize()))
-}
+fn falls() -> Anomaly { invalid("Arrow offsets fall or exceed their width") }
 
 /// A single exact record has already checked its fields, including maps which cannot be concatenated.
 fn shared_layout(first: &RecordBatch, pages: &[&RecordBatch], exact: bool) -> bool {
@@ -333,14 +338,18 @@ fn shared_layout(first: &RecordBatch, pages: &[&RecordBatch], exact: bool) -> bo
         && (exact || first.schema_ref().fields().iter().all(|field| supported(field.data_type())))
 }
 
+/// Whether the validity marks of the rows lie in their bitmap as they would be written.
+fn exact_validity(data: &ArrayData, start: usize, len: usize) -> bool {
+    let Some(nulls) = data.nulls().filter(|nulls| step::inspect_tail(nulls.null_count(), len)) else { return true; };
+    let bits = nulls.inner();
+    let Some(offset) = step::tail_index(bits.offset(), start) else { return false; };
+    let mismatch = (!span_bitmap_matches(bits.inner(), offset, len))
+        .then(|| bits.inner().count_set_bits_offset(offset, len));
+    step::exact_tail(mismatch, len)
+}
+
 fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
-    if let Some(nulls) = data.nulls().filter(|nulls| step::inspect_tail(nulls.null_count(), len)) {
-        let bits = nulls.inner();
-        let Some(offset) = step::tail_index(bits.offset(), start) else { return false; };
-        let mismatch = (!span_bitmap_matches(bits.inner(), offset, len))
-            .then(|| bits.inner().count_set_bits_offset(offset, len));
-        if !step::exact_tail(mismatch, len) { return false; }
-    }
+    if !exact_validity(data, start, len) { return false; }
     let Some(offset) = step::tail_index(data.offset(), start) else { return false; };
     let Some(kind) = ColumnKind::of(data.data_type()) else { return false; };
     let walk = span_walk(kind, data.data_type().primitive_width().is_some());
@@ -350,21 +359,33 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
 fn exact_span_values(data: &ArrayData, start: usize, len: usize, offset: usize, walk: SpanWalk) -> bool {
     match walk {
         SpanWalk::Direct => true,
-        SpanWalk::Bitmap => data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len)),
+        SpanWalk::Bitmap => exact_bits(data, offset, len),
         SpanWalk::Fields => data.child_data().iter().all(|child| exact_span_layout(child, start, len)),
-        SpanWalk::List32 | SpanWalk::Map32 => exact_span_list::<i32>(data, start, len),
-        SpanWalk::List64 => exact_span_list::<i64>(data, start, len),
-        SpanWalk::Fixed(width) => exact_child_span(data, step::fixed_span(offset, len, width as usize)),
-        SpanWalk::Unsupported => false,
+        SpanWalk::List32 | SpanWalk::Map32 | SpanWalk::List64 | SpanWalk::Fixed(_) | SpanWalk::Unsupported =>
+            exact_child_span(data, child_span(data, start, len, offset, walk)),
     }
 }
 
-fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usize) -> bool {
+/// The rows of its only child that a list or a fixed list selects, or `None` where its offsets do not state them and for
+/// a layout without such rows.
+fn child_span(data: &ArrayData, start: usize, len: usize, offset: usize, walk: SpanWalk) -> Option<(usize, usize)> {
+    match walk {
+        SpanWalk::List32 | SpanWalk::Map32 => list_span::<i32>(data, start, len),
+        SpanWalk::List64 => list_span::<i64>(data, start, len),
+        SpanWalk::Fixed(width) => step::fixed_span(offset, len, width as usize),
+        SpanWalk::Direct | SpanWalk::Bitmap | SpanWalk::Fields | SpanWalk::Unsupported => None,
+    }
+}
+
+fn exact_bits(data: &ArrayData, offset: usize, len: usize) -> bool {
+    data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len))
+}
+
+fn list_span<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usize) -> Option<(usize, usize)> {
     let offsets = data.buffer::<O>(0);
-    let tail = step::tail_index(start, len).and_then(|index| offsets.get(index));
-    let (Some(first), Some(last)) = (offsets.get(start), tail) else { return false; };
-    let first = first.as_usize();
-    exact_child_span(data, moved_offset(last.as_usize(), first, 0).map(|rows| (first, rows)))
+    let tail = step::tail_index(start, len).and_then(|index| offsets.get(index))?;
+    let first = offsets.get(start)?.as_usize();
+    moved_offset(tail.as_usize(), first, 0).map(|rows| (first, rows))
 }
 
 fn exact_child_span(data: &ArrayData, span: Option<(usize, usize)>) -> bool {
@@ -374,12 +395,8 @@ fn exact_child_span(data: &ArrayData, span: Option<(usize, usize)>) -> bool {
 
 fn supported(data_type: &DataType) -> bool {
     let Some(kind) = ColumnKind::of(data_type) else { return false; };
-    if !concatenable(span_walk(kind, data_type.primitive_width().is_some())) { return false; }
-    match data_type {
-        DataType::Struct(fields) => fields.iter().all(|field| supported(field.data_type())),
-        DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) => supported(field.data_type()),
-        _ => true,
-    }
+    concatenable(span_walk(kind, data_type.primitive_width().is_some()))
+        && child_fields(data_type).all(|field| supported(field.data_type()))
 }
 
 fn pad(bytes: usize, alignment: step::Alignment) -> Result<usize> {

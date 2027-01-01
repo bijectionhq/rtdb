@@ -1,4 +1,4 @@
-use arrow_buffer::Buffer;
+use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::ArrayData;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -29,8 +29,15 @@ pub fn child_of(data: &ArrayData, position: usize) -> Result<&ArrayData> {
     data.child_data().get(position).ok_or_else(|| invalid("Arrow column lacks a child of its layout"))
 }
 
-pub fn read_error(error: std::io::Error) -> Anomaly { crate::errors::unread(error, invalid) }
+/// The offsets of a column's rows, with the first and the last of them.
+pub(crate) fn row_offsets<O: ArrowNativeType>(data: &ArrayData) -> Result<(&[O], usize, usize)> {
+    let short = || invalid("Arrow column has fewer offsets than rows");
+    let offsets = buffer_of(data, 0)?.typed_data::<O>().get(data.offset()..).and_then(|rows| rows.get(..=data.len())).ok_or_else(short)?;
+    let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else { return Err(short()); };
+    Ok((offsets, first.as_usize(), last.as_usize()))
+}
 
+pub fn read_error(error: std::io::Error) -> Anomaly { crate::errors::unread(error, invalid) }
 
 /// A bound that some `usize` holds.
 pub fn addressable<T>(bound: Option<T>) -> Result<T> { bound.ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }

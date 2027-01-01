@@ -12,13 +12,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Routing choice for decoding a block whose metadata header may have been normalized.
+/// Routing choice for decoding a block whose metadata header may have been normalized, with that header where it is used.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NormalizedHeaderRoute {
+pub enum NormalizedHeaderRoute<T> {
     UseOriginal,
-    DirectZeroCopy,
-    RewriteHeader,
+    DirectZeroCopy(T),
+    RewriteHeader(T),
 }
 
 /// Handling choice for a retained IPC stream message body slice.
@@ -75,20 +74,21 @@ pub fn version_is_native(message_matches_footer: bool, footer_is_v1: bool) -> bo
 /// Selects how `FilePages::decode_prepared_header` applies an optional normalized header.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is UseOriginal <==> !has_normalized,
-        out is DirectZeroCopy <==> (has_normalized && dictionaries_empty),
-        out is RewriteHeader <==> (has_normalized && !dictionaries_empty),
+        out == match normalized {
+            None => NormalizedHeaderRoute::UseOriginal,
+            Some(header) => if dictionaries_empty {
+                NormalizedHeaderRoute::DirectZeroCopy(header)
+            } else {
+                NormalizedHeaderRoute::RewriteHeader(header)
+            },
+        },
 ))]
-pub fn normalized_header_route(
-    has_normalized: bool,
-    dictionaries_empty: bool,
-) -> NormalizedHeaderRoute {
-    if !has_normalized {
-        NormalizedHeaderRoute::UseOriginal
-    } else if dictionaries_empty {
-        NormalizedHeaderRoute::DirectZeroCopy
+pub fn normalized_header_route<T>(normalized: Option<T>, dictionaries_empty: bool) -> NormalizedHeaderRoute<T> {
+    let Some(header) = normalized else { return NormalizedHeaderRoute::UseOriginal; };
+    if dictionaries_empty {
+        NormalizedHeaderRoute::DirectZeroCopy(header)
     } else {
-        NormalizedHeaderRoute::RewriteHeader
+        NormalizedHeaderRoute::RewriteHeader(header)
     }
 }
 

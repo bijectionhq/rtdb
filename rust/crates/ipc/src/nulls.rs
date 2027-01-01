@@ -1,10 +1,10 @@
-use std::borrow::Cow;
-use rtdb_arrow_ipc::{MetadataVersion, RecordBatch, compression::{CompressionCodec, DecompressionContext}};
+use std::{borrow::Cow, ops::Range};
+use rtdb_arrow_ipc::{CompressionType, MetadataVersion, RecordBatch, compression::{CompressionCodec, DecompressionContext}};
 use arrow_schema::{DataType, Schema};
 use rtdb_value::error::Result;
 use super::{
     admission_step::checked_allocation_add, column_shape::ColumnShape, compressed_buffer_length, decoded_buffer_span,
-    decoded_schema::{MAX_DEPTH, decoded_schema_step::next_depth}, invalid, validity, within,
+    decoded_schema::{MAX_DEPTH, decoded_schema_step::next_depth}, invalid, type_children::child_fields, validity, within,
 };
 
 #[cfg(test)]
@@ -24,6 +24,11 @@ pub fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Result<()
             node: 0, buffer: 0, variadic: 0, patches: Vec::with_capacity(nodes.len()) };
         counts.collect_patches(schema, message.header_as_dictionary_batch().map(|dictionary| dictionary.id()), nodes.len())?
     };
+    write_patches(metadata, patches)
+}
+
+/// Writes each count into its slot of the metadata.
+fn write_patches(metadata: &mut [u8], patches: Vec<(usize, i64)>) -> Result<()> {
     for (offset, count) in patches {
         let end = validity::patch_end(offset, metadata.len()).map_err(|why| match why {
             validity::PatchError::Overflow => invalid("Arrow null-count offset overflow"),
@@ -49,20 +54,25 @@ struct NullCounts<'a> {
 impl NullCounts<'_> {
     #[allow(deprecated)]
     fn collect_patches(mut self, schema: &Schema, dictionary_id: Option<i64>, nodes: usize) -> Result<Vec<(usize, i64)>> {
-        if let Some(id) = dictionary_id {
-            let fields = schema.fields_with_dict_id(id);
-            let field = fields.first().ok_or_else(|| invalid("Arrow dictionary has no schema field"))?;
-            let DataType::Dictionary(_, value) = field.data_type() else { return Err(invalid("Arrow dictionary field has no dictionary type")); };
-            self.field(value, 0)?;
-        } else {
-            for field in schema.fields() { self.field(field.data_type(), 0)?; }
-        }
+        self.roots(schema, dictionary_id)?;
         let stated = (nodes, self.batch.buffers().map_or(0, |buffers| buffers.len()),
             self.batch.variadicBufferCounts().map_or(0, |counts| counts.len()));
         if !validity::exhausted((self.node, self.buffer, self.variadic), stated) {
             return Err(invalid("Arrow schema and field-node inventory disagree"));
         }
         Ok(self.patches)
+    }
+
+    /// Walks the columns of a record, or the values of the dictionary that the message states.
+    fn roots(&mut self, schema: &Schema, dictionary_id: Option<i64>) -> Result<()> {
+        let Some(id) = dictionary_id else {
+            for field in schema.fields() { self.field(field.data_type(), 0)?; }
+            return Ok(());
+        };
+        let fields = schema.fields_with_dict_id(id);
+        let field = fields.first().ok_or_else(|| invalid("Arrow dictionary has no schema field"))?;
+        let DataType::Dictionary(_, value) = field.data_type() else { return Err(invalid("Arrow dictionary field has no dictionary type")); };
+        self.field(value, 0)
     }
 
     fn field(&mut self, data_type: &DataType, depth: usize) -> Result<()> {
@@ -74,15 +84,7 @@ impl NullCounts<'_> {
         let length = usize::try_from(node.length()).map_err(invalid)?;
         let physical = match data_type { DataType::Dictionary(key, _) => key.as_ref(), value => value };
         let shape = ColumnShape::of(physical)?;
-        if validity::needs_patch(node.null_count()) {
-            let count = match shape.nulls_without_bitmap(length) {
-                Some(nulls) => nulls,
-                None => self.validity_count(length)?,
-            };
-            let offset = validity::patch_offset(node.0.as_ptr() as usize, self.metadata_base)
-                .ok_or_else(|| invalid("Arrow null-count slot precedes metadata"))?;
-            self.patches.push((offset, i64::try_from(count).map_err(invalid)?));
-        }
+        if validity::needs_patch(node.null_count()) { self.patch(node, shape, length)?; }
         self.advance_buffers(shape)?;
         self.children(physical, next)
     }
@@ -103,15 +105,20 @@ impl NullCounts<'_> {
         Ok(())
     }
 
+    /// Records the null count that a node leaves unknown, with the place of its slot.
+    fn patch(&mut self, node: &rtdb_arrow_ipc::FieldNode, shape: ColumnShape, length: usize) -> Result<()> {
+        let count = match shape.nulls_without_bitmap(length) {
+            Some(nulls) => nulls,
+            None => self.validity_count(length)?,
+        };
+        let offset = validity::patch_offset(node.0.as_ptr() as usize, self.metadata_base)
+            .ok_or_else(|| invalid("Arrow null-count slot precedes metadata"))?;
+        self.patches.push((offset, i64::try_from(count).map_err(invalid)?));
+        Ok(())
+    }
+
     fn children(&mut self, physical: &DataType, next: usize) -> Result<()> {
-        match physical {
-            DataType::Struct(fields) => for field in fields { self.field(field.data_type(), next)?; },
-            DataType::Union(fields, _) => for (_, field) in fields.iter() { self.field(field.data_type(), next)?; },
-            DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
-                | DataType::ListView(field) | DataType::LargeListView(field) => self.field(field.data_type(), next)?,
-            DataType::RunEndEncoded(ends, values) => { self.field(ends.data_type(), next)?; self.field(values.data_type(), next)?; }
-            _ => {}
-        }
+        for child in child_fields(physical) { self.field(child.data_type(), next)?; }
         Ok(())
     }
 
@@ -122,22 +129,28 @@ impl NullCounts<'_> {
         let compression = self.batch.compression();
         let (span, expected, decompresses) = decoded_buffer_span(buffer, self.body.len(), compression.is_some(), |start| compressed_buffer_length(self.body, start))?;
         if validity::omitted(expected) { return Ok(0); }
-        let bits = match compression.filter(|_| decompresses) {
-            Some(compression) => {
-                let packed = within(self.body, span.start + 8..span.end)?;
-                // The file states this length, so a length that no memory can hold must refuse the file.
-                let mut decoded = Vec::new();
-                decoded.try_reserve_exact(expected).map_err(invalid)?;
-                let codec = CompressionCodec::try_from(compression.codec())
-                    .map_err(|_| invalid("Unknown Arrow validity compression codec"))?;
-                let limit = validity::probe_limit(u64::try_from(expected).map_err(invalid)?)
-                    .ok_or_else(|| invalid("Arrow validity length overflow"))?;
-                codec.decompress_into_room(packed, &mut decoded, limit, &mut DecompressionContext::default()).map_err(invalid)?;
-                if !validity::decoded_exact(expected, decoded.len()) { return Err(invalid("Arrow validity differs from its declared buffer length")); }
-                Cow::Owned(decoded)
-            }
-            None => Cow::Borrowed(within(self.body, span.end - expected..span.end)?),
-        };
+        let bits = validity_bits(self.body, span, expected, compression.filter(|_| decompresses).map(|compression| compression.codec()))?;
         validity::null_rows(&bits, length).ok_or_else(|| invalid("Arrow validity bitmap is shorter than its field"))
     }
+}
+
+/// The bitmap of `expected` bytes that lies at `span`, made by `codec` where the buffer is compressed.
+fn validity_bits(body: &[u8], span: Range<usize>, expected: usize, codec: Option<CompressionType>) -> Result<Cow<'_, [u8]>> {
+    match codec {
+        Some(codec) => Ok(Cow::Owned(unpacked(within(body, span.start + 8..span.end)?, codec, expected)?)),
+        None => Ok(Cow::Borrowed(within(body, span.end - expected..span.end)?)),
+    }
+}
+
+/// The `expected` bytes that a codec makes of `packed`.
+fn unpacked(packed: &[u8], codec: CompressionType, expected: usize) -> Result<Vec<u8>> {
+    // The file states this length, so a length that no memory can hold must refuse the file.
+    let mut decoded = Vec::new();
+    decoded.try_reserve_exact(expected).map_err(invalid)?;
+    let codec = CompressionCodec::try_from(codec).map_err(|_| invalid("Unknown Arrow validity compression codec"))?;
+    let limit = validity::probe_limit(u64::try_from(expected).map_err(invalid)?)
+        .ok_or_else(|| invalid("Arrow validity length overflow"))?;
+    codec.decompress_into_room(packed, &mut decoded, limit, &mut DecompressionContext::default()).map_err(invalid)?;
+    if !validity::decoded_exact(expected, decoded.len()) { return Err(invalid("Arrow validity differs from its declared buffer length")); }
+    Ok(decoded)
 }
