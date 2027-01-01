@@ -5,7 +5,7 @@
         "rust/crates/cell/src/observed.rs"
       ],
       "require": {
-        "a recorded End is read at the position that its decision names": "pub async fn position\\(&self, log: &ScopedLog\\) -> Result<Lsn> \\{[\\s\\S]*?let end = match &self\\.standing \\{\\s*Standing::Ended\\(decision\\) => Some\\(end_position\\(decision\\)\\),\\s*Standing::Live \\{ \\.\\. \\} => None,\\s*\\};[\\s\\S]*?match observation_step::position_source\\(end, local\\) \\{\\s*Position::Known\\(at\\) => Ok\\(Lsn\\(at\\)\\),"
+        "a recorded End is read at the position that its decision names": "pub async fn position\\(&self, log: &ScopedLog\\) -> Result<Lsn> \\{[\\s\\S]*?let end = match &self\\.standing \\{\\s*Standing::Ended\\(decision\\) => Some\\(end_position\\(decision\\)\\),\\s*Standing::Live \\{ \\.\\. \\} => None,\\s*\\};[\\s\\S]*?match observation_step::position_source\\(end, self\\.log\\.log_position\\(\\)\\) \\{\\s*Position::Known\\(at\\) => Ok\\(Lsn\\(at\\)\\),"
       }
     },
     {
