@@ -81,18 +81,29 @@ impl RegisterReader {
 
 /// The bytes of one record, counted as they arrive: a body may go on past the length that its headers declare.
 async fn whole_record(mut body: ByteStream, valid_size: fn(Option<i64>) -> bool) -> Result<Vec<u8>> {
+    let mut first = None;
     let mut record = Vec::new();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(unavailable)?;
         if chunk.is_empty() {
             continue;
         }
+        if let Some(head) = first.take() {
+            record = Vec::from(head);
+        }
         if !valid_size(step::extended_size(record.len(), chunk.len())) {
             return Err(unavailable("Invalid register size"));
         }
-        record.extend_from_slice(&chunk);
+        if record.is_empty() {
+            first = Some(chunk);
+        } else {
+            record.extend_from_slice(&chunk);
+        }
     }
-    Ok(record)
+    // A retryable stream can keep its own references to a single chunk.
+    // Release them before asking Bytes to give us its allocation.
+    drop(body);
+    Ok(first.map_or(record, Vec::from))
 }
 
 /// A point read that returned no object. Only S3's own 404 `NoSuchKey` answer is absence. A refusal of the caller's
@@ -184,6 +195,32 @@ mod tests {
             assert_eq!(extended_size(limit - 1, 1), Some(i64::MAX));
             assert_eq!(extended_size(limit, 1), None);
         }
+    }
+
+    #[tokio::test]
+    async fn a_single_chunk_gives_up_its_buffer_only_after_the_body_ends() {
+        let body = vec![37u8; 257];
+        let address = body.as_ptr() as usize;
+        let record = whole_record(ByteStream::from(body), valid_size).await.unwrap();
+        assert_eq!(record.as_ptr() as usize, address);
+        assert_eq!(record, [37; 257]);
+        let shared = bytes::Bytes::from_static(b"record");
+        assert_eq!(whole_record(ByteStream::from(shared.clone()), valid_size).await.unwrap(), shared.as_ref());
+    }
+
+    #[tokio::test]
+    async fn split_chunks_keep_the_first_bytes_and_count_the_whole_prefix() {
+        use aws_sdk_s3::primitives::Length;
+
+        let stream = || ByteStream::read_from()
+            .path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .length(Length::Exact(31))
+            .buffer_size(5)
+            .build();
+        let record = whole_record(stream().await.unwrap(), valid_size).await.unwrap();
+        assert_eq!(record, &include_bytes!("../Cargo.toml")[..31]);
+        let small = |length: Option<i64>| matches!(length, Some(1..=30));
+        assert_eq!(whole_record(stream().await.unwrap(), small).await.unwrap_err().code, rtdb_unit_contract::error::REMOTE);
     }
 
     #[tokio::test]
