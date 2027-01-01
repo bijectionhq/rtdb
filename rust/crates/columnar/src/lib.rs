@@ -235,7 +235,7 @@ pub trait BatchWork: Sync {
     }
 }
 
-impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
+impl<T: BatchWork + Send + ?Sized> BatchWork for std::sync::Arc<T> {
     fn workers(&self) -> &dyn BatchWorkers { (**self).workers() }
     fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget> { (**self).memory() }
     fn check_cancelled(&self) -> rtdb_value::error::Result<()> { (**self).check_cancelled() }

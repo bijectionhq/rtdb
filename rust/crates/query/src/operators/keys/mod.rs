@@ -48,7 +48,7 @@ pub trait KeyWork: BatchWork {
     }
 }
 
-impl<T: KeyWork + Send> KeyWork for Arc<T> {
+impl<T: KeyWork + Send + ?Sized> KeyWork for Arc<T> {
     fn timezone(&self) -> &str { (**self).timezone() }
 
     fn compare_key_values(&self, left: &Value, right: &Value, equality: NullEquality, scope: &AllocationScope) -> Result<Option<bool>> {

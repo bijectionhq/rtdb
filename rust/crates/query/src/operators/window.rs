@@ -5,7 +5,8 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 use super::{invalid, sort::{BatchSort, SortWork}};
-use super::keys::{BatchKeyIndex, KeyColumns, KeyWork};
+use super::group_table::GroupIndex;
+use super::keys::KeyWork;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, poll_nested_batch};
 use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use super::ScalarKey;
@@ -369,7 +370,7 @@ struct PartitionBatches {
 struct WindowPartitions {
     positions: Vec<usize>,
     keys: Schema,
-    index: BatchKeyIndex,
+    index: GroupIndex,
 }
 
 impl WindowPartitions {
@@ -381,17 +382,21 @@ impl WindowPartitions {
             field.id = ColumnId(index as u32);
             Ok(field)
         }).collect::<Result<_>>()?)?;
-        Ok(Self { positions, keys, index: BatchKeyIndex::groups(context)? })
+        let index = GroupIndex::start(&keys, context)?;
+        Ok(Self { positions, keys, index })
     }
 
     fn validate(&self) -> Result<()> {
         super::keys::validate_distinct_types(&self.keys)
     }
 
-    fn identify(&mut self, batch: &ColumnBatch, shape: BatchShape, context: &dyn KeyWork,
-        visit: impl FnMut(usize, usize, bool) -> Result<()>,
+    fn identify(&mut self, batch: &ColumnBatch, shape: BatchShape, context: &impl KeyWork,
+        mut visit: impl FnMut(usize, usize, bool) -> Result<()>,
     ) -> Result<()> {
-        self.index.identify(KeyColumns::projection(batch, &self.positions), shape, context, &self.keys, visit)
+        self.index.admit(batch, &self.positions, &self.keys, shape, context, |row, group, first| {
+            visit(row, group, first)?;
+            Ok(true)
+        })
     }
 }
 
@@ -405,7 +410,7 @@ impl BatchCursor for PartitionBatches {
             let bytes = window_step::storage(batch.len, std::mem::size_of::<i64>(), 256).ok_or_else(window_size)?;
             let reservation = memory.reserve(bytes)?;
             let mut groups = Vec::with_capacity(batch.len);
-            self.partitions.identify(&batch, self.shape, self.context.as_ref(), |_, group, _| {
+            self.partitions.identify(&batch, self.shape, &self.context, |_, group, _| {
                 groups.push(i64::try_from(group).map_err(|_| invalid(super::errors::WINDOW_COUNT, "Window partition count overflow"))?);
                 Ok(())
             })?;

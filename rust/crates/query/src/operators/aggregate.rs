@@ -25,7 +25,7 @@ use super::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
 use super::morsel::MorselConfig;
 use super::aggregate_rules::shows_list;
 use super::group_admission::Admission;
-use super::group_table::GroupTable;
+use super::group_table::GroupIndex;
 use super::vectorized_agg::{
     ParallelAggTarget, TargetState, VectorizedAccumulator, try_accumulate_counts,
     try_accumulate_global_parallel, try_accumulate_grouped_parallel,
@@ -215,67 +215,6 @@ impl<W: AggregateWork> AggregateCursor<W> {
     async fn reduce_grouped(
         &mut self, input: BatchInput, mut spill: Option<GroupSpill>,
     ) -> Result<(Option<ReducedGroups>, Option<HashPartitions<1>>)> {
-        enum GroupIndex {
-            Vectorized(GroupTable),
-            General(BatchKeyIndex),
-        }
-
-        impl GroupIndex {
-            fn len(&self) -> usize {
-                match self {
-                    Self::Vectorized(table) => table.len(),
-                    Self::General(index) => index.len(),
-                }
-            }
-
-            fn start(schema: &Schema, context: &impl AggregateWork) -> Result<Self> {
-                Ok(match GroupTable::try_new(schema, context.memory())? {
-                    Some(table) => Self::Vectorized(table),
-                    None => Self::General(BatchKeyIndex::groups(context)?),
-                })
-            }
-
-            fn admit(self, batch: &ColumnBatch, group_positions: &[usize], key_schema: &Schema,
-                shape: BatchShape, context: &impl AggregateWork,
-                mut admit_row: impl FnMut(usize, usize, bool) -> Result<bool>) -> Result<Self> {
-                let mut index = self;
-                let used_vectorized = match &mut index {
-                    GroupIndex::Vectorized(table) => {
-                        table.try_admit_batch(batch, group_positions, context, &mut admit_row)?
-                    }
-                    GroupIndex::General(_) => false,
-                };
-                index = match index {
-                    GroupIndex::Vectorized(table) if !used_vectorized => {
-                        let mut general = BatchKeyIndex::groups(context)?;
-                        if let Some(existing_keys) = table.into_group_keys(key_schema)? {
-                            general.admit_groups(
-                                KeyColumns::from(&existing_keys),
-                                BatchShape::Native,
-                                context,
-                                key_schema,
-                                |_, _, _| Ok(true),
-                            )?;
-                        }
-                        GroupIndex::General(general)
-                    }
-                    index => index,
-                };
-                if let GroupIndex::General(general) = &mut index {
-                    let keys = KeyColumns::projection(batch, group_positions);
-                    general.admit_groups(keys, shape, context, key_schema, admit_row)?;
-                }
-                Ok(index)
-            }
-
-            fn finish(self, schema: &Schema, width: usize, context: &impl AggregateWork) -> Result<Option<ColumnBatch>> {
-                match self {
-                    Self::Vectorized(table) => table.into_group_keys(schema),
-                    Self::General(index) => index.into_group_keys(width, context),
-                }
-            }
-        }
-
         fn batch_complete<W: AggregateWork>(cursor: &AggregateCursor<W>, batch: &ColumnBatch, index: &mut GroupIndex,
             columns: &mut [AggregateColumn], admission: Admission, group_positions: &[usize],
             arguments: &[usize], shape: BatchShape) -> Result<bool> {
@@ -293,9 +232,9 @@ impl<W: AggregateWork> AggregateCursor<W> {
             Ok(false)
         }
 
-        fn map_rows(index: GroupIndex, batch: &ColumnBatch, shape: BatchShape, context: &impl AggregateWork,
+        fn map_rows(index: &mut GroupIndex, batch: &ColumnBatch, shape: BatchShape, context: &impl AggregateWork,
             key_schema: &Schema, group_positions: &[usize], num_aggs: usize, admission: &mut Admission,
-            mapping: &mut Vec<i32>, admitted: &mut Vec<bool>) -> Result<GroupIndex> {
+            mapping: &mut Vec<i32>, admitted: &mut Vec<bool>) -> Result<()> {
             index.admit(batch, group_positions, key_schema, shape, context, |row, ordinal, first| {
                 let bytes = if first {
                     match *admission {
@@ -341,7 +280,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 .ok_or_else(|| invalid(super::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
             let mut mapping = Vec::with_capacity(batch.len);
             let mut admitted = Vec::with_capacity(batch.len);
-            index = map_rows(index, &batch, shape, context, &key_schema, group_positions,
+            map_rows(&mut index, &batch, shape, context, &key_schema, group_positions,
                 self.aggregates.len(), &mut admission, &mut mapping, &mut admitted)?;
             let Some(batch) = Self::select_admitted(batch, &admitted, mapping.len(), spill.as_mut(), context).await? else { continue; };
             let mapping = GroupMapping::Grouped(&mapping);

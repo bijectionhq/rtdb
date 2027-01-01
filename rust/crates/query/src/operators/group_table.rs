@@ -1,4 +1,4 @@
-//! The groups of a `GROUP BY` over flat key columns.
+//! Numbering the keys of a `GROUP BY` or a window partition in first-seen order.
 //!
 //! [`GroupTable`] numbers the distinct keys in the order in which it first meets them. [`Keys`] keeps the keys of one type
 //! flat, and [`Groups`] finds a key through a [`SlotTable`] whose cells name group numbers. Both are generic, so a search
@@ -16,10 +16,13 @@ use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, NullBufferBuilder, OffsetB
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_budget::paid::PaidVec;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
+use rtdb_plan::Schema;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
 use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
 use super::group_order::{Numbers, Refused};
+use super::keys::{BatchKeyIndex, KeyColumns, KeyWork};
+use super::BatchShape;
 use super::group_table_step::{self, FlatKeyTag, GroupLayoutKind, SlotStoreOutcome};
 use super::invalid;
 use super::reduction::without_nullability;
@@ -411,6 +414,55 @@ fn instants(unit: TimeUnit, values: Vec<i64>, nulls: Option<NullBuffer>, zone: &
         TimeUnit::Millisecond => of::<TimestampMillisecondType>(values, nulls, zone),
         TimeUnit::Microsecond => of::<TimestampMicrosecondType>(values, nulls, zone),
         TimeUnit::Nanosecond => of::<TimestampNanosecondType>(values, nulls, zone),
+    }
+}
+
+/// A batch that cannot bind as flat keys switches the stream to general grouping.
+/// Transferring the distinct keys in order preserves all numbers already handed out.
+pub(super) enum GroupIndex {
+    Vectorized(GroupTable),
+    General(BatchKeyIndex),
+}
+
+impl GroupIndex {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Vectorized(table) => table.len(),
+            Self::General(index) => index.len(),
+        }
+    }
+
+    pub(super) fn start(schema: &Schema, context: &dyn KeyWork) -> Result<Self> {
+        Ok(match GroupTable::try_new(schema, context.memory())? {
+            Some(table) => Self::Vectorized(table),
+            None => Self::General(BatchKeyIndex::groups(context)?),
+        })
+    }
+
+    pub(super) fn admit(
+        &mut self, batch: &ColumnBatch, positions: &[usize], schema: &Schema, shape: BatchShape, context: &impl KeyWork,
+        mut admit_row: impl FnMut(usize, usize, bool) -> Result<bool>,
+    ) -> Result<()> {
+        let prior = match self {
+            Self::Vectorized(table) => {
+                if table.try_admit_batch(batch, positions, context, &mut admit_row)? { return Ok(()); }
+                let old = std::mem::replace(self, Self::General(BatchKeyIndex::groups(context)?));
+                old.finish(schema, positions.len(), context)?
+            }
+            Self::General(_) => None,
+        };
+        let Self::General(index) = self else { return Err(super::broken("Group keys did not switch to general storage")); };
+        if let Some(keys) = prior {
+            index.identify(&keys, BatchShape::Native, context, schema, |_, _, _| Ok(()))?;
+        }
+        index.admit_groups(KeyColumns::projection(batch, positions), shape, context, schema, admit_row)
+    }
+
+    pub(super) fn finish(self, schema: &Schema, width: usize, context: &dyn KeyWork) -> Result<Option<ColumnBatch>> {
+        match self {
+            Self::Vectorized(table) => table.into_group_keys(schema),
+            Self::General(index) => index.into_group_keys(width, context),
+        }
     }
 }
 

@@ -28,6 +28,38 @@ fn expressions(functions: &[WindowFunction]) -> Vec<WindowExpr> {
     functions.iter().enumerate().map(|(index,function)|WindowExpr { field: Field { id: ColumnId(index as u32 + 2),name: format!("w{index}"),qualifier: None,qualified_only: false,unnamed: false,data_type: function.result_type(&schema()).unwrap() },function: function.clone() }).collect()
 }
 
+#[test]
+fn selected_partition_keys_keep_the_numbers_of_earlier_flat_pages() {
+    let work = execution(4);
+    let memory = &work.context.memory;
+    let baseline = memory.used_bytes();
+    {
+        let mut partitions = WindowPartitions::new(&schema(), &[ColumnId(1)], work.as_ref()).unwrap();
+        let first = ColumnBatch::from_rows(&[row(0, 9), row(1, 4), row(2, 9)], memory).unwrap();
+        let later = ColumnBatch::from_rows(&[row(3, 5), row(4, 9), row(5, 4)], memory).unwrap();
+        let picks = Arc::new(vec![(0, 1), (0, 2), (0, 0), (0, 0)]);
+        let columns = later.columns.iter().enumerate().map(|(index, column)| {
+            let Column::Arrow { array, field, logical } = column else { panic!("expected an Arrow column"); };
+            let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(later.column_reservation(index))));
+            Column::Selected(rtdb_columnar::SelectedColumn::new(vec![Some(source)], Arc::clone(&picks)))
+        }).collect();
+        let selected = ColumnBatch::settled(columns, picks.len(), memory.reserve(1024).unwrap()).unwrap();
+        let mut seen = Vec::new();
+        for (page, flat) in [(&first, true), (&selected, false), (&later, false)] {
+            partitions.identify(page, BatchShape::Native, &work, |_, group, new| {
+                seen.push((group, new));
+                Ok(())
+            }).unwrap();
+            assert_eq!(matches!(partitions.index, GroupIndex::Vectorized(_)), flat);
+        }
+        assert_eq!(seen, [
+            (0, true), (1, true), (0, false), (0, false), (1, false), (2, true), (2, false),
+            (2, false), (0, false), (1, false),
+        ]);
+    }
+    assert_eq!(memory.used_bytes(), baseline);
+}
+
 #[tokio::test]
 async fn window_shift_keeps_identity_and_cross_page_spans_after_cursor_drop() {
     let execution = execution(4);

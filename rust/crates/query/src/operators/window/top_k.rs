@@ -164,7 +164,7 @@ impl TopKWindow {
             let batch = Arc::new(batch);
             let readers = order.map(|column| bind_numeric_batch(column, &batch));
             let mut progress = Some(next);
-            partitions.identify(&batch, self.shape, context, |row, group, first| {
+            partitions.identify(&batch, self.shape, &self.context, |row, group, first| {
                 let Some(order) = top_k_step::candidate_order(&mut progress, seen, row, || row_key(&readers, row)) else {
                     return Ok(());
                 };

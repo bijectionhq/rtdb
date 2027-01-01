@@ -143,6 +143,8 @@ The public `EXPLAIN ANALYZE` report uses its existing schema.
   Groups and their per-group state stay in memory until the input ends, as in XTDB's group-by, and an ordered `ARRAY_AGG` sorts its rows in memory as XTDB's does; a query whose groups the memory budget cannot hold fails with a memory error rather than spilling.
   Percentiles are the exception: XTDB sorts their values with its external sorter, and so they spill as a sort does.
 * Window execution assigns first-seen partition IDs and completes each ROW_NUMBER, LEAD, and LAG output column over the retained ordered relation.
+Window partitions and grouped aggregates share the flat key table for supported Arrow columns.
+If a later batch needs general comparison, its predecessors' distinct keys enter the general index in partition order before the batch is read.
 A partitioned window can reuse a stable input sort when the bound key prefix, window directions and null placement, and the observed key layouts and batch boundaries agree.
 Other inputs use the shared window sort path.
 * Apply implements inner, left, scalar, exists, pull, and pull-many results, including cardinality errors and empty dependent relations.
