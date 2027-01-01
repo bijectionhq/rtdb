@@ -234,8 +234,7 @@ async fn open_filter(
     stacked.bounds.iter().try_for_each(|bound| below.pass(*bound))?;
     let BelowFilters { input, execution: input_execution, charge, mut observations } = below;
     let Some(batches) = open_batch_cursor_with_state(input, input_execution, pushdowns, false, false, limit).await? else { return Ok(None); };
-    let mut filter = BatchFilter::admitted(batches, &stacked.predicates, execution.expressions())
-        .observing(execution.operator_observation());
+    let mut filter = BatchFilter::admitted(batches, &stacked.predicates, execution.expressions());
     if !observations.is_empty() {
         observations.reverse();
         filter = filter.observing_stages(observations, Arc::clone(execution.context.catalog.monotonic()));
@@ -270,7 +269,6 @@ async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pu
         ProjectionTemplate::Positions(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
             .preserving_remaining(!positions.is_empty())),
         ProjectionTemplate::Expressions(projections) => Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
-            .observing(execution.operator_observation())
             .preserving_remaining(projects_distance(runtime.relation()))),
     };
     Ok(Some(batches))
@@ -283,7 +281,6 @@ async fn open_extension(
     let OperatorTemplate::Extend { expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
     let Some(batches) = open_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
     let extended = BatchExpressions::admitted(batches, projections, execution.expressions())
-        .observing(execution.operator_observation())
         .preserving_remaining(expressions.iter().all(NamedExpr::is_positional) || projects_distance(runtime.relation()));
     Ok(Some(Box::new(extended)))
 }

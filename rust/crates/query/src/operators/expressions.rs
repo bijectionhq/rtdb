@@ -27,7 +27,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::Logi
 use super::expression_execution::ExpressionExecution;
 use super::batch_shape::{ProjectionOrder, projection_order};
 use super::morsel::MorselConfig;
-use super::trace::{OperatorObservation, discarding_operator_observation};
+use super::trace::OperatorObservation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expressions_step;
 use expressions_step as step;
@@ -41,14 +41,12 @@ mod group_projection_tests;
 /// Filters batches using bound `rtdb_eval::Program` stages.
 pub struct BatchFilter {
     input: BoxBatchCursor,
-    stages: Arc<[rtdb_plan::Expr]>,
     compiled: Arc<[Program]>,
     execution: ExpressionExecution,
     morsel_config: MorselConfig,
     pending: VecDeque<ColumnBatch>,
     pending_reservation: Option<Arc<MemoryReservation>>,
     stage_analysis: Option<FilterStageAnalysis>,
-    observation: Arc<dyn OperatorObservation>,
 }
 
 struct FilterStageAnalysis {
@@ -67,14 +65,12 @@ impl BatchFilter {
         let morsel_config = execution.context.morsel_config();
         Ok(Self {
             input,
-            stages: vec![predicate].into(),
             compiled,
             execution,
             morsel_config,
             pending: VecDeque::new(),
             pending_reservation: None,
             stage_analysis: None,
-            observation: discarding_operator_observation(),
         })
     }
 
@@ -87,14 +83,12 @@ impl BatchFilter {
         let morsel_config = execution.context.morsel_config();
         Self {
             input,
-            stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
             execution,
             morsel_config,
             pending: VecDeque::new(),
             pending_reservation: None,
             stage_analysis: None,
-            observation: discarding_operator_observation(),
         }
     }
 
@@ -105,18 +99,13 @@ impl BatchFilter {
         self
     }
 
-    pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
-        self.observation = observation;
-        self
-    }
-
     /// Measures each stage, innermost first, as the filter it was fused from; `None` leaves a stage to its operator's wrapper.
     pub fn observing_stages(
         mut self,
         stages: Vec<Option<Arc<dyn OperatorObservation>>>,
         monotonic: Arc<dyn Monotonic>,
     ) -> Self {
-        debug_assert_eq!(stages.len(), self.stages.len());
+        debug_assert_eq!(stages.len(), self.compiled.len());
         if stages.iter().any(Option::is_some) {
             self.stage_analysis = Some(FilterStageAnalysis { stages, monotonic });
         }
@@ -154,7 +143,7 @@ impl BatchCursor for BatchFilter {
             self.execution.context.check_cancelled()?;
             let started = self.stage_analysis.as_ref().map(|analysis| analysis.monotonic.now());
             let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else {
-                self.observe_stages(0, self.stages.len(), started, None)?;
+                self.observe_stages(0, self.compiled.len(), started, None)?;
                 self.execution.context.check_cancelled()?;
                 return Ok(None);
             };
@@ -217,7 +206,7 @@ impl BatchFilter {
                 self.morsel_config,
             )?;
             if selection.count() == 0 {
-                self.observe_stages(index, self.stages.len(), started, None)?;
+                self.observe_stages(index, self.compiled.len(), started, None)?;
                 return Ok(None);
             }
             batch = batch.select_predicate(&selection, self.execution.context.memory())?;
@@ -230,7 +219,7 @@ impl BatchFilter {
     fn observe_stage_rows(&self, stage_rows: &[usize], started: Option<Tick>) -> Result<()> {
         for (index, &kept) in stage_rows.iter().enumerate() {
             if kept == 0 {
-                return self.observe_stages(index, self.stages.len(), started, None);
+                return self.observe_stages(index, self.compiled.len(), started, None);
             }
             self.observe_stages(index, index + 1, started, Some(kept))?;
         }
@@ -357,13 +346,11 @@ impl RowInput for BatchRow<'_> {
 /// Evaluates a projection's expressions over incoming batches using bound `rtdb_eval::Program`s.
 pub struct BatchExpressions {
     input: BoxBatchCursor,
-    expressions: Arc<[rtdb_plan::Expr]>,
     programs: Arc<[Program]>,
     execution: ExpressionExecution,
     validate_input: bool,
     order: ProjectionOrder,
     passthrough: usize,
-    observation: Arc<dyn OperatorObservation>,
 }
 
 impl BatchExpressions {
@@ -373,20 +360,17 @@ impl BatchExpressions {
         expressions: Vec<rtdb_plan::Expr>,
         execution: ExpressionExecution,
     ) -> Result<Self> {
-        let expressions: Arc<[rtdb_plan::Expr]> = expressions.into();
         let programs = expressions
             .iter()
             .map(|expr| Program::bind_builtin(expr, &schema))
             .collect::<Result<_>>()?;
         Ok(Self {
             input,
-            expressions,
             programs,
             execution,
             validate_input: false,
             order: ProjectionOrder::Unproven,
             passthrough: 0,
-            observation: discarding_operator_observation(),
         })
     }
 
@@ -398,19 +382,12 @@ impl BatchExpressions {
     ) -> Self {
         Self {
             input,
-            expressions: Arc::clone(&projections.expressions),
             programs: Arc::clone(&projections.programs),
             execution,
             validate_input: false,
             order: ProjectionOrder::Unproven,
             passthrough: 0,
-            observation: discarding_operator_observation(),
         }
-    }
-
-    pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
-        self.observation = observation;
-        self
     }
 
     pub fn validating_input(mut self, validate: bool) -> Self {
@@ -729,6 +706,29 @@ mod tests {
     use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::timestamp::Timestamp};
 
     use fixtures::fixture_context;
+
+    #[test]
+    fn admitted_cursors_keep_programs_without_holding_the_expression_lists() {
+        let memory = MemoryBudget::new(1 << 20);
+        let execution = ExpressionExecution {
+            context: fixture_context(Arc::clone(&memory), "UTC", Timestamp(0)),
+            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            outer: super::super::expression_execution::OuterRows::empty(&memory).unwrap(),
+        };
+        let schema = Arc::new(Schema::default());
+        let expressions: Arc<[Expr]> = Arc::from([Expr::Literal(Value::Bool(true))]);
+        let list = Arc::downgrade(&expressions);
+        let predicates = super::super::Predicates::new(Arc::clone(&schema), Arc::clone(&expressions)).unwrap();
+        let projections = super::super::Projections::new(schema, expressions).unwrap();
+        let input = super::super::single_batch(None, Arc::clone(&execution.context));
+        let filter = BatchFilter::admitted(input, &predicates, execution.clone());
+        assert!(Arc::ptr_eq(&filter.compiled, &predicates.compiled));
+        let cursor = BatchExpressions::admitted(Box::new(filter), &projections, execution);
+        assert!(Arc::ptr_eq(&cursor.programs, &projections.programs));
+        drop((predicates, projections));
+        assert!(list.upgrade().is_none());
+        drop(cursor);
+    }
 
     #[test]
     fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
