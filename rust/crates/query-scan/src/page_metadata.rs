@@ -215,7 +215,7 @@ impl PageTest {
                 Some(Self::Column(ColumnTest::NumericChoices { values, .. })) => values.push(number),
                 _ => tests.push(Self::Column(ColumnTest::NumericChoices { column: compared.name.to_owned(), values: vec![number] })),
             }
-        } else if let Some(bytes) = byte_slice(value).filter(|_| !matches!(value, Value::Uri(_))) {
+        } else if let Some(bytes) = page_metadata_step::choice_bytes(byte_slice(value), matches!(value, Value::Uri(_))) {
             let probe = ByteProbe { prefix: byte_bound_prefix(bytes).into(), positions: BloomFilter::byte_value_positions(value, seed)? };
             match tests.last_mut() {
                 Some(Self::Column(ColumnTest::ByteChoices { probes, .. })) => probes.push(probe),
@@ -519,7 +519,8 @@ fn may_hold_probes(column: ColumnStatistics<'_>, probes: &[ByteProbe]) -> Result
     let bloom = column.bloom();
     for probe in probes.iter().skip(first) {
         if let Held::Within(min, max) = bounds && !byte_bounds_contain((min, max), &probe.prefix) { break; }
-        if bloom.map_or(Ok(true), |bytes| BloomFilter::contains_serialized_positions(bytes, &probe.positions))? { return Ok(true); }
+        let hit = bloom.map(|bytes| BloomFilter::contains_serialized_positions(bytes, &probe.positions)).transpose()?;
+        if page_metadata_step::bloom_admits(hit) { return Ok(true); }
     }
     Ok(false)
 }

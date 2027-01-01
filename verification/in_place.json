@@ -152237,7 +152237,20 @@
         "rtdb_query_scan::partition_step::shared_system_time": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::projection::projection_step::whole_iids": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::partition_step::within_put_bound": "rust/crates/query-scan/src/partition_step.rs",
-        "rtdb_query_scan::visibility::visibility_step::stored_in_put": "rust/crates/query-scan/src/visibility_step.rs"
+        "rtdb_query_scan::visibility::visibility_step::stored_in_put": "rust/crates/query-scan/src/visibility_step.rs",
+        "rtdb_query_scan::projection::projection_step::aligned_field": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::page_metadata::page_metadata_step::bloom_admits": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+        "rtdb_query_scan::page_metadata::page_metadata_step::choice_bytes": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+        "rtdb_query_scan::partition_step::count_only": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::direct_puts": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::distinct_puts": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::full_run": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::prefetch_remaining": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::put_cursor": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::put_order": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::projection::projection_step::same_layout": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::projection::projection_step::same_row_count": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::partition_step::scan_limit": "rust/crates/query-scan/src/partition_step.rs"
       },
       "controls": {
         "query_scan_file_location": {
@@ -153609,6 +153622,97 @@
           "file": "rust/crates/query-scan/src/visibility_step.rs",
           "find": "None | Some(SystemColumn::Id | SystemColumn::WrittenBasis) => true,",
           "replace": "None | Some(SystemColumn::WrittenBasis) => true, Some(SystemColumn::Id) => false,"
+        },
+        "query_scan_aligned_field": {
+          "function": "rtdb_query_scan::projection::projection_step::aligned_field",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    same_name && same_type\n",
+          "replace": "    same_name || same_type\n",
+          "defect": "Read a different field by position"
+        },
+        "query_scan_bloom_admits": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::bloom_admits",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "Some(found) => found, None => true",
+          "replace": "Some(found) => found, None => false",
+          "defect": "Reject possible matches without a Bloom filter"
+        },
+        "query_scan_choice_bytes": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::choice_bytes",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "    if uri { None } else { bytes }\n",
+          "replace": "    if uri { bytes } else { None }\n",
+          "defect": "Use byte choice probes for URI values"
+        },
+        "query_scan_count_only": {
+          "function": "rtdb_query_scan::partition_step::count_only",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    !filtered && columns == 0\n",
+          "replace": "    columns == 0\n",
+          "defect": "Count filtered rows without evaluating the filter"
+        },
+        "query_scan_direct_puts": {
+          "function": "rtdb_query_scan::partition_step::direct_puts",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "full && count == iids && !nullness\n",
+          "replace": "full && count == iids\n",
+          "defect": "Ignore requested nullness when projecting puts directly"
+        },
+        "query_scan_distinct_puts": {
+          "function": "rtdb_query_scan::partition_step::distinct_puts",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    iids == rows\n",
+          "replace": "    iids <= rows\n",
+          "defect": "Skip version grouping for repeated IIDs"
+        },
+        "query_scan_full_run": {
+          "function": "rtdb_query_scan::partition_step::full_run",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "at == 0 && end == rows\n",
+          "replace": "end == rows\n",
+          "defect": "Treat a suffix as a whole put run"
+        },
+        "query_scan_prefetch_remaining": {
+          "function": "rtdb_query_scan::partition_step::prefetch_remaining",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "n >= 0 && (n as u64)",
+          "replace": "n > 0 && (n as u64)",
+          "defect": "Stop prefetching after a known empty page"
+        },
+        "query_scan_put_cursor": {
+          "function": "rtdb_query_scan::partition_step::put_cursor",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "if at < end { Some(at) }",
+          "replace": "if at <= end { Some(at) }",
+          "defect": "Read the exclusive run endpoint"
+        },
+        "query_scan_put_order": {
+          "function": "rtdb_query_scan::partition_step::put_order",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "Some(left < right)",
+          "replace": "Some(left > right)",
+          "defect": "Emit the larger IID first"
+        },
+        "query_scan_same_layout": {
+          "function": "rtdb_query_scan::projection::projection_step::same_layout",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    logical && field && array\n",
+          "replace": "    logical && field\n",
+          "defect": "Allow an Arrow child with a mismatched physical type"
+        },
+        "query_scan_same_row_count": {
+          "function": "rtdb_query_scan::projection::projection_step::same_row_count",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    view == events\n",
+          "replace": "    view <= events\n",
+          "defect": "Accept a truncated reserved view"
+        },
+        "query_scan_scan_limit": {
+          "function": "rtdb_query_scan::partition_step::scan_limit",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "Some(rows) if !filtered => rows",
+          "replace": "Some(rows) if filtered => rows",
+          "defect": "Apply the output prefix before filtering"
         }
       }
     },

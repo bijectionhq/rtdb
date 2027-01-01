@@ -29,7 +29,7 @@ use {
 };
 use rtdb_format_keys::table_keys::TrieKey;
 
-use crate::partition_step::{self, LeafMatchVerdict};
+use crate::partition_step::{self, LeafMatchVerdict, prefetch_remaining};
 use rtdb_plan::{CandidateIids, IidScope};
 use crate::{compact::CompactField, invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
@@ -209,15 +209,6 @@ where F: std::future::Future<Output = T>,
 struct ScanReadAhead {
     next_index: usize,
     batch: RangeReadBatch,
-}
-
-/// Published rows size speculative work only.
-/// A later pull still admits the next task if visibility or filtering left the prefix short.
-fn prefetch_remaining(needed: Option<usize>, published: Option<i64>) -> Option<usize> {
-    needed.map(|rows| match published.and_then(|n| usize::try_from(n).ok()) {
-        Some(count) => rows.saturating_sub(count),
-        None => 0,
-    })
 }
 
 struct ScanProjection {
@@ -538,11 +529,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn output_limit(&self) -> usize {
-        self.prefix.map_or(usize::MAX, NonZeroUsize::get)
+        partition_step::scan_limit(self.prefix.map(NonZeroUsize::get), false)
     }
 
     fn unfiltered_limit(&self) -> usize {
-        if self.filter.is_some() { usize::MAX } else { self.output_limit() }
+        partition_step::scan_limit(self.prefix.map(NonZeroUsize::get), self.filter.is_some())
     }
 
     pub fn pages(&self) -> &[Page] { &self.pages.entries }

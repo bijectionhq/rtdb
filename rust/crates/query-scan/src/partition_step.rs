@@ -610,3 +610,105 @@ mod partition_decisions {
         assert_eq!(text_operations(Err::<u8, _>(1)), None);
     }
 }
+
+/// Published counts limit speculative work only.
+/// A later pull can still admit the next task when filtering leaves the prefix short.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is None) <==> (needed is None),
+        needed matches Some(rows) ==> match published {
+            Some(n) => if 0 <= n < rows { out matches Some(k) && k == rows - n }
+                       else { out == Some(0usize) },
+            None => out == Some(0usize),
+        },
+))]
+pub(crate) fn prefetch_remaining(needed: Option<usize>, published: Option<i64>) -> Option<usize> {
+    let rows = match needed { Some(rows) => rows, None => return None };
+    match published {
+        Some(n) if n >= 0 && (n as u64) < rows as u64 => Some(rows - n as usize),
+        Some(_) | None => Some(0),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures filtered ==> out == usize::MAX,
+        !filtered ==> match prefix { Some(rows) => out == rows, None => out == usize::MAX },
+))]
+pub(crate) fn scan_limit(prefix: Option<usize>, filtered: bool) -> usize {
+    match prefix {
+        Some(rows) if !filtered => rows,
+        Some(_) | None => usize::MAX,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (iids == rows),
+))]
+pub(crate) fn distinct_puts(iids: usize, rows: usize) -> bool {
+    iids == rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (at < end),
+        out matches Some(index) ==> index == at,
+))]
+pub(crate) fn put_cursor(at: usize, end: usize) -> Option<usize> {
+    if at < end { Some(at) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (at == 0 && end == rows),
+))]
+pub(crate) fn full_run(at: usize, end: usize, rows: usize) -> bool {
+    at == 0 && end == rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (full && count == iids && !nullness),
+))]
+pub(crate) fn direct_puts(full: bool, count: usize, iids: usize, nullness: bool) -> bool {
+    full && count == iids && !nullness
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!filtered && columns == 0),
+))]
+pub(crate) fn count_only(filtered: bool, columns: usize) -> bool {
+    !filtered && columns == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is None) <==> (left == right),
+        out matches Some(take_left) ==> (take_left <==> left < right),
+))]
+pub(crate) fn put_order(left: u128, right: u128) -> Option<bool> {
+    if left == right { None } else { Some(left < right) }
+}
+
+#[cfg(test)]
+#[test]
+fn filtered_prefixes_and_partial_runs_require_row_resolution() {
+    assert_eq!(scan_limit(Some(4), true), usize::MAX);
+    assert_eq!(scan_limit(Some(4), false), 4);
+    assert_eq!(scan_limit(None, false), usize::MAX);
+    assert!(!count_only(true, 0));
+    assert!(count_only(false, 0));
+    assert!(!count_only(false, 1));
+    assert!(!distinct_puts(2, 3));
+    assert!(distinct_puts(3, 3));
+    assert!(!full_run(1, 3, 3));
+    assert!(full_run(0, 3, 3));
+    assert!(!direct_puts(false, 3, 3, false));
+    assert!(!direct_puts(true, 2, 3, false));
+    assert!(!direct_puts(true, 3, 3, true));
+    assert!(direct_puts(true, 3, 3, false));
+}
+
+#[cfg(test)]
+#[test]
+fn put_heads_stop_at_end_and_only_ties_need_version_rank() {
+    assert_eq!(put_cursor(2, 3), Some(2));
+    assert_eq!(put_cursor(3, 3), None);
+    assert_eq!(put_order(1, u128::MAX), Some(true));
+    assert_eq!(put_order(7, 7), None);
+    assert_eq!(put_order(8, 7), Some(false));
+}

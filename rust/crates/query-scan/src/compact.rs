@@ -32,7 +32,7 @@ impl<'a> CompactField<'a> {
     }
 
     pub(crate) fn cell(self, row: usize) -> Result<CompactCellRef<'a>> {
-        if row >= self.batch.len() {
+        if !crate::projection::within_batch(row, self.batch.len()) {
             return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
         }
         let Some(position) = self.position else { return Ok(CompactCellRef::Null) };

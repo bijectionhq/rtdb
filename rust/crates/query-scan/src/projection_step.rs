@@ -258,7 +258,7 @@ pub(crate) fn reuse_iids(fixed_16: bool, nulls: usize) -> bool {
         out matches Some(whole) ==> (whole <==> start == 0 && end == len),
 ))]
 pub(crate) fn whole_iids(start: usize, end: usize, len: usize) -> Option<bool> {
-    if end > len { return None; }
+    if !can_slice(0, end, len) { return None; }
     Some(start == 0 && end == len)
 }
 
@@ -314,4 +314,39 @@ fn iid_reuse_requires_contiguous_event_positions_in_one_batch() {
     assert_eq!(whole_iids(0, 5, 5), Some(true));
     assert_eq!(whole_iids(2, 5, 5), Some(false));
     assert_eq!(whole_iids(0, 5, 4), None);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (logical && field && array),
+))]
+pub(crate) fn same_layout(logical: bool, field: bool, array: bool) -> bool {
+    logical && field && array
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_name && same_type),
+))]
+pub(crate) fn aligned_field(same_name: bool, same_type: bool) -> bool {
+    same_name && same_type
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (view == events),
+))]
+pub(crate) fn same_row_count(view: usize, events: usize) -> bool {
+    view == events
+}
+
+#[cfg(test)]
+#[test]
+fn compact_views_require_event_and_schema_alignment() {
+    assert!(!same_row_count(2, 3));
+    assert!(same_row_count(3, 3));
+    assert!(!aligned_field(false, true));
+    assert!(!aligned_field(true, false));
+    assert!(aligned_field(true, true));
+    assert!(!same_layout(true, true, false));
+    assert!(!same_layout(false, true, true));
+    assert!(!same_layout(true, false, true));
+    assert!(same_layout(true, true, true));
 }

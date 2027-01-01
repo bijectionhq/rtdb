@@ -21,17 +21,17 @@ pub(super) struct PutRun<'a> {
 }
 
 impl PutRun<'_> {
-    fn distinct(&self) -> bool { self.iid_count == self.rows.len() }
+    fn distinct(&self) -> bool { partition_step::distinct_puts(self.iid_count, self.rows.len()) }
 
     fn first(&self) -> Option<&EventHeader> {
-        if self.at >= self.end { return None; }
-        self.rows.headers().get(self.at)
+        let index = partition_step::put_cursor(self.at, self.end)?;
+        self.rows.headers().get(index)
     }
 
     fn advance(&mut self) -> Result<usize> {
         let at = self.at;
         if self.distinct() {
-            self.at += 1;
+            self.at = at.checked_add(1).ok_or_else(row_past_page)?;
         } else {
             let header = self.first().ok_or_else(row_past_page)?;
             self.at = self.rows.after_iid_index(at, u128::from_be_bytes(header.iid.0))?.unwrap_or(self.end);
@@ -45,14 +45,16 @@ impl PutRun<'_> {
             (None, None) => return Ok(None),
             (Some(_), None) => left,
             (None, Some(_)) => right,
-            (Some(a), Some(b)) if a.iid < b.iid => left,
-            (Some(a), Some(b)) if b.iid < a.iid => right,
-            (Some(a), Some(b)) => {
-                let earlier = precedes(a.rank((left.priority, left.at, left.place)), b.rank((right.priority, right.at, right.place)));
-                let (winner, other) = if earlier { (left, right) } else { (right, left) };
-                other.advance()?;
-                winner
-            }
+            (Some(a), Some(b)) => match partition_step::put_order(u128::from_be_bytes(a.iid.0), u128::from_be_bytes(b.iid.0)) {
+                Some(true) => left,
+                Some(false) => right,
+                None => {
+                    let earlier = precedes(a.rank((left.priority, left.at, left.place)), b.rank((right.priority, right.at, right.place)));
+                    let (winner, other) = if earlier { (left, right) } else { (right, left) };
+                    other.advance()?;
+                    winner
+                }
+            },
         };
         let at = winner.advance()?;
         Ok(Some((winner, at)))
@@ -67,7 +69,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if caps.get(place).ok_or_else(row_past_page)?.cap.is_some() { return Ok(None); }
         let rows = *active.get(place).ok_or_else(row_past_page)?;
         let Some(puts) = rows.puts() else { return Ok(None); };
-        let Some(fragment) = self.visible_put_span(puts.newest, puts.through, puts.iid_count == rows.len())? else { return Ok(None); };
+        let Some(fragment) = self.visible_put_span(puts.newest, puts.through, partition_step::distinct_puts(puts.iid_count, rows.len()))? else { return Ok(None); };
         let upper = u128::from_be_bytes(upper.0);
         let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
         let end = if rows.headers().last().is_some_and(|last| !within(last)) {
@@ -78,7 +80,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     pub(super) fn resolve_put_run(&self, mut run: PutRun<'_>, mut task: ResolvedGroups) -> Result<ResolvedScanTask> {
-        let full = run.at == 0 && run.end == run.rows.len();
+        let full = partition_step::full_run(run.at, run.end, run.rows.len());
         let limit = self.unfiltered_limit();
         if full || run.distinct() {
             let end = if full { run.iid_count } else { run.end };
@@ -87,7 +89,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             if self.filter.is_none() {
                 if self.read.scan.columns.is_empty() { return count_rows(task, count); }
-                if full && count == run.iid_count && self.read.scan.nullness.is_empty() && !self.observation.observes_projection() {
+                if partition_step::direct_puts(full, count, run.iid_count,
+                    !self.read.scan.nullness.is_empty()) && !self.observation.observes_projection() {
                     let columns = &self.read.scan.columns;
                     let memory = self.read.evaluator.memory();
                     let output = match run.rows {
@@ -116,7 +119,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub(super) fn resolve_put_pair<'a>(
         &self, mut left: PutRun<'a>, mut right: PutRun<'a>, mut task: ResolvedGroups,
     ) -> Result<ResolvedScanTask> {
-        let count_only = self.filter.is_none() && self.read.scan.columns.is_empty();
+        let count_only = partition_step::count_only(self.filter.is_some(), self.read.scan.columns.len());
         let mut visited = 0;
         while let Some((run, at)) = PutRun::take_first(&mut left, &mut right)? {
             self.read.evaluator.check_cancelled_at(visited)?;

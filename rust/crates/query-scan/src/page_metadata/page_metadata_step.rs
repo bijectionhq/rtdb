@@ -222,3 +222,27 @@ fn ambiguity_and_deferred_errors_cannot_exclude_a_page() {
     assert!(numeric_beside(true, true));
     assert!(!numeric_beside(false, true));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (hit != Some(false)),
+))]
+pub(crate) fn bloom_admits(hit: Option<bool>) -> bool {
+    match hit { Some(found) => found, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if uri { None } else { bytes },
+))]
+pub(crate) fn choice_bytes<T>(bytes: Option<T>, uri: bool) -> Option<T> {
+    if uri { None } else { bytes }
+}
+
+#[cfg(test)]
+#[test]
+fn uri_choices_use_equality_and_missing_blooms_cannot_prune() {
+    assert_eq!(choice_bytes(Some(b"path"), true), None);
+    assert_eq!(choice_bytes(Some(b"path"), false), Some(b"path"));
+    assert!(bloom_admits(None));
+    assert!(bloom_admits(Some(true)));
+    assert!(!bloom_admits(Some(false)));
+}

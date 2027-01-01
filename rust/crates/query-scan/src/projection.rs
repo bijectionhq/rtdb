@@ -2,6 +2,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
 
+pub(crate) use projection_step::within_batch;
+
 use crate::{compact::{self, CompactField}, invalid};
 use std::{ops::Range, sync::Arc};
 
@@ -73,7 +75,7 @@ impl PutSource<'_> {
     fn use_reserved_view(&mut self) -> Result<()> {
         if let Self::Compact(batch) = self {
             let batch = *batch;
-            let put = batch.view().put_document()?.filter(|put| put.len() == batch.len())
+            let put = batch.view().put_document()?.filter(|put| projection_step::same_row_count(put.len(), batch.len()))
                 .ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Compact batch lost its put layout"))?;
             *self = Self::Arrow(PutLeg { batch, put, custody: None });
         }
@@ -438,7 +440,7 @@ fn compact_picks(
     let Some((index, _, logical)) = first.put_types().get_full(name) else { return Ok(None) };
     let field = Arc::new(rtdb_columnar::to_field(name, logical)?);
     if sources.iter().all(|source| matches!(source, PutSource::Compact(batch)
-        if batch.put_types().get_index(index).is_some_and(|(key, ty)| key == name && ty == logical)))
+        if batch.put_types().get_index(index).is_some_and(|(key, ty)| projection_step::aligned_field(key == name, ty == logical))))
     {
         let values = cells.iter().map(|&(source, row)| {
             let Some(PutSource::Compact(batch)) = sources.get(source) else { return Err(no_batch()) };
@@ -459,7 +461,9 @@ fn compact_picks(
             }
             PutSource::Arrow(leg) => {
                 let Some((array, actual, ty)) = leg.child(name) else { return Ok(None) };
-                if ty != Some(logical) || actual != &field || array.data_type() != field.data_type() { return Ok(None); }
+                if !projection_step::same_layout(ty == Some(logical), actual == &field, array.data_type() == field.data_type()) {
+                    return Ok(None);
+                }
                 let Some(input) = compact::Input::arrow(array.as_ref())? else { return Ok(None) };
                 input
             }
@@ -493,16 +497,14 @@ fn lend_rows(source: &mut PutLeg<'_>, rows: &Range<usize>, name: &str, memory: &
     let Some((array, field, logical)) = stored_child(source, name) else {
         return Ok(absent_column(rows.len(), name));
     };
-    if !projection_step::can_slice(0, rows.end, array.len()) {
-        return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its child column"));
-    }
+    let whole = projection_step::whole_iids(rows.start, rows.end, array.len())
+        .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its child column"))?;
     let owner = source.retain(memory)?;
     // Fragment encoding needs the original parent range to skip unreferenced children.
     if nested_layout(field.data_type()) {
         let sources = Arc::new(vec![Some((array, field, logical, Some(owner)))]);
         return Ok((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows.clone()) }), None));
     }
-    let whole = rows.start == 0 && rows.end == array.len();
     let headers = if whole { 0 } else { projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size()) };
     let bytes = slice_bytes(headers, logical.as_ref())?;
     let charge = memory.reserve_with_backing(bytes, std::iter::once(owner))?;
