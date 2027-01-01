@@ -14,6 +14,7 @@ use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_catalog::{CatalogTrie, RecordedUnits};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::{ErasedSubjects, Slot};
+use rtdb_index::section::{Section, SignedEntry};
 use rtdb_blob::ExpectedObject;
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_contract::unit_name::UnitName;
@@ -501,18 +502,25 @@ impl<'a> Patcher<'a> {
     async fn changed_section(
         &self, site: &FileView<'_>, object: &publication::PhysicalObject, key: &ObjectKey, subjects: &ErasedSubjects,
         retracted: &super::retractions::LineVersions<'_>,
-    ) -> Result<Option<rtdb_index::section::Section>> {
+    ) -> Result<Option<Section>> {
         let section = self.read_section(site, object, key).await?;
-        let kept = section.retaining(|entry| {
+        Ok(Self::retained_section(section, |entry| {
             let erased = subjects.slot(site.table, rtdb_storage_encoding::id::Iid(entry.version.iid), Timestamp(entry.version.system_from),
                 entry.version.version, entry.version.ordinal).is_some();
             patch_step::retain_entry(erased, retracted.names(entry))
-        });
-        Ok((!patch_step::loses_none(kept.entries().len(), section.entries().len())).then_some(kept))
+        }))
+    }
+
+    /// The freshly decoded run owns its entries. Keep their buffers and rebuild summaries only after a removal.
+    fn retained_section(section: Section, keep: impl FnMut(&SignedEntry) -> bool) -> Option<Section> {
+        let mut entries = section.into_entries();
+        let held = entries.len();
+        entries.retain(keep);
+        (!patch_step::loses_none(entries.len(), held)).then(|| Section::new(entries))
     }
 
     async fn write_section(
-        sealing: &UnitStore, held: &publication::IndexSection, kept: rtdb_index::section::Section,
+        sealing: &UnitStore, held: &publication::IndexSection, kept: Section,
     ) -> Result<publication::IndexSection> {
         let name = PhysicalObjectName { database_id: fresh(sealing.keys().entropy().as_ref())?, sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(kept.encode())).await?;
@@ -530,13 +538,13 @@ impl<'a> Patcher<'a> {
 
     async fn read_section(
         &self, site: &FileView<'_>, object: &publication::PhysicalObject, key: &ObjectKey,
-    ) -> Result<rtdb_index::section::Section> {
+    ) -> Result<Section> {
         let store = self.storage.store().as_ref();
         let sha256 = object.sha256.as_deref().and_then(|digest| digest.try_into().ok())
             .ok_or_else(|| corrupt(format!("An index section of {} has no valid digest", site.table)))?;
         let expected = rtdb_store::ExpectedObject { sha256, length: object.length };
         let bytes = store.read_object(key, ObjectRead::Sealed(&expected)).await?;
-        Ok(rtdb_index::section::Section::decode(&bytes)?)
+        Ok(Section::decode(&bytes)?)
     }
 
     async fn write_metadata(
@@ -591,6 +599,34 @@ fn published_read(expected: Option<&ExpectedObject>) -> ObjectRead<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filtering_a_decoded_section_moves_survivor_buffers_and_rewrites_only_on_loss() {
+        use rtdb_index::{projection::VersionId, section::{Sign, Summary}};
+
+        let entry = |id: u8, sign, at| SignedEntry {
+            key: vec![id; 32],
+            version: VersionId { iid: [id; 16], system_from: i64::from(id), version: u64::from(id), ordinal: 0 },
+            at, time: 7, sign, payload: vec![id; 512],
+            summary: Summary { rows: 1, length: 0, sums: vec![i128::from(id)] },
+        };
+        let bytes = Section::new(vec![
+            entry(1, Sign::Plus, 1), entry(1, Sign::Minus, 4), entry(2, Sign::Plus, 2), entry(3, Sign::Minus, 5),
+        ]).encode();
+        let decoded = || Section::decode(&bytes).unwrap();
+        assert!(Patcher::retained_section(decoded(), |_| true).is_none());
+        assert!(Patcher::retained_section(decoded(), |_| false).unwrap().is_empty());
+        assert!(Patcher::retained_section(Section::default(), |_| false).is_none());
+        let section = decoded();
+        let keep = |entry: &SignedEntry| patch_step::retain_entry(entry.version.version == 1, entry.at == 5);
+        let expected = section.retaining(keep).encode();
+        let buffers = |entry: &SignedEntry| (entry.key.as_ptr(), entry.payload.as_ptr(), entry.summary.sums.as_ptr());
+        let original = buffers(&section.entries()[2]);
+        let kept = Patcher::retained_section(section, keep).unwrap();
+        assert_eq!(kept.encode(), expected);
+        assert_eq!(kept.entries(), &[entry(2, Sign::Plus, 2)]);
+        assert_eq!(buffers(&kept.entries()[0]), original);
+    }
 
     #[test]
     fn readback_releases_the_key_and_payload_only_on_a_full_digest_match() {
