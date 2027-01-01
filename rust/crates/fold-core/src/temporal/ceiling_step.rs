@@ -67,13 +67,34 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires increasing(bounds@),
+    requires
+        increasing(bounds@), bounds@.len() >= 2,
+        bounds@[0].0 == i64::MIN, bounds@[bounds@.len() - 1].0 == i64::MAX,
     ensures
         out <= bounds@.len(),
         forall|i: int| 0 <= i < out ==> before(#[trigger] bounds@[i], at, inclusive),
         forall|i: int| out <= i < bounds@.len() ==> !before(#[trigger] bounds@[i], at, inclusive),
 ))]
 fn boundary_index(bounds: &[Timestamp], at: Timestamp, inclusive: bool) -> usize {
+    if at.0 == i64::MIN {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 < i < bounds@.len() implies !before(#[trigger] bounds@[i], at, inclusive) by {
+                assert(bounds@[0].0 < bounds@[i].0);
+            }
+        }
+        return if inclusive { 1 } else { 0 };
+    }
+    if at.0 == i64::MAX {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < bounds@.len() - 1 implies before(#[trigger] bounds@[i], at, inclusive) by {
+                assert(bounds@[i].0 < bounds@[bounds@.len() - 1].0);
+            }
+        }
+        return if inclusive { bounds.len() } else { bounds.len() - 1 };
+    }
+    if bounds.len() == 2 { return 1; }
     let test = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == before(*bound, at, inclusive)))]
         |bound: &Timestamp| -> bool { bound.0 < at.0 || (inclusive && bound.0 == at.0) }
@@ -101,6 +122,14 @@ pub(crate) fn cell_window(
     lower: Timestamp,
     upper: Timestamp,
 ) -> (usize, usize) {
+    if ceilings.len() == 1 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(bounds@.len() == 2);
+            assert(lower.0 < upper.0 ==> meets(bounds@, 0, lower, upper));
+        }
+        return (0, 0);
+    }
     let lower_cut = boundary_index(bounds, lower, true);
     let preceding = lower_cut - 1;
     let last_cell = ceilings.len() - 1;

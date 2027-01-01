@@ -224,8 +224,10 @@ impl PolygonCalculator {
 
 /// The ceilings that a row needs once a version over `interval` is laid over these.
 fn required(valid_times: &[Timestamp], system_time_ceilings: &[Timestamp], interval: (Timestamp, Timestamp)) -> Result<usize> {
-    let inserts = temporal_step::insertions(valid_times.binary_search(&interval.0).is_err(),
-        valid_times.binary_search(&interval.1).is_err());
+    // Both sentinels are permanent. A one-cell ceiling has no other boundaries.
+    let missing = |at| at != Timestamp::MIN && at != Timestamp::MAX
+        && (system_time_ceilings.len() == 1 || valid_times.binary_search(&at).is_err());
+    let inserts = temporal_step::insertions(missing(interval.0), missing(interval.1));
     temporal_step::required_cells(system_time_ceilings.len(), inserts).ok_or_else(ceiling_size)
 }
 
@@ -283,14 +285,15 @@ impl Resolver {
     /// version comes now needs none.
     fn admit(&mut self, interval: Interval) -> Result<Option<Arc<MemoryReservation>>> {
         if let Some(waiting) = self.held.waiting() {
-            self.grow(required(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, waiting)?)?;
+            if self.capacity < 3 {
+                self.grow(required(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, waiting)?)?;
+            }
             self.held.settle();
         }
-        let needed = match self.held.cells() {
-            Some((valid, system)) if !interval.is_empty() => required(valid, system, (interval.lower(), interval.upper()))?,
-            _ => return Ok(None),
-        };
-        self.grow(needed)
+        let Some((valid, system)) = self.held.cells() else { return Ok(None); };
+        // Splitting both endpoints is the peak, before coalescing any interior cells.
+        if interval.is_empty() || self.capacity.saturating_sub(system.len()) >= 2 { return Ok(None); }
+        self.grow(required(valid, system, (interval.lower(), interval.upper()))?)
     }
 
     /// Visits pre-event ranges, including empty valid-time intervals.

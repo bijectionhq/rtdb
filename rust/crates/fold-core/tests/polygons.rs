@@ -372,6 +372,37 @@ fn ceiling_growth_reserves_both_buffers_before_visiting_and_can_retry() {
 }
 
 #[test]
+fn ceiling_admission_charges_only_missing_endpoints_and_reuses_space_after_overwrite() {
+    let bytes = |cells: usize| (2 * cells + 1) * std::mem::size_of::<Timestamp>() + 256;
+    let budget = MemoryBudget::new(bytes(3) + bytes(6));
+    let mut calculator = AdmittedPolygonCalculator::new(None, Arc::clone(&budget));
+    for (time, lo, hi, count) in [
+        (90, 10, 20, 1), (80, 40, 50, 1), (70, i64::MIN, 10, 1),
+        (60, 0, 10, 1), (50, 0, 10, 1), (40, i64::MIN, i64::MAX, 6),
+        (30, 100, 150, 1), (20, 180, 200, 1),
+    ] {
+        let header = event(1, time, lo, hi, EventOp::Put);
+        let ranges = calculator.visit(&header, |view| Ok(view.ranges().count())).unwrap().unwrap();
+        assert_eq!(ranges, count);
+        assert_eq!(budget.used_bytes(), if time == 90 { 0 } else { bytes(6) });
+    }
+
+    let denied = calculator.visit(&event(1, 10, 250, 260, EventOp::Put), |_| Ok(())).unwrap_err();
+    assert_eq!(denied.code.name, "rtdb/memory-budget-exceeded");
+    calculator.visit(&event(2, 20, 10, 20, EventOp::Put), |_| Ok(())).unwrap().unwrap();
+    calculator.visit(&event(2, 10, i64::MIN, i64::MAX, EventOp::Put), |view| {
+        assert_eq!(view.ranges().collect::<Vec<_>>(), [
+            (Timestamp::MIN, Timestamp(10), Timestamp::MAX),
+            (Timestamp(10), Timestamp(20), Timestamp(20)),
+            (Timestamp(20), Timestamp::MAX, Timestamp::MAX),
+        ]);
+        Ok(())
+    }).unwrap().unwrap();
+    assert_eq!(budget.peak_bytes(), bytes(3) + bytes(6));
+    assert_eq!(budget.used_bytes(), bytes(6));
+}
+
+#[test]
 fn an_entitys_first_event_resolves_from_the_initial_ceiling_without_admitting_memory() {
     let root = MemoryBudget::new(0);
     let mut calculator = AdmittedPolygonCalculator::new(None, Arc::clone(&root));
