@@ -365,14 +365,65 @@ fn encode_filter_operand(
 ) {
     write_submessage(tag, out, |buf| {
         write_submessage(1, buf, |named| encode_column(column, named));
-        for value in values {
-            write_submessage(2, buf, |operand| encode_typed_value(value, operand));
-        }
+        encode_operands(2, values, buf);
     });
 }
 
+fn encode_operands(tag: u32, values: &[rtdb_schema::model::Value], out: &mut Vec<u8>) {
+    for value in values { write_submessage(tag, out, |operand| encode_typed_value(value, operand)); }
+}
+
+fn encode_membership_bounds(
+    lower: Option<&[rtdb_schema::model::Value]>, upper: Option<&[rtdb_schema::model::Value]>, out: &mut Vec<u8>,
+) {
+    if let Some(lower) = lower { write_submessage(1, out, |tuple| encode_operands(1, lower, tuple)); }
+    if let Some(upper) = upper { write_submessage(2, out, |tuple| encode_operands(1, upper, tuple)); }
+}
+
+fn encode_membership_scan(
+    registry: &rtdb_read::filter::MembershipRegistry, selector: Option<&rtdb_read::filter::MembershipSelector>, out: &mut Vec<u8>,
+) {
+    use rtdb_read::filter::MembershipSelector;
+    write_submessage(1, out, |table| encode_table(&registry.table, table));
+    encode_bytes_field(2, registry.index.as_bytes(), out);
+    encode_bytes_field(3, &registry.partition_key, out);
+    if let Some(MembershipSelector::Group(values)) = selector { encode_operands(4, values, out); }
+    if let Some(valid) = registry.valid { write_submessage(6, out, |buf| encode_valid_select(valid, buf)); }
+    match selector {
+        Some(MembershipSelector::Prefix(values)) => write_submessage(7, out, |tuple| encode_operands(1, values, tuple)),
+        Some(MembershipSelector::Range { lower, upper }) => write_submessage(8, out, |range| {
+            encode_membership_bounds(lower.as_deref(), upper.as_deref(), range);
+        }),
+        Some(MembershipSelector::Group(_)) | None => {}
+    }
+    encode_bytes_field(9, registry.member_column.as_bytes(), out);
+}
+
+/// A literal is a oneof and keeps an empty byte string. An output prefix is an ordinary bytes field.
+fn encode_membership_input(source: &rtdb_read::filter::KeySource, out: &mut Vec<u8>) {
+    use rtdb_read::filter::KeySource;
+    match source {
+        KeySource::Literal(key) => encode_bytes_field(1, key, out),
+        KeySource::Indexed { output_prefix, membership } => write_submessage(2, out, |scan| {
+            write_submessage(1, scan, |buf| encode_membership_scan(&membership.registry, Some(&membership.selector), buf));
+            if !output_prefix.is_empty() { encode_bytes_field(2, output_prefix, scan); }
+        }),
+        KeySource::IndexedIntervals { registry, intervals } => write_submessage(3, out, |ranges| {
+            write_submessage(1, ranges, |buf| encode_membership_scan(registry, None, buf));
+            for interval in intervals.iter() {
+                write_submessage(2, ranges, |item| {
+                    if !interval.output_prefix.is_empty() { encode_bytes_field(1, &interval.output_prefix, item); }
+                    write_submessage(2, item, |bounds| {
+                        encode_membership_bounds(interval.lower.as_deref(), interval.upper.as_deref(), bounds);
+                    });
+                });
+            }
+        }),
+    }
+}
+
 fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
-    use rtdb_read::filter::{Filter, KeySource};
+    use rtdb_read::filter::Filter;
     use std::slice::from_ref;
 
     match filter {
@@ -392,7 +443,7 @@ fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> b
                     encode_varint_field(2, u64::from(item.descending), ordered);
                 });
             }
-            for value in &key.0 { write_submessage(2, buf, |operand| encode_typed_value(value, operand)); }
+            encode_operands(2, &key.0, buf);
             encode_varint_field(3, words::side(*side) as u64, buf);
         }),
         Filter::And(filters) | Filter::Or(filters) => {
@@ -404,8 +455,7 @@ fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> b
         Filter::Not(term) => return try_write_submessage(9, out, |buf| try_encode_filter(term, buf)),
         Filter::KeyIn { union, residual } => return try_write_submessage(14, out, |buf| {
             for source in union.selectors() {
-                let KeySource::Literal(key) = source else { return false };
-                write_submessage(1, buf, |input| encode_bytes_field(1, key, input));
+                write_submessage(1, buf, |input| encode_membership_input(source, input));
             }
             residual.as_deref().is_none_or(|term| try_write_submessage(2, buf, |nested| try_encode_filter(term, nested)))
         }),
@@ -1106,6 +1156,47 @@ mod tests {
             equal(Guard::Witnessed { sealed: vec![1; len] });
             equal(Guard::Query(QueryWitness { sealed: vec![2; len], recipe: vec![3; len] }));
         }
+    }
+
+    #[test]
+    fn indexed_guards_keep_empty_literals_optional_bounds_and_every_interval_in_wire_order() {
+        use rtdb_read::filter::{
+            Column, Filter, IndexedMembership, KeyInputs, KeySource, MembershipInterval, MembershipIntervalSet,
+            MembershipRegistry, MembershipSelector, Predicate, ValidSelect,
+        };
+        use rtdb_schema::model::Value;
+        let registry = |valid| MembershipRegistry {
+            table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
+            partition_key: Vec::new(), valid, member_column: "destination".into(),
+        };
+        let scan = |output_prefix, selector| KeySource::Indexed {
+            output_prefix, membership: IndexedMembership { registry: registry(Some(ValidSelect::At(0))), selector },
+        };
+        let intervals = MembershipIntervalSet::new(vec![
+            MembershipInterval { output_prefix: Vec::new(), lower: None, upper: Some(vec![Value::Int64(3)]) },
+            MembershipInterval { output_prefix: vec![0, 7], lower: Some(vec![Value::Int64(4)]), upper: None },
+        ]).unwrap();
+        let union = KeyInputs::new([
+            scan(Vec::new(), MembershipSelector::Group(vec![Value::Null, Value::Binary(vec![4; 512])])),
+            scan(vec![1, 0], MembershipSelector::Prefix(vec![Value::Int64(-4)])),
+            KeySource::Literal(Vec::new()),
+            scan(Vec::new(), MembershipSelector::Range { lower: Some(vec![]), upper: Some(vec![Value::Int64(9)]) }),
+            KeySource::IndexedIntervals { registry: registry(None), intervals },
+        ]).unwrap();
+        let filter = Filter::KeyIn { union, residual: Some(Box::new(Filter::IsNull(Column::Expires))) };
+        assert!(try_encode_filter(&filter, &mut Vec::new()));
+        let guard = Guard::Unchanged {
+            predicate: Predicate {
+                table: TableName::new("app", "records").unwrap(), partition_in: Default::default(),
+                partition_prefixes: Default::default(), valid: ValidSelect::All, filter: Some(filter),
+            },
+            since: 128,
+        };
+        let mut actual = vec![0x42];
+        let mut expected = actual.clone();
+        encode_length_delimited_msg(1, &typed::guard(&guard), &mut expected);
+        encode_guard_entry(&guard, &mut actual);
+        assert_eq!(actual, expected);
     }
 
     #[test]
