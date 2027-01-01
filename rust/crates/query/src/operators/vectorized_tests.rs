@@ -1477,7 +1477,6 @@ async fn vectorized_primitive_hash_join_matches_reference_across_types_and_kinds
         assert_rows_bit_eq(&collect_rows(&out), &reference_join(&b_ref_t, &p_ref_t, kind, false), &format!("Timestamp join {kind:?}"));
     }
 
-    // 3. All-NULL probe batch (`NullArray`) and mid-stream SelectedColumn probe fallback!
     let all_null_probe = vec![make_batch(vec![
         arrow_col("pk", Arc::new(NullArray::new(3)), LogicalType::Null),
         arrow_col("pv", Arc::new(Int64Array::from(vec![100, 101, 102])), LogicalType::Scalar(ScalarType::I64)),
@@ -1501,7 +1500,7 @@ async fn vectorized_primitive_hash_join_matches_reference_across_types_and_kinds
     let out_sel = run_primitive_join_case(i64_ty.clone(), mk_i64_build(), sel_probe, JoinKind::Inner, false, false, &exec)
         .await
         .unwrap();
-    assert_rows_bit_eq(&collect_rows(&out_sel), &reference_join(&build_ref, &probe_ref, JoinKind::Inner, false), "SelectedColumn probe fallback");
+    assert_rows_bit_eq(&collect_rows(&out_sel), &reference_join(&build_ref, &probe_ref, JoinKind::Inner, false), "SelectedColumn probe");
 
     drop((count_out, out_anti_null, out_sel));
     let mem_budget = Arc::clone(&exec.context.memory);

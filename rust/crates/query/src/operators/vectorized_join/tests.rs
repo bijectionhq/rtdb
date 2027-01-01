@@ -3,12 +3,66 @@ use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
 use arrow_array::{ArrayRef, Int64Array, StringArray};
 use arrow_schema::Field;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{SelectedColumn, SelectedRows};
 
 fn page(array: ArrayRef, memory: &Arc<MemoryBudget>) -> ColumnBatch {
     let len = array.len();
     let field = Arc::new(Field::new("key", array.data_type().clone(), true));
     let column = Column::Arrow { array, field, logical: None };
     ColumnBatch::settled(vec![column], len, memory.reserve(0).unwrap()).unwrap()
+}
+
+fn selected_page(arrays: Vec<Option<ArrayRef>>, cells: SelectedRows, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+    let len = cells.len();
+    let sources = arrays.into_iter().map(|source| source.map(|array| {
+        let field = Arc::new(Field::new("key", array.data_type().clone(), true));
+        (array, field, None, None)
+    })).collect();
+    let column = Column::Selected(SelectedColumn { sources: Arc::new(sources), cells });
+    ColumnBatch::settled(vec![column], len, memory.reserve(8192).unwrap()).unwrap()
+}
+
+#[test]
+fn selected_probes_bind_all_sources_and_keep_array_offsets_and_missing_cells() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let build = [page(Arc::new(Int64Array::from(vec![7, -1, 7, 5])), memory)];
+    let index = FlatJoinIndex::try_build(&build, 0, 4, &exec).unwrap().unwrap();
+    let original = Int64Array::from(vec![None, Some(99), Some(7), None, Some(5), Some(-1), Some(7)]);
+    let keys: ArrayRef = Arc::new(original.slice(1, 6));
+    let second: ArrayRef = Arc::new(Int64Array::from(vec![-1, 0, 5]));
+    let before = memory.used_bytes();
+    {
+        let probe = selected_page(vec![Some(keys.clone())], SelectedRows::Span(1..5), memory);
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&build, &probe, 0, &mut sources, &exec).unwrap().unwrap();
+        let (values, mask) = bound.column().integer_span().unwrap();
+        assert_eq!(values.as_ptr(), original.values()[2..].as_ptr());
+        assert_eq!(values.len(), 4);
+        let mask = mask.unwrap();
+        for (row, ordinals) in [vec![0, 2], vec![], vec![3], vec![1]].into_iter().enumerate() {
+            assert_eq!(mask.present(row), row != 1);
+            assert_eq!(bound.find(row).into_iter().flat_map(EqualRows::rows).map(|p| p.0).collect::<Vec<_>>(), ordinals);
+        }
+    }
+    let picks = SelectedRows::Picks(Arc::new(vec![(0, 1), (2, 0), (1, 6), (0, 2), (2, 1), (0, 1)]));
+    for (last, compatible) in [
+        (second, true),
+        (Arc::new(Int64Array::from(vec![5])) as ArrayRef, false),
+        (Arc::new(StringArray::from(vec!["-1", "5"])) as ArrayRef, false),
+    ] {
+        let probe = selected_page(vec![Some(keys.clone()), None, Some(last), None, None], picks.clone(), memory);
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&build, &probe, 0, &mut sources, &exec).unwrap();
+        assert_eq!(bound.is_some(), compatible);
+        if let Some(bound) = bound {
+            assert!(bound.column().integer_span().is_none());
+            for (row, count) in [2, 1, 0, 0, 0, 2].into_iter().enumerate() {
+                assert_eq!(bound.find(row).map_or(0, EqualRows::count), count);
+            }
+        }
+    }
+    assert_eq!(memory.used_bytes(), before);
 }
 
 #[test]
@@ -36,7 +90,8 @@ fn join_locations_respect_empty_pages_short_tails_and_duplicate_byte_keys() {
         assert_eq!(index.positions.row_bytes() == 0, implicit);
         let base = *implicit_bytes.get_or_insert(retained);
         assert_eq!(retained, base + keys.len() * index.positions.row_bytes());
-        let bound = index.bind(&pages, &probe, 0).unwrap();
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&pages, &probe, 0, &mut sources, &exec).unwrap().unwrap();
         for (row, ordinals) in [vec![0usize, 3, 4, 8], vec![], vec![2, 6], vec![7], vec![]].into_iter().enumerate() {
             let matched = bound.find(row);
             assert_eq!(matched.map_or(0, EqualRows::count), ordinals.len());
@@ -64,7 +119,8 @@ fn links_are_funded_only_on_the_first_repeated_non_null_key() {
     let index = FlatJoinIndex::try_build(&unique, 0, 8, &exec).unwrap().unwrap();
     assert!(matches!(index.links, BuildLinks::Unique));
     let bytes = memory.used_bytes() - before;
-    let bound = index.bind(&unique, &probe, 0).unwrap();
+    let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+    let bound = index.bind(&unique, &probe, 0, &mut sources, &exec).unwrap().unwrap();
     assert_eq!(bound.find(0).unwrap().count(), 1);
     assert_eq!(bound.find(0).unwrap().rows().collect::<Vec<_>>(), [(2, (0, 2))]);
     assert!(bound.find(1).is_none());
@@ -77,7 +133,8 @@ fn links_are_funded_only_on_the_first_repeated_non_null_key() {
     drop(hold);
     let index = FlatJoinIndex::try_build(&repeated, 0, 8, &exec).unwrap().unwrap();
     assert_eq!(memory.used_bytes() - before, bytes + 8 * size_of::<Row<u32>>());
-    let bound = index.bind(&repeated, &probe, 0).unwrap();
+    let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+    let bound = index.bind(&repeated, &probe, 0, &mut sources, &exec).unwrap().unwrap();
     let zero = bound.find(0).unwrap();
     assert_eq!(zero.count(), 2);
     assert_eq!(zero.rows().collect::<Vec<_>>(), [(2, (0, 2)), (7, (0, 7))]);
@@ -103,7 +160,8 @@ fn consecutive_keys_need_no_slot_array_and_refuse_out_of_range_probes() {
         let index = FlatJoinIndex::try_build(&pages, 0, 5, &exec).unwrap().unwrap();
         assert!(matches!(index.firsts, FirstRows::Consecutive { len: 5, .. }));
         assert_eq!(memory.used_bytes() - before, index_storage(0, 0, 0, 0).unwrap());
-        let bound = index.bind(&pages, &probe, 0).unwrap();
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&pages, &probe, 0, &mut sources, &exec).unwrap().unwrap();
         for (row, value) in values.into_iter().enumerate() {
             let expected = (0usize..5).find(|&i| value == Some(base + i as i64));
             let actual = bound.find(row).into_iter().flat_map(EqualRows::rows).collect::<Vec<_>>();
@@ -129,7 +187,8 @@ fn dense_holes_duplicates_and_sparse_extremes_match_the_input_ordinals() {
         let probe = page(Arc::new(Int64Array::from(probes.clone())), memory);
         let index = FlatJoinIndex::try_build(&pages, 0, keys.len(), &exec).unwrap().unwrap();
         assert_eq!(matches!(index.firsts, FirstRows::Dense { .. }), dense);
-        let bound = index.bind(&pages, &probe, 0).unwrap();
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&pages, &probe, 0, &mut sources, &exec).unwrap().unwrap();
         for (row, value) in probes.into_iter().enumerate() {
             let expected = keys.iter().enumerate().filter_map(|(i, key)| (value.is_some() && *key == value).then_some(i));
             let matched = bound.find(row);

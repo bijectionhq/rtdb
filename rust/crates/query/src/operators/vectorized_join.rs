@@ -19,7 +19,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::Result;
 
-use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
+use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, KeyView, Place, SourceReaders};
 use super::row_chains::{Chains, Row, Runs};
 use super::slot_table::{SlotTable, Vacancy, bytes_hash, size_for, slot_hash, word_hash};
 
@@ -333,10 +333,28 @@ impl FlatJoinIndex {
     }
 
     /// Reads the keys of a probe batch, or `None` when its key column has another kind or layout.
-    pub(crate) fn bind<'a>(&'a self, batches: &'a [ColumnBatch], probe: &'a ColumnBatch, key: usize) -> Option<BoundProbe<'a>> {
-        let (kind, column) = KeyColumn::bind(probe.columns.get(key)?, probe.len)?;
-        vectorized_join_step::probe_kind(kind.map(|kind| kind == self.kind)).then_some(BoundProbe { index: self, batches, column })
+    pub(crate) fn bind<'a>(
+        &'a self, batches: &'a [ColumnBatch], probe: &'a ColumnBatch, key: usize,
+        sources: &'a mut SourceReaders<KeyColumn<'a>>, work: &dyn BatchWork,
+    ) -> Result<Option<BoundProbe<'a>>> {
+        let column = bind_join_key(probe, key, self.kind, sources, work)?;
+        Ok(column.map(|column| BoundProbe { index: self, batches, column }))
     }
+}
+
+fn bind_join_key<'a>(
+    batch: &'a ColumnBatch, key: usize, wanted: KeyKind,
+    sources: &'a mut SourceReaders<KeyColumn<'a>>, work: &dyn BatchWork,
+) -> Result<Option<KeyView<'a, KeyColumn<'a>>>> {
+    let accept = |(kind, reader): (Option<KeyKind>, KeyColumn<'a>)| {
+        vectorized_join_step::probe_kind(kind.map(|kind| kind == wanted)).then_some(reader)
+    };
+    let mut view = KeyView::Direct(KeyColumn::Nulls);
+    let bound = sources.bind(batch, &[key], std::slice::from_mut(&mut view), work,
+        |_, column| accept(KeyColumn::bind(column, batch.len)?),
+        |_, source| accept(KeyColumn::bind_source(source)?),
+    )?;
+    Ok(bound.then_some(view))
 }
 
 /// The key column of one probe batch against an index.
@@ -344,7 +362,7 @@ impl FlatJoinIndex {
 pub(crate) struct BoundProbe<'a> {
     index: &'a FlatJoinIndex,
     batches: &'a [ColumnBatch],
-    column: KeyColumn<'a>,
+    column: KeyView<'a, KeyColumn<'a>>,
 }
 
 impl<'a> BoundProbe<'a> {
@@ -355,10 +373,15 @@ impl<'a> BoundProbe<'a> {
     pub(crate) fn page(self, page: usize) -> &'a ColumnBatch { &self.batches[page] }
 
     /// The key column of the probe batch.
-    pub(crate) fn column(self) -> KeyColumn<'a> { self.column }
+    pub(crate) fn column(self) -> KeyView<'a, KeyColumn<'a>> { self.column }
 
     /// Every probe key is NULL, so none matches.
-    pub(crate) fn all_null(self) -> bool { matches!(self.column, KeyColumn::Nulls) }
+    pub(crate) fn all_null(self) -> bool {
+        match self.column {
+            KeyView::Direct(column) => matches!(column, KeyColumn::Nulls),
+            KeyView::Selected(_, columns) => columns.iter().all(|column| matches!(column, KeyColumn::Nulls)),
+        }
+    }
 
     /// The build rows with a word key, or `None` when there are none.
     #[inline]

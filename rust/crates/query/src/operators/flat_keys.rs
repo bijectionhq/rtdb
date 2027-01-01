@@ -155,6 +155,25 @@ impl<'a> KeyView<'a, KeyColumn<'a>> {
         let (reader, offset) = self.at(row);
         reader.cell(offset)
     }
+
+    /// Integer and instant keys can skip address translation for the whole run.
+    pub(crate) fn integer_span(self) -> Option<(&'a [i64], Option<ArrowWindow<&'a NullBuffer>>)> {
+        let (values, nulls, first) = match self {
+            Self::Direct(KeyColumn::I64(values, nulls)) => (values, nulls, 0),
+            Self::Selected(cells, columns) => {
+                let (source, rows) = cells.contiguous(0..cells.len())?;
+                let KeyColumn::I64(values, nulls) = *columns.get(source)? else { return None };
+                if rows.len() != cells.len() { return None; }
+                (values.get(rows.clone())?, nulls, rows.start)
+            }
+            Self::Direct(_) => return None,
+        };
+        let validity = match nulls {
+            None => None,
+            Some(nulls) => Some(ArrowWindow::validity(nulls, first, values.len())?),
+        };
+        Some((values, validity))
+    }
 }
 
 /// Temporary bindings of selected sources for one projection. Direct keys need no source slots.

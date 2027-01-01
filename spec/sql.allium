@@ -341,6 +341,8 @@
 -- It verifies every source and selected row before numbering the first group of the batch.
 -- Joins, groupings and set operations retain the input order within each part, including after a further split on higher bits.
 -- A hash collision still requires equality of the keys, including across numeric widths and build pages.
+-- An equi-join can probe a flat index with selected key cells after validating every source and offset.
+-- It reads absent sources as NULL and applies each source's validity at the physical row.
 -- An exact validity bitmap contributes the presence of NULL only within the selected rows of a nonempty key page.
 -- A candidate with a NULL condition key cannot satisfy ordinary equality and can be omitted from that key's hash table.
 -- A scalar subquery supplies its nullable column and raises a cardinality error if it returns more than one row.

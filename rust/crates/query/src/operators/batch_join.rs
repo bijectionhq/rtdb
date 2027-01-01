@@ -17,7 +17,7 @@ use {
 use super::batch_join_step::{self, KeptRowsStep, ProbeMode};
 use super::errors::join_size_error as size_error;
 use super::expression_execution::ExpressionExecution;
-use super::flat_keys::KeyColumn;
+use super::flat_keys::{KeyColumn, SourceReaders};
 use super::hash_split::{Step, Walk};
 use super::invalid;
 use super::join_key::{FailedRows, JoinLayout, KeyedBatches, hash_bytes, layout_bytes, sum_of};
@@ -785,15 +785,19 @@ impl Spec {
     fn try_probe_flat(&self, table: &mut Table, probe: &ColumnBatch) -> Result<Option<Option<Vec<ColumnBatch>>>> {
         let TableIndex::Flat(flat) = &table.index else { return Ok(None); };
         if probe.len == 0 { return Ok(Some(Some(Vec::new()))); }
-        if let Some(bound) = self.probe_keys.first().and_then(|&key| flat.bind(&table.batches, probe, key)) {
+        let work = self.work.as_ref();
+        if let [key] = self.probe_keys.as_slice()
+            && let Some(mut sources) = SourceReaders::for_keys(probe, &[*key], KeyColumn::Nulls, work.memory())
+            && let Some(bound) = flat.bind(&table.batches, probe, *key, &mut sources, work)?
+        {
             let unmatched = table.unmatched.as_ref().map(|(flags, _)| flags.as_slice());
             #[allow(clippy::indexing_slicing, reason = "`bind` admits a key column only with a value for each probe row.")]
-            let joined = match bound.column() {
-                KeyColumn::I64(keys, None) => self.probe_flat(bound, unmatched, probe, |row| bound.find_word(keys[row] as u64)),
-                KeyColumn::I64(keys, Some(nulls)) => self.probe_flat(bound, unmatched, probe, |row| {
-                    if nulls.is_valid(row) { bound.find_word(keys[row] as u64) } else { None }
+            let joined = match bound.column().integer_span() {
+                Some((keys, None)) => self.probe_flat(bound, unmatched, probe, |row| bound.find_word(keys[row] as u64)),
+                Some((keys, Some(nulls))) => self.probe_flat(bound, unmatched, probe, |row| {
+                    if nulls.present(row) { bound.find_word(keys[row] as u64) } else { None }
                 }),
-                _ => self.probe_flat(bound, unmatched, probe, |row| bound.find(row)),
+                None => self.probe_flat(bound, unmatched, probe, |row| bound.find(row)),
             }?;
             return Ok(Some(joined));
         }

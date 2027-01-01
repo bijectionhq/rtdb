@@ -68,6 +68,12 @@ impl<'a> ArrowWindow<&'a BooleanArray> {
 }
 
 impl<'a> ArrowWindow<&'a NullBuffer> {
+    pub(super) fn validity(source: &'a NullBuffer, first: usize, len: usize) -> Option<Self> {
+        (first.checked_add(len)? <= source.len()).then_some(Self { source, first, len })
+    }
+
+    pub(super) fn present(self, row: usize) -> bool { self.source.is_valid(self.first + row) }
+
     #[cfg(test)]
     pub(super) fn mask(source: &'a NullBuffer) -> Self { Self { source, first: 0, len: source.len() } }
 
