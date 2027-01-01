@@ -73,9 +73,13 @@ impl Definitions {
 
     /// The definitions of `table` in the database that `basis` names.
     fn history(&self, table: &TableRef, basis: Basis) -> Option<&[Defined]> {
-        let history = self.tables.get(table)?;
+        Self::answering(self.tables.get(table)?, basis)
+    }
+
+    /// `history`, if it is of the database that `basis` names.
+    fn answering(history: &[Defined], basis: Basis) -> Option<&[Defined]> {
         let same = history.last().map(|newest| newest.basis.database_id() == basis.database_id());
-        definition_step::answers(same).then_some(history.as_slice())
+        definition_step::answers(same).then_some(history)
     }
 
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
@@ -139,8 +143,10 @@ impl Definitions {
     }
 
     pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.tables.keys().filter_map(move |table| {
-            let definition = self.definition(table, basis);
+        self.tables.iter().filter_map(move |(table, history)| {
+            let definition = Self::answering(history, basis)
+                .and_then(|history| line::newest(history, Asked::Position(basis.position()), Defined::line))
+                .map(|defined| &defined.definition);
             if definition_step::stands(definition.map(|definition| definition.dropped)) { Some((table, definition?)) } else { None }
         })
     }

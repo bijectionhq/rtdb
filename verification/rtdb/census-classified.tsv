@@ -14208,6 +14208,7 @@ rust/crates/fold-persisted/src/history/compared.rs	unlike	shell	names the entrie
 rust/crates/fold-persisted/src/history/decided_through.rs	encode	shell	maps the missing payload of an unknown version to the checkpoint refusal
 rust/crates/fold-persisted/src/history/decided_through.rs	fold_decided	shell	passes the cut version and optional SectionFamily answer classification to fold_family
 rust/crates/fold-persisted/src/history/decided_through.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
+rust/crates/fold-persisted/src/history/definitions.rs	answering	shell	definition_step::answers decides whether the history is of this database
 rust/crates/fold-persisted/src/history/definitions.rs	count_constraints	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/definitions.rs	dead_below	shell	passes the lines of one table to the verified rule
 rust/crates/fold-persisted/src/history/definitions.rs	define	shell	budget::count_admits_one decides on room, and evict_superseded makes it; open callees: change_one (value/src/keyed.rs)
@@ -14221,7 +14222,7 @@ rust/crates/fold-persisted/src/history/definitions.rs	evict_superseded	shell	lin
 rust/crates/fold-persisted/src/history/definitions.rs	framed_section	shell	encodes the definitions once and keeps the frame until they change
 rust/crates/fold-persisted/src/history/definitions.rs	grouped_constraints	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/definitions.rs	has_visibility_history	shell	asks each kept entry for a visibility rule
-rust/crates/fold-persisted/src/history/definitions.rs	history	shell	definition_step::answers decides whether the history is of this database
+rust/crates/fold-persisted/src/history/definitions.rs	history	shell	gives `answering` the history of one table
 rust/crates/fold-persisted/src/history/definitions.rs	index_declaration	shell	looks a name up among the ordered indexes, then among the side indexes
 rust/crates/fold-persisted/src/history/definitions.rs	index_declarations	shell	gathers the declarations of the tables that stand
 rust/crates/fold-persisted/src/history/definitions.rs	index_version	shell	definition_step::extends_run and since decide how far back the run of an index goes
