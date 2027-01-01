@@ -485,3 +485,8 @@ fn a_grant_requires_the_source_fence_and_its_successor_generation() {
     assert!(!settled_grant(true, false, true));
     assert!(!settled_grant(true, true, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> depth >= 2 && literal))]
+pub(crate) fn regional_prefix(depth: usize, literal: bool) -> bool {
+    depth >= 2 && literal
+}

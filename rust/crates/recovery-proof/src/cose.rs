@@ -63,11 +63,7 @@ impl CertificateBody {
             Some(erase) => out.u64(erase),
             None => out.null(),
         };
-        out.u64(cose_step::rows_word(match self.held_rows {
-            HeldRows::NotKnown => Rows::NotKnown,
-            HeldRows::None => Rows::Free,
-            HeldRows::Some => Rows::Held,
-        }));
+        out.u64(held_word(self.held_rows));
         out.i64(self.through_time.0)
             .i64(self.bucket_time.0);
         encode_object(out, &self.base);
@@ -79,6 +75,14 @@ impl CertificateBody {
             .u64(self.certified.revision)
             .bytes(&self.certified.digest);
     }
+}
+
+fn held_word(held: HeldRows) -> u64 {
+    cose_step::rows_word(match held {
+        HeldRows::NotKnown => Rows::NotKnown,
+        HeldRows::None => Rows::Free,
+        HeldRows::Some => Rows::Held,
+    })
 }
 
 fn decode_held_rows(input: &mut Reader<'_>) -> Option<HeldRows> {

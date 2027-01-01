@@ -28338,7 +28338,7 @@ rust/crates/recovery-proof/src/cell.rs	shipment_prefix	shell	one format of the p
 rust/crates/recovery-proof/src/cell.rs	under_prefix	shell	one comparison of a locator with a prefix
 rust/crates/recovery-proof/src/cell.rs	writer_fenced	shell	puts one fixed error together
 rust/crates/recovery-proof/src/certificate.rs	check	shell	Checks the bucket and header, walks the certificate and object names under one prefix, rejects registrations and repeats, then checks the suffix.
-rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Maps cut_time_within_bucket, open_erase_within_cut and certificate_base_valid failures to their corresponding recovery faults.
+rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Maps header_step to the first failing certificate field.
 rust/crates/recovery-proof/src/certificate.rs	check_image_cut	shell	Passes the database and version match from Cut::is_at, both log positions and both times to image_cut_matches and maps a mismatch to a recovery fault.
 rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Folds advance_extent over the suffix from the base end and maps failure there or in suffix_reaches_cut to the corresponding certificate fault.
 rust/crates/recovery-proof/src/certificate.rs	describe	shell	Converts the plaintext length, checks object_size_nonzero and records the digest and supplied extent.
@@ -28407,6 +28407,14 @@ rust/crates/recovery-proof/src/verified.rs	verify_cell_cut	shell	Binds the witne
 rust/crates/recovery-proof/src/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
 rust/crates/recovery-proof/src/verified.rs	verify_installation	shell	installation_bound decides on the coordinates and Signed on the signature
 rust/crates/recovery-proof/src/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
+rust/crates/recovery-proof/src/cell.rs	retain_missed	shell	Copies retained_cut results for databases missing from the certified set.
+rust/crates/recovery-proof/src/cell.rs	retained	shell	Projects the prior census and cut for retained_cut.
+rust/crates/recovery-proof/src/cell.rs	writers_for	shell	Projects writer generation and loss equality for fence_step.
+rust/crates/recovery-proof/src/certificate.rs	check_inventory	shell	Visits certificate, base and suffix names in wire order.
+rust/crates/recovery-proof/src/certificate.rs	check_locator	shell	Maps inventory_entry to the corresponding recovery fault.
+rust/crates/recovery-proof/src/cose.rs	encode_generation	shell	Writes the generation fields with the count from part_fields.
+rust/crates/recovery-proof/src/cose.rs	held_word	shell	Projects HeldRows for rows_word.
+rust/crates/recovery-proof/src/lib.rs	fault	shell	Constructs a typed recovery evidence anomaly.
 rust/crates/register-schema/src/register.rs	as_str	shell	lends the text of a scope name that scope_component! declares
 rust/crates/register-schema/src/register.rs	fmt	shell	writes the text of a scope name that scope_component! declares, or the simple hex of a database id
 rust/crates/register-schema/src/register.rs	new	shell	wraps the given text as a scope name that scope_component! declares

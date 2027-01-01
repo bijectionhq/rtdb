@@ -360,3 +360,47 @@ pub fn bucket_family_matches(domain_matches: bool, founder_matches: bool) -> boo
 pub fn restore_member_valid(member_is_nil: bool, manifest_names_member: bool) -> bool {
     !member_is_nil && !manifest_names_member
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy)]
+pub(crate) enum Inventory { Registration, Outside, Repeated, Accept }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Registration <==> reserved,
+    out is Outside <==> !reserved && !under,
+    out is Repeated <==> !reserved && under && !fresh,
+    out is Accept <==> !reserved && under && fresh,
+))]
+pub(crate) fn inventory_entry(reserved: bool, under: bool, fresh: bool) -> Inventory {
+    if reserved { Inventory::Registration }
+    else if !under { Inventory::Outside }
+    else if !fresh { Inventory::Repeated }
+    else { Inventory::Accept }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy)]
+pub(crate) enum Header { Late, Erase, Base, Accept }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Late <==> !timely,
+    out is Erase <==> timely && !within,
+    out is Base <==> timely && within && !valid,
+    out is Accept <==> timely && within && valid,
+))]
+pub(crate) fn header_step(timely: bool, within: bool, valid: bool) -> Header {
+    if !timely { Header::Late }
+    else if !within { Header::Erase }
+    else if !valid { Header::Base }
+    else { Header::Accept }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (erase matches Some(v) ==> 0 < v <= through),
+))]
+pub(crate) fn erase_in_cut(erase: Option<u64>, through: u64) -> bool {
+    match erase {
+        Some(v) => open_erase_within_cut(true, v, through),
+        None => true,
+    }
+}

@@ -104,40 +104,44 @@ impl CertificateBody {
         let (prefix, _) = certificate_locator.rsplit_once('/')
             .ok_or_else(|| fault("Recovery certificate requires a scoped object prefix"))?;
         let prefix = checked_name(prefix, "Recovery certificate has an invalid prefix")?;
+        self.check_inventory(certificate_locator, prefix)?;
+        self.check_suffix_continuity()
+    }
+
+    fn check_inventory(&self, certificate_locator: &str, prefix: &str) -> Result<()> {
         let inventory = std::iter::once(certificate_locator).chain(
             std::iter::once(&self.base).chain(&self.suffix).map(|object| object.locator.as_str()),
         );
         let mut names = BTreeSet::new();
         for locator in inventory {
-            let key = checked_name(locator, "Recovery inventory has an invalid object key")?;
-            if locator.starts_with(REGISTRATION_PREFIX) {
-                return Err(fault("A recovery object cannot occupy the create-only registration namespace"));
-            }
-            if !below(key, prefix) {
-                return Err(fault("Recovery inventory leaves the certificate prefix"));
-            }
-            if !names.insert(locator) {
-                return Err(fault("Recovery certificate repeats an inventory object"));
-            }
+            Self::check_locator(locator, prefix, names.insert(locator))?;
         }
-        self.check_suffix_continuity()
+        Ok(())
+    }
+
+    fn check_locator(locator: &str, prefix: &str, fresh: bool) -> Result<()> {
+        let key = checked_name(locator, "Recovery inventory has an invalid object key")?;
+        use recovery_step::Inventory;
+        match recovery_step::inventory_entry(locator.starts_with(REGISTRATION_PREFIX), below(key, prefix), fresh) {
+            Inventory::Registration => Err(fault("A recovery object cannot occupy the create-only registration namespace")),
+            Inventory::Outside => Err(fault("Recovery inventory leaves the certificate prefix")),
+            Inventory::Repeated => Err(fault("Recovery certificate repeats an inventory object")),
+            Inventory::Accept => Ok(()),
+        }
     }
 
     fn check_body_header(&self) -> Result<()> {
-        if !recovery_step::cut_time_within_bucket(self.through_time.0, self.bucket_time.0) {
-            return Err(fault("A recovery cut is later than its bucket admission time"));
-        }
-        if !recovery_step::open_erase_within_cut(
-            self.open_erase.is_some(),
-            self.open_erase.unwrap_or(0),
-            self.through_version,
+        use recovery_step::Header;
+        match recovery_step::header_step(
+            recovery_step::cut_time_within_bucket(self.through_time.0, self.bucket_time.0),
+            recovery_step::erase_in_cut(self.open_erase, self.through_version),
+            recovery_step::certificate_base_valid(self.base.first, self.base.last, self.certified.revision),
         ) {
-            return Err(fault("A recovery certificate names an open erase outside its cut"));
+            Header::Late => Err(fault("A recovery cut is later than its bucket admission time")),
+            Header::Erase => Err(fault("A recovery certificate names an open erase outside its cut")),
+            Header::Base => Err(fault("Recovery certificate has an invalid base or family identity")),
+            Header::Accept => Ok(()),
         }
-        if !recovery_step::certificate_base_valid(self.base.first, self.base.last, self.certified.revision) {
-            return Err(fault("Recovery certificate has an invalid base or family identity"));
-        }
-        Ok(())
     }
 
     fn check_suffix_continuity(&self) -> Result<()> {

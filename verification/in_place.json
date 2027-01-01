@@ -161233,7 +161233,11 @@
         "rtdb_recovery_proof::verified::verified_step::pair": "rust/crates/recovery-proof/src/verified_step.rs",
         "rtdb_recovery_proof::verified::verified_step::restorable": "rust/crates/recovery-proof/src/verified_step.rs",
         "rtdb_recovery_proof::verified::verified_step::suffix_gap": "rust/crates/recovery-proof/src/verified_step.rs",
-        "rtdb_recovery_proof::verified::verified_step::with_census": "rust/crates/recovery-proof/src/verified_step.rs"
+        "rtdb_recovery_proof::verified::verified_step::with_census": "rust/crates/recovery-proof/src/verified_step.rs",
+        "rtdb_recovery_proof::recovery_step::erase_in_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::header_step": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::inventory_entry": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::cell::cell_step::regional_prefix": "rust/crates/recovery-proof/src/cell/cell_step.rs"
       },
       "controls": {
         "a_bucket_is_used_at_its_expiry": {
@@ -161974,6 +161978,34 @@
           "find": "    domain_matches && db_matches && epoch_matches && start <= through",
           "replace": "    domain_matches && db_matches && start <= through",
           "defect": "Cover a cut by the tenure of another epoch."
+        },
+        "recovery_proof_erase_in_cut_mutant": {
+          "function": "rtdb_recovery_proof::recovery_step::erase_in_cut",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "open_erase_within_cut(true, v, through)",
+          "replace": "open_erase_within_cut(false, v, through)",
+          "defect": "Ignores an open erase."
+        },
+        "recovery_proof_header_step_mutant": {
+          "function": "rtdb_recovery_proof::recovery_step::header_step",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "!within { Header::Erase",
+          "replace": "within { Header::Erase",
+          "defect": "Accepts an erase outside the cut."
+        },
+        "recovery_proof_inventory_entry_mutant": {
+          "function": "rtdb_recovery_proof::recovery_step::inventory_entry",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "!fresh { Inventory::Repeated",
+          "replace": "fresh { Inventory::Repeated",
+          "defect": "Accepts repeated object names."
+        },
+        "recovery_proof_regional_prefix_mutant": {
+          "function": "rtdb_recovery_proof::cell::cell_step::regional_prefix",
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "depth >= 2 && literal\n}",
+          "replace": "depth >= 1 && literal\n}",
+          "defect": "Allows a single component grant."
         }
       }
     },

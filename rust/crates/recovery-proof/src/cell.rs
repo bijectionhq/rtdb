@@ -125,9 +125,14 @@ impl CellManifest {
         self.databases.iter().filter(|cut| !self.behind.contains_key(&cut.bucket.database))
     }
 
+    fn retained(&self, database: Uuid) -> Option<(i64, &DatabaseCut)> {
+        let missed = self.behind.get(&database).map(|time| time.map(|at| at.0));
+        step::retained_cut(missed, self.census.0, self.cut_of(database))
+    }
+
     fn check(&self) -> Result<()> {
         let prefix = checked_name(&self.prefix, "Invalid Cell recovery prefix")?;
-        if self.prefix.split('/').count() < 2 || !literal_prefix(&self.prefix) {
+        if !step::regional_prefix(self.prefix.split('/').count(), literal_prefix(&self.prefix)) {
             return Err(fault("A Cell recovery prefix must be a literal regional grant prefix"));
         }
         self.check_coordinates()?;
@@ -234,16 +239,7 @@ impl CellBarrier {
                 public::UNCERTIFIED_COVERAGE.code(), "The recovery pass certified no database of its Cell",
             ));
         }
-        let mut behind = BTreeMap::new();
-        let missed: Vec<Uuid> = census.into_iter().filter(|database| !held.contains_key(database)).collect();
-        for database in missed {
-            let kept = previous.and_then(|point| {
-                let missed = point.behind.get(&database).map(|time| time.map(|at| at.0));
-                step::retained_cut(missed, point.census.0, point.cut_of(database))
-            });
-            behind.insert(database, kept.map(|(census, _)| Timestamp(census)));
-            held.extend(kept.map(|(_, cut)| (database, cut.clone())));
-        }
+        let behind = Self::retain_missed(&mut held, census, previous);
         Ok(CellManifest {
             cell: self.cell.clone(),
             source_region: self.source_region.clone(),
@@ -254,6 +250,19 @@ impl CellBarrier {
             databases: held.into_values().collect(),
             behind,
         })
+    }
+
+    fn retain_missed(
+        held: &mut BTreeMap<Uuid, DatabaseCut>, census: BTreeSet<Uuid>, previous: Option<&CellManifest>,
+    ) -> BTreeMap<Uuid, Option<Timestamp>> {
+        let mut behind = BTreeMap::new();
+        let missed: Vec<Uuid> = census.into_iter().filter(|database| !held.contains_key(database)).collect();
+        for database in missed {
+            let kept = previous.and_then(|point| point.retained(database));
+            behind.insert(database, kept.map(|(census, _)| Timestamp(census)));
+            held.extend(kept.map(|(_, cut)| (database, cut.clone())));
+        }
+        behind
     }
 
     /// `certified` by database, each of them the cut that this pass asks for and none of them twice.
@@ -444,15 +453,18 @@ impl WriterGeneration {
         step::loss_unrecorded(recorded, admitted.reader_expires_at.0)
     }
 
-    pub fn select_fence(&self, loss: &RegionLoss) -> Result<ReaderGrant> {
-        let writers = match self {
+    fn writers_for(&self, loss: &RegionLoss) -> CellWriters {
+        match self {
             Self::Serving { generation, admitted_loss } => CellWriters::Serving {
                 generation: generation.get(), admitted: admitted_loss.as_ref().is_some_and(|admitted| admitted.loss == *loss),
             },
             Self::Retired(ReaderGrant { fence, .. }) =>
                 CellWriters::Retired { generation: fence.generation.get(), same_loss: fence.loss == *loss },
-        };
-        match (fence_step(writers, loss.expected_writer_generation.get()), self) {
+        }
+    }
+
+    pub fn select_fence(&self, loss: &RegionLoss) -> Result<ReaderGrant> {
+        match (fence_step(self.writers_for(loss), loss.expected_writer_generation.get()), self) {
             (FenceStep::Standing, Self::Retired(grant)) => Ok(grant.clone()),
             (FenceStep::Retire(generation), Self::Serving { admitted_loss: Some(admitted), .. }) => Ok(ReaderGrant {
                 fence: WriterFence {
