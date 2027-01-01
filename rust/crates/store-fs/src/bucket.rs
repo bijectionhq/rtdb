@@ -61,13 +61,21 @@ fn log_path<'a>(scope: &str, mut parts: impl Iterator<Item = &'a str>) -> io::Re
     Ok(path)
 }
 
-fn name_of(parts: &[String]) -> io::Result<String> {
-    match parts {
-        [keys, scope, log, digits @ ..] if bucket_step::log_prefix(keys == "keys", log == "log") => {
+fn name_of(parent: &Path, leaf: &str) -> io::Result<String> {
+    let parts = parent.iter().map(|s| s.to_str().ok_or_else(invalid)).chain([Ok(leaf)]).collect::<io::Result<Vec<_>>>()?;
+    match parts.as_slice() {
+        [keys, scope, log, digits @ ..] if bucket_step::log_prefix(*keys == "keys", *log == "log") => {
             let pairs = digits.iter().all(|s| bucket_step::hex(s.as_bytes(), 2));
             let mid = bucket_step::log_midpoint(digits.len(), pairs).ok_or_else(invalid)?;
             let (row, column) = digits.split_at(mid);
-            Ok(format!("keys/{scope}/log/{}/seg/{}", row.concat(), column.concat()))
+            let mut key = String::with_capacity("keys//log//seg/".len() + scope.len() + digits.len() * 2);
+            key.push_str("keys/");
+            key.push_str(scope);
+            key.push_str("/log/");
+            key.extend(row.iter().copied());
+            key.push_str("/seg/");
+            key.extend(column.iter().copied());
+            Ok(key)
         }
         _ => Ok(parts.join("/")),
     }
@@ -102,38 +110,37 @@ fn read(media: &Publication<'_>, file: &Path) -> io::Result<Option<(Bytes, Tag)>
     Ok(Some((Bytes::from(bytes), current)))
 }
 
-fn walk(root: &Path, mut visit: impl FnMut(&fs::DirEntry, String) -> io::Result<()>) -> io::Result<()> {
-    let mut pending = vec![(root.to_owned(), Vec::<String>::new())];
-    while let Some((directory, parts)) = pending.pop() {
-        for item in fs::read_dir(directory)? {
+fn walk(
+    media: &Publication<'_>, prefix: &str, after: Option<&str>, mut visit: impl FnMut(String, u64),
+) -> io::Result<()> {
+    let mut pending = vec![media.root.to_owned()];
+    while let Some(directory) = pending.pop() {
+        let parent = directory.strip_prefix(media.root).map_err(|_| invalid())?;
+        // The bucket lock excludes every rename until the walk ends.
+        // Settling one matching name settles all its siblings for this walk.
+        let mut settled = false;
+        for item in fs::read_dir(&directory)? {
             let item = item?;
             let name = item.file_name().into_string().map_err(|_| invalid())?;
-            if bucket_step::visible(name.as_bytes()) {
-                walk_entry(item, name, &parts, &mut pending, &mut visit)?;
+            if !bucket_step::visible(name.as_bytes()) { continue; }
+            let kind = item.file_type()?;
+            match bucket_step::entry(kind.is_dir(), kind.is_file(), name.strip_suffix(".obj")) {
+                Entry::Directory => pending.push(item.path()),
+                Entry::Object(leaf) => {
+                    let key = name_of(parent, leaf)?;
+                    let due = bucket_rules::is_due(key.as_bytes(), after.map(str::as_bytes));
+                    if bucket_step::listed(key.starts_with(prefix), due) {
+                        if !settled {
+                            media.sync_entry(&item.path())?;
+                            settled = true;
+                        }
+                        visit(key, item.metadata()?.len());
+                    }
+                }
+                Entry::Skip => {},
+                Entry::Invalid => return Err(invalid()),
             }
         }
-    }
-    Ok(())
-}
-
-fn walk_entry(
-    item: fs::DirEntry, name: String, parts: &[String], pending: &mut Vec<(PathBuf, Vec<String>)>,
-    visit: &mut impl FnMut(&fs::DirEntry, String) -> io::Result<()>,
-) -> io::Result<()> {
-    let kind = item.file_type()?;
-    match bucket_step::entry(kind.is_dir(), kind.is_file(), name.strip_suffix(".obj")) {
-        Entry::Directory => {
-            let mut path = parts.to_vec();
-            path.push(name);
-            pending.push((item.path(), path));
-        }
-        Entry::Object(leaf) => {
-            let mut path = parts.to_vec();
-            path.push(leaf.to_owned());
-            visit(&item, name_of(&path)?)?;
-        }
-        Entry::Skip => {},
-        Entry::Invalid => return Err(invalid()),
     }
     Ok(())
 }
@@ -215,14 +222,9 @@ impl Bucket for FileBucket {
             bucket_rules::check_page(limit, "zero bucket page limit")?;
             let sought = bucket_rules::sought(limit);
             let mut entries = BTreeMap::new();
-            walk(media.root, |item, key| {
-                let due = bucket_rules::is_due(key.as_bytes(), after.as_deref().map(str::as_bytes));
-                if bucket_step::listed(key.starts_with(&prefix), due) {
-                    media.sync_entry(&item.path())?;
-                    entries.insert(key, Some(item.metadata()?.len()));
-                    if bucket_rules::is_cut(entries.len(), sought) { entries.pop_last(); }
-                }
-                Ok(())
+            walk(&media, &prefix, after.as_deref(), |key, len| {
+                entries.insert(key, Some(len));
+                if bucket_rules::is_cut(entries.len(), sought) { entries.pop_last(); }
             }).map_err(failed)?;
             let truncated = bucket_rules::is_cut(entries.len(), limit);
             Ok(BucketListPage { entries: entries.into_iter().take(limit).collect(), truncated })
@@ -295,12 +297,42 @@ mod tests {
         let mut path = relative(&key).unwrap();
         assert_eq!(path.file_name().unwrap(), "10.obj");
         path.set_extension("");
-        let mut parts: Vec<_> = path.iter().map(|s| s.to_str().unwrap().to_owned()).collect();
-        assert_eq!(name_of(&parts).unwrap(), key);
-        *parts.last_mut().unwrap() = "fg".to_owned();
-        assert!(name_of(&parts).is_err());
-        parts.pop();
-        assert!(name_of(&parts).is_err());
+        let parent = path.parent().unwrap();
+        assert_eq!(name_of(parent, "10").unwrap(), key);
+        assert!(name_of(parent, "fg").is_err());
+        assert!(name_of(parent.parent().unwrap(), "10").is_err());
+    }
+
+    #[test]
+    fn locked_inventory_settles_each_matching_directory_once_per_walk() {
+        use crate::durability::barriers;
+
+        let dir = tempfile::tempdir().unwrap();
+        let media = Publication { root: dir.path(), apple_sync: AppleSync::Fsync };
+        let _lock = lock(media.root).unwrap();
+        for name in ["a", "b", "c"] {
+            let directory = media.root.join(name);
+            fs::create_dir(&directory).unwrap();
+            for i in 0..16 {
+                fs::write(directory.join(format!("{i:02}.obj")), [0; 7]).unwrap();
+            }
+        }
+        let before = barriers();
+        media.sync_entry(&media.root.join("b/00.obj")).unwrap();
+        let one = barriers() - before;
+        assert!(one > 0);
+        for _ in 0..2 {
+            let before = barriers();
+            let mut keys = BTreeMap::new();
+            walk(&media, "", Some("a/15"), |key, len| { keys.insert(key, len); }).unwrap();
+            assert_eq!(keys.len(), 32);
+            assert_eq!(keys["b/00"], 7);
+            assert_eq!(keys["c/15"], 7);
+            assert_eq!(barriers() - before, 2 * one);
+        }
+        fs::create_dir_all(media.root.join("keys/d/log")).unwrap();
+        fs::write(media.root.join("keys/d/log/00.obj"), []).unwrap();
+        assert_eq!(walk(&media, "other/", None, |_, _| {}).unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 
     #[tokio::test]
