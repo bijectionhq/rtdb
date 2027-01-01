@@ -105,3 +105,93 @@ pub(super) fn prefix(bytes: &[u8]) -> [u8; 8] {
     }
     word
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rows >= 2048 && width <= 2 && all_words),
+))]
+pub(super) fn use_radix(rows: usize, width: usize, all_words: bool) -> bool {
+    all_words && width <= 2 && rows >= 2048
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (varying | (first ^ word)),
+))]
+pub(super) fn variation(varying: u64, first: u64, word: u64) -> u64 {
+    varying | (first ^ word)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires shift < 64,
+    ensures out as u64 == ((word >> shift) & 255u64),
+))]
+pub(super) fn digit(word: u64, shift: u64) -> u8 {
+    let shifted = word >> shift;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((shifted & 255u64) <= 255u64) by (bit_vector);
+    }
+    (shifted & 255u64) as u8
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires shift < 64,
+    ensures out <==> (((varying >> shift) & 255u64) != 0 || (has_null && shift == 56)),
+))]
+pub(super) fn needs_pass(varying: u64, shift: u64, has_null: bool) -> bool {
+    digit(varying, shift) != 0 || (shift == 56 && has_null)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires shift < 64,
+    ensures
+        out <= 256,
+        word is None ==> out == (if nulls_first { 0 } else { 256 }),
+        word matches Some(value) ==> out as int == (
+            if descending { 255 - (((value >> shift) & 255u64) as int) }
+            else { ((value >> shift) & 255u64) as int }
+        ) + (if nulls_first { 1 } else { 0 }),
+))]
+pub(super) fn radix_bucket(word: Option<u64>, shift: u64, descending: bool, nulls_first: bool) -> usize {
+    match word {
+        None => if nulls_first { 0 } else { 256 },
+        Some(value) => {
+            let byte = digit(value, shift) as usize;
+            let rank = if descending { 255 - byte } else { byte };
+            if nulls_first { rank + 1 } else { rank }
+        }
+    }
+}
+
+#[cfg(test)]
+mod radix_tests {
+    use super::*;
+
+    #[test]
+    fn radix_requires_large_narrow_word_blocks() {
+        assert!(use_radix(2048, 2, true));
+        assert!(!use_radix(2047, 2, true));
+        assert!(!use_radix(2048, 3, true));
+        assert!(!use_radix(2048, 2, false));
+    }
+
+    #[test]
+    fn only_differing_digits_and_final_null_separation_need_passes() {
+        let mask = variation(1, 0x100, 0x200);
+        assert!(needs_pass(mask, 0, false));
+        assert!(needs_pass(mask, 8, false));
+        assert!(!needs_pass(mask, 16, true));
+        assert!(!needs_pass(mask, 56, false));
+        assert!(needs_pass(0, 56, true));
+    }
+
+    #[test]
+    fn direction_reverses_only_present_buckets() {
+        for descending in [false, true] {
+            assert_eq!(radix_bucket(None, 8, descending, true), 0);
+            assert_eq!(radix_bucket(None, 8, descending, false), 256);
+        }
+        assert_eq!(radix_bucket(Some(0xff00), 8, false, true), 256);
+        assert_eq!(radix_bucket(Some(0xff00), 8, true, true), 1);
+        assert_eq!(radix_bucket(Some(0xff00), 8, true, false), 0);
+    }
+}

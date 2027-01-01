@@ -20,6 +20,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{
 use super::super::morsel::MorselConfig;
 use super::super::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
+use super::sort_step;
 use super::flat_order::{FlatKey, SortColumn, SortKey, SortKind, flat_key_bytes};
 use super::batches_step::{self, OffsetBatchStep, RunAdvanceStep, SemanticRows};
 use super::{
@@ -550,12 +551,11 @@ enum BlockSize {
 
 impl BlockSize {
     fn projected(self, rows: usize, width: usize, scratch: usize) -> usize {
-        let ordering = rows.saturating_mul(4 * size_of::<usize>());
-        let bytes = match self {
-            Self::Flat(payload) => payload.saturating_add(flat_key_bytes(rows, width)),
-            Self::Structural(bytes) => bytes.saturating_add(rows.saturating_mul(size_of::<Option<Key>>())),
+        let (held, keys) = match self {
+            Self::Flat(payload) => (payload, flat_key_bytes(rows, width)),
+            Self::Structural(bytes) => (bytes, sort_step::slots(rows, size_of::<Option<Key>>())),
         };
-        bytes.saturating_add(ordering).saturating_add(scratch)
+        sort_step::block_storage(held, keys, rows, size_of::<usize>(), scratch)
     }
 }
 
@@ -586,7 +586,7 @@ impl Block {
         let held = match self.size {
             BlockSize::Structural(bytes) => bytes,
             BlockSize::Flat(payload) => {
-                if !columns.is_empty() && columns.len() == types.values.len() && columns.len() == plan.order.len()
+                if sort_step::flat_shape(columns.len(), types.values.len(), plan.order.len())
                     && columns.iter().zip(&types.values).all(|(&index, ty)| {
                         let Some(kind) = SortKind::of(ty) else { return false };
                         batch.columns.get(index).is_some_and(|column| {
@@ -595,17 +595,17 @@ impl Block {
                         })
                     })
                 {
-                    return Ok(BlockSize::Flat(payload.saturating_add(batch.working_set_bytes(work.memory())?)));
+                    return Ok(BlockSize::Flat(sort_step::charge(payload, batch.working_set_bytes(work.memory())?)));
                 }
                 // Charge the earlier pages once on transition, before the spill decision.
                 let mut total = 0usize;
                 for source in self.batches.iter().flatten() {
-                    total = total.saturating_add(sort_input_bytes(&source.batch, columns, work)?);
+                    total = sort_step::charge(total, sort_input_bytes(&source.batch, columns, work)?);
                 }
                 total
             }
         };
-        Ok(BlockSize::Structural(held.saturating_add(sort_input_bytes(batch, columns, work)?)))
+        Ok(BlockSize::Structural(sort_step::charge(held, sort_input_bytes(batch, columns, work)?)))
     }
 
     fn append(
@@ -669,7 +669,7 @@ impl Block {
 
     fn flat_order(&self, plan: &SortPlan, columns: &[usize], types: &KeyTypes) -> Result<Vec<usize>> {
         let len = self.positions.len();
-        if len < 2 { return Ok((0..len).collect()); }
+        if sort_step::already_ordered(len) { return Ok((0..len).collect()); }
         let work = plan.work.as_ref();
         work.check_cancelled()?;
         ZoneId::parse(work.timezone())?;
@@ -701,7 +701,7 @@ impl Block {
         let mut comparisons = 0usize;
         let compare = |left_index, right_index| {
             context.check_cancelled_at(comparisons)?;
-            comparisons += 1;
+            comparisons = sort_step::retained_bytes(comparisons, 1).ok_or_else(sort_size_error)?;
             keys.compare(left_index, right_index, plan, &|index| {
                 let (batch, row) = row_at(index)?;
                 comparison_key(batch, row, plan, key_columns, shape)

@@ -134760,7 +134760,18 @@
         "rtdb_query::operators::window::window_step::target_rows": "rust/crates/query/src/operators/window/window_step.rs",
         "rtdb_query::operators::window::window_step::text_cell": "rust/crates/query/src/operators/window/window_step.rs",
         "rtdb_query::erase::dated_work::earliest_end::request_predecessor": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
-        "rtdb_query::erase::dated_work::earliest_end::committed_evidence": "rust/crates/query/src/erase/dated_work/earliest_end.rs"
+        "rtdb_query::erase::dated_work::earliest_end::committed_evidence": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+        "rtdb_query::operators::sort::sort_step::already_ordered": "rust/crates/query/src/operators/sort/sort_step.rs",
+        "rtdb_query::operators::sort::sort_step::block_storage": "rust/crates/query/src/operators/sort/sort_step.rs",
+        "rtdb_query::operators::sort::sort_step::charge": "rust/crates/query/src/operators/sort/sort_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::digit": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::sort_step::flat_shape": "rust/crates/query/src/operators/sort/sort_step.rs",
+        "rtdb_query::operators::sort::sort_step::flat_storage": "rust/crates/query/src/operators/sort/sort_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::needs_pass": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::radix_bucket": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::sort_step::slots": "rust/crates/query/src/operators/sort/sort_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::use_radix": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
         "query_history_page_serves_revoked_lease": {
@@ -147093,6 +147104,72 @@
           "find": "    same_unit && same_founder && origin_present && ordered\n}",
           "replace": "    same_unit && origin_present && ordered\n}",
           "defect": "Accepts a committed unit from another founder."
+        },
+        "query_sort_already_ordered": {
+          "function": "rtdb_query::operators::sort::sort_step::already_ordered",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
+          "find": "    rows < 2\n",
+          "replace": "    rows <= 2\n"
+        },
+        "query_sort_block_storage": {
+          "function": "rtdb_query::operators::sort::sort_step::block_storage",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
+          "find": "slots(rows, slots(4, index))",
+          "replace": "slots(rows, slots(3, index))"
+        },
+        "query_sort_charge": {
+          "function": "rtdb_query::operators::sort::sort_step::charge",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
+          "find": "match held.checked_add(extra) { Some(total) => total, None => usize::MAX }",
+          "replace": "match held.checked_add(extra) { Some(total) => total, None => 0 }"
+        },
+        "query_sort_digit": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::digit",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "    let shifted = word >> shift;",
+          "replace": "    let shifted = word >> 0u64;"
+        },
+        "query_sort_flat_shape": {
+          "function": "rtdb_query::operators::sort::sort_step::flat_shape",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
+          "find": "columns != 0 && columns == types && types == expressions",
+          "replace": "columns == types && types == expressions"
+        },
+        "query_sort_flat_storage": {
+          "function": "rtdb_query::operators::sort::sort_step::flat_storage",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
+          "find": "let slot = if word > bytes",
+          "replace": "let slot = if word < bytes"
+        },
+        "query_sort_needs_pass": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::needs_pass",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "(shift == 56 && has_null)",
+          "replace": "(shift == 48 && has_null)"
+        },
+        "query_sort_radix_bucket": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::radix_bucket",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "if nulls_first { rank + 1 } else { rank }",
+          "replace": "if nulls_first { rank } else { rank }"
+        },
+        "query_sort_slots": {
+          "function": "rtdb_query::operators::sort::sort_step::slots",
+          "file": "rust/crates/query/src/operators/sort/sort_step.rs",
+          "find": "match count.checked_mul(size) { Some(total) => total, None => usize::MAX }",
+          "replace": "match count.checked_mul(size) { Some(total) => total, None => 0 }"
+        },
+        "query_sort_use_radix": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::use_radix",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "all_words && width <= 2 && rows >= 2048",
+          "replace": "all_words && width <= 2 && rows > 2048"
+        },
+        "query_sort_variation": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::variation",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "    varying | (first ^ word)\n",
+          "replace": "    varying & (first ^ word)\n"
         }
       },
       "left_out": {

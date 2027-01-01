@@ -8,7 +8,7 @@
 mod flat_order_step;
 
 use std::cmp::Ordering;
-use super::SortWork;
+use super::{SortWork, sort_size_error, sort_step};
 use rtdb_value::error::Result;
 
 use arrow_array::types::{Float32Type, Float64Type, Int32Type};
@@ -211,42 +211,50 @@ impl<'a> FlatKey<'a> {
     pub(super) fn order(keys: &[Self], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
         // Amortize the bucket setup on large blocks. Wide tuples benefit from
         // comparing only the leading keys until a tie is reached.
-        if len >= 2048 && keys.len() <= 2 && keys.iter().all(|key| key.key.is_word()) {
+        if flat_order_step::use_radix(len, keys.len(), keys.iter().all(|key| key.key.is_word())) {
             return radix_order(keys, len, work);
         }
         let mut comparisons = 0usize;
         super::stable_sort(len, |left, right| {
             work.check_cancelled_at(comparisons)?;
-            comparisons += 1;
-            Ok(keys.iter().map(|key| key.compare(left, right)).find(|cmp| !cmp.is_eq()).unwrap_or(Ordering::Equal))
+            comparisons = sort_step::retained_bytes(comparisons, 1).ok_or_else(sort_size_error)?;
+            for key in keys {
+                let order = key.compare(left, right)?;
+                if !order.is_eq() { return Ok(order); }
+            }
+            Ok(Ordering::Equal)
         })
     }
 
     #[inline]
-    #[allow(clippy::indexing_slicing, reason = "Each key has one cell per block ordinal and stable_sort supplies only those ordinals.")]
-    fn compare(&self, left: usize, right: usize) -> Ordering {
+    fn compare(&self, left: usize, right: usize) -> Result<Ordering> {
+        let missing = || super::super::broken("A flat sort row has no key cell");
         match &self.cells {
-            FlatCells::Words(words) => self.key.words(words[left], words[right]),
-            FlatCells::Bytes(bytes) => self.key.compare_bytes(bytes[left], bytes[right]),
+            FlatCells::Words(words) => Ok(self.key.words(
+                *words.get(left).ok_or_else(missing)?, *words.get(right).ok_or_else(missing)?,
+            )),
+            FlatCells::Bytes(bytes) => Ok(self.key.compare_bytes(
+                *bytes.get(left).ok_or_else(missing)?, *bytes.get(right).ok_or_else(missing)?,
+            )),
         }
     }
 }
 
 pub(super) fn flat_key_bytes(rows: usize, width: usize) -> usize {
-    let slot = size_of::<Option<u64>>().max(size_of::<Option<&[u8]>>());
-    width.saturating_mul(size_of::<FlatKey<'_>>().saturating_add(rows.saturating_mul(slot)))
+    sort_step::flat_storage(
+        rows, width, size_of::<FlatKey<'_>>(), size_of::<Option<u64>>(), size_of::<Option<&[u8]>>(),
+    )
 }
 
 /// Stable least-significant-byte passes over the same ordering words as Top-K.
 /// Process secondary keys first. Each scatter preserves the preceding order
 /// within a bucket, so equal tuples retain their original input order.
-#[allow(clippy::indexing_slicing, reason = "The order is a permutation of the key rows. Each byte bucket plus the null bucket owns its counted span.")]
 fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
     let mut order: Vec<_> = (0..len).collect();
     let mut scratch = vec![0; len];
     for key in keys.iter().rev() {
         let FlatCells::Words(words) = &key.cells else { return Err(super::super::broken("A radix sort key has no ordering words")) };
-        let mask = if key.key.descending { u64::MAX } else { 0 };
+        let missing = || super::super::broken("A radix sort position is outside its storage");
         let mut varying = 0u64;
         let mut first = None;
         let mut has_null = false;
@@ -254,7 +262,7 @@ fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<
             work.check_cancelled()?;
             for &word in chunk {
                 match word {
-                    Some(word) => varying |= *first.get_or_insert(word) ^ word,
+                    Some(word) => varying = flat_order_step::variation(varying, *first.get_or_insert(word), word),
                     None => has_null = true,
                 }
             }
@@ -262,28 +270,29 @@ fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<
         if first.is_none() { continue; }
         for shift in (0..64).step_by(8) {
             // A single pass suffices to separate nulls from identical present words.
-            if (varying >> shift) & 255 == 0 && !(has_null && shift == 56) { continue; }
-            let bucket = |word: Option<u64>| match word {
-                Some(word) => (((word ^ mask) >> shift) & 255) as usize + usize::from(key.key.nulls_first),
-                None => if key.key.nulls_first { 0 } else { 256 },
-            };
+            if !flat_order_step::needs_pass(varying, shift, has_null) { continue; }
+            let bucket = |word| flat_order_step::radix_bucket(word, shift, key.key.descending, key.key.nulls_first);
             let mut offsets = [0usize; 257];
             for chunk in words.chunks(1024) {
                 work.check_cancelled()?;
-                for &word in chunk { offsets[bucket(word)] += 1; }
+                for &word in chunk {
+                    let count = offsets.get_mut(bucket(word)).ok_or_else(missing)?;
+                    *count = sort_step::retained_bytes(*count, 1).ok_or_else(sort_size_error)?;
+                }
             }
             let mut start = 0;
             for offset in &mut offsets {
                 let count = *offset;
                 *offset = start;
-                start += count;
+                start = sort_step::retained_bytes(start, count).ok_or_else(sort_size_error)?;
             }
             for chunk in order.chunks(1024) {
                 work.check_cancelled()?;
                 for &row in chunk {
-                    let dest = &mut offsets[bucket(words[row])];
-                    scratch[*dest] = row;
-                    *dest += 1;
+                    let word = *words.get(row).ok_or_else(missing)?;
+                    let dest = offsets.get_mut(bucket(word)).ok_or_else(missing)?;
+                    *scratch.get_mut(*dest).ok_or_else(missing)? = row;
+                    *dest = sort_step::retained_bytes(*dest, 1).ok_or_else(sort_size_error)?;
                 }
             }
             std::mem::swap(&mut order, &mut scratch);
