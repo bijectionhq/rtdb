@@ -611,8 +611,8 @@ impl Expr {
     /// A raw row copy stores the fields it reads directly, without child column expressions.
     pub(crate) fn visit_column_ids(&self, include_correlated: bool, read: &mut impl FnMut(ColumnId)) {
         self.visit(&mut |expr| match expr {
-            Self::Column { id, .. } => read(*id),
-            Self::Correlated { id, .. } if include_correlated => read(*id),
+            Self::Column { id, .. } | Self::Correlated { id, .. }
+                if expr_step::visits_column(matches!(expr, Self::Correlated { .. }), include_correlated) => read(*id),
             Self::RowCopy(fields) => for field in fields { read(field.id); },
             _ => {}
         });
@@ -1204,6 +1204,26 @@ fn validate_case_tests(operand: &Expr, branches: &[(Expr, Expr)], builtins: &Bui
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn column_visits_keep_row_copy_order_and_include_outer_references_on_request() {
+        let field = |id| crate::Field {
+            id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Nothing,
+        };
+        let expr = Expr::List(vec![
+            field(1).expression(),
+            Expr::Correlated { depth: 1, id: ColumnId(2), data_type: LogicalType::Nothing },
+            Expr::RowCopy(vec![field(3), field(1)]),
+        ]);
+        let ids = |include_correlated| {
+            let mut ids = Vec::new();
+            expr.visit_column_ids(include_correlated, &mut |id| ids.push(id.0));
+            ids
+        };
+        assert_eq!(ids(false), [1, 3, 1]);
+        assert_eq!(ids(true), [1, 2, 3, 1]);
+    }
 
     #[test]
     fn case_children_and_spilled_visit_preserve_written_order() {

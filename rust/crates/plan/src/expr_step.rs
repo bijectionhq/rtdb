@@ -25,6 +25,14 @@ pub(crate) enum NullabilityOutcome {
     Bool { nullable: bool },
 }
 
+/// Local references always count. Outer references count only for a cross-scope walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!correlated || include_correlated),
+))]
+pub(crate) fn visits_column(correlated: bool, include_correlated: bool) -> bool {
+    !correlated || include_correlated
+}
+
 /// Push decision for the inline-plus-spill pre-order expression traversal stack.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

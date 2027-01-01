@@ -25770,6 +25770,7 @@ rust/crates/plan/src/expr.rs	validate_lookup	shell	Forwards LIKE and subscript a
 rust/crates/plan/src/expr.rs	validate_node_semantics	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_row_copy_names	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	visit	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	visit_column_ids	shell	Walks expression nodes, applies expr_step::visits_column to column references and emits row-copy field IDs in stored order.
 rust/crates/plan/src/expr.rs	volatility	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	written_cast	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/index_read.rs	index_clock	shell	Projects captured time and the system lower bound for side_index_step::expiration_clock.
@@ -25784,6 +25785,7 @@ rust/crates/plan/src/optimize.rs	column_origin	shell	traces an unchanged column 
 rust/crates/plan/src/optimize.rs	connect_group	shell	Consume connected candidates and conditions selected by connection and consume_condition.
 rust/crates/plan/src/optimize.rs	connected_groups	shell	joins each connected group and partitions its remaining predicates
 rust/crates/plan/src/optimize.rs	connection	shell	selects a direct or implied connection in rank order
+rust/crates/plan/src/optimize.rs	connection_rows	shell	Streams direct_pair-checked keys, delegates a single key to estimate_join and folds statistics with join_cardinality and joined_rows.
 rust/crates/plan/src/optimize.rs	connects	shell	passes predicate column coverage to joins_sides
 rust/crates/plan/src/optimize.rs	converge	shell	repeats projection pruning and pushdown to a fixed point or the pass bound
 rust/crates/plan/src/optimize.rs	cross_groups	shell	crosses disconnected groups and applies residual conditions
@@ -26287,6 +26289,7 @@ rust/crates/plan/src/rules/decorrelate.rs	widen_expr_to_target	shell	thin decorr
 rust/crates/plan/src/rules/equalities.rs	class	shell	Looks up the stored label by column identifier.
 rust/crates/plan/src/rules/equalities.rs	collect_input_tests	shell	Visit only inputs whose equalities are inherited.
 rust/crates/plan/src/rules/equalities.rs	connection	shell	Indexes left fields by their equal_columns labels and emits an equality for the first right field with a matching label.
+rust/crates/plan/src/rules/equalities.rs	connections	shell	Uses equality_step::has_classes before lazily indexing equal_columns labels and constructing the first matching right-field equality.
 rust/crates/plan/src/rules/equalities.rs	constant_equality	shell	Uses column_first to orient the comparison and compares the two admitted scalar types.
 rust/crates/plan/src/rules/equalities.rs	derived_tests	shell	Materialize fresh predicates from implied column pairs.
 rust/crates/plan/src/rules/equalities.rs	equality_constants	shell	Materializes the predicates selected by implied and is_fresh from schema fields and known constants.

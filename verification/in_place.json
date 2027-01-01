@@ -131844,6 +131844,7 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::expr_step::visits_column": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::rules::columns::columns_step::matched_field": "rust/crates/plan/src/rules/columns_step.rs",
         "rtdb_plan::rules::equalities::equality_step::constant_test": "rust/crates/plan/src/rules/equalities/equality_step.rs",
         "rtdb_plan::rules::equalities::equality_step::fresh_test": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -132443,6 +132444,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_skip_local_column": {
+          "function": "rtdb_plan::expr_step::visits_column",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    !correlated || include_correlated\n",
+          "replace": "    correlated || include_correlated\n",
+          "defect": "Skip local columns and emit outer references during a local walk."
+        },
         "plan_apply_stage_mutant": {
           "function": "rtdb_plan::rules_step::apply_stage",
           "file": "rust/crates/plan/src/rules_step.rs",
