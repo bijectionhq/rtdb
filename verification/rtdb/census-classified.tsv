@@ -10568,6 +10568,7 @@ rust/crates/crypto/src/symmetric.rs	new	shell	thin FFI constructor wrapping aws-
 rust/crates/crypto/src/symmetric.rs	open	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM or aes-siv open
 rust/crates/crypto/src/symmetric_primitives.rs	same_secret	shell	Delegates secret comparison to subtle's constant-time slice comparison.
 rust/crates/crypto/src/symmetric.rs	seal	shell	thin FFI wrapper over aes-siv encrypt
+rust/crates/crypto/src/symmetric.rs	seal_detached	shell	Aes256Siv forwards the ordered AAD components and mutable body to aes-siv, converts the detached tag to a fixed array and maps provider errors to Unspecified. The simulation arm delegates directly.
 rust/crates/crypto/src/symmetric.rs	seal_in_place_append_tag	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM seal
 rust/crates/crypto/src/symmetric_primitives.rs	sign	shell	thin FFI wrapper over aws-lc-rs HMAC-SHA256 sign
 rust/crates/crypto/src/symmetric_primitives.rs	update	shell	thin FFI wrapper updating aws-lc-rs HMAC-SHA256 streaming context
