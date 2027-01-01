@@ -24124,6 +24124,9 @@
         "rtdb_cell::control::partner_node::partner_node_step::sole_target": "rust/crates/cell/src/control/partner_node_step.rs",
         "rtdb_cell::control::partner_node::partner_node_step::spent": "rust/crates/cell/src/control/partner_node_step.rs",
         "rtdb_cell::control::partner_node::partner_node_w42_step::import_millis": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
+        "rtdb_cell::control::pool_databases::pool_databases_step::holds_nothing": "rust/crates/cell/src/control/pool_databases_step.rs",
+        "rtdb_cell::control::pool_databases::pool_databases_step::none_listed": "rust/crates/cell/src/control/pool_databases_step.rs",
+        "rtdb_cell::control::pool_databases::pool_databases_step::page_size": "rust/crates/cell/src/control/pool_databases_step.rs",
         "rtdb_cell::control::pool_kek::pool_kek_step::can_send": "rust/crates/cell/src/control/pool_kek_step.rs",
         "rtdb_cell::control::pool_kek::pool_kek_step::candidate_count": "rust/crates/cell/src/control/pool_kek_step.rs",
         "rtdb_cell::control::pool_kek::pool_kek_step::first_candidate": "rust/crates/cell/src/control/pool_kek_step.rs",
@@ -31319,6 +31322,27 @@
           "file": "rust/crates/cell/src/agent/key_watch_step.rs",
           "find": "    age < window\n",
           "replace": "    age <= window\n"
+        },
+        "b4_pool_databases_listed_pool_reads_as_unlisted": {
+          "function": "rtdb_cell::control::pool_databases::pool_databases_step::none_listed",
+          "file": "rust/crates/cell/src/control/pool_databases_step.rs",
+          "find": "    from_start && listed == 0 && !more\n",
+          "replace": "    from_start && !more\n",
+          "defect": "Calls a pool whose index names databases unlisted."
+        },
+        "b4_pool_databases_needed_pool_reads_as_empty": {
+          "function": "rtdb_cell::control::pool_databases::pool_databases_step::holds_nothing",
+          "file": "rust/crates/cell/src/control/pool_databases_step.rs",
+          "find": "    none_listed && !still_needed\n}",
+          "replace": "    none_listed\n}",
+          "defect": "Calls a pool empty while a database still needs it."
+        },
+        "b4_pool_databases_zero_limit_reads_no_page": {
+          "function": "rtdb_cell::control::pool_databases::pool_databases_step::page_size",
+          "file": "rust/crates/cell/src/control/pool_databases_step.rs",
+          "find": "    if limit == 0 || limit > MAX_PAGE {",
+          "replace": "    if limit > MAX_PAGE {",
+          "defect": "Asks for a page of no reference, which would read as an empty pool."
         },
         "w23_c15_pool_kek_can_send": {
           "function": "rtdb_cell::control::pool_kek::pool_kek_step::can_send",

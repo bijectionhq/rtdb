@@ -6035,6 +6035,8 @@ rust/crates/cell/src/control/partner_node.rs	open_writer	shell	sends the writer 
 rust/crates/cell/src/control/partner_node.rs	read_certificate	shell	translates certificate read failures while preserving integrity refusals
 rust/crates/cell/src/control/partner_node.rs	record_destroyed	shell	records the destruction and marks uncertain use on failure
 rust/crates/cell/src/control/partner_node.rs	recovery_reply	shell	maps the peer answer to the corresponding typed recovery reply
+rust/crates/cell/src/control/pool_databases.rs	held	shell	reads one index page and the work left in the pool, and answers by none_listed and holds_nothing
+rust/crates/cell/src/control/pool_databases.rs	pool_databases	shell	checks that the permit names the pool, advances it and passes the page to held
 rust/crates/cell/src/control/pool_kek.rs	ask_pool_kek	shell	dispatches to eligible nodes and returns a terminal answer or the last failure
 rust/crates/cell/src/control/pool_kek.rs	newest_pool_kek	shell	one question and its answer; open callees: ask_pool_kek (this file)
 rust/crates/cell/src/control/pool_kek.rs	observe	shell	translates the peer answer into a generation observation

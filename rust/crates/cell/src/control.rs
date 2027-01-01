@@ -14,6 +14,7 @@ mod control_w34_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kek_rotation;
 mod partner_node;
+mod pool_databases;
 mod pool_kek;
 mod reclamation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -41,6 +42,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use act_sends::{ActSends, Next};
+pub use pool_databases::PoolDatabases;
 use repeat_ask::{AskNext, Heard, next_ask};
 
 use crate::admin::{QuarantineIncident, Reply, Request};
