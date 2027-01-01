@@ -36,6 +36,7 @@ impl Estimate {
 
 #[derive(Default)]
 pub(crate) struct JoinStatistics {
+    source: Option<crate::context::DatabaseSnapshotIdentity>,
     counts: BTreeMap<QualifiedTable, Estimate>,
     distinct: BTreeMap<QualifiedTable, BTreeMap<String, Estimate>>,
 }
@@ -46,6 +47,7 @@ impl JoinStatistics {
     }
 
     pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> Result<bool> {
+        if self.source.as_ref().is_some_and(|source| source.matches(catalog)) { return Ok(true); }
         for (table, count) in &self.counts {
             if table_rows_estimate(catalog, table)? != *count {
                 return Ok(false);
@@ -99,6 +101,7 @@ impl TableStatistics for RecordStatistics<'_> {
 
 impl RecordStatistics<'_> {
     fn reserve(&mut self, table: &QualifiedTable, column: &str) -> Result<()> {
+        self.counts.source.get_or_insert_with(|| self.catalog.database_snapshot_identity());
         let bytes = rtdb_storage_encoding::byte_sum::ByteSum::of(self.reservation.bytes())
             .plus(1024)
             .plus(table.database.len())
@@ -180,6 +183,38 @@ fn partition_rows(partitions: impl IntoIterator<Item = (Option<i64>, i64)>) -> R
             .ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition row count overflow"))?;
     }
     Ok(if known { Estimate::Known(rows) } else { Estimate::Unknown(UnknownEstimate::MissingTable) })
+}
+
+#[test]
+fn a_plan_recognizes_unchanged_databases_without_pinning_or_accepting_a_replacement() {
+    use rtdb_storage_encoding::{id::TableRef, ordered::StructFields, position::{TransactionKey, TxId}, value::Value};
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
+
+    let database = crate::context::MemoryDatabase::default();
+    let snapshot = || database.snapshot(rtdb_effects::system::monotonic());
+    let mut catalog = CatalogSnapshot::new("db", BTreeMap::from([("db".into(), snapshot())])).unwrap();
+    let storage = Arc::downgrade(&catalog.database("db").unwrap().storage);
+    let table = QualifiedTable { database: "db".into(), table: TableRef::new("public", "t") };
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let mut charge = memory.reserve(0).unwrap();
+    let mut counts = JoinStatistics::default();
+    let mut source = RecordStatistics { catalog: &catalog, counts: &mut counts, reservation: Arc::get_mut(&mut charge).unwrap() };
+    assert_eq!(source.row_count(&table).unwrap(), None);
+    let recorded = counts.into_recorded().unwrap();
+    let identity = recorded.source.as_ref().unwrap();
+    let same = catalog.clone();
+    assert!(same.shares_database_snapshots(&catalog));
+    assert!(identity.matches(&same));
+    assert!(recorded.matches(&same).unwrap());
+    drop(same);
+    database.put(
+        TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) }, table.table.clone(),
+        StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL, &memory,
+    );
+    *catalog.database_mut("db").unwrap() = snapshot();
+    assert!(!identity.matches(&catalog));
+    assert!(storage.upgrade().is_none());
+    assert!(!recorded.matches(&catalog).unwrap());
 }
 
 #[test]

@@ -7,7 +7,7 @@ mod snapshot;
 pub use admission::{QueryAdmission, QueryBinding, QueryHost};
 pub use held_judgement::HeldJudgement;
 pub use snapshot::{CatalogSnapshot, DatabaseSnapshot};
-pub(crate) use snapshot::authorization_catalog_unavailable;
+pub(crate) use snapshot::{DatabaseSnapshotIdentity, authorization_catalog_unavailable};
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 

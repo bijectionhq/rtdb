@@ -293,7 +293,22 @@ pub struct CatalogSnapshot {
     externals: Arc<crate::ExternalCatalogs>,
 }
 
+/// Identity of the captured database map, whose partitions provide row counts and sketches.
+/// A weak handle prevents address reuse without retaining a read or its files.
+/// Replacing a database through `Arc::make_mut` detaches the handle even with a sole reader.
+pub(crate) struct DatabaseSnapshotIdentity(std::sync::Weak<BTreeMap<String, DatabaseSnapshot>>);
+
+impl DatabaseSnapshotIdentity {
+    pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> bool {
+        std::ptr::eq(self.0.as_ptr(), Arc::as_ptr(&catalog.databases))
+    }
+}
+
 impl CatalogSnapshot {
+    pub(crate) fn database_snapshot_identity(&self) -> DatabaseSnapshotIdentity {
+        DatabaseSnapshotIdentity(Arc::downgrade(&self.databases))
+    }
+
     /// A committed read of `databases`, `default_database` among them.
     pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>) -> Result<Self> {
         let default_database = default_database.into();
