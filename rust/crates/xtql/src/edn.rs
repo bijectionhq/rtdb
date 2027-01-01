@@ -3,7 +3,7 @@
 mod edn_step;
 
 use crate::xtql_step;
-use edn_step::{CharDigits, Collection, Dispatch, Form, Literal, Unread};
+use edn_step::{CharDigits, Collection, HashForm, HashKind, Literal, Prefix, ReadKind, Unread};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_budget::DEFAULT_PARSE_WORK;
@@ -96,15 +96,21 @@ impl<'a> Reader<'a> {
     fn whitespace(&mut self) -> Result<()> {
         loop {
             self.separators();
-            if self.peek() == Some(';') {
-                self.charge_work(1)?;
-                while self.next().is_some_and(|ch| !edn_step::ends_comment(ch)) {}
-            } else if self.rest().starts_with("#_") {
-                self.charge_work(1)?;
+            let Some(discard) = edn_step::skip_form(self.peek() == Some(';'), self.rest().starts_with("#_")) else {
+                return Ok(());
+            };
+            self.charge_work(1)?;
+            if discard {
                 self.offset += 2;
                 self.form()?;
-            } else { return Ok(()); }
+            } else {
+                self.skip_comment();
+            }
         }
+    }
+
+    fn skip_comment(&mut self) {
+        while self.next().is_some_and(|ch| !edn_step::ends_comment(ch)) {}
     }
 
     fn form(&mut self) -> Result<Edn> {
@@ -115,17 +121,36 @@ impl<'a> Reader<'a> {
         self.whitespace()?;
         let start = self.offset;
         let ch = self.next().ok_or_else(|| self.failure("Expected an EDN form"))?;
-        let kind = match edn_step::form_kind(ch) {
-            Form::Collection(collection) => self.collection(collection)?,
-            Form::Literal(literal) => self.literal(literal)?,
-            Form::Dispatch => self.dispatched()?,
-            Form::Quote => self.quoted(start)?,
-            Form::Metadata => self.metadata()?,
-            Form::Closing => return Err(self.failure("Unexpected closing delimiter")),
-            Form::Token => self.word(ch)?,
-        };
+        let kind = self.read_kind(ch, start)?;
         self.depth -= 1;
         Ok(Edn { span: SourceSpan { start, end: self.offset }, kind })
+    }
+
+    fn read_kind(&mut self, ch: char, start: usize) -> Result<EdnKind> {
+        match edn_step::read_kind(edn_step::form_kind(ch)) {
+            ReadKind::Collection(collection) => self.collection(collection),
+            ReadKind::Literal(literal) => self.literal(literal),
+            ReadKind::Prefix(kind) => self.prefix(kind, start),
+            ReadKind::Closing => Err(self.failure("Unexpected closing delimiter")),
+            ReadKind::Token => self.word(ch),
+        }
+    }
+
+    fn prefix(&mut self, kind: Prefix, start: usize) -> Result<EdnKind> {
+        match kind {
+            Prefix::Dispatch => self.dispatched(),
+            Prefix::Quote => self.quoted(start),
+            Prefix::Metadata => self.metadata(),
+        }
+    }
+
+    fn hash_form(&mut self, kind: HashForm) -> Result<EdnKind> {
+        match kind {
+            HashForm::Function => self.form().map(|form| EdnKind::AnonymousFunction(Box::new(form))),
+            HashForm::Symbolic => self.symbolic(),
+            HashForm::Metadata => { self.next(); self.metadata() }
+            HashForm::Tagged => self.tagged(),
+        }
     }
 
     fn collection(&mut self, collection: Collection) -> Result<EdnKind> {
@@ -145,7 +170,7 @@ impl<'a> Reader<'a> {
             }
             Literal::Keyword => {
                 let token = self.token();
-                if token.is_empty() || token.starts_with(':') { return Err(self.failure("Keyword requires an explicit name")); }
+                if !edn_step::explicit_keyword(token.is_empty(), token.starts_with(':')) { return Err(self.failure("Keyword requires an explicit name")); }
                 self.charge(token.len())?;
                 Ok(EdnKind::Keyword(token.into()))
             }
@@ -155,14 +180,11 @@ impl<'a> Reader<'a> {
 
     /// The form after a `#`.
     fn dispatched(&mut self) -> Result<EdnKind> {
-        match edn_step::dispatch(self.peek()) {
-            Dispatch::NamespacedMap => self.namespaced_map(),
-            Dispatch::Set => self.set(),
-            Dispatch::Function => self.form().map(|form| EdnKind::AnonymousFunction(Box::new(form))),
-            Dispatch::Symbolic => self.symbolic(),
-            Dispatch::Metadata => { self.next(); self.metadata() }
-            Dispatch::Unread(form) => Err(self.failure(unread(form))),
-            Dispatch::Tagged => self.tagged(),
+        match edn_step::hash_kind(edn_step::dispatch(self.peek())) {
+            HashKind::NamespacedMap => self.namespaced_map(),
+            HashKind::Set => self.set(),
+            HashKind::HashForm(kind) => self.hash_form(kind),
+            HashKind::Unread(form) => Err(self.failure(unread(form))),
         }
     }
 
@@ -215,13 +237,12 @@ impl<'a> Reader<'a> {
         let rest = self.token();
         self.charge(rest.len().saturating_add(first.len_utf8()))?;
         let token = format!("{first}{rest}");
-        Ok(match token.as_str() {
-            "nil" => EdnKind::Nil,
-            "true" => EdnKind::Bool(true),
-            "false" => EdnKind::Bool(false),
-            token if numeric_token(token) => parse_number(token).map_err(|message| self.failure(message))?,
-            _ => EdnKind::Symbol(token),
-        })
+        if token == "nil" { return Ok(EdnKind::Nil); }
+        if let Some(value) = edn_step::boolean_word(token == "true", token == "false") {
+            return Ok(EdnKind::Bool(value));
+        }
+        if numeric_token(&token) { return parse_number(&token).map_err(|message| self.failure(message)); }
+        Ok(EdnKind::Symbol(token))
     }
 
     fn map(&mut self, namespace: Option<&str>) -> Result<EdnKind> {
@@ -249,6 +270,12 @@ impl<'a> Reader<'a> {
             EdnKind::List(values) | EdnKind::Vector(values) => CanonicalKey::Sequence(self.canonical_keys(values)?),
             EdnKind::Set(values) => CanonicalKey::Set(self.canonical_keys(values)?),
             EdnKind::Map(entries) => CanonicalKey::Map(self.canonical_entries(entries)?),
+            other => self.non_collection_key(other)?,
+        })
+    }
+
+    fn non_collection_key(&mut self, kind: &EdnKind) -> Result<CanonicalKey> {
+        Ok(match kind {
             EdnKind::Tagged { tag, value } => CanonicalKey::Tagged { tag: tag.clone(), value: Box::new(self.canonical_key(value)?) },
             EdnKind::AnonymousFunction(body) => CanonicalKey::AnonymousFunction(Box::new(self.canonical_key(body)?)),
             atom => atom_key(atom)?,
@@ -295,6 +322,10 @@ impl<'a> Reader<'a> {
             return Ok(first);
         }
         if let Some(character) = named_character(token) { return Ok(character); }
+        self.character_code(first, token)
+    }
+
+    fn character_code(&self, first: char, token: &str) -> Result<char> {
         let digits = token.strip_prefix(['u', 'o']).ok_or_else(|| self.failure("Invalid character literal"))?;
         match edn_step::char_digits(first, digits.chars().count()) {
             CharDigits::Unicode => self.numbered_character(digits, true),
@@ -382,15 +413,10 @@ fn unread(form: Unread) -> &'static str {
 }
 
 fn named_character(name: &str) -> Option<char> {
-    match name {
-        "newline" => Some('\n'),
-        "space" => Some(' '),
-        "tab" => Some('\t'),
-        "return" => Some('\r'),
-        "backspace" => Some('\u{8}'),
-        "formfeed" => Some('\u{c}'),
-        _ => None,
-    }
+    edn_step::character_name(
+        name == "newline", name == "space", name == "tab",
+        name == "return", name == "backspace", name == "formfeed",
+    )
 }
 
 fn edn_digit(ch: char, radix: u32) -> Option<u32> {
@@ -413,10 +439,14 @@ fn parse_number(value: &str) -> Parsed<EdnKind> {
     if !value.is_ascii() { return Err("Invalid numeric literal"); }
     if let Some(value) = value.strip_suffix('M') { return decimal(value); }
     if let Some(value) = value.strip_suffix('N') { return Ok(EdnKind::BigInteger(integer_token(value)?.to_string())); }
+    unsuffixed_number(value)
+}
+
+fn unsuffixed_number(value: &str) -> Parsed<EdnKind> {
     match integer_token(value) {
         Ok(parsed) => Ok(narrowest(&parsed)),
         Err(TOO_LONG) => Err(TOO_LONG),
-        Err(_) => ratio_or_float(value),
+        Err(_invalid_integer) => ratio_or_float(value),
     }
 }
 
@@ -449,8 +479,8 @@ fn parse_ratio(numerator: &str, denominator: &str) -> Parsed<EdnKind> {
 }
 
 fn ratio_operands(numerator: &str, denominator: &str) -> Parsed<(BigInt, BigInt)> {
-    let unsigned = numerator.strip_prefix(['+', '-']).unwrap_or(numerator);
-    if !decimal_digits(unsigned) || !decimal_digits(denominator) { return Err("Invalid ratio literal"); }
+    let (_, unsigned) = signed(numerator);
+    if !edn_step::ratio_syntax(decimal_digits(unsigned), decimal_digits(denominator)) { return Err("Invalid ratio literal"); }
     if !edn_step::digits_fit(unsigned.len().max(denominator.len())) { return Err(TOO_LONG); }
     let numerator = numerator.parse::<BigInt>().map_err(|_| "Invalid ratio numerator")?;
     let denominator = denominator.parse::<BigInt>().map_err(|_| "Invalid ratio denominator")?;
@@ -478,7 +508,7 @@ fn reduced(numerator: BigInt, denominator: BigInt) -> (BigInt, BigInt) {
 fn integer_token(value: &str) -> Parsed<BigInt> {
     let (negative, unsigned) = signed(value);
     let (digits, radix) = radix_digits(unsigned)?;
-    if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_alphanumeric() && ch.to_digit(radix).is_some()) { return Err("Invalid integer literal"); }
+    if !edn_step::valid_digits(digits.is_empty(), digits.chars().all(|ch| ch.is_digit(radix))) { return Err("Invalid integer literal"); }
     if !edn_step::digits_fit(digits.len()) { return Err(TOO_LONG); }
     let parsed = BigInt::parse_bytes(digits.as_bytes(), radix).ok_or("Invalid integer literal")?;
     Ok(if negative { -parsed } else { parsed })
@@ -529,10 +559,16 @@ fn atom_key(atom: &EdnKind) -> Result<CanonicalKey> {
     Ok(match atom {
         EdnKind::Nil => CanonicalKey::Nil,
         EdnKind::Bool(value) => CanonicalKey::Bool(*value),
+        EdnKind::Character(value) => CanonicalKey::Character(*value),
+        other => text_or_number_key(other)?,
+    })
+}
+
+fn text_or_number_key(atom: &EdnKind) -> Result<CanonicalKey> {
+    Ok(match atom {
         EdnKind::String(value) => CanonicalKey::String(value.clone()),
         EdnKind::Keyword(value) => CanonicalKey::Keyword(value.clone()),
         EdnKind::Symbol(value) => CanonicalKey::Symbol(value.clone()),
-        EdnKind::Character(value) => CanonicalKey::Character(*value),
         number => number_key(number)?,
     })
 }
@@ -542,6 +578,12 @@ fn number_key(number: &EdnKind) -> Result<CanonicalKey> {
     match number {
         EdnKind::Integer(value) => Ok(CanonicalKey::Integer(value.to_string())),
         EdnKind::BigInteger(value) => Ok(CanonicalKey::Integer(value.clone())),
+        other => fractional_key(other),
+    }
+}
+
+fn fractional_key(number: &EdnKind) -> Result<CanonicalKey> {
+    match number {
         EdnKind::Float(value) => Ok(CanonicalKey::Float(rtdb_scalar::float_order::f64_key(*value))),
         EdnKind::Decimal(value) => canonical_decimal(value),
         EdnKind::Ratio(value) => Ok(CanonicalKey::Ratio(value.clone())),

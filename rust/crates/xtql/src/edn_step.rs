@@ -332,6 +332,128 @@ pub(super) fn decimal_power(scale: i32, zeroes: usize) -> i128 {
     zeroes as i128 - scale as i128
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !empty && !doubled,
+))]
+pub(crate) fn explicit_keyword(empty: bool, doubled: bool) -> bool {
+    !empty && !doubled
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !empty && valid,
+))]
+pub(crate) fn valid_digits(empty: bool, valid: bool) -> bool {
+    !empty && valid
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> numerator && denominator,
+))]
+pub(crate) fn ratio_syntax(numerator: bool, denominator: bool) -> bool {
+    numerator && denominator
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if comment { Some(false) } else if discard { Some(true) } else { None }),
+))]
+pub(crate) fn skip_form(comment: bool, discard: bool) -> Option<bool> {
+    if comment { Some(false) } else if discard { Some(true) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if newline { Some('\n') } else if space { Some(' ') } else if tab { Some('\t') } else if carriage { Some('\r') } else if backspace { Some('\u{8}') } else if feed { Some('\u{c}') } else { None }),
+))]
+pub(crate) fn character_name(newline: bool, space: bool, tab: bool, carriage: bool, backspace: bool, feed: bool) -> Option<char> {
+    if newline { Some('\n') }
+    else if space { Some(' ') }
+    else if tab { Some('\t') }
+    else if carriage { Some('\r') }
+    else if backspace { Some('\u{8}') }
+    else if feed { Some('\u{c}') }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if yes { Some(true) } else if no { Some(false) } else { None }),
+))]
+pub(crate) fn boolean_word(yes: bool, no: bool) -> Option<bool> {
+    if yes { Some(true) } else if no { Some(false) } else { None }
+}
+
+pub(super) enum ReadKind {
+    Prefix(Prefix),
+    Collection(Collection),
+    Literal(Literal),
+    Closing,
+    Token,
+}
+
+pub(super) enum Prefix {
+    Dispatch,
+    Quote,
+    Metadata,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match kind {
+        Form::Collection(value) => out == ReadKind::Collection(value),
+        Form::Literal(value) => out == ReadKind::Literal(value),
+        Form::Closing => out == ReadKind::Closing,
+        Form::Token => out == ReadKind::Token,
+        Form::Dispatch => out == ReadKind::Prefix(Prefix::Dispatch),
+        Form::Quote => out == ReadKind::Prefix(Prefix::Quote),
+        Form::Metadata => out == ReadKind::Prefix(Prefix::Metadata),
+    },
+))]
+pub(super) fn read_kind(kind: Form) -> ReadKind {
+    match kind {
+        Form::Collection(value) => ReadKind::Collection(value),
+        Form::Literal(value) => ReadKind::Literal(value),
+        Form::Closing => ReadKind::Closing,
+        Form::Token => ReadKind::Token,
+        Form::Dispatch => ReadKind::Prefix(Prefix::Dispatch),
+        Form::Quote => ReadKind::Prefix(Prefix::Quote),
+        Form::Metadata => ReadKind::Prefix(Prefix::Metadata),
+    }
+}
+
+pub(super) enum HashKind {
+    HashForm(HashForm),
+    NamespacedMap,
+    Set,
+    Unread(Unread),
+}
+
+pub(super) enum HashForm {
+    Function,
+    Symbolic,
+    Metadata,
+    Tagged,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match kind {
+        Dispatch::NamespacedMap => out == HashKind::NamespacedMap,
+        Dispatch::Set => out == HashKind::Set,
+        Dispatch::Unread(value) => out == HashKind::Unread(value),
+        Dispatch::Function => out == HashKind::HashForm(HashForm::Function),
+        Dispatch::Symbolic => out == HashKind::HashForm(HashForm::Symbolic),
+        Dispatch::Metadata => out == HashKind::HashForm(HashForm::Metadata),
+        Dispatch::Tagged => out == HashKind::HashForm(HashForm::Tagged),
+    },
+))]
+pub(super) fn hash_kind(kind: Dispatch) -> HashKind {
+    match kind {
+        Dispatch::NamespacedMap => HashKind::NamespacedMap,
+        Dispatch::Set => HashKind::Set,
+        Dispatch::Unread(value) => HashKind::Unread(value),
+        Dispatch::Function => HashKind::HashForm(HashForm::Function),
+        Dispatch::Symbolic => HashKind::HashForm(HashForm::Symbolic),
+        Dispatch::Metadata => HashKind::HashForm(HashForm::Metadata),
+        Dispatch::Tagged => HashKind::HashForm(HashForm::Tagged),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

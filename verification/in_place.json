@@ -249953,7 +249953,15 @@
         "rtdb_xtql::xtql_step::nesting_depth_allowed": "rust/crates/xtql/src/xtql_step.rs",
         "rtdb_xtql::xtql_step::ratio_bits_within_limit": "rust/crates/xtql/src/xtql_step.rs",
         "rtdb_xtql::xtql_step::surrogate_codepoint": "rust/crates/xtql/src/xtql_step.rs",
-        "rtdb_xtql::xtql_step::time_local_bit_width": "rust/crates/xtql/src/xtql_step.rs"
+        "rtdb_xtql::xtql_step::time_local_bit_width": "rust/crates/xtql/src/xtql_step.rs",
+        "rtdb_xtql::edn::edn_step::explicit_keyword": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::valid_digits": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::ratio_syntax": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::skip_form": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::character_name": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::boolean_word": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::read_kind": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::hash_kind": "rust/crates/xtql/src/edn_step.rs"
       },
       "controls": {
         "a_closing_brace_is_a_token": {
@@ -250503,6 +250511,62 @@
           "file": "rust/crates/xtql/src/xtql_step.rs",
           "find": "    if is_micro_or_nano { 64 } else { 32 }\n}",
           "replace": "    64\n}"
+        },
+        "xtql_explicit_keyword_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::explicit_keyword",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    !empty && !doubled\n}",
+          "replace": "    !empty || !doubled\n}",
+          "defect": "Accepts an empty keyword."
+        },
+        "xtql_valid_digits_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::valid_digits",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    !empty && valid\n}",
+          "replace": "    valid\n}",
+          "defect": "Accepts an empty integer."
+        },
+        "xtql_ratio_syntax_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::ratio_syntax",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    numerator && denominator\n}",
+          "replace": "    numerator || denominator\n}",
+          "defect": "Accepts a missing denominator."
+        },
+        "xtql_skip_form_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::skip_form",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    if comment { Some(false) }",
+          "replace": "    if comment { Some(true) }",
+          "defect": "Reads a form after a line comment."
+        },
+        "xtql_character_name_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::character_name",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    if newline { Some('\\n') }",
+          "replace": "    if newline { Some('\\r') }",
+          "defect": "Reads newline as carriage return."
+        },
+        "xtql_boolean_word_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::boolean_word",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    if yes { Some(true) }",
+          "replace": "    if yes { Some(false) }",
+          "defect": "Reads true as false."
+        },
+        "xtql_read_kind_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::read_kind",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "        Form::Metadata => ReadKind::Prefix(Prefix::Metadata),",
+          "replace": "        Form::Metadata => ReadKind::Prefix(Prefix::Quote),",
+          "defect": "Misroutes Metadata as Quote."
+        },
+        "xtql_hash_kind_mutant": {
+          "function": "rtdb_xtql::edn::edn_step::hash_kind",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "        Dispatch::Tagged => HashKind::HashForm(HashForm::Tagged),",
+          "replace": "        Dispatch::Tagged => HashKind::HashForm(HashForm::Metadata),",
+          "defect": "Misroutes Tagged as Metadata."
         }
       }
     }

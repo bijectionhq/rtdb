@@ -43968,3 +43968,16 @@ rust/crates/sql-syntax/src/parser/query.rs	wildcard_rename	shell	reads one renam
 rust/crates/sql-syntax/src/diagnostic.rs	fmt_expectations	shell	writes the separators selected by expectation_separator and each expected token
 rust/crates/sql-syntax/src/lexer.rs	fixed_description	shell	passes the literal token classes to first_rule for diagnostic text
 rust/crates/sql-syntax/src/lexer.rs	lex_quote	shell	executes the quoted reader selected by reader
+rust/crates/xtql/src/ast.rs	unknown_query	shell	Formats the supplied wording and constructs the typed XTQL anomaly.
+rust/crates/xtql/src/bind.rs	out_of_scope	shell	Formats the supplied wording and constructs the typed XTQL anomaly.
+rust/crates/xtql/src/cast.rs	invalid_type	shell	Formats the supplied wording and constructs the typed XTQL anomaly.
+rust/crates/xtql/src/edn.rs	character_code	shell	Decodes the digits in the radix selected by char_digits.
+rust/crates/xtql/src/edn.rs	fractional_key	shell	Uses float_order or canonical_decimal for nonintegral keys and copies reduced ratios.
+rust/crates/xtql/src/edn.rs	hash_form	shell	Reads the prefix action selected by dispatch.
+rust/crates/xtql/src/edn.rs	non_collection_key	shell	Builds keys for tagged forms and function bodies or delegates to atom_key.
+rust/crates/xtql/src/edn.rs	prefix	shell	Reads the prefix action selected by form_kind.
+rust/crates/xtql/src/edn.rs	read_kind	shell	Reads the payload selected by form_kind.
+rust/crates/xtql/src/edn.rs	skip_comment	shell	Consumes through the terminator selected by ends_comment.
+rust/crates/xtql/src/edn.rs	text_or_number_key	shell	Preserves the text variant and delegates numeric normalization to number_key.
+rust/crates/xtql/src/edn.rs	unsuffixed_number	shell	Propagates the exact digit limit before trying ratio or float syntax.
+rust/crates/xtql/src/lib.rs	error	shell	Formats the supplied wording and constructs the typed XTQL anomaly.
