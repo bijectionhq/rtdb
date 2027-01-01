@@ -3546,6 +3546,13 @@ rust/crates/auth/src/token.rs	from_signed	shell	Applies within_limit and asks Si
 rust/crates/auth/src/token.rs	invalid	shell	Constructs the typed WORKLOAD_GRANT refusal for invalid bearers.
 rust/crates/auth/src/token.rs	sign	shell	Signs the claims and sends the envelope through the normal CBOR decoder.
 rust/crates/auth/src/token.rs	verify	shell	Checks issuer_separate, verifies the signature through Signed and constructs the role only under live and admits.
+rust/crates/deploy/src/providers/recovery.rs	reader_unavailable	shell	renders the recovery reader anomaly
+rust/crates/deploy/src/providers/recovery.rs	missing	shell	formats the missing history locator into a typed anomaly
+rust/crates/deploy/src/deployment.rs	invalid	shell	renders an invalid deployment anomaly
+rust/crates/deploy/src/config.rs	invalid	shell	renders an invalid configuration anomaly
+rust/crates/deploy/src/aws_dr/witness_registers.rs	new	shell	stores the SDK client and renders the table name
+rust/crates/deploy/src/aws_dr/witness_registers.rs	applied_put	shell	renders the definitive outcome returned by write_outcome
+rust/crates/deploy/src/aws_dr/key_bucket.rs	new	shell	stores the SDK client and renders the key ARN
 rust/crates/deploy/src/aws_dr/acts.rs	decrypt	shell	starts the one SDK request of its name
 rust/crates/deploy/src/aws_dr/acts.rs	describe_key	shell	starts the one SDK request of its name
 rust/crates/deploy/src/aws_dr/acts.rs	encrypt	shell	starts the one SDK request of its name

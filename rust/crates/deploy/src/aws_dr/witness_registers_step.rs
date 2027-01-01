@@ -87,3 +87,27 @@ pub(crate) fn binary<T>(field: Option<T>) -> Result<T, ()> {
         None => Err(()),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match decoded { Ok(value) => Some(value), Err(_) => None },
+))]
+pub(crate) fn decoded_field<T, E>(decoded: Result<T, E>) -> Option<T> {
+    match decoded {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match reply {
+        Ok(_) => Ok(true),
+        Err((conditional, error)) => if conditional { Ok(false) } else { Err(error) },
+    },
+))]
+pub(crate) fn write_outcome<T, E>(reply: Result<T, (bool, E)>) -> Result<bool, E> {
+    match reply {
+        Ok(_) => Ok(true),
+        Err((true, _)) => Ok(false),
+        Err((false, error)) => Err(error),
+    }
+}

@@ -71,36 +71,40 @@ impl WitnessRegisters for DynamoWitnessRegisters {
         // own condition, and the landed write would be reported as refused.
         let once = aws_sdk_dynamodb::config::Builder::new()
             .retry_config(aws_sdk_dynamodb::config::retry::RetryConfig::disabled());
-        match request.customize().config_override(once).send().await {
-            Ok(_) => Ok(Put::Applied),
-            Err(error) if matches!(error.as_service_error(), Some(PutItemError::ConditionalCheckFailedException(_))) => {
-                Ok(Put::Refused)
-            }
-            Err(error) => Err(Anomaly::from_code(errors::WITNESS, format!("Witness write outcome unknown: {error}"))
-                .with_prior_use_unknown()),
-        }
+        let reply = request.customize().config_override(once).send().await.map_err(|error| {
+            let conditional = matches!(error.as_service_error(), Some(PutItemError::ConditionalCheckFailedException(_)));
+            (conditional, error)
+        });
+        step::write_outcome(reply).map(applied_put).map_err(|error| {
+            Anomaly::from_code(errors::WITNESS, format!("Witness write outcome unknown: {error}"))
+                .with_prior_use_unknown()
+        })
     }
 }
 
+fn applied_put(applied: bool) -> Put {
+    if applied { Put::Applied } else { Put::Refused }
+}
+
 fn item_version(field: Option<&AttributeValue>) -> Option<NonZeroU64> {
-    let digits = field?.as_n().ok()?;
+    let digits = step::decoded_field(field?.as_n())?;
     if !step::version_syntax(digits.as_bytes().first().copied(), digits.bytes().all(step::digit)) {
         return None;
     }
-    NonZeroU64::new(digits.parse().ok()?)
+    NonZeroU64::new(step::decoded_field(digits.parse())?)
 }
 
 /// Decode one item the witness wrote: its own key, a positive decimal version and a binary value.
 /// The item has `attributes` attributes, and `attribute` looks one up by its name.
 fn decode_item<'a>(key: &str, attributes: usize, attribute: impl Fn(&str) -> Option<&'a AttributeValue>) -> Result<Stored> {
     let answer = |message: &'static str| Anomaly::from_code(errors::WITNESS_ANSWER, message);
-    let stored_key = attribute(KEY).and_then(|stored| stored.as_s().ok()).map(String::as_str);
+    let stored_key = attribute(KEY).and_then(|stored| step::decoded_field(stored.as_s())).map(String::as_str);
     if !step::shape(attributes, stored_key == Some(key)) {
         return Err(answer("A witness item has another key or unknown attributes"));
     }
     let version = item_version(attribute(VERSION))
         .ok_or_else(|| answer("A witness item has no positive version"))?;
-    let value = step::binary(attribute(VALUE).and_then(|stored| stored.as_b().ok()))
+    let value = step::binary(attribute(VALUE).and_then(|stored| step::decoded_field(stored.as_b())))
         .map_err(|()| answer("A witness item has no binary value"))?;
     Ok(Stored { version, value: value.as_ref().to_vec() })
 }

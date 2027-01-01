@@ -51882,6 +51882,8 @@
     },
     "rust/crates/deploy": {
       "required": {
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::write_outcome": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+        "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::decoded_field": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
         "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::is_symmetric": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
         "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::part_end": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
         "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::part_start": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
@@ -51977,6 +51979,18 @@
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
       },
       "controls": {
+        "deploy_l2_write_outcome": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::write_outcome",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "Err((true, _)) => Ok(false)",
+          "replace": "Err((true, _)) => Ok(true)"
+        },
+        "deploy_l2_decoded_field": {
+          "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::decoded_field",
+          "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
+          "find": "        Ok(value) => Some(value),",
+          "replace": "        Ok(value) => None,"
+        },
         "w25_c07_key_bucket_is_symmetric": {
           "function": "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::is_symmetric",
           "file": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
