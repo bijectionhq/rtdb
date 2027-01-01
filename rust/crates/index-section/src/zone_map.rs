@@ -9,7 +9,7 @@ mod zone_map_step;
 pub(crate) use zone_map_step::interval;
 use zone_map_step as step;
 
-use rtdb_storage_encoding::{index_key::split_ordered_component, zone_label::label_bit};
+use rtdb_storage_encoding::{index_key::{consumed, split_ordered_component_cow}, zone_label::label_bit};
 
 pub use crate::zone_rules::SectionZoneMap;
 
@@ -19,15 +19,16 @@ impl SectionZoneMap {
         zone_map_salt: &[u8; 32],
     ) -> Self {
         // Entries are sorted by key (which begins with a prefix-free encoded place).
-        // Avoid re-decoding and re-hashing the same place on consecutive entries.
-        let mut last_place: Option<(&[u8], u64)> = None;
+        // Even an empty place has a complete encoded prefix, but it never contributes a bit.
+        let mut last_place: Option<(&[u8], Option<u64>)> = None;
         entries.fold(Self::empty(), |map, (key, slice)| {
             let same_place = last_place.is_some_and(|(prefix, _)| key.starts_with(prefix));
             last_place = step::reuse(last_place, same_place).or_else(|| {
-                let (place, rest) = split_ordered_component(key).filter(|(place, _)| step::placed(place.len()))?;
-                Some((key.strip_suffix(rest)?, label_bit(zone_map_salt, &place)))
+                let (place, rest) = split_ordered_component_cow(key)?;
+                let bit = step::placed(place.len()).then(|| label_bit(zone_map_salt, &place));
+                Some((consumed(key, rest)?, bit))
             });
-            map.with(last_place.map(|(_, bit)| bit), slice)
+            map.with(last_place.and_then(|(_, bit)| bit), slice)
         })
     }
 }
@@ -57,6 +58,31 @@ mod tests {
             sign: Sign::Plus,
             payload: i64::MAX.to_be_bytes().to_vec(),
             summary: Summary { rows: 1, length: 0, sums: Vec::new() },
+        }
+    }
+
+    #[test]
+    fn encoded_prefixes_reuse_the_decoded_mark_and_keep_unknown_places_conservative() {
+        let salt = [0x73; 32];
+        let mut keys = Vec::new();
+        let mut expected = SectionZoneMap::empty();
+        for place in [b"".as_slice(), b"a", b"a\0", b"a\0b", b"ab", b"b"] {
+            for end in [0, 3, 65537] {
+                let mut key = ordered_component(place);
+                key.resize(key.len() + end, 0xff);
+                let bounds = Some((-(end as i64), end as i64 + 1));
+                keys.push((key, bounds));
+                expected = expected.with((!place.is_empty()).then(|| label_bit(&salt, place)), bounds);
+            }
+        }
+        let fold = |entries: &[(Vec<u8>, Option<(i64, i64)>)]| {
+            SectionZoneMap::from_keys(entries.iter().map(|(key, bounds)| (key.as_slice(), *bounds)), &salt)
+        };
+        assert_eq!(fold(&keys), expected);
+        for bad in [b"broken".as_slice(), b"x\0", b"y\0\x02", b"z\0\xff"] {
+            let map = fold(&[(bad.to_vec(), None)]);
+            assert_eq!(map, SectionZoneMap::empty().with(None, None));
+            assert!(map.may_match(Some(0), Some(ValidSlice { from: -1, to: 0 })));
         }
     }
 
