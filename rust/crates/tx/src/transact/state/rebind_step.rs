@@ -175,3 +175,132 @@ mod tests {
         assert!(!plain_put(false, true, true, false));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TableRole { Data, Index, Changes, Unknown }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_table && same_count),
+))]
+pub(crate) fn put_shape(same_table: bool, same_count: bool) -> bool {
+    same_table && same_count
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (left_empty && right_empty && left_plain && right_plain),
+))]
+pub(crate) fn plain_pair(left_empty: bool, right_empty: bool, left_plain: bool, right_plain: bool) -> bool {
+    left_empty && right_empty && left_plain && right_plain
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (principal && visibility && submit),
+))]
+pub(crate) fn adapter_identity(principal: bool, visibility: bool, submit: bool) -> bool {
+    principal && visibility && submit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (plain && key && anchor),
+))]
+pub(crate) fn plain_anchor(plain: bool, key: bool, anchor: bool) -> bool {
+    plain && key && anchor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (recorded && fingerprint),
+))]
+pub(crate) fn retry_identity(recorded: bool, fingerprint: bool) -> bool {
+    recorded && fingerprint
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (head && receipt && transaction),
+))]
+pub(crate) fn adapter_envelope(head: bool, receipt: bool, transaction: bool) -> bool {
+    head && receipt && transaction
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (current && present),
+))]
+pub(crate) fn claim_readable(current: bool, present: bool) -> bool {
+    current && present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (mutations && !empty),
+))]
+pub(crate) fn referenced_tables(mutations: bool, empty: bool) -> bool {
+    mutations && !empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (definition && indexes && metadata),
+))]
+pub(crate) fn table_rebindable(definition: bool, indexes: bool, metadata: bool) -> bool {
+    definition && indexes && metadata
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!empty && !origin),
+))]
+pub(crate) fn local_batch(empty: bool, origin: bool) -> bool {
+    !empty && !origin
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match known { Some(time) => time, None => minimum }),
+))]
+pub(crate) fn known_batch_time<T>(known: Option<T>, minimum: T) -> T {
+    match known { Some(time) => time, None => minimum }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if data { TableRole::Data } else if index { TableRole::Index } else if changes { TableRole::Changes } else { TableRole::Unknown }),
+))]
+pub(crate) fn table_role(data: bool, index: bool, changes: bool) -> TableRole {
+    if data { TableRole::Data }
+    else if index { TableRole::Index }
+    else if changes { TableRole::Changes }
+    else { TableRole::Unknown }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if written { role } else { TableRole::Unknown }),
+))]
+pub(crate) fn written_role(written: bool, role: TableRole) -> TableRole {
+    if written { role } else { TableRole::Unknown }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if eligible { Some(value) } else { None }),
+))]
+pub(crate) fn eligible_value<T>(eligible: bool, value: T) -> Option<T> {
+    if eligible { Some(value) } else { None }
+}
+
+#[cfg(test)]
+mod rebind_evidence_tests {
+    use super::*;
+
+    #[test]
+    fn data_precedes_index_and_changes_require_written_basis() {
+        assert_eq!(table_role(true, true, true), TableRole::Data);
+        assert_eq!(table_role(false, true, true), TableRole::Index);
+        let role = table_role(false, false, true);
+        assert_eq!(written_role(true, role), TableRole::Changes);
+        assert_eq!(written_role(false, role), TableRole::Unknown);
+    }
+
+    #[test]
+    fn rebind_preserves_submission_and_claim_evidence() {
+        assert!(!adapter_identity(true, false, true));
+        assert!(!retry_identity(true, false));
+        assert!(!claim_readable(false, true));
+        assert_eq!(eligible_value(false, 7), None);
+        assert_eq!(known_batch_time(Some(7), 0), 7);
+        assert_eq!(known_batch_time(None, 0), 0);
+    }
+}

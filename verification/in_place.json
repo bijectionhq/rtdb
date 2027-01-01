@@ -211454,6 +211454,20 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::state::rebind_step::adapter_envelope": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::adapter_identity": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::claim_readable": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::eligible_value": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::known_batch_time": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::local_batch": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_anchor": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::plain_pair": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::put_shape": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::referenced_tables": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::retry_identity": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::table_rebindable": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::table_role": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::state::rebind_step::written_role": "rust/crates/tx/src/transact/state/rebind_step.rs",
         "rtdb_tx::transact::state::state_w47_step::bootstrap_candidate": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::state::state_w47_step::checkpoint_sources": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::state::state_w47_step::epoch_available": "rust/crates/tx/src/transact/state/state_w47_step.rs",
@@ -212336,6 +212350,104 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_adapter_envelope_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::adapter_envelope",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    head && receipt && transaction\n",
+          "replace": "    head && transaction\n",
+          "defect": "Ignore an ineligible receipt."
+        },
+        "tx_adapter_identity_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::adapter_identity",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    principal && visibility && submit\n",
+          "replace": "    principal && submit\n",
+          "defect": "Ignore changed visibility."
+        },
+        "tx_claim_readable_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::claim_readable",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    current && present\n",
+          "replace": "    current || present\n",
+          "defect": "Accept unread or stale evidence."
+        },
+        "tx_eligible_value_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::eligible_value",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    if eligible { Some(value) } else { None }\n",
+          "replace": "    Some(value)\n",
+          "defect": "Retain evidence after eligibility fails."
+        },
+        "tx_known_batch_time_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::known_batch_time",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    match known { Some(time) => time, None => minimum }\n",
+          "replace": "    minimum\n",
+          "defect": "Discard a known batch timestamp."
+        },
+        "tx_local_batch_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::local_batch",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    !empty && !origin\n",
+          "replace": "    !empty || !origin\n",
+          "defect": "Accept batches with an origin column."
+        },
+        "tx_plain_anchor_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_anchor",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    plain && key && anchor\n",
+          "replace": "    plain && key\n",
+          "defect": "Accept a different anchor."
+        },
+        "tx_plain_pair_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::plain_pair",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    left_empty && right_empty && left_plain && right_plain\n",
+          "replace": "    left_empty && left_plain && right_plain\n",
+          "defect": "Ignore direct rows on the replacement request."
+        },
+        "tx_put_shape_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::put_shape",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_table && same_count\n",
+          "replace": "    same_table || same_count\n",
+          "defect": "Allow a prefix of a put batch."
+        },
+        "tx_referenced_tables_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::referenced_tables",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    mutations && !empty\n",
+          "replace": "    mutations || !empty\n",
+          "defect": "Allow non-rebindable mutations in a referenced table."
+        },
+        "tx_retry_identity_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::retry_identity",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    recorded && fingerprint\n",
+          "replace": "    recorded || fingerprint\n",
+          "defect": "Permit fingerprint mismatch."
+        },
+        "tx_table_rebindable_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::table_rebindable",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    definition && indexes && metadata\n",
+          "replace": "    definition && metadata\n",
+          "defect": "Permit unsupported indexes."
+        },
+        "tx_table_role_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::table_role",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    if data { TableRole::Data }\n    else if index { TableRole::Index }\n    else if changes { TableRole::Changes }\n    else { TableRole::Unknown }\n",
+          "replace": "    if index { TableRole::Index }\n    else if data { TableRole::Data }\n    else if changes { TableRole::Changes }\n    else { TableRole::Unknown }\n",
+          "defect": "Select the index role before the data role."
+        },
+        "tx_written_role_mutant": {
+          "function": "rtdb_tx::transact::state::rebind_step::written_role",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    if written { role } else { TableRole::Unknown }\n",
+          "replace": "    role\n",
+          "defect": "Accept a put without the written basis."
+        },
         "tx_bootstrap_candidate_mutant": {
           "function": "rtdb_tx::transact::state::state_w47_step::bootstrap_candidate",
           "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",

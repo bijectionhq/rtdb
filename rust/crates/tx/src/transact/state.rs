@@ -223,15 +223,18 @@ mod rebind_eligibility {
         }
     }
 
+    fn same_cell(left: &Cell, right: &Cell) -> bool {
+        match (left, right) {
+            (Cell::Value(a), Cell::Value(b)) => a.is_same(b),
+            (Cell::TxTime, Cell::TxTime) | (Cell::TxBasis, Cell::TxBasis) => true,
+            (Cell::Value(_), Cell::TxTime | Cell::TxBasis) | (Cell::TxTime | Cell::TxBasis, Cell::Value(_))
+            | (Cell::TxTime, Cell::TxBasis) | (Cell::TxBasis, Cell::TxTime) => false,
+        }
+    }
+
     fn same_row(left: &Row, right: &Row) -> bool {
         rebind_step::same_row_shape(left.id == right.id, left.valid == right.valid, left.cells.len() == right.cells.len())
-            && left.cells.iter().zip(right.cells.iter()).all(|((ka, ca), (kb, cb))| {
-                ka == kb && match (ca, cb) {
-                    (Cell::Value(a), Cell::Value(b)) => a.is_same(b),
-                    (Cell::TxTime, Cell::TxTime) | (Cell::TxBasis, Cell::TxBasis) => true,
-                    _ => false,
-                }
-            })
+            && left.cells.iter().zip(right.cells.iter()).all(|((ka, ca), (kb, cb))| ka == kb && same_cell(ca, cb))
     }
 
     fn same_guard_slices(left: &[Guard], right: &[Guard]) -> bool {
@@ -239,13 +242,13 @@ mod rebind_eligibility {
     }
 
     fn same_rebindable_adapter_body(left: &GuardedWrite, right: &GuardedWrite, a: &AdapterSubmission, b: &AdapterSubmission) -> bool {
-        left.then.rows.is_empty()
-            && right.then.rows.is_empty()
-            && is_plain_adapter_submission(a)
-            && is_plain_adapter_submission(b)
-            && a.principal == b.principal
-            && a.visibility == b.visibility
-            && a.submit == b.submit
+        rebind_step::plain_pair(left.then.rows.is_empty(), right.then.rows.is_empty(), is_plain_adapter_submission(a), is_plain_adapter_submission(b))
+            && rebind_step::adapter_identity(a.principal == b.principal, a.visibility == b.visibility, a.submit == b.submit)
+    }
+
+    fn same_put_rows(same_table: bool, left: &[Row], right: &[Row]) -> bool {
+        rebind_step::put_shape(same_table, left.len() == right.len())
+            && left.iter().zip(right).all(|(a, b)| same_row(a, b))
     }
 
     fn same_rebindable_plain_body(left: &[RowEffect], right: &[RowEffect]) -> bool {
@@ -253,7 +256,7 @@ mod rebind_eligibility {
             (
                 [RowEffect::Put { table: t1, rows: r1, if_absent: false }],
                 [RowEffect::Put { table: t2, rows: r2, if_absent: false }],
-            ) => t1 == t2 && r1.len() == r2.len() && r1.iter().zip(r2).all(|(a, b)| same_row(a, b)),
+            ) => same_put_rows(t1 == t2, r1, r2),
             (
                 [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
                 [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
@@ -263,6 +266,15 @@ mod rebind_eligibility {
     }
 
     pub(super) fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
+        if !same_request_envelope(left, right) { return false; }
+        match (&left.adapter, &right.adapter) {
+            (Some(a), Some(b)) => same_rebindable_adapter_body(left, right, a, b),
+            (None, None) => same_rebindable_plain_body(left.then.rows.as_slice(), right.then.rows.as_slice()),
+            (None, Some(_)) | (Some(_), None) => false,
+        }
+    }
+
+    fn same_request_envelope(left: &GuardedWrite, right: &GuardedWrite) -> bool {
         let header_ok = state_step::rebindable_header_matches(
             left.key == right.key, left.require == right.require, left.window == right.window,
             left.anchor == right.anchor, left.request_digest == right.request_digest,
@@ -273,12 +285,7 @@ mod rebind_eligibility {
             same_guard_slices(&left.guards, &right.guards),
             same_guard_slices(&left.requires, &right.requires),
         );
-        if !header_ok || !arms_ok { return false; }
-        match (&left.adapter, &right.adapter) {
-            (Some(a), Some(b)) => same_rebindable_adapter_body(left, right, a, b),
-            (None, None) => same_rebindable_plain_body(left.then.rows.as_slice(), right.then.rows.as_slice()),
-            _ => false,
-        }
+        header_ok && arms_ok
     }
 
     pub(super) fn plain_table_def_rebindable(definition: Option<&BranchTable>) -> bool {
@@ -371,7 +378,7 @@ mod rebind_eligibility {
         let tx_ok = state_step::adapter_tx_write_rebind_eligible(
             adapter_tx_plain(tx), other_sections == MetadataSections::default(), adapter_write_plain(write, head),
         );
-        head_ok && receipt_ok && tx_ok
+        rebind_step::adapter_envelope(head_ok, receipt_ok, tx_ok)
     }
 
     pub(super) fn adapter_submit_before_bound(submit: &rtdb_submit::submit::Submit) -> Option<Option<Timestamp>> {
@@ -425,12 +432,22 @@ mod rebind_eligibility {
     fn check_rebindable_mutation(
         op: &rtdb_submit::submit::Mutation, tables: &mut BTreeSet<rtdb_schema::model::TableName>,
     ) -> bool {
+        let Some((table, eligible)) = mutation_target(op) else { return false };
+        if !eligible { return false; }
+        tables.insert(table.clone());
+        true
+    }
+
+    fn mutation_target(op: &rtdb_submit::submit::Mutation) -> Option<(&rtdb_schema::model::TableName, bool)> {
         use rtdb_submit::submit::Mutation;
         match op {
-            Mutation::Put { table, row } if rebindable_put_row_plain(table, row) => { tables.insert(table.clone()); true }
-            Mutation::Delete { table, units, .. } if rebindable_delete_plain(table, units) => { tables.insert(table.clone()); true }
-            Mutation::AtomicAdd(add) if !rtdb_bounds::bound::is_bound_table(&add.table) => { tables.insert(add.table.clone()); true }
-            _ => false,
+            Mutation::Put { table, row } => Some((table, rebindable_put_row_plain(table, row))),
+            Mutation::Delete { table, units, .. } => Some((table, rebindable_delete_plain(table, units))),
+            Mutation::AtomicAdd(add) => Some((&add.table, !rtdb_bounds::bound::is_bound_table(&add.table))),
+            Mutation::InstantSeries(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::ActivateIndexStage(_)
+            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
+            | Mutation::SeedBound(_) | Mutation::Retract { .. } | Mutation::RequireUnique(_) | Mutation::DefineWithCoverage { .. }
+            | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => None,
         }
     }
 
@@ -440,8 +457,8 @@ mod rebind_eligibility {
         let mut tables = BTreeSet::new();
         let mut bases = Vec::new();
         if !submit.guards.iter().all(|g| check_rebindable_typed_guard(g, &mut tables, &mut bases)) { return None; }
-        if !submit.all_ops().all(|op| check_rebindable_mutation(op, &mut tables)) { return None; }
-        (!tables.is_empty()).then_some((tables, bases))
+        let mutations = submit.all_ops().all(|op| check_rebindable_mutation(op, &mut tables));
+        rebind_step::referenced_tables(mutations, tables.is_empty()).then_some((tables, bases))
     }
 
     fn adapter_frame_write_rebindable(
@@ -516,18 +533,26 @@ fn add_adapter_table_to_sets(
     let eligible = state_step::adapter_table_def_rebind_eligible(
         def.valid_time(), def.expires, def.partition_by.is_some(), defined.staged.is_empty(),
     );
-    if !eligible || !adapter_indexes_rebindable(&def.indexes) || !adapter_meta_def_plain(head, &table_ref) { return false; }
-    let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);
-    sets.allowed_sections.insert(rtdb_index::occupancy::key(table_ref.clone()));
-    for target in rtdb_typed_index::index_projection::index_targets(defined, generation, old_time.0) {
-        if rtdb_index::derive::carries_valid_slices(&target.projection) { sets.sliced_sections.insert(target.key.clone()); }
-        sets.allowed_sections.insert(target.key);
+    if !rebind_step::table_rebindable(eligible, adapter_indexes_rebindable(&def.indexes), adapter_meta_def_plain(head, &table_ref)) {
+        return false;
     }
+    let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);
+    add_adapter_sections(sets, &table_ref, defined, generation, old_time);
     sets.data.insert(table_ref);
     sets.index.insert(TypedIndex::Places.of(name));
     sets.index.insert(TypedIndex::Units.of(name));
     sets.changes.insert(TypedIndex::Changes.of(name));
     true
+}
+
+fn add_adapter_sections(
+    sets: &mut AdapterTableSets, table_ref: &TableRef, defined: &rtdb_schema::model::Defined, generation: u64, old_time: Timestamp,
+) {
+    sets.allowed_sections.insert(rtdb_index::occupancy::key(table_ref.clone()));
+    for target in rtdb_typed_index::index_projection::index_targets(defined, generation, old_time.0) {
+        if rtdb_index::derive::carries_valid_slices(&target.projection) { sets.sliced_sections.insert(target.key.clone()); }
+        sets.allowed_sections.insert(target.key);
+    }
 }
 
 fn collect_adapter_table_sets(
@@ -607,16 +632,29 @@ fn headers_all_data_all_time(headers: &[rtdb_storage_encoding::time::EventHeader
     ))
 }
 
+fn adapter_table_role(sets: &AdapterTableSets, table: &TableRef) -> rebind_step::TableRole {
+    rebind_step::table_role(sets.data.contains(table), sets.index.contains(table), sets.changes.contains(table))
+}
+
 fn classify_adapter_table_rebind(
     table: &TableRef, sets: &AdapterTableSets, headers: &[rtdb_storage_encoding::time::EventHeader],
     events: &[rtdb_format::event::StoredEvent], staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
 ) -> Option<AdapterTableRebind> {
-    if sets.data.contains(table) { return headers_all_data_all_time(headers).then_some(AdapterTableRebind::Data); }
-    if sets.index.contains(table) { return headers_all_puts(headers).then_some(AdapterTableRebind::Index); }
-    if sets.changes.contains(table) && headers_all_puts(headers) {
-        return collect_changes_pos_offsets(table, events, staged_changes).map(|pos_offsets| AdapterTableRebind::Changes { pos_offsets });
+    use rebind_step::TableRole;
+    match adapter_table_role(sets, table) {
+        TableRole::Data => rebind_step::eligible_value(headers_all_data_all_time(headers), AdapterTableRebind::Data),
+        TableRole::Index => rebind_step::eligible_value(headers_all_puts(headers), AdapterTableRebind::Index),
+        TableRole::Changes => rebind_changes(table, headers, events, staged_changes),
+        TableRole::Unknown => None,
     }
-    None
+}
+
+fn rebind_changes(
+    table: &TableRef, headers: &[rtdb_storage_encoding::time::EventHeader], events: &[rtdb_format::event::StoredEvent],
+    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+) -> Option<AdapterTableRebind> {
+    if !headers_all_puts(headers) { return None; }
+    collect_changes_pos_offsets(table, events, staged_changes).map(|pos_offsets| AdapterTableRebind::Changes { pos_offsets })
 }
 
 fn measure_adapter_table_rows(
@@ -650,9 +688,10 @@ fn adapter_table_write_batch<'w>(
     old_tx_id: rtdb_storage_encoding::position::TxId,
 ) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
     let batch = adapter_table_home_batch(table, table_write, head)?;
-    let shape_ok = !batch.is_empty() && !batch.view().has_origin_column() && batch_column_types_unchanged(head, table, batch);
-    let tx_ok = shape_ok && !batch.headers().iter().any(|h| h.position.is_none_or(|p| p.transaction != old_tx_id));
-    tx_ok.then_some(batch)
+    if !rebind_step::local_batch(batch.is_empty(), batch.view().has_origin_column()) { return None; }
+    let tx_ok = batch_column_types_unchanged(head, table, batch)
+        && batch.headers().iter().all(|h| h.position.is_some_and(|p| p.transaction == old_tx_id));
+    rebind_step::eligible_value(tx_ok, batch)
 }
 
 fn build_one_adapter_table_meta(
@@ -704,13 +743,15 @@ fn classify_one_adapter_put(
     effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
     index_indices: &mut Vec<usize>, changes_offsets: &mut Vec<(usize, usize)>,
 ) -> bool {
-    if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return false; }
-    if sets.data.contains(table) { return valid == Interval::ALL; }
-    if sets.index.contains(table) { index_indices.push(idx); return true; }
-    if sets.changes.contains(table) {
-        return take_adapter_change(effect_changes, table, cells).is_some_and(|off| { changes_offsets.push((idx, off)); true });
+    use rebind_step::TableRole;
+    let role = rebind_step::written_role(cells.contains_key(SystemColumn::WrittenBasis.name()), adapter_table_role(sets, table));
+    match role {
+        TableRole::Data => valid == Interval::ALL,
+        TableRole::Index => { index_indices.push(idx); true }
+        TableRole::Changes => take_adapter_change(effect_changes, table, cells)
+            .is_some_and(|off| { changes_offsets.push((idx, off)); true }),
+        TableRole::Unknown => false,
     }
-    false
 }
 
 fn classify_one_adapter_effect(
@@ -860,30 +901,35 @@ mod rebinding {
         tx: &ResolvedTransact, request: &GuardedWrite, original_request: &GuardedWrite,
         request_matched: bool, now: Timestamp, meta: &DbHead,
     ) -> Result<bool> {
-        let basic = request.adapter.is_none()
-            && request.key == tx.receipt.key && request.anchor == tx.anchor() && request.admit_key(now, meta).is_ok();
+        let basic = rebind_step::plain_anchor(request.adapter.is_none(), request.key == tx.receipt.key, request.anchor == tx.anchor())
+            && request.admit_key(now, meta).is_ok();
         if !basic { return Ok(false); }
         if request_matched || same_rebindable_request(request, original_request) { return Ok(true); }
         let canonical = request.canonical_request()?;
-        Ok(tx.recorded_form(request) == tx.request && request.retry_fingerprint(&canonical) == tx.fingerprint)
+        Ok(rebind_step::retry_identity(tx.recorded_form(request) == tx.request, request.retry_fingerprint(&canonical) == tx.fingerprint))
     }
 
     fn verify_plain_rebind_guards(
         tx: &ResolvedTransact, request: &GuardedWrite, reads: &ReadSet, snapshot_cut: Cut,
         predecessor: Cut, cut: Cut, meta: &DbHead, claims: &dyn ClaimVerifier,
     ) -> Result<Option<()>> {
-        if !request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) { return Ok(Some(())); }
         // The decision held each claim at its own time, which may lie after the new one.
         let held_at = tx.receipt.system_time.0;
         let judged = crate::claim_step::Judged {
             position: snapshot_cut.basis.position(), time: snapshot_cut.system_time.0,
             live_at: held_at, valid_at: held_at, now: cut.system_time.0,
         };
-        for guard in &request.guards {
-            let Guard::Unchanged(token) = guard else { continue };
+        for token in request.guards.iter().filter_map(unchanged_claim) {
             if verify_one_plain_claim(token, &judged, reads, predecessor, meta, claims)?.is_none() { return Ok(None); }
         }
         Ok(Some(()))
+    }
+
+    fn unchanged_claim(guard: &Guard) -> Option<&Claim> {
+        match guard {
+            Guard::Unchanged(token) => Some(token),
+            Guard::Version { .. } | Guard::CountAtMost { .. } => None,
+        }
     }
 
     fn verify_one_plain_claim(
@@ -893,8 +939,15 @@ mod rebinding {
         let Ok(claim) = claims.verify(token) else { return Ok(None) };
         if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
         let Some(regions) = claim.footprint.regions() else { return Ok(None) };
+        verify_plain_regions(regions, claim.basis, judged, reads, meta)
+    }
+
+    fn verify_plain_regions(
+        regions: &BTreeSet<rtdb_domain::claim::footprint::ClaimRegion>, basis: Basis, judged: &crate::claim_step::Judged,
+        reads: &ReadSet, meta: &DbHead,
+    ) -> Result<Option<()>> {
         for region in regions {
-            if verify_one_plain_region(region, claim.basis, judged, reads, meta)?.is_none() { return Ok(None); }
+            if verify_one_plain_region(region, basis, judged, reads, meta)?.is_none() { return Ok(None); }
         }
         Ok(Some(()))
     }
@@ -904,23 +957,35 @@ mod rebinding {
         reads: &ReadSet, meta: &DbHead,
     ) -> Result<Option<()>> {
         let rtdb_domain::claim::footprint::ClaimRegion::Row { table, iid, standing } = region else { return Ok(None) };
-        if meta.defined_at(table).is_some_and(|at| !at.order(claim_basis).is_some_and(|order| order.is_le())) { return Ok(None); }
         let since = claim_basis.position();
-        if !reads.contains(&db_writer::claim_read(table, *iid, *standing, since)) { return Ok(None); }
-        let events = if *standing { reads.since(table, *iid, since)? } else { reads.point(table, *iid)? };
+        let current = definition_precedes_claim(meta, table, claim_basis);
+        let present = reads.contains(&db_writer::claim_read(table, *iid, *standing, since));
+        if !rebind_step::claim_readable(current, present) { return Ok(None); }
+        let events = plain_region_events(reads, table, *iid, *standing, since)?;
         let history = current_generation(meta, table, db_writer::versions(events));
-        if !decide::history_stands(&judged, &history)? { return Ok(None); }
-        Ok(Some(()))
+        Ok(rebind_step::eligible_value(decide::history_stands(judged, &history)?, ()))
+    }
+
+    fn definition_precedes_claim(meta: &DbHead, table: &TableRef, basis: Basis) -> bool {
+        meta.defined_at(table).is_none_or(|at| at.order(basis).is_some_and(|order| order.is_le()))
+    }
+
+    fn plain_region_events<'a>(
+        reads: &'a ReadSet, table: &TableRef, iid: rtdb_storage_encoding::id::Iid, standing: bool, since: u64,
+    ) -> Result<&'a [rtdb_format::event::StoredEvent]> {
+        if standing { reads.since(table, iid, since) } else { reads.point(table, iid) }
+    }
+
+    fn rebind_interval(valid: Option<ValidTime>, cut_time: Timestamp) -> Option<Interval> {
+        candidate::effective_valid(valid, cut_time).ok()
     }
 
     fn resolve_plain_rebind_valids(request: &GuardedWrite, row_count: usize, cut_time: Timestamp) -> Option<Vec<Interval>> {
         match request.then.rows.as_slice() {
-            [RowEffect::Put { rows: req_rows, .. }] if req_rows.len() == row_count => {
-                req_rows.iter().map(|row| candidate::effective_valid(row.valid, cut_time).ok()).collect()
-            }
-            [RowEffect::Delete { ids, valid, .. }] if ids.len() == row_count => {
-                candidate::effective_valid(*valid, cut_time).ok().map(|resolved| vec![resolved; ids.len()])
-            }
+            [RowEffect::Put { rows, .. }] if rows.len() == row_count =>
+                rows.iter().map(|row| rebind_interval(row.valid, cut_time)).collect(),
+            [RowEffect::Delete { ids, valid, .. }] if ids.len() == row_count =>
+                rebind_interval(*valid, cut_time).map(|resolved| vec![resolved; ids.len()]),
             _ => None,
         }
     }
@@ -971,11 +1036,17 @@ mod rebinding {
         let Some(reads) = reads else { return Ok(false) };
         let window = readable_window_micros(check_meta);
         for &since in unchanged_bases {
-            if !state_step::unchanged_since_in_range(since, predecessor.basis.position()) { return Ok(false); }
-            let Some(after) = resolve_unchanged_basis_time(since, reads, check_meta, predecessor, snapshot_cut)? else { return Ok(false) };
-            if rtdb_query::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) { return Ok(false); }
+            if !unchanged_basis_live(since, reads, check_meta, predecessor, snapshot_cut, window)? { return Ok(false); }
         }
         Ok(true)
+    }
+
+    fn unchanged_basis_live(
+        since: u64, reads: &ReadSet, check_meta: &DbHead, predecessor: Cut, snapshot_cut: Cut, window: i64,
+    ) -> Result<bool> {
+        if !state_step::unchanged_since_in_range(since, predecessor.basis.position()) { return Ok(false); }
+        let Some(after) = resolve_unchanged_basis_time(since, reads, check_meta, predecessor, snapshot_cut)? else { return Ok(false) };
+        Ok(!rtdb_query::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window))
     }
 
     fn resolve_unchanged_basis_time(
@@ -985,7 +1056,7 @@ mod rebinding {
         if let Some(time) = [predecessor, snapshot_cut].into_iter().find(|cut| cut.basis.position() == since)
             .and_then(|cut| newest_batch_time(check_meta, cut))
         {
-            return Ok(Some(match time { Some(t) => t, None => Timestamp::MIN }));
+            return Ok(Some(rebind_step::known_batch_time(time, Timestamp::MIN)));
         }
         reads.batch_time(since)
     }
@@ -1506,22 +1577,29 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
 fn named_cut(reads: &Reads<'_>, head: Cut, basis: Basis, undone: Option<Anomaly>) -> Result<Cut> {
     let observed = reads.head();
     let applied = head.frontier(observed.applied_version());
-    let unknown = |message: &'static str| Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, message);
     // A fork that has written nothing yet starts at its parent's root, and reads less of it than its own version says.
     let below_root = observed.meta.starts_below_root(head.basis.version());
     let same_database = basis.database_id() == head.basis.database_id();
-    match claim_source(same_database, undone, basis.position(), head.basis.position(), applied.0, below_root)? {
-        CutSource::Unknown => Err(unknown("The basis is not an applied cut of this history")),
+    let source = claim_source(same_database, undone, basis.position(), head.basis.position(), applied.0, below_root)?;
+    selected_cut(reads, head, basis, source, applied.0, below_root)
+}
+
+fn selected_cut(reads: &Reads<'_>, head: Cut, basis: Basis, source: CutSource, applied: u64, below_root: bool) -> Result<Cut> {
+    match source {
+        CutSource::Unknown => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "The basis is not an applied cut of this history")),
         CutSource::Head => Ok(head),
-        CutSource::Trailing => trailing_cut(reads, head, basis, applied.0, below_root),
-        CutSource::Recorded => {
-            let position = basis.position();
-            let found = reads.batch_time(position)?.map(|time| time.0);
-            let time = recorded_time(found, position)
-                .ok_or_else(|| unknown("No retained batch time establishes the requested cut"))?;
-            Ok(Cut { basis, system_time: Timestamp(time) })
-        }
+        CutSource::Trailing => trailing_cut(reads, head, basis, applied, below_root),
+        CutSource::Recorded => recorded_cut(reads, basis),
     }
+}
+
+fn recorded_cut(reads: &Reads<'_>, basis: Basis) -> Result<Cut> {
+    let position = basis.position();
+    let found = reads.batch_time(position)?.map(|time| time.0);
+    let time = recorded_time(found, position).ok_or_else(|| {
+        Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "No retained batch time establishes the requested cut")
+    })?;
+    Ok(Cut { basis, system_time: Timestamp(time) })
 }
 
 fn trailing_cut(reads: &Reads<'_>, head: Cut, basis: Basis, applied: u64, below_root: bool) -> Result<Cut> {

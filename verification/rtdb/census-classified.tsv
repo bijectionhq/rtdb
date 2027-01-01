@@ -36144,6 +36144,21 @@ rust/crates/tx/src/transact/state.rs	read_epoch_definitions	shell	Reads the regi
 rust/crates/tx/src/transact/state.rs	record_placement	shell	Records a placement in effect order and reports its table kind.
 rust/crates/tx/src/transact/state.rs	registry_put	shell	Borrows the cells of registry puts in effect order.
 rust/crates/tx/src/transact/state.rs	sql_key_events	shell	Fetches event slices for point and believed reads.
+rust/crates/tx/src/transact/state.rs	adapter_table_role	shell	Projects membership in each set to table_role.
+rust/crates/tx/src/transact/state.rs	add_adapter_sections	shell	Records allowed and sliced section keys from typed targets.
+rust/crates/tx/src/transact/state.rs	definition_precedes_claim	shell	Compares definition and claim positions in database order.
+rust/crates/tx/src/transact/state.rs	mutation_target	shell	Projects supported mutation operands and their table eligibility.
+rust/crates/tx/src/transact/state.rs	plain_region_events	shell	Loads the standing or point history named by the claim.
+rust/crates/tx/src/transact/state.rs	rebind_changes	shell	Collects change offsets from an all-put batch.
+rust/crates/tx/src/transact/state.rs	rebind_interval	shell	Resolves valid time and declines rebinding on an invalid interval.
+rust/crates/tx/src/transact/state.rs	recorded_cut	shell	Reads a retained batch time and applies recorded_time.
+rust/crates/tx/src/transact/state.rs	same_cell	shell	Compares literal values and distinguishes transaction placeholders.
+rust/crates/tx/src/transact/state.rs	same_put_rows	shell	Checks put_shape before comparing paired rows.
+rust/crates/tx/src/transact/state.rs	same_request_envelope	shell	Projects headers and guard slices to rebind eligibility.
+rust/crates/tx/src/transact/state.rs	selected_cut	shell	Routes a verified cut selection to its storage lookup.
+rust/crates/tx/src/transact/state.rs	unchanged_basis_live	shell	Consults the range and retirement rules for one unchanged basis.
+rust/crates/tx/src/transact/state.rs	unchanged_claim	shell	Borrows unchanged tokens from request guards.
+rust/crates/tx/src/transact/state.rs	verify_plain_regions	shell	Visits each region and propagates the first failed claim.
 rust/crates/tx-derive/src/typed/derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry	shell	Hands the metadata and snapshot of the head to cached_registry_parts.
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry_parts	shell	Reads the memo slot of the head under its lock; derive_step::registry_memo_current decides whether it still answers.
