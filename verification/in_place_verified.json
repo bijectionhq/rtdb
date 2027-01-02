@@ -136251,11 +136251,11 @@
       }
     },
     "rust/crates/catalog": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "239ddded6509e3d8a2a97b26c0ca1a44760db96843f7d245fd8085466e03cfe0",
-      "interface": "5268db97dafda70e389abae01fe41e00ce9fde428436d2d4080c0ec426c4859b",
-      "proof_interface": "2f69638b14d35eb016bb8e557ce50e3e8eb7583ea8882f6dd779895abc023460",
+      "source": "51b35c408a20a555a13d5ac088a3382ca22ebfcdff010e985efd30d85621726b",
+      "interface": "09180db05ea27e3223486bf622efb3205a69ee88217bd78ff6d7861672833005",
+      "proof_interface": "02851f34a72c5b22e64cdbf6fbd7b854f732c6e97a7d73593705d7ed86e3ef33",
       "modules": {
         "account": {
           "body": "1dcf1c40b4c5ad7e3a2ee18d87698e97b08898800bbf45837e87ca72d524a768",
@@ -486356,11 +486356,11 @@
       }
     },
     "rust/crates/dr-export": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "bba744a462831fae6d670030661fb7d205c0509a77b0985ee0fe8705942da839",
-      "interface": "03a18f03f22a984b4a758089471cd67b186dff4d823ba2ca3ebe4ce225f8fbdc",
-      "proof_interface": "3923297c83484f0a7da6ffc6b2d4a3db0065a683fd6d0fe8f22f81defcd56856",
+      "source": "73c23169cecd577ce970f4131285396dbc9c66d04950594e9f40b56ac2c21ca0",
+      "interface": "c5c0e91f71bcd0de5739cea9ec8db7f8991bd599b4ba6766279a69974174d925",
+      "proof_interface": "d57c2e6fead7f0d405be3d1f8c59f82e13bc2fc095b78ce25797285a66bd8cc4",
       "modules": {
         "image_export::cut_step": {
           "body": "454bb05fca97bd83db20a65ab2fd38580c14755773d4cf81ab140c04883b243d",
@@ -502793,7 +502793,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -512777,11 +512776,11 @@
       }
     },
     "rust/crates/dr-recovery": {
-      "revision": "1e3ee70a584c9ffe75f5b48e0e5126367883ac8f",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "3b63ff6f8a367d5f90cbe266d47e0577680c459913798528f01656baedcbfbdb",
-      "interface": "9ac3749a3357d6b605fc657999ea7c4c432c58848a819cdaf296bb4d524d4fb9",
-      "proof_interface": "482352fc1a69c78cdbcf1b61586639c5ae6032ba608d643726dac1f8e947c298",
+      "source": "8f7aafaab112537b725645046d6cb3a1efe84c4e2c549e91e1646b81b63d8e16",
+      "interface": "dcacb647a82bcfd29a0204e5d803b497b50f07956b3e3f55499cb1256b9adca6",
+      "proof_interface": "739944b69e32aadd52887f197ce3767748678df3c1fb082cb8a13bd73b4077ed",
       "modules": {
         "family_head::erase_seal_step": {
           "body": "2eaee602617744fc629a4be02ed14102c8f300fc72056ad55864c58a8f858739",
@@ -518150,7 +518149,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -611960,11 +611958,11 @@
       }
     },
     "rust/crates/erase-ledger": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "fcb8b2ed6d3b332c74d24d104ebc543056bb6008cc730050a9bed01a80ad5736",
-      "interface": "b71e6db7b02cc5041325a523b1e7e9c38e84202303d9cb46239492700043b75f",
-      "proof_interface": "a75452ee7e70a1b936d7054a01f3ce3f5179e995fb72071af04d085605c930b9",
+      "source": "33f2ea249ad6c776a283dbab273f27a9a00f4592e66dbd2d4b5451ec2e54d94e",
+      "interface": "a17d4e21afd4a1fc2622fed42f56b3bae6f895477c535b4ac2a9ebf8d99e9d18",
+      "proof_interface": "723008bacf5c54df57eba6c0e1f26f9744ad721df9656634b26f88a7e30498cb",
       "modules": {
         "carried::answer": {
           "body": "127eb7c0a6ef7166bc7f2c99fd0e6d6e6bd904fc9292228f9d3cfc4aac966dd9",
@@ -623439,7 +623437,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -670103,11 +670100,11 @@
       }
     },
     "rust/crates/file-rewrite": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "14c4eba4edc039bf5d65a1fda29fc6b1659c4906d63c3a22a2e2e767118a2db0",
-      "interface": "46dad7f66ce64f01d16bf81703bbd07b46e815dd63910f394792fb864e1bcf9b",
-      "proof_interface": "8d8bfdf6b0e9051eefcad1366459c1921dcf9d155654599ccea030ed87e6d7bd",
+      "source": "273c733ed593988309ca3f75b69a1cf23cf2a47155ee0520bd3bd685e56b3abe",
+      "interface": "f7a95d2561024694b3878c500f663434bb3d76c5de35e401df353b7cb79d126a",
+      "proof_interface": "100bcb2c84d88429b0b3229305acbeeddcc2d8b266f710fc26a76d6037a2b813",
       "modules": {
         "findings::findings_step": {
           "body": "d5271d5cdf1a3bfb1ad3c53cdd58c9614c377390e8bc1469ac314a3867ee3dc0",
@@ -746670,11 +746667,11 @@
       }
     },
     "rust/crates/fold-persisted": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "7a474bc701f62aa62cce9eee84594a712350237dddf44b841850a5fc08dd85f2",
-      "interface": "edfbbe1ec28fd845228525ad411dc03e63565815568cbf91ee27bba81caaa1b8",
-      "proof_interface": "25ed0e4f5ae7302028cec3c4ec11ef93f7b271fdcdbf8769fc984391526e4cd2",
+      "source": "5377532b3779e474c3f56e941ed54eef0f3d2737b6358afc7f8df897cb2153a3",
+      "interface": "b5dbca6a9e3028da7832cc89880c417333f06129b8833789e09240e4248ad950",
+      "proof_interface": "c6b9f578c8509f50a1e6cf76dce406660aa412c4687cecca80139ebbba464f19",
       "modules": {
         "catalog::retirement_step": {
           "body": "4a288b1b8703269375ea28c755ae7601340d7d8605e5f269df4aebf389219f88",
@@ -770153,7 +770150,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -803458,11 +803454,11 @@
       }
     },
     "rust/crates/gc": {
-      "revision": "1e3ee70a584c9ffe75f5b48e0e5126367883ac8f",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "37dc1dfbaec98ccd8e8f5caf42cfd398864daabac200795b9353d41b38c819d5",
-      "interface": "3191d47dd64cafbcd9c8766d30fb35f185147f630a83d48a1e83171b729aab9c",
-      "proof_interface": "ff427b22426bc255894ca4a7ac2f250d955554342d798ca71cb23accb7395bee",
+      "source": "f07ec847b424ed3068621f1f43dd9a903469c1a34b3a7ea6f1f7c9582b085b46",
+      "interface": "a61f7baaea296b3268474215d4597566b02ec5ada854d3854dcb11bb4e11eab0",
+      "proof_interface": "1cad755a544510b9d30848c008b060f6e07f0e0880d8be13a791f3d4f29eff93",
       "modules": {
         "announcement": {
           "body": "1c37291bad18e9e9e4af0ef3fa4c0fdca5b7d3ef62b365e37b36c96c902f2967",
@@ -814067,7 +814063,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -1261119,11 +1261114,11 @@
       }
     },
     "rust/crates/query-scan": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "da4cbc93dc435872c900a50d9d9e111cbd690de093523ff916a6ab303604e1f5",
-      "interface": "bd35ed130706533c77f68c964c2fd7df7d8c4eb7935d44d2623fc508db21cbf9",
-      "proof_interface": "d8e5f86d9e22967e1f4cec14666486ba4e63fec411516e3ac66639f57df4147f",
+      "source": "db42a440f6e1545f97bf7f43db78bba8d187d40459ffe04c19af45b936746f98",
+      "interface": "64b1c3b668f40ec3a68f486945316356cfbdeb6deaafdee67c15ceef20299812",
+      "proof_interface": "2a4c09a36b655603ba1b555ebf2218088f1144206990e8fafb53f196a763bb18",
       "modules": {
         "basis::basis_step": {
           "body": "dd839a760ee1b1eff337cb6a8ebba26f22a37dea9d6c6705aee2523bf6f65ca9",
@@ -1280139,7 +1280134,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -1315984,11 +1315978,11 @@
       }
     },
     "rust/crates/reclaim-ledger": {
-      "revision": "1e3ee70a584c9ffe75f5b48e0e5126367883ac8f",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0d246b75a6ca913d8a8388be4f24e5f464cc2dd595bf068a62d0648ce7601401",
-      "interface": "03569f33160c7f28a9cc27923d4913e81a5855ddda9cb681b7a0a2c9eafbf72b",
-      "proof_interface": "7fbe0161bb0c1b75fe523f18962a9cc0e72fa835ffab088701ead2980d49cbf9",
+      "source": "c74eff373329a7f8a3a3435f781f718c72f91b8886b78a173cabd2ec7d76f69b",
+      "interface": "8f0d13a3c9c514b1b066cf4908ae0c25156c873a1c9cd8f71d8a941a312c75f4",
+      "proof_interface": "6aaf4e2b8ecb01d153c714849fda6be46a628c22ccceef1e522ed0a4a417de6c",
       "modules": {
         "collection::basis": {
           "body": "4c1b255b68d24feee0f0f4a10b9ebd091ad8e8e18158b25a885f00312ae40bab",
@@ -1327280,7 +1327274,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -1599846,11 +1599839,11 @@
       }
     },
     "rust/crates/tx-derive": {
-      "revision": "08eacc652aa2f7a1ea1825c38f3754a54dd35079",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "770a82cd10ae539186bc597b1befdf1a64bfa1170ead759c0a7931298b36e5b5",
-      "interface": "9169d2b43131387803a63273fdbe04b5606b560796e75692ccd838cca7b5f575",
-      "proof_interface": "7be7db111118c61a1a1748c3f297537d3d33337480adf0a5d7bbbfac871b611e",
+      "source": "e07296be0416ed0814679dc66c77590fa83a19341d13867d5ed99cfc326d4531",
+      "interface": "06ee10417dbbd2a56624ae26390db6e92aea5d40773d07560cd8f1105c696015",
+      "proof_interface": "7ef1bed0b707424aa15ceadd9f101658dde7df029a7e6f0f42609927f7af3bdc",
       "modules": {
         "adapter::fingerprint_step": {
           "body": "3d97f00061a686a9693aa14de6086079ec74e1d0f76147693ff58da55b6d646d",
@@ -1617808,7 +1617801,6 @@
           "AppendOutcome",
           "Arc",
           "AtomicBool",
-          "AtomicI64",
           "Authority",
           "BoxFuture",
           "BoxStream",
@@ -1636495,11 +1636487,11 @@
       }
     },
     "rust/crates/unit-store": {
-      "revision": "1e3ee70a584c9ffe75f5b48e0e5126367883ac8f",
+      "revision": "440a07f0581af63cce1155076600ac80aa671cb8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1e3363a858b00e2702ad1d205e0168b40775d510372c9d854f46f8861972b762",
-      "interface": "77de19eaf14821f768cf2bed147bb2051b4959afd13e5078a31c32cd99cacb79",
-      "proof_interface": "9b92a144becfa4237d4d13bd1e1c0752b8a4bae12f7a87e24da3c97e7d59c889",
+      "source": "1438aced77f43682a4b4ad8d486852114b0a39066eb3b65d904c5886619104d2",
+      "interface": "cf554a1288a633b61a5f087e0f84da107f1f09bb3cf8cf97fcb90043dae9dcca",
+      "proof_interface": "9280968d4505da880404443ad652aa11775c4db0187fe192f5fb1d91c63c6f2a",
       "modules": {
         "allocation_step": {
           "body": "67a577f63e73c5e4590ac69a85b21ba9f61342ca163f0004538bc96b9c8cf77c",
