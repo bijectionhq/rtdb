@@ -270,36 +270,46 @@ fn ledger_definitions_fast() -> &'static DefinitionsLookup {
     })
 }
 
+#[derive(Debug, Default)]
+struct DefinitionsIndex {
+    probes: std::sync::atomic::AtomicUsize,
+    map: std::sync::OnceLock<DefinitionsLookup>,
+}
+
 /// Shared table definitions view combining decoded user `sys.definitions` rows with the
 /// static intrinsic bound ledger tables without cloning ledger definitions on every decode.
 #[derive(Clone, Debug, Default)]
 pub struct DefinitionsMap {
     user: Arc<BTreeMap<TableName, Defined>>,
-    /// Lazily built O(1) lookup index over `user` + `ledger_definitions_base` (shared across commits).
-    lookup: Arc<std::sync::OnceLock<DefinitionsLookup>>,
+    /// Lazily built O(1) lookup index over `user` once hot enough to amortize cloning `Defined` values.
+    lookup: Arc<DefinitionsIndex>,
 }
 
 impl DefinitionsMap {
     pub fn from_user(user: Arc<BTreeMap<TableName, Defined>>) -> Self {
-        Self { user, lookup: Arc::new(std::sync::OnceLock::new()) }
+        Self { user, lookup: Arc::new(DefinitionsIndex::default()) }
     }
 
     pub fn get(&self, name: &TableName) -> Option<&Defined> {
         if self.user.is_empty() {
             return ledger_definitions_fast().get(name);
         }
-        let map = self.lookup.get_or_init(|| {
-            let base = ledger_definitions_base();
-            let mut map = DefinitionsLookup::with_capacity_and_hasher(self.user.len() + base.len(), Default::default());
-            for (k, v) in base {
-                map.insert(k.clone(), v.clone());
-            }
-            for (k, v) in self.user.iter() {
-                map.insert(k.clone(), v.clone());
-            }
-            map
-        });
-        map.get(name)
+        if let Some(map) = self.lookup.map.get() {
+            return map.get(name).or_else(|| ledger_definitions_fast().get(name));
+        }
+        if self.user.len() > 8
+            && self.lookup.probes.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 8
+        {
+            let map = self.lookup.map.get_or_init(|| {
+                let mut map = DefinitionsLookup::with_capacity_and_hasher(self.user.len(), Default::default());
+                for (k, v) in self.user.iter() {
+                    map.insert(k.clone(), v.clone());
+                }
+                map
+            });
+            return map.get(name).or_else(|| ledger_definitions_fast().get(name));
+        }
+        self.user.get(name).or_else(|| ledger_definitions_fast().get(name))
     }
 
     pub fn contains_key(&self, name: &TableName) -> bool {

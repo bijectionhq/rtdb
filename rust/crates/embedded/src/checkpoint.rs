@@ -646,7 +646,13 @@ impl Unnamed {
     }
 
     fn filter_tables(&self, live: &mut LiveIndex, memory: &Arc<MemoryBudget>) -> Result<Vec<TableRef>> {
-        let names: Vec<TableRef> = live.tables().keys().map(|t| (**t).clone()).collect();
+        if self.kept.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names: Vec<TableRef> = live.tables().keys()
+            .filter(|t| self.of_index(t).is_some())
+            .map(|t| (**t).clone())
+            .collect();
         let mut omitted = Vec::new();
         for name in names {
             let Some(entries) = self.of_index(&name) else { continue };

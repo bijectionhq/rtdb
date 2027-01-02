@@ -127,6 +127,16 @@ pub(super) struct CompactPuts {
     materialized: OnceLock<Box<(FundedBatch, EventBatch)>>,
 }
 
+fn same_put_fields(left: &StructFields<LogicalType>, right: &StructFields<LogicalType>) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    if left.iter().zip(right.iter()).all(|((lk, lv), (rk, rv))| lk == rk && lv == rv) {
+        return true;
+    }
+    left == right
+}
+
 impl CompactPuts {
     /// Initial writes and later joins reserve the same storage for the
     /// same cells. Include the event columns and optional retry horizons
@@ -180,7 +190,7 @@ impl CompactPuts {
         if !schema.is_plain_positioned_put(has_retry_horizons) {
             return Ok(None);
         }
-        if !Arc::ptr_eq(schema.put_fields(), put_types) && schema.put_fields().as_ref() != put_types.as_ref() {
+        if !Arc::ptr_eq(schema.put_fields(), put_types) && !same_put_fields(schema.put_fields(), put_types) {
             return Ok(None);
         }
         let num_cols = put_types.len();
@@ -201,15 +211,22 @@ impl CompactPuts {
         // First pass: verify all values are compact-encodable and compute exact flat buffer sizes.
         let mut total_bytes = 0usize;
         let mut total_list_items = 0usize;
+        let mut all_aligned = true;
         for event in events {
             let Some(doc) = event.put_document() else { return Ok(None); };
+            if doc.len() != num_cols {
+                all_aligned = false;
+            }
             for (col, ((name, ty), field_ty)) in put_types.iter().zip(put_field_types.iter()).enumerate() {
                 if ty != field_ty {
                     return Ok(None);
                 }
                 let val = match doc.get_index(col) {
                     Some((k, v)) if k == name => v,
-                    _ => doc.get(name).unwrap_or(&Value::Null),
+                    _ => {
+                        all_aligned = false;
+                        doc.get(name).unwrap_or(&Value::Null)
+                    }
                 };
                 let (allow_null, inner) = match ty {
                     LogicalType::Maybe(inner) => (true, inner.as_ref()),
@@ -324,9 +341,16 @@ impl CompactPuts {
         for event in events {
             let Some(doc) = event.put_document() else { return Ok(None); };
             for (col, (name, ty)) in put_types.iter().enumerate() {
-                let val = match doc.get_index(col) {
-                    Some((k, v)) if k == name => v,
-                    _ => doc.get(name).unwrap_or(&Value::Null),
+                let val = if all_aligned {
+                    match doc.get_index(col) {
+                        Some((_, v)) => v,
+                        None => &Value::Null,
+                    }
+                } else {
+                    match doc.get_index(col) {
+                        Some((k, v)) if k == name => v,
+                        _ => doc.get(name).unwrap_or(&Value::Null),
+                    }
                 };
                 let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
                 let cell = match (val, inner) {

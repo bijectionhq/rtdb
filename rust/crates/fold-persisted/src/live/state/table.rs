@@ -58,6 +58,12 @@ pub(super) struct BinaryKey(Arc<[u8]>);
 impl BinaryKey {
     pub(super) fn new(key: &[u8], iid: Iid) -> Self {
         let total = 16 + key.len();
+        if total <= 64 {
+            let mut stack = [0u8; 64];
+            stack[..16].copy_from_slice(&iid.0);
+            stack[16..total].copy_from_slice(key);
+            return Self(Arc::from(&stack[..total]));
+        }
         if total <= 256 {
             let mut stack = [0u8; 256];
             stack[..16].copy_from_slice(&iid.0);
