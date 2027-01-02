@@ -486,6 +486,8 @@ use "./history.allium" as history
 -- A supplied system-time cap is still checked by the snapshot against the history floor and the captured transaction head.
 -- Narrowing a SQL capture preserves the selected admitted partition's owner share even when another share uses the same snapshot.
 -- The transaction records the query's claim footprint before execution in the same batch recorder that supplies the writer's claim.
+-- Converting a date or local time to an instant uses the statement's session zone and adds no catalog read of its own.
+-- The claim still covers the inputs to a temporal cast, including every scan and any lookup or formatting of an object name.
 -- Each ScanCursor opening samples its request deadline once before any gate lock, including without a gate.
 -- Equality or expiry at that sample refuses before capacity and leaves occupancy unchanged.
 -- A configured gate charges one permit until open fails or the cursor drops.

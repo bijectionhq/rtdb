@@ -153,7 +153,7 @@ impl ReadRequirement {
     fn expression(expr: &Expr) -> Self {
         match expr {
             Expr::Call { dispatch, .. } => Self::call(dispatch),
-            Expr::Cast { plan, .. } if plan.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
+            Expr::Cast { plan, .. } if plan.requires_catalog_claim() => Self::Catalog,
             _ => Self::ScanKeys,
         }
     }
@@ -419,10 +419,23 @@ mod tests {
 
     #[test]
     fn plan_reads_preserve_catalog_sensitive_claims_and_find_scores_below_an_apply() -> Result<()> {
-        use rtdb_plan::{ApplyKind, NamedExpr, ScalarId, UnaryOp};
+        use rtdb_plan::{ApplyKind, CastTarget, NamedExpr, ScalarId, UnaryOp};
+        use rtdb_storage_encoding::logical::TimeUnit;
         use rtdb_storage_encoding::value::Value;
         let text = || Expr::Literal(Value::Utf8("search".into()));
+        let instant = CastTarget::fixed(L::Scalar(ScalarType::Timestamp {
+            unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        }));
+        let day = Expr::Parameter { index: 0, data_type: L::Scalar(ScalarType::DateDay).maybe() };
+        let bound = Expr::cast(day, instant.clone())?;
+        assert!(matches!(&bound, Expr::Cast { plan, .. } if plan.volatility() == rtdb_lang::Volatility::Stable));
+        let name = Expr::cast(Expr::Literal(Value::RegClass(1)), CastTarget::SqlText)?;
         for (expr, tracks_catalog, scored) in [
+            (bound, false, false),
+            (Expr::cast(text(), CastTarget::RegClass)?, true, false),
+            (Expr::cast(text(), CastTarget::RegProc)?, true, false),
+            (Expr::cast(Expr::Literal(Value::RegProc(1)), CastTarget::SqlText)?, true, false),
+            (Expr::cast(name, instant)?, true, false),
             (Expr::call(ScalarId::CurrentTimestamp, vec![])?, false, false),
             (Expr::call(ScalarId::CurrentUser, vec![])?, true, false),
             (Expr::call(ScalarId::Random, vec![])?, true, false),
