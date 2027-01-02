@@ -220,6 +220,20 @@ fn selected_row_bytes(array: &dyn Array, row: usize) -> Result<usize> {
         DataType::Binary => sum_bound(2 * size_of::<i32>(), crate::parts::bytes::<BinaryType>(array, row)?.len())?,
         DataType::LargeUtf8 => sum_bound(2 * size_of::<i64>(), crate::parts::long_bytes::<LargeUtf8Type>(array, row)?.len())?,
         DataType::LargeBinary => sum_bound(2 * size_of::<i64>(), crate::parts::long_bytes::<LargeBinaryType>(array, row)?.len())?,
+        DataType::Union(_, arrow_schema::UnionMode::Dense) => {
+            let union = crate::parts::cast::<UnionArray>(array)?;
+            let (id, child_row) = crate::parts::union_row(union, row)?;
+            let child_bytes = selected_row_bytes(union.child(id).as_ref(), child_row)?;
+            return sum_bound(size_of::<i8>() + size_of::<i32>(), child_bytes);
+        }
+        DataType::Struct(_) => {
+            let structs = crate::parts::cast::<arrow_array::StructArray>(array)?;
+            let mut total = usize::from(structs.is_null(row));
+            for child in structs.columns() {
+                total = sum_bound(total, selected_row_bytes(child.as_ref(), row)?)?;
+            }
+            return Ok(total);
+        }
         ty => match ty.primitive_width() {
             Some(width) => width,
             None => return array.slice(row, 1).to_data().get_slice_memory_size().map_err(super::arrow_error),
@@ -802,5 +816,54 @@ mod tests {
         assert_eq!(prepared_bools.iter().collect::<Vec<_>>(), vec![Some(true), Some(false), Some(false)]);
         drop(prepared);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn selected_row_bytes_matches_arrow_slice_for_dense_union_and_struct() {
+        use arrow_array::{ArrayRef, Int64Array, NullArray, StringArray, StructArray, UnionArray};
+        use arrow_buffer::ScalarBuffer;
+        use arrow_schema::{Field, Fields, UnionFields};
+
+        let struct_fields = Fields::from(vec![
+            Arc::new(Field::new("id", DataType::Int64, false)),
+            Arc::new(Field::new("region", DataType::Utf8, true)),
+            Arc::new(Field::new("empty", DataType::Null, true)),
+        ]);
+        let put_struct: ArrayRef = Arc::new(StructArray::new(
+            struct_fields.clone(),
+            vec![
+                Arc::new(Int64Array::from(vec![10, 20])) as ArrayRef,
+                Arc::new(StringArray::from(vec![Some("region-1"), None])) as ArrayRef,
+                Arc::new(NullArray::new(2)) as ArrayRef,
+            ],
+            None,
+        ));
+        let delete_leg: ArrayRef = Arc::new(NullArray::new(1));
+        let union_fields = UnionFields::try_new(
+            vec![0, 1],
+            vec![
+                Field::new("put", DataType::Struct(struct_fields), false),
+                Field::new("delete", DataType::Null, true),
+            ],
+        ).unwrap();
+        let union = UnionArray::try_new(
+            union_fields,
+            ScalarBuffer::from(vec![0i8, 1i8, 0i8]),
+            Some(ScalarBuffer::from(vec![0i32, 0i32, 1i32])),
+            vec![Arc::clone(&put_struct), delete_leg],
+        ).unwrap();
+
+        for child_row in 0..put_struct.len() {
+            let direct = selected_row_bytes(put_struct.as_ref(), child_row).unwrap();
+            let arrow = put_struct.slice(child_row, 1).to_data().get_slice_memory_size().unwrap();
+            assert_eq!(direct, arrow, "struct child_row {child_row} mismatch");
+        }
+        for row in 0..union.len() {
+            let direct = selected_row_bytes(&union, row).unwrap();
+            let (id, child_row) = crate::parts::union_row(&union, row).unwrap();
+            let expected = size_of::<i8>() + size_of::<i32>()
+                + union.child(id).slice(child_row, 1).to_data().get_slice_memory_size().unwrap();
+            assert_eq!(direct, expected, "union row {row} mismatch");
+        }
     }
 }
