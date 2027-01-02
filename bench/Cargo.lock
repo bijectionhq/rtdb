@@ -56,7 +56,7 @@ dependencies = [
 [[package]]
 name = "bijection-geometry"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "libm",
  "num-rational",
@@ -210,7 +210,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 
 [[package]]
 name = "find-msvc-tools"
@@ -659,6 +659,7 @@ name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "imbl",
  "parking_lot",
  "rtdb-scalar",
  "rtdb-storage-encoding",
@@ -981,6 +982,16 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+ "sha2-asm",
+]
+
+[[package]]
+name = "sha2-asm"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

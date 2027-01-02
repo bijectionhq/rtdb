@@ -1116,7 +1116,7 @@ dependencies = [
 [[package]]
 name = "bijection-effects"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "bijection-primitives",
  "bytes",
@@ -1129,7 +1129,7 @@ dependencies = [
 [[package]]
 name = "bijection-geometry"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "libm",
  "num-rational",
@@ -1142,7 +1142,7 @@ dependencies = [
 [[package]]
 name = "bijection-object-store"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "aws-sdk-s3",
  "base64-simd",
@@ -1167,7 +1167,7 @@ dependencies = [
 [[package]]
 name = "bijection-outbound"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
@@ -1193,12 +1193,12 @@ dependencies = [
 [[package]]
 name = "bijection-primitives"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 
 [[package]]
 name = "bijection-sim-wire"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "parking_lot",
  "tokio",
@@ -1717,7 +1717,7 @@ dependencies = [
 [[package]]
 name = "dst-engine"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "fault-sites",
  "libc",
@@ -1849,7 +1849,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 
 [[package]]
 name = "ff"
@@ -2505,7 +2505,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "aws-sdk-kms",
  "bijection-effects",
@@ -2644,7 +2644,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -2668,7 +2668,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "aws-lc-rs",
  "bijection-effects",
@@ -2683,7 +2683,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-durable"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "libc",
 ]
@@ -2691,7 +2691,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bytes",
@@ -2705,7 +2705,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -2726,7 +2726,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper-sim"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -2743,7 +2743,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-primitives",
@@ -2752,7 +2752,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-local"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -2774,7 +2774,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-primitives",
@@ -2797,7 +2797,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-pki"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-primitives",
  "logkeeper-contract",
@@ -2810,8 +2810,9 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
+ "aws-lc-rs",
  "bijection-effects",
  "bijection-object-store",
  "bijection-primitives",
@@ -2824,7 +2825,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-segment-keys"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -2839,7 +2840,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-testkit"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=84266b8f08dac2b92448399aeec99e1043953998#84266b8f08dac2b92448399aeec99e1043953998"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=7581b4d564c91eb04deaa6e34353168ecf60b447#7581b4d564c91eb04deaa6e34353168ecf60b447"
 dependencies = [
  "bijection-effects",
  "bijection-object-store",
@@ -3379,7 +3380,7 @@ dependencies = [
 [[package]]
 name = "properties"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/datum.git?rev=9fa0c996b8c653f5df2a8d037cf1a456542cbaac#9fa0c996b8c653f5df2a8d037cf1a456542cbaac"
+source = "git+https://github.com/bijectionhq/datum.git?rev=4769be48f49773df215001c6f0739c4eb5f00680#4769be48f49773df215001c6f0739c4eb5f00680"
 dependencies = [
  "serde",
 ]
