@@ -1068,14 +1068,14 @@ impl QueryCursor {
         &mut self, consumed: &mut Option<PositionedInput>, retention: &Arc<QueryContext>,
     ) -> Result<Option<FundedBatch>> {
         let input = match cursor_step::cursor_pull_begin(self.position.phase()) {
-            cursor_step::PullBegin::Consume => match std::mem::replace(&mut self.position, Position::Lost(cancelled())) {
+            cursor_step::PullBegin::Consume => match std::mem::replace(&mut self.position, Position::Lost(None)) {
                 Position::At(input) => consumed.insert(input),
                 Position::Complete => return Ok(None),
-                Position::Lost(error) => return Err(error),
+                Position::Lost(error) => return Err(error.unwrap_or_else(cancelled)),
             },
             cursor_step::PullBegin::Finished => return Ok(None),
             cursor_step::PullBegin::AlreadyLost => return match &self.position {
-                Position::Lost(error) => Err(error.clone()),
+                Position::Lost(Some(error)) => Err(error.clone()),
                 _ => Err(cancelled()),
             },
         };
@@ -1097,7 +1097,7 @@ impl QueryCursor {
             }
             Err(error) => {
                 let error = self.context.ended_by(error);
-                self.position = Position::Lost(error.clone());
+                self.position = Position::Lost(Some(error.clone()));
                 self.record_error();
                 Err(error)
             }
@@ -1111,7 +1111,7 @@ impl QueryCursor {
         if matches!(cursor_step::cursor_release_phase(self.position.phase()), cursor_step::CursorPhase::Lost)
             && matches!(self.position, Position::At(_))
         {
-            self.position = Position::Lost(cancelled());
+            self.position = Position::Lost(None);
         }
     }
     fn finish_trace(&mut self) {
@@ -1137,7 +1137,9 @@ async fn poll_cancellable_cpu<F: Future<Output = Result<Option<FundedBatch>>>>(
 enum Position {
     At(PositionedInput),
     Complete,
-    Lost(Anomaly),
+    /// `None` represents a lazily constructed cancellation error so `pull_active`
+    /// never allocates an `Anomaly` on the hot non-error path.
+    Lost(Option<Anomaly>),
 }
 
 impl Position {
@@ -1154,7 +1156,7 @@ fn settled_ok_position(consumed: Option<PositionedInput>, has_batch: bool) -> Po
     match cursor_step::cursor_pull_settle(consumed.is_some(), has_batch, true) {
         cursor_step::CursorPhase::At => match consumed { Some(input) => Position::At(input), None => Position::Complete },
         cursor_step::CursorPhase::Complete => Position::Complete,
-        cursor_step::CursorPhase::Lost => Position::Lost(cancelled()),
+        cursor_step::CursorPhase::Lost => Position::Lost(None),
     }
 }
 

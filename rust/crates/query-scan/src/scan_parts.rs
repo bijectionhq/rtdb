@@ -267,7 +267,7 @@ impl<W: ScanEvaluator> ScanParts<W> {
     pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         match self {
             Self::Union(union) => union.read_union().await,
-            Self::Ordered(merge) => merge.next_batch().await,
+            Self::Ordered(merge) => Box::pin(merge.next_batch()).await,
         }
     }
 }

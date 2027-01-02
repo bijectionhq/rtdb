@@ -16,7 +16,8 @@ use std::sync::Arc;
 use arrow_array::{
     Array, BinaryArray, BooleanArray, StringArray,
     types::{
-        Float64Type, Int64Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+        Date32Type, Date64Type, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
+        TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
         TimestampSecondType,
     },
 };
@@ -460,10 +461,18 @@ enum Cells<'a> {
     /// A column of the null type.
     Absent,
     Ticks(&'a [i64]),
+    Int32(&'a [i32]),
+    Int16(&'a [i16]),
+    Int8(&'a [i8]),
     Floats(&'a [f64]),
+    Float32(&'a [f32]),
     Bools(ArrowWindow<&'a BooleanArray>),
     Text(ArrowWindow<&'a StringArray>),
     Bytes(ArrowWindow<&'a BinaryArray>),
+    /// Dictionary-encoded UTF-8 column whose dictionary values contain no nulls.
+    DictText(&'a [i32], &'a StringArray),
+    /// Dictionary-encoded binary column whose dictionary values contain no nulls.
+    DictBytes(&'a [i32], &'a BinaryArray),
 }
 
 #[derive(Clone, Copy)]
@@ -484,27 +493,47 @@ impl FlatCol<'_> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FlatKind {
+    Int8,
+    Int16,
+    Int32,
     Int64,
+    Float32,
     Float64,
     Bool,
     Utf8,
     Binary,
+    DateDay,
+    DateMilli,
     Timestamp(TimeUnit),
 }
 
 impl FlatKind {
     fn from_logical(ty: &LogicalType) -> Option<Self> {
         match without_nullability(ty) {
+            LogicalType::Scalar(ScalarType::I8) => Some(Self::Int8),
+            LogicalType::Scalar(ScalarType::I16) => Some(Self::Int16),
+            LogicalType::Scalar(ScalarType::I32) => Some(Self::Int32),
             LogicalType::Scalar(ScalarType::I64) => Some(Self::Int64),
+            LogicalType::Scalar(ScalarType::F32) => Some(Self::Float32),
             LogicalType::Scalar(ScalarType::F64) => Some(Self::Float64),
             LogicalType::Scalar(ScalarType::Bool) => Some(Self::Bool),
             LogicalType::Scalar(ScalarType::Utf8) => Some(Self::Utf8),
             LogicalType::Scalar(ScalarType::Binary) => Some(Self::Binary),
+            LogicalType::Scalar(ScalarType::DateDay) => Some(Self::DateDay),
+            LogicalType::Scalar(ScalarType::DateMilli) => Some(Self::DateMilli),
             LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(_) }) => {
                 Some(Self::Timestamp(*unit))
             }
             _ => None,
         }
+    }
+
+    fn is_integer(self) -> bool {
+        matches!(self, Self::Int8 | Self::Int16 | Self::Int32 | Self::Int64)
+    }
+
+    fn is_float(self) -> bool {
+        matches!(self, Self::Float32 | Self::Float64)
     }
 }
 
@@ -514,6 +543,8 @@ enum FlatScalar<'a> {
     Null,
     Integer(i64),
     Instant(i64, TimeUnit),
+    DateDay(i32),
+    DateMilli(i64),
     Float(f64),
     Bool(bool),
     Text(&'a str),
@@ -525,11 +556,17 @@ impl<'a> FlatScalar<'a> {
         let Some(value) = known_scalar(node, execution) else { return Self::arrow_parameter(node, execution) };
         Some(match value {
             Value::Null | Value::Undefined => Self::Null,
+            Value::I8(v) => Self::Integer(i64::from(*v)),
+            Value::I16(v) => Self::Integer(i64::from(*v)),
+            Value::I32(v) => Self::Integer(i64::from(*v)),
             Value::I64(v) => Self::Integer(*v),
+            Value::F32(v) => Self::Float(f64::from(*v)),
             Value::F64(v) => Self::Float(*v),
             Value::Bool(v) => Self::Bool(*v),
             Value::Utf8(v) => Self::Text(v),
             Value::Binary(v) => Self::Bytes(v),
+            Value::DateDay(v) => Self::DateDay(*v),
+            Value::DateMilli(v) => Self::DateMilli(*v),
             Value::Timestamp { value, unit, timezone: Some(_), .. } => Self::Instant(*value, *unit),
             _ => return None,
         })
@@ -576,9 +613,11 @@ impl<'a> FlatScalar<'a> {
         let Some(expected) = kind else { return true };
         match self {
             Self::Null => true,
-            Self::Integer(_) => expected == FlatKind::Int64,
+            Self::Integer(_) => expected.is_integer(),
             Self::Instant(_, unit) => expected == FlatKind::Timestamp(unit),
-            Self::Float(_) => expected == FlatKind::Float64,
+            Self::DateDay(_) => expected == FlatKind::DateDay,
+            Self::DateMilli(_) => expected == FlatKind::DateMilli,
+            Self::Float(_) => expected.is_float(),
             Self::Bool(_) => expected == FlatKind::Bool,
             Self::Text(_) => expected == FlatKind::Utf8,
             Self::Bytes(_) => expected == FlatKind::Binary,
@@ -588,7 +627,11 @@ impl<'a> FlatScalar<'a> {
     fn is_null(self) -> bool { matches!(self, Self::Null) }
 
     fn ticks(self) -> Option<i64> {
-        match self { Self::Integer(ticks) | Self::Instant(ticks, _) => Some(ticks), _ => None }
+        match self {
+            Self::Integer(ticks) | Self::Instant(ticks, _) | Self::DateMilli(ticks) => Some(ticks),
+            Self::DateDay(days) => Some(i64::from(days)),
+            _ => None,
+        }
     }
 
     fn float(self) -> Option<f64> { if let Self::Float(float) = self { Some(float) } else { None } }
@@ -636,11 +679,33 @@ fn bind_flat_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalTyp
 
 fn flat_cells(kind: FlatKind, array: ArrowWindow<&dyn Array>) -> Option<Cells<'_>> {
     Some(match (kind, array.data_type()) {
+        (FlatKind::Int8, DataType::Int8) => Cells::Int8(array.primitives::<Int8Type>()?),
+        (FlatKind::Int16, DataType::Int16) => Cells::Int16(array.primitives::<Int16Type>()?),
+        (FlatKind::Int32, DataType::Int32) => Cells::Int32(array.primitives::<Int32Type>()?),
         (FlatKind::Int64, DataType::Int64) => Cells::Ticks(array.primitives::<Int64Type>()?),
+        (FlatKind::Float32, DataType::Float32) => Cells::Float32(array.primitives::<Float32Type>()?),
         (FlatKind::Float64, DataType::Float64) => Cells::Floats(array.primitives::<Float64Type>()?),
         (FlatKind::Bool, DataType::Boolean) => Cells::Bools(array.downcast()?),
         (FlatKind::Utf8, DataType::Utf8) => Cells::Text(array.downcast()?),
+        (FlatKind::Utf8, DataType::Dictionary(key, val))
+            if matches!(key.as_ref(), DataType::Int32) && matches!(val.as_ref(), DataType::Utf8) =>
+        {
+            let (keys, values) = array.dictionary::<Int32Type>()?;
+            let values = values.as_any().downcast_ref::<StringArray>()?;
+            if values.null_count() != 0 { return None; }
+            Cells::DictText(keys, values)
+        }
         (FlatKind::Binary, DataType::Binary) => Cells::Bytes(array.downcast()?),
+        (FlatKind::Binary, DataType::Dictionary(key, val))
+            if matches!(key.as_ref(), DataType::Int32) && matches!(val.as_ref(), DataType::Binary) =>
+        {
+            let (keys, values) = array.dictionary::<Int32Type>()?;
+            let values = values.as_any().downcast_ref::<BinaryArray>()?;
+            if values.null_count() != 0 { return None; }
+            Cells::DictBytes(keys, values)
+        }
+        (FlatKind::DateDay, DataType::Date32) => Cells::Int32(array.primitives::<Date32Type>()?),
+        (FlatKind::DateMilli, DataType::Date64) => Cells::Ticks(array.primitives::<Date64Type>()?),
         (FlatKind::Timestamp(unit), DataType::Timestamp(stored, Some(_))) => Cells::Ticks(instants_of(unit, stored, array)?),
         _ => return None,
     })
@@ -869,13 +934,22 @@ fn eval_text_like(
 ) -> Result<Option<FundedTruth>> {
     let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = input else { return Ok(None) };
     let Some(col) = bind_flat_col(batch, *index, data_type) else { return Ok(None) };
-    let Cells::Text(cells) = col.cells else { return Ok(None) };
     let memory = execution.context.memory();
     let Some(reservation) = FundedTruth::charge(batch.len, step::column_bitmaps(col.has_nulls()), memory) else {
         return Ok(None);
     };
+    let run_match = |matcher: &dyn Fn(&str) -> bool| -> Result<Option<Vec<u64>>> {
+        match col.cells {
+            Cells::Text(cells) => matched_text(cells, execution, matcher).map(Some),
+            Cells::DictText(keys, values) => matched_dict_keys(keys, values.len(), execution, |idx| matcher(values.value(idx))).map(Some),
+            _ => Ok(None),
+        }
+    };
     let matched = match pattern {
-        LikePattern::Compiled(program) => matched_text(cells, execution, |text| program.is_match(text))?,
+        LikePattern::Compiled(program) => match run_match(&|text| program.is_match(text))? {
+            Some(bits) => bits,
+            None => return Ok(None),
+        },
         LikePattern::Dynamic(node) => {
             let Some(FlatScalar::Text(pattern)) = FlatScalar::bind(node, execution) else { return Ok(None) };
             let run = pattern.trim_matches('%');
@@ -883,17 +957,51 @@ fn eval_text_like(
                 case_insensitive, escape.is_some_and(|marker| pattern.contains(marker)),
                 run.contains(['%', '_']), pattern.starts_with('%'), pattern.ends_with('%'),
             );
-            match test {
+            let bits = match test {
                 None => return Ok(None),
-                Some(step::TextTest::Exact) => matched_text(cells, execution, |text| text == run)?,
-                Some(step::TextTest::Prefix) => matched_text(cells, execution, |text| text.starts_with(run))?,
-                Some(step::TextTest::Suffix) => matched_text(cells, execution, |text| text.ends_with(run))?,
-                Some(step::TextTest::Contains) => matched_text(cells, execution, |text| text.contains(run))?,
+                Some(step::TextTest::Exact) => run_match(&|text| text == run)?,
+                Some(step::TextTest::Prefix) => run_match(&|text| text.starts_with(run))?,
+                Some(step::TextTest::Suffix) => run_match(&|text| text.ends_with(run))?,
+                Some(step::TextTest::Contains) => run_match(&|text| text.contains(run))?,
+            };
+            match bits {
+                Some(bits) => bits,
+                None => return Ok(None),
             }
         }
     };
     let rows = TruthRows::compared(matched, presence([col.nulls, None]), batch.len);
     Ok(Some(FundedTruth { rows: if negated { rows.negated() } else { rows }, reservation }))
+}
+
+/// Evaluates `dict_matches` once per dictionary entry (O(|dict|)), then gathers
+/// per-row truth bits via `keys` in O(N) without touching string bytes per row.
+fn matched_dict_keys(
+    keys: &[i32],
+    dict_len: usize,
+    execution: &ExpressionExecution,
+    dict_matches: impl Fn(usize) -> bool,
+) -> Result<Vec<u64>> {
+    let mut dict_bits = vec![0u64; words_for(dict_len)];
+    for idx in 0..dict_len {
+        if idx & 1023 == 0 {
+            execution.context.check_cancelled()?;
+        }
+        if dict_matches(idx)
+            && let Some(word) = dict_bits.get_mut(idx >> 6)
+        {
+            *word |= 1u64 << (idx & 63);
+        }
+    }
+    cells_where(
+        keys,
+        |key: i32| {
+            usize::try_from(key).ok().is_some_and(|idx| {
+                dict_bits.get(idx >> 6).is_some_and(|word| (word >> (idx & 63)) & 1 != 0)
+            })
+        },
+        || execution.context.check_cancelled(),
+    )
 }
 
 fn matched_text(
@@ -978,12 +1086,32 @@ fn matched_scalar(
     execution: &ExpressionExecution,
 ) -> Result<Option<Vec<u64>>> {
     let matched = match (cells, literal) {
-        (Cells::Ticks(cells), FlatScalar::Integer(literal) | FlatScalar::Instant(literal, _)) => {
+        (Cells::Ticks(cells), FlatScalar::Integer(literal) | FlatScalar::Instant(literal, _) | FlatScalar::DateMilli(literal)) => {
             integers_against(cells, literal, admits, || execution.context.check_cancelled())?
+        }
+        (Cells::Int32(cells), FlatScalar::Integer(literal)) => {
+            let literal = i128::from(literal);
+            cells_where(cells, |cell: i32| admits.admits(scalar_order::integers(i128::from(cell), literal)), || execution.context.check_cancelled())?
+        }
+        (Cells::Int32(cells), FlatScalar::DateDay(literal)) => {
+            let literal = i128::from(literal);
+            cells_where(cells, |cell: i32| admits.admits(scalar_order::integers(i128::from(cell), literal)), || execution.context.check_cancelled())?
+        }
+        (Cells::Int16(cells), FlatScalar::Integer(literal)) => {
+            let literal = i128::from(literal);
+            cells_where(cells, |cell: i16| admits.admits(scalar_order::integers(i128::from(cell), literal)), || execution.context.check_cancelled())?
+        }
+        (Cells::Int8(cells), FlatScalar::Integer(literal)) => {
+            let literal = i128::from(literal);
+            cells_where(cells, |cell: i8| admits.admits(scalar_order::integers(i128::from(cell), literal)), || execution.context.check_cancelled())?
         }
         (Cells::Floats(cells), FlatScalar::Float(literal)) => {
             let literal = literal.to_bits();
             cells_where(cells, |cell: f64| double_admitted(admits, cell.to_bits(), literal), || execution.context.check_cancelled())?
+        }
+        (Cells::Float32(cells), FlatScalar::Float(literal)) => {
+            let literal = literal.to_bits();
+            cells_where(cells, |cell: f32| double_admitted(admits, f64::from(cell).to_bits(), literal), || execution.context.check_cancelled())?
         }
         (Cells::Bools(cells), FlatScalar::Bool(literal)) => {
             let on = |value: bool| admits.admits(scalar_order::bools(value, literal));
@@ -993,8 +1121,18 @@ fn matched_scalar(
             let test = |row| admits.admits(flat_truth::texts(cells.value(row).as_bytes(), literal.as_bytes()));
             rows_where(len, test, || execution.context.check_cancelled())?
         }
+        (Cells::DictText(keys, values), FlatScalar::Text(literal)) => {
+            matched_dict_keys(keys, values.len(), execution, |idx| {
+                admits.admits(flat_truth::texts(values.value(idx).as_bytes(), literal.as_bytes()))
+            })?
+        }
         (Cells::Bytes(cells), FlatScalar::Bytes(literal)) => {
             rows_where(len, |row| admits.admits(flat_truth::texts(cells.value(row), literal)), || execution.context.check_cancelled())?
+        }
+        (Cells::DictBytes(keys, values), FlatScalar::Bytes(literal)) => {
+            matched_dict_keys(keys, values.len(), execution, |idx| {
+                admits.admits(flat_truth::texts(values.value(idx), literal))
+            })?
         }
         _ => return Ok(None),
     };
@@ -1038,8 +1176,21 @@ fn matched_pairs(
         (Cells::Ticks(left), Cells::Ticks(right)) => {
             integers_beside(left, right, admits, || execution.context.check_cancelled())?
         }
+        (Cells::Int32(left), Cells::Int32(right)) => {
+            pairs_where(left, right, |l: i32, r: i32| admits.admits(scalar_order::integers(i128::from(l), i128::from(r))), || execution.context.check_cancelled())?
+        }
+        (Cells::Int16(left), Cells::Int16(right)) => {
+            pairs_where(left, right, |l: i16, r: i16| admits.admits(scalar_order::integers(i128::from(l), i128::from(r))), || execution.context.check_cancelled())?
+        }
+        (Cells::Int8(left), Cells::Int8(right)) => {
+            pairs_where(left, right, |l: i8, r: i8| admits.admits(scalar_order::integers(i128::from(l), i128::from(r))), || execution.context.check_cancelled())?
+        }
         (Cells::Floats(left), Cells::Floats(right)) => {
             let test = |left: f64, right: f64| double_admitted(admits, left.to_bits(), right.to_bits());
+            pairs_where(left, right, test, || execution.context.check_cancelled())?
+        }
+        (Cells::Float32(left), Cells::Float32(right)) => {
+            let test = |left: f32, right: f32| double_admitted(admits, f64::from(left).to_bits(), f64::from(right).to_bits());
             pairs_where(left, right, test, || execution.context.check_cancelled())?
         }
         (Cells::Bools(left), Cells::Bools(right)) => {
@@ -1201,13 +1352,23 @@ impl<'a> MemberScan<'a> {
         match cells {
             Cells::Absent => Ok(None),
             Cells::Ticks(cells) => self.collect(FlatScalar::ticks, |set| set.scan(cells, execution, |cell| cell)),
+            Cells::Int32(cells) => self.collect(FlatScalar::ticks, |set| set.scan(cells, execution, i64::from)),
+            Cells::Int16(cells) => self.collect(FlatScalar::ticks, |set| set.scan(cells, execution, i64::from)),
+            Cells::Int8(cells) => self.collect(FlatScalar::ticks, |set| set.scan(cells, execution, i64::from)),
             Cells::Floats(cells) => self.collect(|member| member.float().map(equality_bits), |set| set.scan(cells, execution, equality_bits)),
+            Cells::Float32(cells) => self.collect(|member| member.float().map(equality_bits), |set| set.scan(cells, execution, |cell| equality_bits(f64::from(cell)))),
             Cells::Bools(cells) => self.named_sides(cells),
             Cells::Text(cells) => self.collect(FlatScalar::text, |set| {
                 rows_where(self.len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())
             }),
+            Cells::DictText(keys, values) => self.collect(FlatScalar::text, |set| {
+                matched_dict_keys(keys, values.len(), execution, |idx| set.contains(&values.value(idx)))
+            }),
             Cells::Bytes(cells) => self.collect(FlatScalar::bytes, |set| {
                 rows_where(self.len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())
+            }),
+            Cells::DictBytes(keys, values) => self.collect(FlatScalar::bytes, |set| {
+                matched_dict_keys(keys, values.len(), execution, |idx| set.contains(&values.value(idx)))
             }),
         }
     }

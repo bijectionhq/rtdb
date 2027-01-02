@@ -1,6 +1,6 @@
 //! Borrowed rows of one Arrow array, with its values and validity addressed in the same coordinates.
 
-use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, GenericByteArray, PrimitiveArray, types::ByteArrayType};
+use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, DictionaryArray, GenericByteArray, PrimitiveArray, types::{ArrowDictionaryKeyType, ByteArrayType}};
 use arrow_buffer::{BooleanBuffer, NullBuffer, bit_chunk_iterator::BitChunks};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::Column;
@@ -43,6 +43,12 @@ impl<'a> ArrowWindow<&'a dyn Array> {
     pub(super) fn primitives<T: ArrowPrimitiveType>(self) -> Option<&'a [T::Native]> {
         let values = self.source.as_any().downcast_ref::<PrimitiveArray<T>>()?.values();
         values.get(self.first..self.first.checked_add(self.len)?)
+    }
+
+    pub(super) fn dictionary<K: ArrowDictionaryKeyType>(self) -> Option<(&'a [K::Native], &'a dyn Array)> {
+        let dict = self.source.as_any().downcast_ref::<DictionaryArray<K>>()?;
+        let keys = dict.keys().values().get(self.first..self.first.checked_add(self.len)?)?;
+        Some((keys, dict.values().as_ref()))
     }
 }
 

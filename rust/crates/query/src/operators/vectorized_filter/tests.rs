@@ -335,3 +335,117 @@ fn selection_funding_retries_only_exhaustion() {
     assert_eq!(step::selection_failure::<(), _>(true, 7), Ok(None));
     assert_eq!(step::selection_failure::<(), _>(false, 7), Err(7));
 }
+
+#[test]
+fn narrow_numeric_date_and_dictionary_columns_filter_vectorized_with_parity() {
+    use arrow_array::{Date32Array, DictionaryArray, Float32Array, Int32Array};
+
+    let exec = TestExecution::new(TestOptions::default(), 1 << 22);
+    let memory = &exec.context.memory;
+    let baseline = memory.used_bytes();
+
+    let (batch, schema) = page(
+        Arc::new(Int32Array::from(vec![Some(-10), None, Some(0), Some(42), Some(100)])),
+        ScalarType::I32,
+        memory,
+    );
+    let col = schema.fields()[0].expression();
+    for expr in [
+        Expr::binary(BinaryOp::GtEq, col.clone(), Expr::Literal(Value::I32(0))),
+        Expr::In {
+            expr: Box::new(col),
+            values: vec![Expr::Literal(Value::I32(-10)), Expr::Literal(Value::I32(42)), Expr::Literal(Value::Null)],
+            negated: false,
+        },
+    ] {
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let expected = exec.expressions.eval_program_truth_fallback(&program, &batch).unwrap();
+        assert_eq!(try_eval_truth(&program, &batch, &exec.expressions).unwrap().unwrap(), expected);
+    }
+    drop(batch);
+
+    let (batch, schema) = page(
+        Arc::new(Float32Array::from(vec![Some(-0.0), None, Some(1.5), Some(f32::NAN), Some(3.25)])),
+        ScalarType::F32,
+        memory,
+    );
+    let col = schema.fields()[0].expression();
+    for expr in [
+        Expr::binary(BinaryOp::Eq, col.clone(), Expr::Literal(Value::F32(0.0))),
+        Expr::binary(BinaryOp::Lt, col, Expr::Literal(Value::F32(2.0))),
+    ] {
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let expected = exec.expressions.eval_program_truth_fallback(&program, &batch).unwrap();
+        assert_eq!(try_eval_truth(&program, &batch, &exec.expressions).unwrap().unwrap(), expected);
+    }
+    drop(batch);
+
+    let (batch, schema) = page(
+        Arc::new(Date32Array::from(vec![Some(-1), None, Some(0), Some(19_000)])),
+        ScalarType::DateDay,
+        memory,
+    );
+    let col = schema.fields()[0].expression();
+    let expr = Expr::binary(BinaryOp::Gt, col, Expr::Literal(Value::DateDay(0)));
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let expected = exec.expressions.eval_program_truth_fallback(&program, &batch).unwrap();
+    assert_eq!(try_eval_truth(&program, &batch, &exec.expressions).unwrap().unwrap(), expected);
+    drop(batch);
+
+    // Dictionary(Int32, Utf8): evaluates predicates once per dictionary entry in O(|dict| + N).
+    let dict_values = Arc::new(StringArray::from(vec!["alpha", "beta", "gamma", "alpha-2"]));
+    let keys = Int32Array::from(vec![Some(0), None, Some(1), Some(3), Some(2), Some(0)]);
+    let dict_array = Arc::new(DictionaryArray::<Int32Type>::try_new(keys, dict_values).unwrap());
+    let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let dict_schema = Schema::new(vec![Field {
+        id: ColumnId(0),
+        name: "tag".into(),
+        qualifier: None,
+        qualified_only: false,
+        unnamed: false,
+        data_type: logical.clone(),
+    }])
+    .unwrap();
+    let dict_field = Arc::new(arrow_schema::Field::new("tag", dict_array.data_type().clone(), true));
+    let dict_batch = ColumnBatch::settled(
+        vec![Column::Arrow { array: dict_array, field: dict_field, logical: Some(logical) }],
+        6,
+        memory.reserve(0).unwrap(),
+    )
+    .unwrap();
+    let col = dict_schema.fields()[0].expression();
+    for (expr, expected) in [
+        (
+            Expr::binary(BinaryOp::Eq, col.clone(), Expr::Literal(Value::Utf8("alpha".into()))),
+            vec![Some(true), None, Some(false), Some(false), Some(false), Some(true)],
+        ),
+        (
+            Expr::binary(BinaryOp::Lt, col.clone(), Expr::Literal(Value::Utf8("beta".into()))),
+            vec![Some(true), None, Some(false), Some(true), Some(false), Some(true)],
+        ),
+        (
+            Expr::In {
+                expr: Box::new(col.clone()),
+                values: vec![Expr::Literal(Value::Utf8("beta".into())), Expr::Literal(Value::Utf8("gamma".into()))],
+                negated: false,
+            },
+            vec![Some(false), None, Some(true), Some(false), Some(true), Some(false)],
+        ),
+        (
+            Expr::Like {
+                expr: Box::new(col),
+                pattern: Box::new(Expr::Literal(Value::Utf8("alpha%".into()))),
+                escape: None,
+                case_insensitive: false,
+                negated: false,
+            },
+            vec![Some(true), None, Some(false), Some(true), Some(false), Some(true)],
+        ),
+    ] {
+        let program = Program::bind_builtin(&expr, &dict_schema).unwrap();
+        let truth = try_eval_truth(&program, &dict_batch, &exec.expressions).unwrap().unwrap();
+        assert_eq!(truth, expected);
+    }
+    drop(dict_batch);
+    assert_eq!(memory.used_bytes(), baseline);
+}

@@ -1210,7 +1210,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.read.evaluator.check_cancelled()?;
             let (mut task, mut at) = match self.pending.take() {
                 Some(pending) => pending,
-                None => match self.next_resolved_task().await? {
+                None => match Box::pin(self.next_resolved_task()).await? {
                     None => return Ok(None),
                     Some(ResolvedScanTask::Groups(task)) => (task, 0),
                     Some(ResolvedScanTask::Stored { mut groups, _reservation }) => {
@@ -1218,12 +1218,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         if groups.len() != 0 {
                             self.prefetched.push_front(Ok(ResolvedScanTask::Stored { groups, _reservation }));
                         }
-                        let Some(output) = self.gather_stored_group(group).await? else { continue; };
+                        let Some(output) = Box::pin(self.gather_stored_group(group)).await? else { continue; };
                         self.read.evaluator.check_cancelled()?;
                         return Ok(Some(output));
                     }
                     Some(ResolvedScanTask::Predicate { rows, window, input, _reservation }) => {
-                        let Some(output) = self.filter_puts(&rows, window, input).await? else { continue; };
+                        let Some(output) = Box::pin(self.filter_puts(&rows, window, input)).await? else { continue; };
                         self.read.evaluator.check_cancelled()?;
                         return Ok(Some(output));
                     }
@@ -1358,10 +1358,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     async fn dispatch_planned_task(&mut self, task: ScanTask) -> Result<Option<ResolvedScanTask>> {
         let Some((mut tasks, reservation)) = self.independent_tasks(&task)? else {
-            return self.resolve_task(&task).await.map(Some);
+            return Box::pin(self.resolve_task(&task)).await.map(Some);
         };
         tasks.push_front(task);
-        self.run_parallel_tasks(tasks, reservation).await?;
+        Box::pin(self.run_parallel_tasks(tasks, reservation)).await?;
         Ok(None)
     }
 

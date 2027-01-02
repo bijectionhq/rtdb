@@ -146,6 +146,49 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
     assert!(ba <= 265 && bb <= 32 * 1024, "bind regressed: {ba} allocs, {bb} B");
     assert!(la <= 145 && lb <= 20 * 1024, "plan regressed: {la} allocs, {lb} B");
     assert!(oa <= 280 && ob <= 48 * 1024, "open regressed: {oa} allocs, {ob} B");
-    assert!(fa <= 90 && fb <= 20 * 1024, "fetch regressed: {fa} allocs, {fb} B");
-    assert!(ta <= 850 && tb <= 136 * 1024, "total SQL point lookup regressed: {ta} allocs, {tb} B");
+    assert!(fa <= 80 && fb <= 10 * 1024, "fetch regressed: {fa} allocs, {fb} B");
+    assert!(ta <= 700 && tb <= 96 * 1024, "total SQL point lookup regressed: {ta} allocs, {tb} B");
+
+    // Warm prepared parameterized point lookup (skips parse + bind + plan across executions).
+    let param_sql = "SELECT _id, v FROM items WHERE _id = $1";
+    let parsed = parse_in(param_sql, &rtdb_xtql::Xtql, &memory).unwrap();
+    let stmt = parsed.into_iter().next().unwrap();
+    let prepared_stmt = stmt.bind(&context.catalog, &options).unwrap();
+    let prepared_query = PreparedQuery::from_prepared_in(prepared_stmt, &context.catalog, &memory).unwrap();
+    // Warm up once.
+    {
+        let mut cursor = prepared_query.execute_column_rows(Arc::clone(&context), vec![Value::I64(0)]).await.unwrap();
+        let mut count = 0usize;
+        while let Some(batch) = cursor.next_batch().await.unwrap() {
+            count += batch.as_record_batch().num_rows();
+        }
+        assert_eq!(count, 1);
+    }
+    let mut prep_open_tot = (0u64, 0u64);
+    let mut prep_fetch_tot = (0u64, 0u64);
+    for op in 0..OPS {
+        let id = ((op as i64 + 1) * 37) % 500;
+        let t0 = snap();
+        let mut cursor = prepared_query.execute_column_rows(Arc::clone(&context), vec![Value::I64(id)]).await.unwrap();
+        let t1 = snap();
+        let mut count = 0usize;
+        while let Some(batch) = cursor.next_batch().await.unwrap() {
+            count += batch.as_record_batch().num_rows();
+        }
+        drop(cursor);
+        let t2 = snap();
+        assert_eq!(count, 1);
+        let d0 = delta(t0, t1);
+        let d1 = delta(t1, t2);
+        prep_open_tot = (prep_open_tot.0 + d0.0, prep_open_tot.1 + d0.1);
+        prep_fetch_tot = (prep_fetch_tot.0 + d1.0, prep_fetch_tot.1 + d1.1);
+    }
+    let (poa, pob) = (prep_open_tot.0 / OPS, prep_open_tot.1 / OPS);
+    let (pfa, pfb) = (prep_fetch_tot.0 / OPS, prep_fetch_tot.1 / OPS);
+    let (pta, ptb) = ((prep_open_tot.0 + prep_fetch_tot.0) / OPS, (prep_open_tot.1 + prep_fetch_tot.1) / OPS);
+    eprintln!("SQL_PREPARED_POINT_BREAKDOWN (per op over {OPS} ops):");
+    eprintln!("  open:  {poa:6} allocs, {pob:7} B");
+    eprintln!("  fetch: {pfa:6} allocs, {pfb:7} B");
+    eprintln!("  TOTAL: {pta:6} allocs, {ptb:7} B");
+    assert!(pta <= 230 && ptb <= 34 * 1024, "prepared SQL point lookup regressed: {pta} allocs, {ptb} B");
 }
