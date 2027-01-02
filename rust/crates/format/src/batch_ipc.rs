@@ -1262,7 +1262,7 @@ mod tests {
     #[test]
     fn fragment_preserves_completed_frames_after_a_partial_write_fails_admission() {
         let source_memory = MemoryBudget::new(32 << 20);
-        let memory = MemoryBudget::new(9 << 20);
+        let memory = MemoryBudget::new(1 << 20);
         let data = vec![9u8; 1 << 20];
         let array = arrow_array::BinaryArray::from_iter_values([data.as_slice(), data.as_slice()]);
         let column = Column::Arrow {

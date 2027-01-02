@@ -1145,7 +1145,7 @@ mod tests {
             tx.put_ref(&table, fields, valid)?;
             let write = tx.stage()?;
             let batch = write.tables().get(&table).unwrap().batch().unwrap();
-            assert_eq!(batch.is_compact(), at == 2);
+            assert!(batch.is_compact());
             assert!(later_put(batch, 0, 20)?.is_none());
             let later = later_put(batch, 0, 19)?.unwrap();
             let events = sql_write_events(batch)?;

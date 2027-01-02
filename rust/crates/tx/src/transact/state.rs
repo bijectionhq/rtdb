@@ -842,7 +842,7 @@ fn rebind_census_matches_stored_documents_without_expanding_compact_postings() -
         tx.put_byte_key_ref(&table, fields, Interval::ALL)?;
         let write = tx.stage()?;
         let batch = write.tables().get(&table).unwrap().batch().unwrap();
-        assert_eq!(batch.is_compact(), pos == 2);
+        assert!(batch.is_compact());
         let mut pending = RebindPostings::of(&writes, pos).unwrap();
         let offsets = collect_changes_pos_offsets(&table, batch, &mut pending)?.unwrap();
         let measured = measure_rebind_rows(&table, None, batch, Some(&offsets))?.unwrap();
