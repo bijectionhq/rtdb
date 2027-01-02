@@ -273,7 +273,7 @@ impl<'a> AnswerBatch<'a> {
         selected.retain(|(number, _)| matches!(self.operators[*number], PageOperator::Scalar));
         if !selected.is_empty() {
             let table = ScalarTable { defined, scope: self.scope, expiry_at: self.expiry_at };
-            let rows = table.fetch(source, budget, &selected, &self.indexed, &mut self.seeks, self.work, self.clock, &members).await?;
+            let rows = Box::pin(table.fetch(source, budget, &selected, &self.indexed, &mut self.seeks, self.work, self.clock, &members)).await?;
             self.rows.insert(name, rows);
         }
         Ok(())
@@ -591,7 +591,7 @@ impl PageRead<'_> {
         let start = || clock.map(|now| now());
         let (started, page) = match operator {
             PageOperator::Describe | PageOperator::Scalar => return Ok(()),
-            PageOperator::SpatialFilter => (start(), self.spatial(source, budget, work.as_deref_mut(), slot).await),
+            PageOperator::SpatialFilter => (start(), Box::pin(self.spatial(source, budget, work.as_deref_mut(), slot)).await),
             PageOperator::PrimaryRows => {
                 let started = start();
                 let families = self.primary_places(source, budget).await?;
@@ -601,11 +601,11 @@ impl PageRead<'_> {
             }
             PageOperator::Units(unit) => {
                 let started = start();
-                let page = self.units(source, budget, unit, work.as_deref_mut(), slot).await?;
+                let page = Box::pin(self.units(source, budget, unit, work.as_deref_mut(), slot)).await?;
                 (started, Ok(page))
             }
-            PageOperator::Ordered(plan) => (start(), self.ordered(source, budget, plan, work.as_deref_mut(), slot).await),
-            PageOperator::Section => (start(), self.section(source, budget, work.as_deref_mut()).await),
+            PageOperator::Ordered(plan) => (start(), Box::pin(self.ordered(source, budget, plan, work.as_deref_mut(), slot)).await),
+            PageOperator::Section => (start(), Box::pin(self.section(source, budget, work.as_deref_mut())).await),
         };
         if let Some(((clock, started), work)) = clock.zip(started).zip(work) { work.elapsed(clock, started); }
         slot.page = Some(page?);

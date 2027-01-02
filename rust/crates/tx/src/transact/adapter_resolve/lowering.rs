@@ -57,7 +57,7 @@ pub(in crate::transact) struct Placing {
 
 /// A typed batch under construction. A row of an indexed table changes only through [`rtdb_query::sections::seek::put_row`] and
 /// [`rtdb_query::sections::seek::remove_row`], which write its change entry in the same step.
-pub(super) type TypedBatch = rtdb_query::sections::seek::RowBatch<RowEdit, Placing, EngineOp>;
+pub(in crate::transact) type TypedBatch = rtdb_query::sections::seek::RowBatch<RowEdit, Placing, EngineOp>;
 
 /// The operations of one typed batch, in order. Only [`lowered`] makes them, from a batch whose changed rows are posted.
 pub(in crate::transact) struct Lowered(Vec<LoweredOp>);
@@ -122,6 +122,14 @@ pub(in crate::transact) fn lower(
     writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<Lowered> {
+    lowered(lower_batch(writes, closed, position, commit_time, placed)?)
+}
+
+/// Lowers `writes` into a [`TypedBatch`] without materializing the intermediate `Vec<LoweredOp>`.
+pub(in crate::transact) fn lower_batch(
+    writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
+    placed: &dyn Fn(&TableRef) -> bool,
+) -> Result<TypedBatch> {
     let mut batch = TypedBatch::with_capacity(
         position,
         writes.len().saturating_mul(4).saturating_add(usize::from(!closed.is_empty())),
@@ -129,7 +137,7 @@ pub(in crate::transact) fn lower(
     if !closed.is_empty() {
         batch = batch.other(EngineOp::CloseUnits(closed.clone()));
     }
-    lowered(lower_onto(batch, writes, commit_time, placed)?)
+    lower_onto(batch, writes, commit_time, placed)
 }
 
 /// `batch`, then the steps of `writes` at its position.
@@ -331,16 +339,50 @@ pub(super) fn erase_posted(
     rtdb_query::sections::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed }).ok_or_else(invalid_record)
 }
 
-/// The operations of a finished batch, one for each step, in order.
-pub(super) fn lowered(batch: TypedBatch) -> Result<Lowered> {
-    let ops = batch.into_steps().into_iter().map(|step| match step {
+/// Converts one lowered batch step directly into its [`LoweredOp`] without an intermediate `Vec`.
+pub(in crate::transact) fn step_into_op(
+    step: index::Step<TableName, TableRef, RowEdit, Placing, EngineOp>,
+) -> LoweredOp {
+    match step {
         index::Step::Row(row, edit, note) => {
             let (table, key) = row.into_parts();
             row_op_owned(table, key, edit, note.placed)
         }
         index::Step::Entry(entry, note) => entry_op(entry, note),
         index::Step::Other(op) => engine_op(op),
-    }).collect();
+    }
+}
+
+/// Returns whether executing `writes` + `closed` requires tracking the candidate's own writes (`Candidate::track_own`).
+pub(in crate::transact) fn writes_require_own_tracking(
+    writes: &[adapter::Write],
+    closed: &BTreeSet<Vec<u8>>,
+    observes_put: &impl Fn(&TableRef) -> bool,
+) -> bool {
+    if !closed.is_empty() {
+        return true;
+    }
+    writes.iter().any(|write| match write {
+        adapter::Write::Put { table, row } => {
+            if observes_put(&table.table_ref()) {
+                return true;
+            }
+            if rtdb_bounds::bound::is_bound_table(table) {
+                return false;
+            }
+            observes_put(&Index::Places.of(table))
+                || observes_put(&Index::Changes.of(table))
+                || (!row.units.is_empty() && observes_put(&Index::Units.of(table)))
+                || (row.expires.is_some() && observes_put(&Index::Expires.of(table)))
+        }
+        adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => false,
+        _ => true,
+    })
+}
+
+/// The operations of a finished batch, one for each step, in order.
+pub(super) fn lowered(batch: TypedBatch) -> Result<Lowered> {
+    let ops = batch.into_steps().into_iter().map(step_into_op).collect();
     Ok(Lowered(ops))
 }
 

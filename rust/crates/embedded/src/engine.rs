@@ -438,20 +438,20 @@ impl Engine {
         let files = self.read_files(budget);
         let tokens = &self.storage.tokens;
         let (recorded, seal) = Self::answer_work(options.witness);
-        let admission = if recorded { Some(tokens.admit_answers().await?) } else { None };
+        let admission = if recorded { Some(Box::pin(tokens.admit_answers()).await?) } else { None };
         let settings = TypedReadOptions {
             request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
         };
         let historical_tokens = historical.then_some(tokens);
         let mut rows = match queries.contiguous() {
             Some(slice) => read_typed_at(&head, &files, slice, cut, scope, settings, historical_tokens, report).await?,
-            None => AdapterRows::read_prefetch_at(&head, &files, queries.queries(), cut, scope, settings, historical_tokens, report).await?,
+            None => Box::pin(AdapterRows::read_prefetch_at(&head, &files, queries.queries(), cut, scope, settings, historical_tokens, report)).await?,
         };
         let (holds, query_dependencies) = match admission {
-            Some(admission) => rows.record_local_answers(tokens, admission, &head).await?,
+            Some(admission) => Box::pin(rows.record_local_answers(tokens, admission, &head)).await?,
             None => (Vec::new(), Vec::new()),
         };
-        let witnesses = self.seal_answers(&rows, queries, seal, cut, scope, now).await?;
+        let witnesses = if seal { Box::pin(self.seal_answers(&rows, queries, seal, cut, scope, now)).await? } else { Vec::new() };
         let result = ReadResult { answers: rows.answers, fuse_inputs: BTreeMap::new(), work: rows.work };
         Ok(Page { cut, result, witnesses, query_dependencies, holds })
     }

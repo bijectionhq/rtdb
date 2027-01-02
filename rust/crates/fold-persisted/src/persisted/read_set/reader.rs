@@ -1208,16 +1208,22 @@ mod history_reads {
         ) -> Result<Vec<Vec<E>>> {
             let mut histories = iids.iter().map(|_| versions.history()).collect::<Vec<_>>();
             self.read_live_histories(table, iids, &mut histories, &mut allowance, open, charge)?;
-            self.read_history_pages(
-                tries, keyed, iids, &mut histories, decoded, &mut allowance, open, charge, history_zone_map, stats,
-            ).await?;
+            if !keyed.is_empty() {
+                Box::pin(self.read_history_pages(
+                    tries, keyed, iids, &mut histories, decoded, &mut allowance, open, charge, history_zone_map, stats,
+                )).await?;
+            }
             for (&iid, history) in iids.iter().zip(&mut histories) {
                 if history.in_closure() {
-                    self.read_history_closure(table, tries, keyed, iid, history, decoded, &mut allowance, open, charge).await?;
+                    Box::pin(self.read_history_closure(table, tries, keyed, iid, history, decoded, &mut allowance, open, charge)).await?;
                 }
             }
             let mut histories: Vec<Vec<E>> = histories.into_iter().map(VisibleHistory::into_events).collect();
-            self.read_starts(table, iids, &mut histories, versions, decoded, allowance, open, charge).await?;
+            if matches!(versions, SeekVersions::VisibleWithin(_))
+                && self.snapshot.cold_archive(table).is_some_and(|archive| !archive.is_empty())
+            {
+                Box::pin(self.read_starts(table, iids, &mut histories, versions, decoded, allowance, open, charge)).await?;
+            }
             Ok(histories)
         }
 
@@ -2077,7 +2083,9 @@ mod projected_seek {
             &mut self, seek: &KeySeek<'_>, key: &[u8], iid: Iid, keyed: &mut [KeyedTrie],
         ) -> Result<SeekEntries<E>> {
             let mut ids = self.live_point_ids(seek)?;
-            if !ids.contains(&iid) && self.persisted_point(seek, iid, keyed).await? { ids.insert(iid); }
+            if !ids.contains(&iid) && !keyed.is_empty() && Box::pin(self.persisted_point(seek, iid, keyed)).await? {
+                ids.insert(iid);
+            }
             if ids.is_empty() { return Ok(Vec::new()); }
             let iids: Vec<_> = ids.into_iter().collect();
             let histories = self.resolve_batch(keyed, &iids).await?;
@@ -2170,7 +2178,7 @@ mod projected_seek {
                 for file in keyed.iter_mut() {
                     if !file.pages.is_empty() { file.ensure_open(&self.reader.memory).await?; }
                 }
-                self.walk_prefetched(seek, keyed, walk, raw.as_ref(), &mut result, lookahead).await?;
+                Box::pin(self.walk_prefetched(seek, keyed, walk, raw.as_ref(), &mut result, lookahead)).await?;
             } else {
                 self.walk_direct(seek, keyed, walk, raw.as_ref(), &mut result).await?;
             }

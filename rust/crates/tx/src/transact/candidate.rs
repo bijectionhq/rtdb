@@ -591,6 +591,28 @@ impl<'a> Candidate<'a> {
         Ok(self.fold_tallies()?)
     }
 
+    /// Streams lowered batch steps directly into `execute_lowered` without materializing an
+    /// intermediate `Vec<LoweredOp>`.
+    pub(super) fn execute_adapter_batch(
+        &mut self,
+        batch: super::adapter_resolve::TypedBatch,
+        writes: &[rtdb_submit::submit::Write],
+        closed: &BTreeSet<Vec<u8>>,
+        author: Author,
+    ) -> std::result::Result<(), NotApplied> {
+        self.author = author;
+        self.track_own = super::adapter_resolve::writes_require_own_tracking(
+            writes, closed, &|table| self.observes_put(table),
+        );
+        let steps = batch.into_steps();
+        self.effects.reserve_exact(steps.len());
+        let cut = self.terms();
+        for step in steps {
+            self.execute_lowered(super::adapter_resolve::step_into_op(step), cut)?;
+        }
+        Ok(self.fold_tallies()?)
+    }
+
     fn execute_lowered(&mut self, op: LoweredOp, cut: Cut) -> std::result::Result<(), NotApplied> {
         match op {
             LoweredOp::Put { table, id, valid, cells } => self.execute_adapter_put(table, id, valid, cells, cut),

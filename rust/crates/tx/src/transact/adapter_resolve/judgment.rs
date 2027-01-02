@@ -385,7 +385,7 @@ fn execute_writes<S: std::borrow::Borrow<adapter::Submit>>(
     let mut then = Candidate::new(view, cut)?;
 
     let closed = closed_units(submit.ops.as_slice());
-    match then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted)) {
+    match then.execute_adapter_batch(lower_batch(writes, &closed, position, cut.system_time, &placed)?, writes, &closed, Author::typed(&admitted)) {
         Ok(()) => {}
         Err(NotApplied::Definition { table, .. }) => {
             let refusal = TableName::new(&table.schema, &table.table)

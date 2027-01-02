@@ -381,7 +381,13 @@ async fn read_typed_at_mode_inner(
     let storage = observed_storage(storage, observation.as_ref());
     let mut admission = storage.read_budget()?;
     let current_incarnation = head_incarnation(head);
-    let mut redemption = redeem_count(head, queries, tokens, scope, current_incarnation, &mut admission).await?;
+    let mut redemption = if tokens.is_some()
+        && rtdb_query::sections::count_contributors::redemption(queries, true)?.is_some()
+    {
+        Box::pin(redeem_count(head, queries, tokens, scope, current_incarnation, &mut admission)).await?
+    } else {
+        None
+    };
     let names = engine_read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, head.expiry_at(cut), &mut admission).await?;
     configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
@@ -392,12 +398,16 @@ async fn read_typed_at_mode_inner(
         &mut source, &mut admission, &definitions, current_incarnation, work, options, queries, redemption.as_mut(),
     ).await?;
     let queries = read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries));
-    let records = result.record_pages(
-        &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(request_query_witnesses, redemption.is_some()), Ok,
-    ).await?;
+    let record_batch = read_policy::record_batch(request_query_witnesses, redemption.is_some());
+    let (query_dependencies, fuse_records) = if record_batch {
+        let records = Box::pin(result.record_pages(
+            &source, &mut admission, &definitions, cut, incarnation, scope, queries, true, Ok,
+        )).await?;
+        (records.answers, records.components)
+    } else {
+        (Vec::new(), BTreeMap::new())
+    };
     append_series_columns(prefer_columnar, &result.answers, &mut admission, &mut columnar_answers)?;
-    let query_dependencies = records.answers;
-    let fuse_records = records.components;
     trace_read(&source, observation.as_ref().map(|(_, io)| io.as_ref()), queries.len(), &result.work);
     publish_stats(&source, stats_out, index_stats_out);
     Ok(AdapterRows {
@@ -487,7 +497,7 @@ async fn evaluate_batch(
     };
     Ok(match redemption {
         Some(redemption) => {
-            let result = rtdb_query::sections::batch::redeem(source, admission, &batch, redemption).await?;
+            let result = Box::pin(rtdb_query::sections::batch::redeem(source, admission, &batch, redemption)).await?;
             Evaluated { result, columns: BTreeMap::new() }
         }
         None => rtdb_query::sections::batch::evaluate(source, admission, &batch, queries).await?,

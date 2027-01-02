@@ -911,8 +911,7 @@ impl Row {
         Ok(())
     }
 
-    fn check_row_column(&self, column: &ColumnDef, table: &TableName) -> Result<(), String> {
-        let value = self.columns.get(&column.name);
+    fn check_row_column_with_value(&self, column: &ColumnDef, value: Option<&Value>, table: &TableName) -> Result<(), String> {
         let missing_or_null = value.is_none_or(Value::is_null);
         let admits = value.is_some_and(|v| column.ty.admits(v));
         match model_step::row_column_admission_verdict(missing_or_null, column.nullable, admits) {
@@ -940,11 +939,18 @@ impl Row {
     }
 
     fn check_row_fields(&self, def: &TableDef) -> Result<(), String> {
-        if let Some(name) = self.columns.keys().find(|name| def.column(name).is_none()) {
-            return Err(format!("Table {} has no column {name}", def.table));
-        }
+        let mut matched = 0usize;
         for column in &def.columns {
-            self.check_row_column(column, &def.table)?;
+            let value = self.columns.get(&column.name);
+            if value.is_some() {
+                matched += 1;
+            }
+            self.check_row_column_with_value(column, value, &def.table)?;
+        }
+        if matched != self.columns.len()
+            && let Some(name) = self.columns.keys().find(|name| def.column(name).is_none())
+        {
+            return Err(format!("Table {} has no column {name}", def.table));
         }
         Ok(())
     }

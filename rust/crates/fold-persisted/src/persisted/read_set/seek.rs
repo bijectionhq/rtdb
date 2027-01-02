@@ -190,7 +190,7 @@ pub async fn seek_projected_with_compact<T: Send>(
     let head = if missing.is_empty() {
         head
     } else {
-        resident = head.make_resident(&missing).await?;
+        resident = Box::pin(head.make_resident(&missing)).await?;
         &resident
     };
     let reader = seek_reader(head, storage, table, at, admission)?
@@ -328,7 +328,7 @@ pub async fn seek_iids_projected_with_compact<T: Send + Clone>(
     let head = if missing.is_empty() {
         head
     } else {
-        resident = head.make_resident(&missing).await?;
+        resident = Box::pin(head.make_resident(&missing)).await?;
         &resident
     };
     let reader = seek_reader(head, storage, table, at, admission)?

@@ -112,7 +112,7 @@ async fn direct_answers<V: TypedReadView>(
     let mut shared = Vec::new();
     for (index, query) in queries.iter().enumerate() {
         let answer = match batch.admits_direct(query) {
-            Some(defined) => view.direct(DirectRead { index, query, defined, batch }, budget).await,
+            Some(defined) => Box::pin(view.direct(DirectRead { index, query, defined, batch }, budget)).await,
             None => Ok(None),
         };
         match answer {
