@@ -8,7 +8,8 @@
 -- A restore submits exactly one beacon at the next position of the seated writer, through the same append port as every other control.
 -- Cell authority must hold immediately before submission and after the verified reply.
 -- A restore settles its receipt only after its beacon is durable, and a writer that cannot finish it recovers before it decides again.
--- When extending the live trie with one batch, incoming rows keep their addresses even if joined to an older tail.
+-- A live trie append uses each incoming batch’s start and local offset, including in groups with empty writes.
+-- The addresses still name the same rows after a group is packed into the previous tail.
 -- The writer may borrow a batch directory for this insertion once old-row probes reach the batch count, without decoding untouched pages.
 -- A constant batch width is used only when all starts agree with that width. The final batch may have any length.
 -- Same-key field deltas in one append group use the latest accepted row in group order.

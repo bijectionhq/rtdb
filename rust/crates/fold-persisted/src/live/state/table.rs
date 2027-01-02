@@ -1648,28 +1648,20 @@ impl LiveTable {
             let Some((_, only_batch)) = batch(only) else { return Ok(self); };
             let end = self.relation.append_one(first, Arc::clone(&only_batch), pack)
                 .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
-            if !table_step::append_has_new_rows(first, end) { return Ok(self); }
-            self.row_count = end;
-            self.trie = self.trie.add_range(&AppendIids::new(&self, first, &only_batch), first, end - first)?;
-            if let Some(keys) = &mut self.binary_keys
-                && !keys.append_batches(&[only_batch.as_ref()])?
-            {
-                self.binary_keys = None;
-            }
-            return Ok(self);
+            return self.index_appended(end, &[(first, only_batch)]);
         }
         let (incoming, end) = self.relation.append(first, writes, batch, pack)
             .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
+        self.index_appended(end, &incoming)
+    }
+
+    fn index_appended(mut self, end: u32, incoming: &[(u32, Arc<IndexBatch>)]) -> Result<Self> {
+        let first = self.row_count;
         if !table_step::append_has_new_rows(first, end) { return Ok(self); }
         self.row_count = end;
-        self.trie = if let [(_, batch)] = incoming.as_slice() {
-            self.trie.add_range(&AppendIids::new(&self, first, batch), first, end - first)?
-        } else {
-            let chunks: Vec<(u32, &[EventHeader])> = self.relation.iter().map(|(start, batch)| (*start, batch.headers())).collect();
-            self.trie.add_range(&FlatIids(&chunks), first, end - first)?
-        };
+        self.trie = self.trie.add_range(&AppendIids::new(&self, first, incoming), first, end - first)?;
         if let Some(keys) = &mut self.binary_keys {
-            let ok = if let [(_, batch)] = incoming.as_slice() {
+            let ok = if let [(_, batch)] = incoming {
                 keys.append_batches(&[batch.as_ref()])?
             } else {
                 let batches: Vec<&IndexBatch> = incoming.iter().map(|(_, batch)| batch.as_ref()).collect();
@@ -1868,21 +1860,21 @@ impl<'a> AppendDirectory<'a> {
     }
 }
 
-/// Read new rows from the supplied batch, even if packing has joined it to the old tail.
+/// Incoming batches name the new rows in write order, even after packing them into the old tail.
 /// Merging a leaf can also visit many old rows. Only flatten the batch handles after
 /// as many old probes as there are batches, so a short append pays no table-wide cost.
 struct AppendIids<'a> {
     table: &'a LiveTable,
     first: u32,
-    batch: &'a IndexBatch,
+    incoming: &'a [(u32, Arc<IndexBatch>)],
     remaining: std::cell::Cell<usize>,
     directory: std::cell::OnceCell<AppendDirectory<'a>>,
 }
 
 impl<'a> AppendIids<'a> {
-    fn new(table: &'a LiveTable, first: u32, batch: &'a IndexBatch) -> Self {
+    fn new(table: &'a LiveTable, first: u32, incoming: &'a [(u32, Arc<IndexBatch>)]) -> Self {
         Self {
-            table, first, batch,
+            table, first, incoming,
             remaining: std::cell::Cell::new(table.relation.len()),
             directory: std::cell::OnceCell::new(),
         }
@@ -1893,7 +1885,13 @@ impl IidReader for AppendIids<'_> {
     #[inline]
     fn iid(&self, row: u32) -> Result<Iid> {
         if let Some(offset) = row.checked_sub(self.first) {
-            return self.batch.iid_at(offset as usize);
+            if let [(_, batch)] = self.incoming {
+                return batch.iid_at(offset as usize);
+            }
+            let (index, offset) = crate::row_address::last_started_chunk(self.incoming, row)
+                .ok_or_else(|| invalid("Live table row has no owning batch"))?;
+            let (_, batch) = self.incoming.get(index).ok_or_else(|| invalid("Live table chunk is absent"))?;
+            return batch.iid_at(offset as usize);
         }
         let remaining = self.remaining.get();
         if remaining > 0 {
@@ -1921,7 +1919,7 @@ fn trie_append_borrows_a_batch_directory_only_after_repeated_prefix_reads() -> R
     for (first, count) in [(0, 3), (3, 3), (6, 8)] {
         table = table.append(&TableWrite::new(StructFields::new(), Some(batch(first, count)?)), at)?;
     }
-    let incoming = batch(13, 1)?;
+    let incoming = [(13, batch(13, 1)?)];
     let reader = AppendIids::new(&table, 13, &incoming);
     for _ in 0..10 { assert_eq!(reader.iid(13)?, Iid([13; 16])); }
     for row in [2, 5, 6] { assert_eq!(reader.iid(row)?, table.iid(row)?); }
@@ -1929,23 +1927,16 @@ fn trie_append_borrows_a_batch_directory_only_after_repeated_prefix_reads() -> R
     for row in 0..13 { assert_eq!(reader.iid(row)?, table.iid(row)?); }
     assert_eq!(reader.directory.get().and_then(|d| d.width).map(|w| w.get()), Some(3));
     assert!(reader.iid(14).is_err());
+
+    let group = [(6, batch(6, 2)?), (8, batch(8, 1)?), (9, batch(9, 5)?)];
+    let reader = AppendIids::new(&table, 6, &group);
+    for row in [13, 6, 7, 8, 12, 9, 8, 6] { assert_eq!(reader.iid(row)?, table.iid(row)?); }
+    assert!(reader.directory.get().is_none());
+    assert_eq!(reader.remaining.get(), table.relation.len());
+    assert!(reader.iid(14).is_err());
+    for row in 0..6 { assert_eq!(reader.iid(row)?, table.iid(row)?); }
+    assert!(reader.directory.get().is_some());
     Ok(())
-}
-
-/// Contiguous L1-friendly header directory used during bulk trie insertion to avoid repeated
-/// `imbl::Vector` radix-tree lookups on every leaf comparison and split.
-struct FlatIids<'a>(&'a [(u32, &'a [EventHeader])]);
-
-impl IidReader for FlatIids<'_> {
-    fn iid(&self, row: u32) -> Result<Iid> {
-        // The verified search (Verus `live_row_address`, Lean `RTDB.Repr.Layout.LiveRowAddress`): the last batch
-        // starting at or before `row`, and `row`'s offset in it. The relation's starts ascend.
-        let (idx, offset) = crate::row_address::last_started_chunk(self.0, row)
-            .ok_or_else(|| invalid("Live table row has no owning batch"))?;
-        self.0.get(idx).and_then(|(_, headers)| headers.get(offset as usize))
-            .map(|header| header.iid)
-            .ok_or_else(|| invalid("Live table row exceeds its owning batch"))
-    }
 }
 
 pub struct BlockPages<'a> {

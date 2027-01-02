@@ -131,12 +131,17 @@ fn trie_appends_find_repeated_keys_across_repacked_and_uneven_batches() -> Resul
                 iid: iid(row), system_from: at, valid_time: Interval::ALL, recency: None,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(i64::from(row % 97)))])),
             }).collect::<Vec<_>>();
-            let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory)?;
-            let write = TableWrite::new(StructFields::new(), Some(batch));
-            let next = if pass % 2 == 0 {
-                table.append_group(&[(&write, at)], pack)?
-            } else {
-                table.append_group(&[(&empty, at), (&write, at)], pack)?
+            let write = |rows: &[StoredEvent]| -> Result<TableWrite> {
+                let batch = IndexBatch::copy_events(rows, &StructFields::new(), &memory)?;
+                Ok(TableWrite::new(StructFields::new(), Some(batch)))
+            };
+            let next = match pass % 3 {
+                0 => table.append_group(&[(&write(&events)?, at)], pack)?,
+                1 => table.append_group(&[(&empty, at), (&write(&events)?, at)], pack)?,
+                _ => {
+                    let (left, right) = events.split_at(1);
+                    table.append_group(&[(&write(left)?, at), (&empty, at), (&write(right)?, at)], pack)?
+                }
             };
             assert_eq!(table.row_count(), first);
             assert_eq!(next.row_count(), first + count);
