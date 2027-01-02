@@ -373016,11 +373016,11 @@
       }
     },
     "rust/crates/database": {
-      "revision": "611f3f1fddb8071849b68d8c04847904901eb663",
+      "revision": "cd85f9615bacc8a94cb621e77ec08618f0722e90",
       "verus": "0.2026.11.20.9da409b",
-      "source": "e0a248898d228bffba7cb559dd1bfd55b5fb6cbe223936668b30a0a8601cc830",
-      "interface": "19bfffc3defa2abb1443aa129b8817e688824277e2055d4f619fcf3b923e8056",
-      "proof_interface": "e1876e80d0b6ad5bcce263d5669d58e1ad824be4bde2e1fa326f9ef77f108a9f",
+      "source": "41bd6085d8ab41e4aec94dea7e0dc7464c16eca58799d4deeefc2d7c5980de9d",
+      "interface": "e6ff4fa11c87cb57977a23d1478e67ea3701992f41f15cf5513100cadcc51c39",
+      "proof_interface": "65b47c54482e6dbaa014cee0e8ba8992f17cf3a982cd9fdff38b06a6e7d045ba",
       "modules": {
         "adapter::adapter_step": {
           "body": "87be3a7c89e53d7d4a5706d026a25f4884bff0a722fb0a9b3dded78c03a4360c",
@@ -382630,8 +382630,11 @@
           "Infallible",
           "InputNotLive",
           "Interval",
+          "KEY_ID_CACHE_MAX_BYTES",
+          "KEY_ID_CACHE_SLOTS",
           "Keep",
           "KeyId",
+          "KeyIdCacheSlot",
           "Keyed",
           "Kind",
           "LEGAL_ERASURE_BOUND",
@@ -386489,6 +386492,7 @@
           "truncated",
           "truth",
           "try_funded_vec_with_capacity",
+          "try_prefetch_live",
           "try_push",
           "turn",
           "two",
@@ -523878,11 +523882,11 @@
       }
     },
     "rust/crates/embedded": {
-      "revision": "611f3f1fddb8071849b68d8c04847904901eb663",
+      "revision": "cd85f9615bacc8a94cb621e77ec08618f0722e90",
       "verus": "0.2026.11.20.9da409b",
-      "source": "76fcae37f7fd7a937377b8f7f2c401afbdf3f8cfccf37f05f4e8cf761e2256be",
-      "interface": "8443b301c8dd4e177aa43544b5b948b5344c07c4ec7eaf5b99c06785907422c1",
-      "proof_interface": "110abf2b90b4c048d84346d0d2112f5d1e36613aea10ef6e7c8c9aa5439468ca",
+      "source": "e733c96a31581bdd8713877aa44701f46c2780821626f10fffc72af13a43ef30",
+      "interface": "a0dc89d5bef62fd028e032984a13d38a997c039df555fe3e0a11d1f608ae6aac",
+      "proof_interface": "ddc3eb011851b7e9a3f633f5711068123b703ae6a685427af5bee3b761e6626b",
       "modules": {
         "checkpoint_step": {
           "body": "ed51a4dbfa5edd74d5be6a2aeadb332a96a30a616bcd00af90c934af456f6a4d",
@@ -531771,8 +531775,11 @@
           "Infallible",
           "InputNotLive",
           "Interval",
+          "KEY_ID_CACHE_MAX_BYTES",
+          "KEY_ID_CACHE_SLOTS",
           "Keep",
           "KeyId",
+          "KeyIdCacheSlot",
           "Keyed",
           "Kind",
           "Laid",
@@ -535601,6 +535608,7 @@
           "truncated",
           "truth",
           "try_funded_vec_with_capacity",
+          "try_prefetch_live",
           "try_push",
           "turn",
           "two",
@@ -1656281,11 +1656289,11 @@
       }
     },
     "rust/crates/writer": {
-      "revision": "611f3f1fddb8071849b68d8c04847904901eb663",
+      "revision": "cd85f9615bacc8a94cb621e77ec08618f0722e90",
       "verus": "0.2026.11.20.9da409b",
-      "source": "8dd74dcb1fb378e3a6fdbf837f878cda7ce1a340fc032e832ad8e9ea4497821c",
-      "interface": "bfad97c543e55a419bda15aad1cbc72e953e56f0fd0665dfc3143d1c6aa6f594",
-      "proof_interface": "0ee387c4e24a180d825650de22667aaa4b656530c857d9392eb7400b9e7641e7",
+      "source": "db8926b4b40c77bc3dcebb96bcb05810d4d2a16c93f7bb9c5960977fde5dfe8f",
+      "interface": "3a8a09e40996f13bca42ec4c9143c4acb85286ae4da11dc08401b4746d45ff7f",
+      "proof_interface": "b02bc1a17298eda945795f9247dd236112454677d83fbc7d5e43decc034509e1",
       "modules": {
         "acknowledged": {
           "body": "a4cc75bd0b6fca4d7f606a5d318348cbd65399696b31a0482fbec13b6b17af2f",
@@ -1669241,8 +1669249,11 @@
           "Infallible",
           "InputNotLive",
           "Interval",
+          "KEY_ID_CACHE_MAX_BYTES",
+          "KEY_ID_CACHE_SLOTS",
           "Keep",
           "KeyId",
+          "KeyIdCacheSlot",
           "Keyed",
           "Kind",
           "LEGAL_ERASURE_BOUND",
@@ -1673142,6 +1673153,7 @@
           "truncated",
           "truth",
           "try_funded_vec_with_capacity",
+          "try_prefetch_live",
           "try_push",
           "turn",
           "two",
