@@ -180,7 +180,7 @@ mod platform {
                 Err(error) => return Err(Error::io(root.join(prefix), io::Error::from(error))),
             }
         }
-        let Some(current) = open_directory(root, prefix, caller)? else { return Ok(false); };
+        let DirectoryPath::Open(current) = walk_directory(root, prefix, caller)? else { return Ok(false); };
         require_read_caller(caller)?;
         let observed = identity(&current).map_err(|error| Error::io(root.join(prefix), error))?;
         Ok(crate::settled::is_same_identity(expected, observed))
@@ -201,21 +201,20 @@ mod platform {
                 Self::Open(file) => return Ok(Some(file)),
                 Self::Missing { parent, suffix } => (parent, suffix),
             };
-            let path = root.join(prefix);
-            if let DirectoryPath::Missing {
-                parent: current,
-                suffix: missing,
-            } = walk_directory(root, prefix, caller)?
-                && suffix == missing
-            {
-                require_read_caller(caller)?;
-                let expected = identity(&parent).map_err(|error| Error::io(&path, error))?;
-                require_read_caller(caller)?;
-                let observed = identity(&current).map_err(|error| Error::io(&path, error))?;
-                return crate::settled::confirmed(None, crate::settled::is_same_identity(expected, observed))
-                    .ok_or_else(|| Error::InvalidKey(path.display().to_string()));
+            // Confirm the same component is still missing at the open parent.
+            // Recheck the parent's identity at its original path as for a file.
+            let invalid = || Error::InvalidKey(root.join(prefix).display().to_string());
+            let ancestor = prefix.strip_suffix(suffix).ok_or_else(invalid)?.trim_end_matches('/');
+            let (name, _) = crate::settled::path_pair(suffix.split_once('/'), (suffix, ""));
+            require_read_caller(caller)?;
+            match statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Err(rustix::io::Errno::NOENT) => {}
+                Err(error) => return Err(Error::io(root.join(prefix), io::Error::from(error))),
+                Ok(_) => return Err(invalid()),
             }
-            Err(Error::InvalidKey(path.display().to_string()))
+            require_read_caller(caller)?;
+            let held = identity(&parent).map_err(|error| Error::io(root.join(prefix), error))?;
+            crate::settled::confirmed(None, same_directory(root, ancestor, held, caller)?).ok_or_else(invalid)
         }
     }
 
@@ -481,6 +480,10 @@ mod platform {
         let missing = walk_directory(root, deep, &caller).unwrap();
         assert!(matches!(&missing, DirectoryPath::Missing { suffix: "pool/data/records/part/table/key", .. }));
         assert!(missing.confirm(root, deep, &caller).unwrap().is_none());
+        let advanced = walk_directory(root, deep, &caller).unwrap();
+        fs::create_dir(root.join(prefix)).unwrap();
+        assert!(advanced.confirm(root, deep, &caller).is_err(), "the first missing name changed");
+        fs::remove_dir(root.join(prefix)).unwrap();
         let first = walk_directory(root, prefix, &caller).unwrap();
         let second = walk_directory(root, prefix, &caller).unwrap();
         assert!(matches!(first, DirectoryPath::Missing { .. }));
