@@ -1297,13 +1297,15 @@ impl IndexBatch {
 
     pub fn system_times(&self) -> Option<(Timestamp, Timestamp)> { self.system_times }
 
+    #[inline]
     pub fn iid_at(&self, row: usize) -> Result<Iid> {
         match &self.headers.0 {
             Headers::One(one) => one.get(row).map(|h| h.iid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
             Headers::Many(many) => many.get(row).map(|h| h.iid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
-            Headers::Page { .. } => self.view().iid(row),
+            // A lazy page must pass the same header validation as a decoded batch.
+            Headers::Page { .. } => self.view().header(row).map(|h| h.iid),
         }
     }
 

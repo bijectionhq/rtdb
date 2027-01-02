@@ -116,6 +116,45 @@ fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
 }
 
 #[test]
+fn trie_appends_find_repeated_keys_across_repacked_and_uneven_batches() -> Result<()> {
+    let memory = MemoryBudget::new(32 << 20);
+    let empty = TableWrite::new(StructFields::new(), None);
+    let iid = |row: u32| Iid([(row % 97) as u8; 16]);
+    for pack in [false, true] {
+        let mut table = LiveTable::new(TableRef::new("public", "t"), TrieConfig::new(4, 32)?);
+        for pass in 0..42 {
+            let at = Timestamp(i64::from(pass));
+            let first = table.row_count();
+            let count = if pass >= 40 { 97 } else { 1 + (pass * 13) % 18 };
+            let events = (first..first + count).map(|row| StoredEvent {
+                position: None, origin: None, entity_key: None, commit_position: 0,
+                iid: iid(row), system_from: at, valid_time: Interval::ALL, recency: None,
+                operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(i64::from(row % 97)))])),
+            }).collect::<Vec<_>>();
+            let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory)?;
+            let write = TableWrite::new(StructFields::new(), Some(batch));
+            let next = if pass % 2 == 0 {
+                table.append_group(&[(&write, at)], pack)?
+            } else {
+                table.append_group(&[(&empty, at), (&write, at)], pack)?
+            };
+            assert_eq!(table.row_count(), first);
+            assert_eq!(next.row_count(), first + count);
+            table = next;
+        }
+        let mut expected = (0..table.row_count()).collect::<Vec<_>>();
+        expected.sort_unstable_by_key(|&row| (iid(row).0, std::cmp::Reverse(row)));
+        assert_eq!(table.trie().sorted_rows(&table)?, expected);
+        for row in 0..97 {
+            let times = table.iid_headers(iid(row))?.map(|header| header.system_from).collect::<Vec<_>>();
+            assert_eq!(times.len(), (row..table.row_count()).step_by(97).count());
+            assert!(times.is_sorted_by(|a, b| a > b));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn block_pages_preserve_order_and_layout_across_live_batches() {
     let memory = MemoryBudget::new(32 << 20);
     for recency in [false, true] {

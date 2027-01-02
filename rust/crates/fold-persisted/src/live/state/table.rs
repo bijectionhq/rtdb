@@ -1618,7 +1618,7 @@ impl LiveTable {
                 .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
             if !table_step::append_has_new_rows(first, end) { return Ok(self); }
             self.row_count = end;
-            self.trie = self.trie.add_range(&AppendIids { table: &self, first, batch: &only_batch }, first, end - first)?;
+            self.trie = self.trie.add_range(&AppendIids::new(&self, first, &only_batch), first, end - first)?;
             if let Some(keys) = &mut self.binary_keys
                 && !keys.append_batches(&[only_batch.as_ref()])?
             {
@@ -1631,7 +1631,7 @@ impl LiveTable {
         if !table_step::append_has_new_rows(first, end) { return Ok(self); }
         self.row_count = end;
         self.trie = if let [(_, batch)] = incoming.as_slice() {
-            self.trie.add_range(&AppendIids { table: &self, first, batch }, first, end - first)?
+            self.trie.add_range(&AppendIids::new(&self, first, batch), first, end - first)?
         } else {
             let chunks: Vec<(u32, &[EventHeader])> = self.relation.iter().map(|(start, batch)| (*start, batch.headers())).collect();
             self.trie.add_range(&FlatIids(&chunks), first, end - first)?
@@ -1807,20 +1807,97 @@ impl IidReader for PointIids<'_> {
     }
 }
 
-/// The IIDs of a table whose rows from `first` on are those of `batch`, read there without a search.
+/// Starts include the packed tail, whose length may differ even when all preceding batches agree.
+struct AppendDirectory<'a> {
+    batches: Vec<&'a IndexBatch>,
+    width: Option<std::num::NonZeroU32>,
+}
+
+impl<'a> AppendDirectory<'a> {
+    fn new(table: &'a LiveTable) -> Self {
+        let starts = table.relation.starts();
+        let width = match starts {
+            [0, width, ..] if starts.windows(2).all(|pair| matches!(pair, [a, b] if b.checked_sub(*a) == Some(*width))) => {
+                std::num::NonZeroU32::new(*width)
+            }
+            _ => None,
+        };
+        Self { batches: table.batches().map(Arc::as_ref).collect(), width }
+    }
+
+    fn iid(&self, table: &LiveTable, row: u32) -> Result<Iid> {
+        if let Some(width) = self.width
+            && let Some(batch) = self.batches.get((row / width) as usize)
+        {
+            return batch.iid_at((row % width) as usize);
+        }
+        let (index, offset) = table.locate_row(row)?;
+        self.batches.get(index).ok_or_else(|| invalid("Live table chunk is absent"))?.iid_at(offset as usize)
+    }
+}
+
+/// Read new rows from the supplied batch, even if packing has joined it to the old tail.
+/// Merging a leaf can also visit many old rows. Only flatten the batch handles after
+/// as many old probes as there are batches, so a short append pays no table-wide cost.
 struct AppendIids<'a> {
     table: &'a LiveTable,
     first: u32,
     batch: &'a IndexBatch,
+    remaining: std::cell::Cell<usize>,
+    directory: std::cell::OnceCell<AppendDirectory<'a>>,
+}
+
+impl<'a> AppendIids<'a> {
+    fn new(table: &'a LiveTable, first: u32, batch: &'a IndexBatch) -> Self {
+        Self {
+            table, first, batch,
+            remaining: std::cell::Cell::new(table.relation.len()),
+            directory: std::cell::OnceCell::new(),
+        }
+    }
 }
 
 impl IidReader for AppendIids<'_> {
+    #[inline]
     fn iid(&self, row: u32) -> Result<Iid> {
         if let Some(offset) = row.checked_sub(self.first) {
-            return self.batch.header(offset as usize).map(|header| header.iid);
+            return self.batch.iid_at(offset as usize);
         }
-        self.table.iid(row)
+        let remaining = self.remaining.get();
+        if remaining > 0 {
+            self.remaining.set(remaining - 1);
+            let (index, offset) = self.table.locate_row(row)?;
+            return self.table.chunk(index)?.iid_at(offset as usize);
+        }
+        self.directory.get_or_init(|| AppendDirectory::new(self.table)).iid(self.table, row)
     }
+}
+
+#[test]
+fn trie_append_borrows_a_batch_directory_only_after_repeated_prefix_reads() -> Result<()> {
+    let memory = MemoryBudget::new(1 << 20);
+    let at = Timestamp(1);
+    let batch = |first: u8, count: u8| {
+        let events = (first..first + count).map(|id| StoredEvent {
+            position: None, origin: None, entity_key: None, commit_position: 0,
+            iid: Iid([id; 16]), system_from: at, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::DELETE,
+        }).collect::<Vec<_>>();
+        IndexBatch::copy_events(&events, &StructFields::new(), &memory)
+    };
+    let mut table = LiveTable::new(TableRef::new("public", "t"), TrieConfig::default());
+    for (first, count) in [(0, 3), (3, 3), (6, 8)] {
+        table = table.append(&TableWrite::new(StructFields::new(), Some(batch(first, count)?)), at)?;
+    }
+    let incoming = batch(13, 1)?;
+    let reader = AppendIids::new(&table, 13, &incoming);
+    for _ in 0..10 { assert_eq!(reader.iid(13)?, Iid([13; 16])); }
+    for row in [2, 5, 6] { assert_eq!(reader.iid(row)?, table.iid(row)?); }
+    assert!(reader.directory.get().is_none());
+    for row in 0..13 { assert_eq!(reader.iid(row)?, table.iid(row)?); }
+    assert_eq!(reader.directory.get().and_then(|d| d.width).map(|w| w.get()), Some(3));
+    assert!(reader.iid(14).is_err());
+    Ok(())
 }
 
 /// Contiguous L1-friendly header directory used during bulk trie insertion to avoid repeated
