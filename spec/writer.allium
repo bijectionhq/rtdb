@@ -308,6 +308,8 @@
 -- A cut that a successor makes after part of a group writes no row and no batch time that a file already holds.
 -- The batch times leave, and the clock moves through the frozen transaction, only after every required table has a covering tail.
 -- Deciding absorption after each publication of a group equals one decision at the group's cut (RTDB.System.Compose.GroupCut.folded, whole).
+-- A flush may group multiple batch-time rows in a physical batch. Each row keeps its own position, system time and labels in log order.
+-- A transaction's imported rows must still all carry that transaction's time.
 -- A batch time leaves the live state only where the batch-time table is flushed through its position. A complete group that lacks that table's publication lets its rows go and keeps the times, the head still opens, and a root through the cut is refused until a later cut writes them.
 -- One decision names the files a cut owes, what leaves the live state and whether a root may claim the cut, for the writer and for every replay (RTDB.System.Compose.CutCoverage.rootable_iff).
 -- The same decision refuses that root while one live row or batch time that no erase hides is in no file of its own, so neither a table no flush ever wrote nor a row the walk did not return can be left out.

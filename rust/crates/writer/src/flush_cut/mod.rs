@@ -17,13 +17,11 @@ use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publica
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
-use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveBatch, LiveTable, TableWrite};
+use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveBatch, LiveTable};
 use rtdb_fold_persisted::live::coverage::{Extent, Group, decide, unfiled};
 use rtdb_index::section::{HeadSection, Section, SectionKey};
-use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_fold_persisted::persisted::batch_time_event;
 use rtdb_scratch::{ScratchRegion, ScratchWriter};
-use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
+use rtdb_fold_core::temporal::time_map::batches_table;
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Cut, Leaf, MemoryHashTrie, PageLimit, StoredNode, Summary, TrieConfig, cut_pages, summarize_derived};
 use {
@@ -267,37 +265,28 @@ impl Flush<'_> {
 /// batch's version. Its files reach `flushed`.
 fn batch_time_rows(frozen: &FrozenLive, flushed: Option<u64>, memory: &Arc<MemoryBudget>) -> Result<LiveTable> {
     const CHUNK_ROWS: usize = 128;
-    let table = batches_table();
-    let schema = batches_columns();
-    let mut live = LiveTable::new(table, TrieConfig::default());
-    let mut events = Vec::new();
-    let mut chunk_bytes = 0usize;
-    let mut max_time: Option<rtdb_value::timestamp::Timestamp> = None;
-    let mut flush_chunk = |live: &mut LiveTable, events: &mut Vec<_>, chunk_bytes: &mut usize, max_time: &mut Option<rtdb_value::timestamp::Timestamp>| -> Result<()> {
-        if events.is_empty() {
-            return Ok(());
-        }
-        let _labels = memory.reserve_owned(*chunk_bytes)?;
-        let rows = IndexBatch::copy_events(events, &schema, memory)?;
-        let t = max_time.unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
-        *live = live.append(&TableWrite::new(schema.clone(), Some(rows)), t)?;
-        events.clear();
-        *chunk_bytes = 0;
-        *max_time = None;
-        Ok(())
-    };
+    const CHUNK_BYTES: usize = 1 << 20;
+    let mut live = LiveTable::new(batches_table(), TrieConfig::default());
+    let mut chunk = Vec::with_capacity(CHUNK_ROWS);
+    let mut bytes = 0usize;
+    let overflow = || invalid("Batch labels exceed addressable memory");
     for (&at, batch) in unfiled_batches(frozen, flushed) {
-        let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| cut_step::with_label(total, label.len(), std::mem::size_of::<Value>()))
-            .ok_or_else(|| invalid("Batch labels exceed addressable memory"))?;
-        if !events.is_empty() && (events.len() >= CHUNK_ROWS || chunk_bytes.saturating_add(label_bytes) > (1 << 20)) {
-            flush_chunk(&mut live, &mut events, &mut chunk_bytes, &mut max_time)?;
+        let size = batch.labels.iter().try_fold(1024_usize, |total, label| {
+            cut_step::with_label(total, label.len(), std::mem::size_of::<Value>())
+        }).ok_or_else(overflow)?;
+        if !chunk.is_empty() && (chunk.len() == CHUNK_ROWS || bytes.saturating_add(size) > CHUNK_BYTES) {
+            let _labels = memory.reserve_owned(bytes)?;
+            live = live.append_batch_times(&chunk, memory)?;
+            chunk.clear();
+            bytes = 0;
         }
-        chunk_bytes = chunk_bytes.checked_add(label_bytes)
-            .ok_or_else(|| invalid("Batch labels exceed addressable memory"))?;
-        max_time = Some(max_time.map_or(batch.t, |prev| prev.max(batch.t)));
-        events.push(batch_time_event(at, batch)?);
+        bytes = bytes.checked_add(size).ok_or_else(overflow)?;
+        chunk.push((at, batch));
     }
-    flush_chunk(&mut live, &mut events, &mut chunk_bytes, &mut max_time)?;
+    if !chunk.is_empty() {
+        let _labels = memory.reserve_owned(bytes)?;
+        live = live.append_batch_times(&chunk, memory)?;
+    }
     Ok(live)
 }
 
@@ -686,6 +675,30 @@ mod tests {
         assert!(objects.are(stored.into_iter()));
     }
 
+    #[test]
+    fn batch_times_keep_positions_and_timestamps_across_a_full_chunk() -> Result<()> {
+        use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
+        use rtdb_storage_encoding::position::TransactionKey;
+        use rtdb_value::timestamp::Timestamp;
+
+        let mut live = LiveIndex::new(None, TrieConfig::default());
+        let mut previous = None;
+        for at in 1..=129 {
+            let tx = TransactionKey { tx_id: TxId(at), system_time: Timestamp(10 * at) };
+            live = live.apply(&StagedWrite::new(tx, previous, BTreeMap::new())?)?;
+            previous = Some(tx);
+        }
+        let frozen = live.freeze(previous.unwrap())?;
+        let times = batch_time_rows(&frozen, None, &MemoryBudget::new(8 << 20))?;
+        assert_eq!(times.batches().map(|batch| batch.len()).collect::<Vec<_>>(), [128, 1]);
+        for row in 0..129 {
+            let header = times.header(row)?;
+            assert_eq!(header.iid, batch_iid(u64::from(row) + 1));
+            assert_eq!(header.system_from, Timestamp(10 * (i64::from(row) + 1)));
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
         use rtdb_catalog::CatalogEvent;
@@ -731,6 +744,9 @@ mod tests {
             assert!(unfiled_batches(&frozen, flushed).map(|(&at, _)| at).eq(expected));
         }
         let times = batch_time_rows(&frozen, None, &memory).unwrap();
+        assert_eq!(times.batches().count(), 1, "both times share one physical batch");
+        let first_row = times.row(0).unwrap().event().unwrap();
+        assert_eq!((first_row.iid, first_row.system_from), (batch_iid(1), Timestamp(40)));
         let last_row = times.row(1).unwrap().event().unwrap();
         assert_eq!(last_row.iid, batch_iid(3));
         assert_eq!(last_row.system_from, Timestamp(42));

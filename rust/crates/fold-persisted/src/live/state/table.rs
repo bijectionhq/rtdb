@@ -984,6 +984,30 @@ impl LiveTable {
         }))
     }
 
+    /// A flush groups the stream's batch times in storage across transaction boundaries.
+    /// Each row keeps the time and position of the batch that produced it.
+    pub fn append_batch_times(&self, times: &[(u64, &LiveBatch)], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table_ref};
+
+        if self.table() != batches_table_ref() {
+            return Err(invalid("Batch times belong to the stream's batch-time table"));
+        }
+        let Some((_, last)) = times.last() else { return Ok(self.clone()); };
+        let mut previous = self.last_system_time;
+        let mut events = Vec::with_capacity(times.len());
+        for &(at, batch) in times {
+            if !may_follow(previous.map(|time| time.0), batch.t.0) {
+                return Err(invalid("Live table system time moved backwards"));
+            }
+            events.push(crate::persisted::batch_time_event(at, batch)?);
+            previous = Some(batch.t);
+        }
+        let schema = batches_columns();
+        let rows = IndexBatch::copy_events(&events, &schema, memory)?;
+        self.with_appended_schema(&schema, last.t)?
+            .append_batches(&[rows], |batch| Some((batch.len(), Arc::clone(batch))), false)
+    }
+
     pub fn append(&self, write: &TableWrite, system_time: Timestamp) -> Result<Self> {
         self.append_group(&[(write, system_time)], false)
     }

@@ -2,6 +2,29 @@ use super::*;
 use arrow_array::RecordBatch;
 
 #[test]
+fn batch_times_share_storage_but_keep_their_own_transaction_times() -> Result<()> {
+    use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
+
+    let memory = MemoryBudget::new(4 << 20);
+    let times = LiveTable::new(batches_table(), TrieConfig::default());
+    let first = LiveBatch { t: Timestamp(10), labels: vec![b"red".to_vec()] };
+    let second = LiveBatch { t: Timestamp(20), labels: Vec::new() };
+    let group = [(1, &first), (3, &second)];
+    let built = times.append_batch_times(&group, &memory)?;
+    assert_eq!(built.batches().count(), 1);
+    assert_eq!(built.header(0)?.system_from, first.t);
+    assert_eq!(built.header(1)?.system_from, second.t);
+    assert!(times.append_batch_times(&[(1, &second), (3, &first)], &memory).is_err());
+    assert!(built.append_batch_times(&[(4, &first)], &memory).is_err());
+
+    let ordinary = LiveTable::new(TableRef::new("public", "t"), TrieConfig::default());
+    assert!(ordinary.append_batch_times(&group, &memory).is_err());
+    let write = TableWrite::new(batches_columns(), built.latest_batch().cloned());
+    assert!(times.append(&write, second.t).is_err(), "a single transaction still requires a uniform time");
+    Ok(())
+}
+
+#[test]
 fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution() {
     use rtdb_index::section::{SectionKey, Sign, SignedEntry};
     use rtdb_storage_encoding::{position::TxId, key_id::KeyId};
