@@ -1329,7 +1329,13 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
 }
 
 fn is_scalar_or_null(ty: &LogicalType) -> bool {
-    matches!(ty, LogicalType::Scalar(_) | LogicalType::Null | LogicalType::Nothing)
+    use LogicalType as L;
+    match ty {
+        L::Scalar(_) | L::Null | L::Nothing => true,
+        L::Maybe(value) | L::RunEndEncoded { value, .. } => is_scalar_or_null(value),
+        L::Union(legs) => legs.iter().all(is_scalar_or_null),
+        L::List { .. } | L::Struct(_) => false,
+    }
 }
 
 /// Validates SQL equality legality across two logical types (refusing Set/Set equality).

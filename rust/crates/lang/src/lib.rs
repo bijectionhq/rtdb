@@ -450,6 +450,23 @@ mod tests {
     }
 
     #[test]
+    fn equality_checks_nested_sets_even_in_nullable_and_encoded_unions() {
+        use rtdb_storage_encoding::logical::{ListKind, LogicalType as L, RunEndWidth, ScalarType as S};
+        let int = L::Scalar(S::I64);
+        let scalar = L::Union([int.clone(), L::Null, L::Scalar(S::Utf8)].into());
+        let encoded = scalar.clone().run_end_encoded(RunEndWidth::I16).unwrap();
+        assert_eq!(validate_equality_types(&encoded, &int.clone().maybe()), Ok(()));
+
+        let set = L::List { kind: ListKind::Set, element: Box::new(int) };
+        let mixed = L::Union([scalar, L::list(set.clone()).maybe()].into());
+        let encoded = mixed.run_end_encoded(RunEndWidth::I32).unwrap();
+        let other = L::list(set).maybe();
+        for (left, right) in [(&encoded, &other), (&other, &encoded)] {
+            assert_eq!(validate_equality_types(left, right).unwrap_err().code, crate::errors::SET_EQUALITY);
+        }
+    }
+
+    #[test]
     fn quantified_equality_checks_array_shape_before_null_and_stops_at_a_match() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
