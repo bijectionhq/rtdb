@@ -602,6 +602,8 @@ entity TypedRead {
     -- Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages by IID bounds and per-leaf membership blocks, and resolve directly without a nomination pass.
     -- A projected physical IID batch returns one history per caller position, including repeated identities and empty histories for misses.
     -- Duplicate positions share the lookup and each retained copy counts toward admission.
+    -- An IID batch or window may skip a file before opening its directory when its partition or recorded IID prefixes exclude every requested identity.
+    -- A batch need not open the data reader when no page at its cut can contain a requested IID.
     -- Count every located live version once per distinct physical IID and every distinct persisted page decoded for history, even if an earlier result settles it in flight.
     -- Distinct probes can share a live leaf lookup and borrow its batch only for versions the history still wants.
     -- Equal system times still use transaction and ordinal precedence, including when physical order differs.

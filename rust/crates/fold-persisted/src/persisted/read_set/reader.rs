@@ -240,6 +240,19 @@ impl<'a> Reader<'a> {
         self.snapshot.trie_entries(table)
     }
 
+    /// Check patch admission for the whole view before narrowing the files whose directories the read needs.
+    pub(super) fn history_files_for<'s>(
+        &'s self, table: &TableRef, cold: &'s [CatalogTrie], rows: Rows<'_>,
+    ) -> Result<Vec<&'s CatalogTrie>> {
+        let mut tries = self.history_files(table)?;
+        tries.extend(cold.iter());
+        tries.retain(|trie| {
+            rows.meet(trie.iids.map(rtdb_format::IidPrefixRange::bounds))
+                && (trie.key.part().is_empty() || rows.meet(path_range(trie.key.part()).ok()))
+        });
+        Ok(tries)
+    }
+
     /// Opens one file with those of its pages that may hold a version of the cut's system time or an earlier one. The cut
     /// admits no other, so a row that was written often since costs a read at an old cut no page of its later versions.
     pub(super) async fn open_history_file(
@@ -976,11 +989,11 @@ mod range_reads {
             let source_columns = with_units.as_deref().or(put_columns);
 
             let cold_tries = self.resolve_cold_files(table, None).await?;
-            let mut tries = self.history_files(table)?;
-            tries.extend(cold_tries.iter());
+            let rows = Rows::Each(iids);
+            let tries = self.history_files_for(table, &cold_tries, rows)?;
             let mut keyed = self.open_history_files(table, &tries).await?;
             for opened in &mut keyed {
-                if !opened.pages.is_empty() {
+                if opened.pages.iter().any(|page| rows.meet(page.iids)) {
                     opened.ensure_open(&self.memory).await?;
                 }
             }

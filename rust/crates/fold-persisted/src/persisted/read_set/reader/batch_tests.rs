@@ -160,6 +160,55 @@ fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() 
 }
 
 #[tokio::test]
+async fn sparse_history_probes_skip_disjoint_directories_and_keep_unknown_bounds() {
+    use crate::live::LiveIndex;
+    use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication};
+    use rtdb_format::{IidPrefixRange, trie::TrieConfig};
+    use rtdb_format_keys::table_keys::TrieKey;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
+
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let object = |sequence| Some(publication::PhysicalObject {
+        name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+        length: Some(8), sha256: Some(vec![1; 32]), ..Default::default()
+    });
+    let missing = |n: u64, part, bounds| CatalogTrie::published(&publication::File {
+        trie_key: Some(TrieKey::l0_in(part, Version(n)).unwrap().to_string()),
+        summary: Some(publication::Summary::default().with_iid_prefixes(bounds)),
+        data: object(2 * n), metadata: object(2 * n + 1), ..Default::default()
+    }).unwrap();
+    let prefixes = IidPrefixRange::covering(Iid([0xa0; 16]), Iid([0xb0; 16]));
+    let table = TableRef::new("app", "probes");
+    let tables = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
+    let tries = TrieCatalog::default().with_live_tries(table.clone(), [
+        missing(1, vec![1], None), missing(2, vec![], Some(prefixes)),
+    ]).unwrap();
+    let live = LiveIndex::new(None, TrieConfig::default());
+    let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), rtdb_keys::memory::lineage_keys());
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let reader = Reader::whole(snapshot, &storage, MemoryBudget::new(1 << 24));
+    let probes = [Iid::MIN, Iid::MAX];
+    let open = reader.projection(&table, &|_| Ok(Some(())));
+    let (held, work) = reader.seek_iids_projecting_with_zone_map(
+        &table, &probes, None, SeekVersions::Visible, &open, None, None, &mut |_| Ok(()),
+    ).await.unwrap();
+    assert_eq!(held.len(), probes.len());
+    assert!(held.iter().all(Vec::is_empty));
+    assert_eq!(work, OrderedWork::default());
+
+    for (lo, hi) in [path_range(&[1]).unwrap(), prefixes.bounds()] {
+        for edge in [lo, hi] {
+            assert_eq!(reader.history_files_for(&table, &[], Rows::Each(&[edge])).unwrap().len(), 1);
+            assert_eq!(reader.history_files_for(&table, &[], Rows::Between(edge, edge)).unwrap().len(), 1);
+        }
+    }
+    let cold = [missing(3, vec![], None), missing(4, vec![2], None)];
+    let kept = reader.history_files_for(&table, &cold, Rows::Each(&probes)).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].key, cold[0].key);
+}
+
+#[tokio::test]
 async fn history_windows_preserve_probe_slots_across_separate_and_coalesced_segments() {
     use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
     use rtdb_format::trie::TrieConfig;

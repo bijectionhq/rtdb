@@ -415,9 +415,7 @@ pub async fn seek_iid_window<T: Send>(
         .showing_from(head.shown_from(table, at)).from_valid(valid_from);
     let (lo, hi) = feed::spans::cells(cells.start, cells.end_wide());
     let cold_tries = reader.resolve_cold_files(table, None).await?;
-    let tries: Vec<_> = reader.history_files(table)?.into_iter().chain(cold_tries.iter()).filter(|trie| {
-        page_choice::file_meets(None, trie.iids.map(|iids| iids.bounds()), &[(lo, hi)])
-    }).collect();
+    let tries = reader.history_files_for(table, &cold_tries, page_choice::Rows::Between(lo, hi))?;
     let mut keyed = reader.open_history_files(table, &tries).await?;
 
     let wanted = step::probed_ids(target.get());
