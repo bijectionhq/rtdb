@@ -138,7 +138,8 @@ fn a_split_adapter_put_keeps_the_same_identity_in_the_live_and_expired_spans() {
     let span = |from, to| Interval::from_micros(from, to).unwrap();
     for end in [0, 5, 10] {
         let mut candidate = Candidate::new(&view, head.cut()).unwrap();
-        candidate.write_owned_put(table.clone(), id.clone(), span(0, 10), StructFields::new(), Some(Timestamp(end))).unwrap();
+        let track = candidate.track_own;
+        candidate.write_owned_put(table.clone(), id.clone(), span(0, 10), StructFields::new(), Some(Timestamp(end)), track).unwrap();
         let mut effects = candidate.effects.iter();
         if end > 0 {
             let Some(Effect::Put { cells, valid, .. }) = effects.next() else { panic!() };

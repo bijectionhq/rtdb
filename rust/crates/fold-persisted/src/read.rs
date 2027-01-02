@@ -171,7 +171,7 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
         if masks.hold_erase_at(head.meta.ancestors(), erase.0) {
             continue;
         }
-        if may_hold_erased(head, table, erase).await? {
+        if Box::pin(may_hold_erased(head, table, erase)).await? {
             return Err(Anomaly::from_code(
                 rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet"),

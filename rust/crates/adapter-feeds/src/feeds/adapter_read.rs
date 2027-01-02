@@ -777,7 +777,7 @@ async fn definitions_at_cut(
         return Ok(Arc::clone(&entry.shared));
     }
     let before = rtdb_budget::admission::Admission::charged(admission);
-    let (defs, bounds) = registered_with_bounds(captured, defs_table, admission).await?;
+    let (defs, bounds) = Box::pin(registered_with_bounds(captured, defs_table, admission)).await?;
     let shared = Arc::new(TypedDefinitions::new(defs));
     if admitted {
         let delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(before);
@@ -1334,10 +1334,10 @@ impl SectionSource for DurableSections<'_> {
     async fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> Result<()> {
         self.units = match tables.first() {
             None => None,
-            Some(table) if tables.len() == 1 => Some(OrderedRanges::open(self.head, self.storage, self.cut, &[table]).await?),
+            Some(table) if tables.len() == 1 => Some(Box::pin(OrderedRanges::open(self.head, self.storage, self.cut, &[table])).await?),
             Some(_) => {
                 let tables: Vec<_> = tables.iter().collect();
-                Some(OrderedRanges::open(self.head, self.storage, self.cut, &tables).await?)
+                Some(Box::pin(OrderedRanges::open(self.head, self.storage, self.cut, &tables)).await?)
             }
         };
         Ok(())

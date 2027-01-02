@@ -1267,6 +1267,98 @@ mod history_reads {
             }).transpose()
         }
 
+        fn single_segment_closure<E: HistoryEvent>(
+            &self,
+            rows: &crate::live::LocatedRows,
+            range: std::ops::Range<usize>,
+            history: &VisibleHistory<E>,
+        ) -> Result<Option<BTreeSet<(usize, usize)>>> {
+            if !history.is_narrow() {
+                return Ok(None);
+            }
+            let slice = rows.headers().get(range).ok_or_else(miss)?;
+            let mut headers = Vec::with_capacity(slice.len());
+            for (ordinal, header) in slice.iter().enumerate() {
+                if self.admits_header(*header) {
+                    headers.push((header, (0usize, ordinal)));
+                }
+            }
+            headers.sort_unstable_by_key(|&(header, place)| (std::cmp::Reverse(header.precedence()), place));
+            let newest_first: Vec<_> = headers.iter().map(|&(header, _)| *header).collect();
+            history.live_closure(&newest_first).map(|kept| {
+                kept.into_iter().map(|position| Ok(numbered(&headers, position, miss)?.1)).collect()
+            }).transpose()
+        }
+
+        fn read_single_segment_single_iid<E: HistoryEvent + Send>(
+            &self, segment: &LiveTable, iid: Iid, history: &mut VisibleHistory<E>,
+            allowance: &mut Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
+        ) -> Result<()> {
+            let prepaid = self.memory.is_prepaid().then_some(&self.memory);
+            let (rows, range) = segment.iid_rows(iid, prepaid)?;
+            if let Some(rows) = rows.as_deref() {
+                let slice = rows.headers().get(range.clone()).ok_or_else(miss)?;
+                let mut best: Option<(usize, &EventHeader)> = None;
+                let mut admitted_count = 0usize;
+                for (offset, header) in slice.iter().enumerate() {
+                    if self.admits_header(*header) {
+                        admitted_count += 1;
+                        if best.is_none_or(|(_, prev)| header.precedence() > prev.precedence()) {
+                            best = Some((range.start + offset, header));
+                        }
+                    }
+                }
+                match best {
+                    None => {}
+                    Some((row_index, header)) if history.single_header_settles(header) => {
+                        let has_other_selected = if admitted_count <= 1 || allowance.is_none() {
+                            false
+                        } else if !history.is_narrow() {
+                            true
+                        } else {
+                            let (from, to) = history.window_bounds();
+                            slice.iter().enumerate().any(|(offset, &other)| {
+                                range.start + offset != row_index
+                                    && self.admits_header(other)
+                                    && (other.op == EventOp::Erase
+                                        || (other.valid_time.lower().0 < to && from < other.valid_time.upper().0))
+                            })
+                        };
+                        if reader_w48_step::examine_live(Some(true), true) {
+                            let mut settled = false;
+                            charge_live_header(allowance);
+                            if history.wants(header) {
+                                let pos = *numbered(rows.locations(), row_index, miss)?;
+                                let (batch, row) = segment.batch_at(pos)?;
+                                if let Some(event) = open(EventSource::from_index_batch(batch), row as usize, *header)? {
+                                    offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
+                                    settled = history.settled_system_from().is_some();
+                                }
+                            }
+                            if settled {
+                                if has_other_selected { charge_live_header(allowance); }
+                            } else {
+                                let closure = self.single_segment_closure(rows, range.clone(), history)?;
+                                self.read_segment_history(
+                                    segment, 0, Some(rows), range,
+                                    closure.as_ref(), history, allowance, open, charge,
+                                )?;
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        let closure = self.single_segment_closure(rows, range.clone(), history)?;
+                        self.read_segment_history(
+                            segment, 0, Some(rows), range,
+                            closure.as_ref(), history, allowance, open, charge,
+                        )?;
+                    }
+                }
+            }
+            history.enter_closure();
+            Ok(())
+        }
+
         fn read_live_histories<E: HistoryEvent + Send>(
             &self, table: &TableRef, iids: &[Iid], histories: &mut [VisibleHistory<E>],
             allowance: &mut Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
@@ -1278,6 +1370,16 @@ mod history_reads {
             }
 
             if iids.is_empty() { return Ok(()); }
+            if let ([iid], [history]) = (iids, &mut *histories) {
+                let mut segments = self.snapshot.iter_segments(table);
+                let Some(first) = segments.next() else {
+                    history.enter_closure();
+                    return Ok(());
+                };
+                if segments.next().is_none() {
+                    return self.read_single_segment_single_iid(first.as_ref(), *iid, history, allowance, open, charge);
+                }
+            }
             let segments = self.snapshot.iter_segments(table).map(|segment| {
                 Ok(ProbedSegment { table: segment.as_ref(), probes: segment.batch_iid_rows(iids, &self.memory)? })
             }).collect::<Result<Vec<_>>>()?;
@@ -2028,6 +2130,36 @@ struct RangeResult<E> {
 mod projected_seek {
     use super::*;
 
+    enum PointIds {
+        Empty,
+        One(Iid),
+        Many(BTreeSet<Iid>),
+    }
+
+    impl PointIds {
+        fn insert(&mut self, iid: Iid) {
+            match self {
+                Self::Empty => *self = Self::One(iid),
+                Self::One(existing) if *existing == iid => {}
+                Self::One(existing) => {
+                    let mut set = BTreeSet::new();
+                    set.insert(*existing);
+                    set.insert(iid);
+                    *self = Self::Many(set);
+                }
+                Self::Many(set) => { set.insert(iid); }
+            }
+        }
+
+        fn contains(&self, iid: &Iid) -> bool {
+            match self {
+                Self::Empty => false,
+                Self::One(existing) => existing == iid,
+                Self::Many(set) => set.contains(iid),
+            }
+        }
+    }
+
     impl<E: HistoryEvent + Send> ProjectedSeek<'_, '_, '_, E> {
         pub(super) async fn run_ranges(
             &mut self, seeks: &[KeySeek<'_>], bounds: &[RangeInclusive<Iid>], keyed: &mut [KeyedTrie],
@@ -2041,7 +2173,7 @@ mod projected_seek {
                 } else if let Some(key) = seek.exact_binary_point() && range.start() == range.end() {
                     entries.push(self.read_point(seek, key, *range.start(), keyed).await?);
                 } else {
-                    let result = self.read_range(seek, range, keyed).await?;
+                    let result = Box::pin(self.read_range(seek, range, keyed)).await?;
                     exhausted &= result.exhausted;
                     entries.push(result.found);
                 }
@@ -2051,8 +2183,8 @@ mod projected_seek {
             Ok(RangeSeek { entries, work: self.work, exhausted })
         }
 
-        fn live_point_ids(&mut self, seek: &KeySeek<'_>) -> Result<BTreeSet<Iid>> {
-            let mut ids = BTreeSet::new();
+        fn live_point_ids(&mut self, seek: &KeySeek<'_>) -> Result<PointIds> {
+            let mut ids = PointIds::Empty;
             match &self.live {
                 LiveNames::Ordered => {
                     let (lo, hi) = seek.payload().ok_or_else(miss)?;
@@ -2099,19 +2231,33 @@ mod projected_seek {
             if !ids.contains(&iid) && !keyed.is_empty() && Box::pin(self.persisted_point(seek, iid, keyed)).await? {
                 ids.insert(iid);
             }
-            if ids.is_empty() { return Ok(Vec::new()); }
-            let iids: Vec<_> = ids.into_iter().collect();
-            let histories = self.resolve_batch(keyed, &iids).await?;
-            let key = EntityId::Binary(key.to_vec());
-            let mut found = Vec::new();
-            for events in histories {
-                if !events.is_empty() {
-                    (self.counts)(&events);
-                    found.push((key.clone(), events));
+            match ids {
+                PointIds::Empty => Ok(Vec::new()),
+                PointIds::One(only) => {
+                    let mut histories = self.resolve_batch(keyed, &[only]).await?;
+                    let mut found = Vec::new();
+                    if let Some(events) = histories.pop().filter(|events| !events.is_empty()) {
+                        (self.counts)(&events);
+                        found.push((EntityId::Binary(key.to_vec()), events));
+                    }
+                    self.note_given(!found.is_empty());
+                    Ok(found)
+                }
+                PointIds::Many(set) => {
+                    let iids: Vec<_> = set.into_iter().collect();
+                    let histories = self.resolve_batch(keyed, &iids).await?;
+                    let key = EntityId::Binary(key.to_vec());
+                    let mut found = Vec::new();
+                    for events in histories {
+                        if !events.is_empty() {
+                            (self.counts)(&events);
+                            found.push((key.clone(), events));
+                        }
+                    }
+                    self.note_given(!found.is_empty());
+                    Ok(found)
                 }
             }
-            self.note_given(!found.is_empty());
-            Ok(found)
         }
 
         fn note_given(&mut self, given: bool) {

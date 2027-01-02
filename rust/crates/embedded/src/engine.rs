@@ -204,7 +204,7 @@ impl Engine {
         let system_time = match source {
             Stamp::Head => return Ok(self.cut()),
             Stamp::Genesis => Timestamp::MIN,
-            Stamp::Batch => self.commit_time(at).await?,
+            Stamp::Batch => Box::pin(self.commit_time(at)).await?,
         };
         Ok(TimedCut { basis: Cut::new(self.id().0, at.0), system_time })
     }

@@ -89,7 +89,7 @@ mod read_pieces;
 mod replay;
 
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
-pub(super) use lowering::{Lowered, LoweredOp, TypedBatch, closed_units, lower, lower_batch, step_into_op, writes_require_own_tracking};
+pub(super) use lowering::{Lowered, LoweredOp, TypedBatch, closed_units, lower, lower_batch, step_into_op, steps_require_batch_own_tracking};
 pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_keys};
 pub(super) use replay::{AuthorSubmission, check_record, check_record_with_author};
 

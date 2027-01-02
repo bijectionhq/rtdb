@@ -476,23 +476,28 @@ impl<'a> Candidate<'a> {
     /// Leave the identity separate until its last use for placement or history.
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
-    ) -> std::result::Result<(Interval, Option<Timestamp>, Option<EntityId>), NotApplied> {
+    ) -> std::result::Result<(Interval, Option<Timestamp>, Option<EntityId>, bool), NotApplied> {
         let definition = Self::adapter_table(&self.meta, self.cut.basis, table)?;
         self.check_adapter_put_visibility(definition, cells, valid)?;
         let valid = effective_valid(valid, cut.system_time)?;
         admit_adapter_cells(definition, cells, &id)?;
         let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
+        let track = self.track_own || candidate_step::track_versions(
+            definition.visibility.is_some(),
+            !self.before.is_empty(),
+            !definition.constraints.is_empty() || self.tallied(table),
+        );
         if !candidate_step::retain_identity(
-            expires_at.is_some(), self.track_own, definition.visibility.is_some(), self.column_placed(table),
+            expires_at.is_some(), track, definition.visibility.is_some(), self.column_placed(table),
         ) {
             store_identity(cells, id);
-            return Ok((valid, None, None));
+            return Ok((valid, None, None, false));
         }
         if definition.visibility.is_some() {
             let history = self.standing(table, &id, valid.lower())?;
             self.scope.write(definition, &history, valid, Some(cells))?;
         }
-        Ok((valid, expires_at, Some(id)))
+        Ok((valid, expires_at, Some(id), track))
     }
 
     fn adapter_table<'m>(meta: &'m DbHead, basis: Basis, table: &TableRef) -> Result<&'m BranchTable> {
@@ -596,15 +601,13 @@ impl<'a> Candidate<'a> {
     pub(super) fn execute_adapter_batch(
         &mut self,
         batch: super::adapter_resolve::TypedBatch,
-        writes: &[rtdb_submit::submit::Write],
         closed: &BTreeSet<Vec<u8>>,
         author: Author,
     ) -> std::result::Result<(), NotApplied> {
         self.author = author;
-        self.track_own = super::adapter_resolve::writes_require_own_tracking(
-            writes, closed, &|table| self.observes_put(table),
-        );
         let steps = batch.into_steps();
+        self.track_own = !self.before.is_empty()
+            || super::adapter_resolve::steps_require_batch_own_tracking(&steps, closed);
         self.effects.reserve_exact(steps.len());
         let cut = self.terms();
         for step in steps {
@@ -642,11 +645,11 @@ impl<'a> Candidate<'a> {
     fn execute_adapter_put(
         &mut self, table: TableRef, id: EntityId, valid: Option<ValidTime>, mut cells: StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(), NotApplied> {
-        let (valid, expires_at, kept_id) = self.prepare_adapter_put(&table, id, valid, &mut cells, cut)?;
+        let (valid, expires_at, kept_id, track) = self.prepare_adapter_put(&table, id, valid, &mut cells, cut)?;
         if let Some(id) = &kept_id { self.key_placed(&table, id, Some(&cells))?; }
         if let Some(cell) = cells.get(rtdb_schema::model::UNITS) { self.check_put_units(cell)?; }
         match kept_id {
-            Some(id) => self.write_owned_put(table, id, valid, cells, expires_at)?,
+            Some(id) => self.write_owned_put(table, id, valid, cells, expires_at, track)?,
             None => self.write_plain_put_owned(table, valid, cells)?,
         }
         Ok(())
@@ -929,16 +932,21 @@ impl<'a> Candidate<'a> {
     /// Move the identity into the document after the last lookup. Only a split needs it for a trailing delete too.
     fn write_owned_put(
         &mut self, table: TableRef, id: EntityId, valid: Interval, mut cells: StructFields<Value>, expires_at: Option<Timestamp>,
+        track: bool,
     ) -> Result<()> {
         let (live, expired) = put_intervals(valid, expires_at)?;
-        let own = match candidate_step::owned_put(live.is_some(), expired.is_some(), self.track_own, self.effects.len()) {
+        let own = match candidate_step::owned_put(live.is_some(), expired.is_some(), track, self.effects.len()) {
             OwnedPut::Split => {
                 if live.is_some() { cells.insert("_id".into(), id.as_value()); }
-                return self.write(&table, id, valid, Written::Put(cells, expires_at));
+                let prev = self.track_own;
+                self.track_own |= track;
+                let written = self.write(&table, id, valid, Written::Put(cells, expires_at));
+                self.track_own = prev;
+                return written;
             }
             OwnedPut::Empty => {
                 self.remember(&table, &id)?;
-                self.touch(&table);
+                if track && !self.touched.contains(&table) { self.touched.insert(table.clone()); }
                 return Ok(());
             }
             OwnedPut::Whole { own } => own,
@@ -949,7 +957,7 @@ impl<'a> Candidate<'a> {
         }
         store_identity(&mut cells, id);
         cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
-        self.touch(&table);
+        if track && !self.touched.contains(&table) { self.touched.insert(table.clone()); }
         self.effects.push(Effect::Put { table, valid, cells });
         Ok(())
     }

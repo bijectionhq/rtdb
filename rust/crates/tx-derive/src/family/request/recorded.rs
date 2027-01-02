@@ -44,7 +44,14 @@ pub fn commitments(submit: &Submit) -> Commitments {
 /// `submit.ops` in a single pass, avoiding both intermediate `proto::Mutation` structs on the
 /// hot path and a second encoding pass when constructing [`RecordedRequest`].
 pub fn commitments_and_arm(submit: &Submit) -> (Commitments, Vec<u8>) {
-    let mut arm_bytes = Vec::with_capacity(submit.ops.len().saturating_mul(128));
+    let cap: usize = submit.ops.iter().map(|op| match op {
+        Mutation::Put { table, row } => {
+            let put_len = len_delimited(1, table_encoded_len(table)) + len_delimited(2, put_row_encoded_len(row));
+            len_delimited(1, len_delimited(3, put_len))
+        }
+        _ => 128,
+    }).sum();
+    let mut arm_bytes = Vec::with_capacity(cap);
     for op in &submit.ops {
         encode_mutation_entry(op, &mut arm_bytes);
     }
@@ -62,13 +69,110 @@ fn streamed_premises(submit: &Submit) -> Option<Digest> {
     if submit.guards.is_empty() { return None; }
     let blinding = submit.blinding.map(|blinding| blinding.of_part(Part::Premises));
     let mut hasher = Part::Premises.commit(b"rtdb.data.v2/submit/", &submit.retry_key, blinding.as_ref());
-    let mut scratch = Vec::new();
+    let mut scratch = Vec::with_capacity(128);
     for guard in &submit.guards {
         scratch.clear();
         encode_guard_entry(guard, &mut scratch);
         hasher.update(&scratch);
     }
     Some(hasher.finalize().into())
+}
+
+#[inline]
+fn len_delimited(tag: u32, payload_len: usize) -> usize {
+    prost::encoding::key_len(tag) + prost::encoding::encoded_len_varint(payload_len as u64) + payload_len
+}
+
+#[inline]
+fn varint_field_len(tag: u32, value: u64) -> usize {
+    prost::encoding::key_len(tag) + prost::encoding::encoded_len_varint(value)
+}
+
+#[inline]
+fn fixed64_field_len(tag: u32) -> usize {
+    prost::encoding::key_len(tag) + 8
+}
+
+#[inline]
+fn write_sized_submessage(tag: u32, payload_len: usize, out: &mut Vec<u8>) {
+    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
+    prost::encoding::encode_varint(payload_len as u64, out);
+}
+
+#[inline]
+fn table_encoded_len(table: &rtdb_schema::model::TableName) -> usize {
+    len_delimited(1, table.schema.len()) + len_delimited(2, table.name.len())
+}
+
+#[inline]
+fn instant_encoded_len(instant: rtdb_submit::submit::Instant) -> usize {
+    match instant {
+        rtdb_submit::submit::Instant::At(at) => varint_field_len(1, zigzag(at)),
+        rtdb_submit::submit::Instant::CommitTime { plus_micros } => varint_field_len(2, zigzag(plus_micros)),
+    }
+}
+
+#[inline]
+fn row_key_payload_len(key: &rtdb_schema::model::PrimaryKey) -> usize {
+    key.prefix.len() + key.prefix.iter().filter(|&&b| b == 0).count() + 2 + key.suffix.len()
+}
+
+fn typed_field_encoded_len(tag: u32, name: &str, value: &rtdb_schema::model::Value) -> usize {
+    len_delimited(tag, len_delimited(1, name.len()) + len_delimited(2, typed_value_encoded_len(value)))
+}
+
+fn typed_value_encoded_len(value: &rtdb_schema::model::Value) -> usize {
+    use rtdb_schema::model::Value;
+    use step::{TypedValueKind, typed_value_field};
+    match value {
+        Value::Null => len_delimited(typed_value_field(TypedValueKind::Null), 0),
+        Value::Bool(v) => varint_field_len(typed_value_field(TypedValueKind::Bool), u64::from(*v)),
+        Value::Int64(v) => varint_field_len(typed_value_field(TypedValueKind::Int64), zigzag(*v)),
+        Value::Float64(_) => fixed64_field_len(typed_value_field(TypedValueKind::Float64)),
+        Value::Utf8(text) => len_delimited(typed_value_field(TypedValueKind::Utf8), text.len()),
+        Value::Binary(bytes) => len_delimited(typed_value_field(TypedValueKind::Binary), bytes.len()),
+        Value::Timestamp(v) => varint_field_len(typed_value_field(TypedValueKind::Timestamp), zigzag(*v)),
+        Value::Id(id) => len_delimited(typed_value_field(TypedValueKind::Id), id.len()),
+        Value::Vector(values) => {
+            let inner = if values.is_empty() { 0 } else { len_delimited(1, values.len().saturating_mul(std::mem::size_of::<u32>())) };
+            len_delimited(typed_value_field(TypedValueKind::Vector), inner)
+        }
+        Value::Point { .. } => len_delimited(typed_value_field(TypedValueKind::Point), fixed64_field_len(1) + fixed64_field_len(2)),
+        Value::List(items) => {
+            let inner: usize = items.iter().map(|item| len_delimited(1, typed_value_encoded_len(item))).sum();
+            len_delimited(typed_value_field(TypedValueKind::List), inner)
+        }
+        Value::Struct(fields) => {
+            let inner: usize = fields.iter().map(|(name, value)| typed_field_encoded_len(1, name, value)).sum();
+            len_delimited(typed_value_field(TypedValueKind::Struct), inner)
+        }
+        Value::Decimal { scale, .. } => {
+            let inner = len_delimited(1, 16) + varint_field_len(2, u64::from(*scale));
+            len_delimited(typed_value_field(TypedValueKind::Decimal), inner)
+        }
+        Value::Geometry(wkb) => len_delimited(typed_value_field(TypedValueKind::Geometry), wkb.len()),
+    }
+}
+
+fn term_encoded_len(term: &rtdb_submit::submit::Term) -> usize {
+    use rtdb_submit::submit::Term;
+    match term {
+        Term::Value(value) => len_delimited(1, typed_value_encoded_len(value)),
+        Term::CommitTime { plus_micros } => varint_field_len(2, zigzag(*plus_micros)),
+        Term::CommitPosition => len_delimited(3, 0),
+    }
+}
+
+fn put_row_encoded_len(row: &rtdb_submit::submit::PutRow) -> usize {
+    let mut len = 0usize;
+    for unit in &row.units { len += len_delimited(3, unit.len()); }
+    if let Some(instant) = row.valid_from { len += len_delimited(4, instant_encoded_len(instant)); }
+    if let Some(instant) = row.valid_to { len += len_delimited(5, instant_encoded_len(instant)); }
+    if let Some(instant) = row.expires { len += len_delimited(6, instant_encoded_len(instant)); }
+    for (name, term) in &row.columns {
+        len += len_delimited(7, len_delimited(1, name.len()) + len_delimited(2, term_encoded_len(term)));
+    }
+    len + len_delimited(8, row_key_payload_len(&row.key))
 }
 
 fn encode_instant(instant: rtdb_submit::submit::Instant, out: &mut Vec<u8>) {
@@ -82,7 +186,8 @@ fn encode_instant(instant: rtdb_submit::submit::Instant, out: &mut Vec<u8>) {
 
 fn encode_optional_instant(tag: u32, instant: Option<rtdb_submit::submit::Instant>, out: &mut Vec<u8>) {
     if let Some(instant) = instant {
-        write_submessage(tag, out, |buf| encode_instant(instant, buf));
+        write_sized_submessage(tag, instant_encoded_len(instant), out);
+        encode_instant(instant, out);
     }
 }
 
@@ -91,7 +196,8 @@ fn encode_named_mutation(
     tag: u32, table: &rtdb_schema::model::TableName, out: &mut Vec<u8>, body: impl FnOnce(&mut Vec<u8>),
 ) {
     write_submessage(1, out, |op| write_submessage(tag, op, |buf| {
-        write_submessage(1, buf, |named| encode_table(table, named));
+        write_sized_submessage(1, table_encoded_len(table), buf);
+        encode_table(table, buf);
         body(buf);
     }))
 }
@@ -118,10 +224,12 @@ fn encode_put_row(row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) {
     encode_optional_instant(5, row.valid_to, out);
     encode_optional_instant(6, row.expires, out);
     for (name, term) in &row.columns {
-        write_submessage(7, out, |column| {
-            encode_bytes_field(1, name.as_bytes(), column);
-            write_submessage(2, column, |buf| encode_term(term, buf));
-        });
+        let term_len = term_encoded_len(term);
+        let col_len = len_delimited(1, name.len()) + len_delimited(2, term_len);
+        write_sized_submessage(7, col_len, out);
+        encode_bytes_field(1, name.as_bytes(), out);
+        write_sized_submessage(2, term_len, out);
+        encode_term(term, out);
     }
     encode_row_key(8, &row.key, out);
 }
@@ -129,7 +237,10 @@ fn encode_put_row(row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) {
 fn encode_term(term: &rtdb_submit::submit::Term, out: &mut Vec<u8>) {
     use rtdb_submit::submit::Term;
     match term {
-        Term::Value(value) => write_submessage(1, out, |buf| encode_typed_value(value, buf)),
+        Term::Value(value) => {
+            write_sized_submessage(1, typed_value_encoded_len(value), out);
+            encode_typed_value(value, out);
+        }
         Term::CommitTime { plus_micros } => encode_varint_field(2, zigzag(*plus_micros), out),
         Term::CommitPosition => encode_bytes_field(3, &[], out),
     }
@@ -142,10 +253,9 @@ pub(crate) fn encode_table(table: &rtdb_schema::model::TableName, out: &mut Vec<
 
 /// Write the ordered place and opaque suffix directly into the key's byte field.
 pub(crate) fn encode_row_key(tag: u32, key: &rtdb_schema::model::PrimaryKey, out: &mut Vec<u8>) {
-    write_submessage(tag, out, |buf| {
-        rtdb_storage_encoding::index_key::ordered_bytes(&key.prefix, buf);
-        buf.extend_from_slice(&key.suffix);
-    });
+    write_sized_submessage(tag, row_key_payload_len(key), out);
+    rtdb_storage_encoding::index_key::ordered_bytes(&key.prefix, out);
+    out.extend_from_slice(&key.suffix);
 }
 
 /// A `TypedValidTime`: from(1), then to(2) or unbounded(3).
@@ -161,9 +271,19 @@ fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
     use crate::family::kept_fields::bound_message;
 
     match op {
-        Mutation::Put { table, row } => encode_named_mutation(3, table, out, |put| {
-            write_submessage(2, put, |buf| encode_put_row(row, buf));
-        }),
+        Mutation::Put { table, row } => {
+            let table_len = table_encoded_len(table);
+            let row_len = put_row_encoded_len(row);
+            let put_len = len_delimited(1, table_len) + len_delimited(2, row_len);
+            let op_len = len_delimited(3, put_len);
+            out.reserve(len_delimited(1, op_len));
+            write_sized_submessage(1, op_len, out);
+            write_sized_submessage(3, put_len, out);
+            write_sized_submessage(1, table_len, out);
+            encode_table(table, out);
+            write_sized_submessage(2, row_len, out);
+            encode_put_row(row, out);
+        }
         Mutation::Delete { table, key, units } => encode_named_mutation(4, table, out, |deleted| {
             encode_byte_set(4, units, deleted);
             encode_row_key(5, key, deleted);
@@ -1487,5 +1607,45 @@ mod tests {
             assert_eq!(kind(request, Answered::Full), SubmissionKind::Full);
             assert_eq!(kind(request, Answered::Refused), SubmissionKind::Refusal);
         }
+    }
+
+    #[test]
+    fn exact_length_put_encoding_matches_prost_across_values_and_large_rows() {
+        use rtdb_schema::model::{PrimaryKey, TableName, Value};
+        use rtdb_submit::submit::{Instant, PutRow, Term};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let mut columns = BTreeMap::new();
+        columns.insert("a_null".into(), Term::Value(Value::Null));
+        columns.insert("b_bool".into(), Term::Value(Value::Bool(true)));
+        columns.insert("c_int".into(), Term::Value(Value::Int64(-999_999)));
+        columns.insert("d_text".into(), Term::Value(Value::Utf8("x".repeat(220))));
+        columns.insert("e_bin".into(), Term::Value(Value::Binary([0u8, 1, 2, 0, 255].repeat(40))));
+        columns.insert("f_ts".into(), Term::Value(Value::Timestamp(1_700_000_000_000)));
+        columns.insert("g_id".into(), Term::Value(Value::Id(b"entity-1".to_vec())));
+        columns.insert("h_dec".into(), Term::Value(Value::Decimal { scale: 4, unscaled: -123_456 }));
+        columns.insert("i_list".into(), Term::Value(Value::List(vec![Value::Int64(1), Value::Utf8("hello".into())])));
+        columns.insert("j_struct".into(), Term::Value(Value::Struct(BTreeMap::from([("k".into(), Value::Bool(false))]))));
+        columns.insert("k_geom".into(), Term::Value(Value::Geometry(vec![1, 2, 3, 4])));
+        columns.insert("l_commit_time".into(), Term::CommitTime { plus_micros: -42 });
+        columns.insert("m_commit_pos".into(), Term::CommitPosition);
+
+        let op = Mutation::Put {
+            table: TableName::new("app", "records").unwrap(),
+            row: PutRow {
+                key: PrimaryKey { prefix: vec![0, 7, 0, 9], suffix: b"row-key-suffix".to_vec() },
+                units: BTreeSet::from([b"unit-a".to_vec(), b"unit-b".to_vec()]),
+                valid_from: Some(Instant::At(100)),
+                valid_to: Some(Instant::CommitTime { plus_micros: 500 }),
+                expires: Some(Instant::CommitTime { plus_micros: 1000 }),
+                columns,
+            },
+        };
+
+        let mut fast = Vec::new();
+        encode_mutation_entry(&op, &mut fast);
+        let mut expected = Vec::new();
+        encode_length_delimited_msg(1, &typed::mutation(&op), &mut expected);
+        assert_eq!(fast, expected);
     }
 }

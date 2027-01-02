@@ -353,31 +353,19 @@ pub(in crate::transact) fn step_into_op(
     }
 }
 
-/// Returns whether executing `writes` + `closed` requires tracking the candidate's own writes (`Candidate::track_own`).
-pub(in crate::transact) fn writes_require_own_tracking(
-    writes: &[adapter::Write],
+/// Returns whether any step in `steps` (or `closed`) is not a plain `Put`, so every
+/// table in the batch must track its own writes (`Candidate::track_own`).
+pub(in crate::transact) fn steps_require_batch_own_tracking(
+    steps: &[index::Step<TableName, TableRef, RowEdit, Placing, EngineOp>],
     closed: &BTreeSet<Vec<u8>>,
-    observes_put: &impl Fn(&TableRef) -> bool,
 ) -> bool {
-    if !closed.is_empty() {
-        return true;
-    }
-    writes.iter().any(|write| match write {
-        adapter::Write::Put { table, row } => {
-            if observes_put(&table.table_ref()) {
-                return true;
-            }
-            if rtdb_bounds::bound::is_bound_table(table) {
-                return false;
-            }
-            observes_put(&Index::Places.of(table))
-                || observes_put(&Index::Changes.of(table))
-                || (!row.units.is_empty() && observes_put(&Index::Units.of(table)))
-                || (row.expires.is_some() && observes_put(&Index::Expires.of(table)))
-        }
-        adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => false,
-        _ => true,
-    })
+    !closed.is_empty()
+        || steps.iter().any(|step| match step {
+            index::Step::Row(_, RowEdit::Put { .. }, _)
+            | index::Step::Entry(rtdb_query::sections::seek::Entry::Put { .. }, _)
+            | index::Step::Other(EngineOp::Bound { edit: RowEdit::Put { .. }, .. }) => false,
+            _ => true,
+        })
 }
 
 /// The operations of a finished batch, one for each step, in order.

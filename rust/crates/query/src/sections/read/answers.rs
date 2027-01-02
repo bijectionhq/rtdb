@@ -52,7 +52,7 @@ async fn resolve_memberships<S: SectionSource>(
     let mut indexed = Vec::with_capacity(queries.len());
     for (number, query) in queries.iter().enumerate() {
         let selection = if query.predicate.has_membership() {
-            let (members, dependencies) = resolve_key_in(source, definitions, &query.predicate, evaluation, scope, budget, None).await?;
+            let (members, dependencies) = Box::pin(resolve_key_in(source, definitions, &query.predicate, evaluation, scope, budget, None)).await?;
             let roots = page_policy::disclosed(scope.access().is_allowed(), members.len() as u64);
             if let Some((report, roots)) = work.get_mut(number).zip(roots) { report.member_roots = roots; }
             Some((members, dependencies))
@@ -237,7 +237,7 @@ impl<'a> AnswerBatch<'a> {
         match page_policy::table_route(defined.def.instant_series(), self.scope.access().is_allowed()) {
             TableRoute::Series => {
                 for (number, query) in selected {
-                    let selection = source.instant_selection(query, budget).await?;
+                    let selection = Box::pin(source.instant_selection(query, budget)).await?;
                     self.slots[number].series(selection, query, page_cut, &defined.def)?;
                 }
             }
@@ -314,7 +314,7 @@ impl PageSlot {
         timed: Option<(WorkClock<'_>, &mut QueryWork)>, limit: Option<u64>,
     ) -> Result<Page> {
         if query.is_describe() {
-            let described = describe(source, defined, cut.system_time).await?;
+            let described = Box::pin(describe(source, defined, cut.system_time)).await?;
             return Ok((Answer::Described(described), None));
         }
         if let Some(page) = self.page.take() { return Ok(page); }
@@ -640,7 +640,7 @@ impl PageRead<'_> {
         }
         let ranges = predicate.partition_prefixes.iter().map(|family| rtdb_typed_index::seek::prefix_entries(family)).collect();
         let wanted = page_policy::family_probe(self.scope.access() == RowAccess::All, effective_limit(*limit));
-        let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, wanted, budget).await?;
+        let keys = Box::pin(source.keys(KeyIndex::Places, &predicate.table, ranges, wanted, budget)).await?;
         Ok(Some(predicate.partition_in.iter().cloned()
             .chain(keys.iter().filter_map(|key| split_ordered_component_cow(key)
                 .filter(|(place, _)| predicate.admits_place(place))
@@ -860,7 +860,7 @@ async fn discover_places<S: SectionSource>(
     if !page_policy::opens_places(every, families.len()) { return Ok(members); }
     let ranges = if every { vec![rtdb_typed_index::seek::whole_range()] }
         else { families.iter().map(|family| rtdb_typed_index::seek::prefix_entries(family)).collect() };
-    let found = source.keys(KeyIndex::Places, name, ranges, None, budget).await?;
+    let found = Box::pin(source.keys(KeyIndex::Places, name, ranges, None, budget)).await?;
     for key in found {
         if let Some((place, _)) = split_ordered_component_cow(&key) {
             let in_family = !every && families.iter().any(|prefix| place.starts_with(prefix));
