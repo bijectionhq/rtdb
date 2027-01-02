@@ -3,6 +3,9 @@
 mod shared_plan_key {
     use vstd::prelude::*;
 
+    // A borrowed lookup and its retained key compare the same source and options.
+    pub type PlanLookup<'a> = SharedPlanKey;
+
     verus! {
     /// Models the equality of the SQL source and all planning options.
     #[derive(PartialEq, Eq, Structural)]

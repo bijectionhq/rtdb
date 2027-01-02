@@ -16,13 +16,17 @@ use crate::shared_plan_entries::{admit, evict_oldest, find, touch};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shared_plans_step;
 
-pub(crate) use crate::shared_plan_key::SharedPlanKey;
+use crate::shared_plan_key::{PlanLookup, SharedPlanKey};
 
 impl SharedPlanKey {
     fn retained_bytes(&self) -> Result<usize> {
-        let mut bytes = grown(self.source.capacity(), self.timezone.capacity(), 1024)?;
-        for path in &self.search_path { bytes = grown(bytes, path.capacity(), 64)?; }
-        for ty in self.parameter_types.values() { bytes = grown(bytes, ty.retained_bytes()?, 256)?; }
+        let source = match &self.source {
+            std::borrow::Cow::Owned(text) => text.capacity(),
+            std::borrow::Cow::Borrowed(text) => text.len(),
+        };
+        let mut bytes = grown(source, self.options.default_timezone.capacity(), 1024)?;
+        for path in &self.options.search_path { bytes = grown(bytes, path.capacity(), 64)?; }
+        for ty in self.options.parameter_types.values() { bytes = grown(bytes, ty.retained_bytes()?, 256)?; }
         Ok(bytes)
     }
 }
@@ -278,32 +282,25 @@ impl SharedPlans {
     }
 
     /// Returns a retained plan for this catalog snapshot and propagates catalog lookup errors.
-    pub(crate) fn get(&self, key: &SharedPlanKey, catalog: &CatalogSnapshot) -> Result<Option<Arc<SharedPlan>>> {
-        let Some(plan) = self.held(key) else { return Ok(self.missed()) };
+    pub(crate) fn get(&self, key: &PlanLookup<'_>, catalog: &CatalogSnapshot) -> Result<Option<Arc<SharedPlan>>> {
+        let Some((index, plan)) = self.held(key) else { return Ok(self.missed()) };
         if !still_holds(&plan, catalog)? || rtdb_buggify::buggify!("session::shared_plan_miss") {
             return Ok(self.missed());
         }
-        self.promote(key, &plan);
+        promote(&mut self.entries.lock(), index, &plan);
         Ok(Some(plan))
     }
 
-    fn held(&self, key: &SharedPlanKey) -> Option<Arc<SharedPlan>> {
+    fn held(&self, key: &PlanLookup<'_>) -> Option<(usize, Arc<SharedPlan>)> {
         let entries = self.entries.lock();
-        let (_, plan) = find(&entries, key).and_then(|index| entries.get(index))?;
-        Some(Arc::clone(plan))
+        let index = find(&entries, key)?;
+        let (_, plan) = entries.get(index)?;
+        Some((index, Arc::clone(plan)))
     }
 
     fn missed(&self) -> Option<Arc<SharedPlan>> {
         self.plan_misses.fetch_add(1, Ordering::Relaxed);
         None
-    }
-
-    /// Moves the plan to the newest end, unless another one took its key meanwhile.
-    fn promote(&self, key: &SharedPlanKey, plan: &Arc<SharedPlan>) {
-        let mut entries = self.entries.lock();
-        if let Some(index) = find(&entries, key) && entries.get(index).is_some_and(|(_, kept)| Arc::ptr_eq(kept, plan)) {
-            touch(&mut entries, index);
-        }
     }
 
     /// Keeps `query`, planned in an `entry_budget`, evicting least recently used plans while the cache is full or its budget is short.
@@ -325,6 +322,14 @@ impl SharedPlans {
     }
 }
 
+/// Catalog revalidation runs without the cache lock. If the entry moved in the meantime,
+/// only the exact plan we held may be promoted. Its replacement has a different Arc.
+fn promote<V>(entries: &mut Vec<(SharedPlanKey, Arc<V>)>, index: usize, plan: &Arc<V>) {
+    let same = |(_, kept): &(SharedPlanKey, Arc<V>)| Arc::ptr_eq(kept, plan);
+    let at = if entries.get(index).is_some_and(same) { Some(index) } else { entries.iter().position(same) };
+    if let Some(at) = at && at + 1 < entries.len() { touch(entries, at); }
+}
+
 /// Whether the catalog still answers what the planning read, and the join estimates still agree.
 fn still_holds(plan: &SharedPlan, catalog: &CatalogSnapshot) -> Result<bool> {
     Ok(plan.lookups.replay(catalog)? && plan.query.join_statistics_match(catalog)?)
@@ -335,6 +340,24 @@ fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::SHARED_PLAN_SIZE,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn promotion_follows_a_moved_plan_but_never_its_replacement() {
+        let options = rtdb_sql::PrepareOptions::default();
+        let key = |sql| PlanLookup::new(sql, &options).into_owned();
+        let old = Arc::new(1);
+        let mut entries = vec![(key("SELECT 1"), Arc::clone(&old)), (key("SELECT 2"), Arc::new(2))];
+        let second = Arc::clone(&entries[1].1);
+        promote(&mut entries, 0, &old);
+        promote(&mut entries, 1, &second);
+        assert!(Arc::ptr_eq(&entries[1].1, &second));
+        let replacement = Arc::new(1);
+        admit(&mut entries, key("SELECT 1"), Arc::clone(&replacement), 2);
+        promote(&mut entries, 0, &second);
+        promote(&mut entries, 0, &old);
+        assert!(Arc::ptr_eq(&entries[0].1, &replacement));
+        assert!(Arc::ptr_eq(&entries[1].1, &second));
+    }
 
     #[test]
     fn syntax_lru_promotes_hits_and_evicts_least_recently_used_entry() {

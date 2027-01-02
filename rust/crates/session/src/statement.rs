@@ -7,7 +7,8 @@ use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, Rec
 use rtdb_observe::TraceValue;
 use rtdb_query::operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
-use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
+use crate::shared_plan_key::PlanLookup;
+use crate::shared_plans::{SharedPlan, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use {
@@ -1241,24 +1242,16 @@ fn shared_plan(
 ) -> Result<Option<Arc<SharedPlan>>> {
     let Some(plans) = plans else { return Ok(None); };
     context.check_cancelled()?;
-    let key = shared_plan_key(source, options);
+    let key = PlanLookup::new(source, options);
     if let Some(shared) = plans.get(&key, context.catalog)? { return Ok(Some(shared)); }
     insert_shared_plan_on_miss(plans, key, plan_for_sharing(source, context, &plans.entry_budget(), prepare))
 }
 
-fn shared_plan_key(source: &str, options: &PrepareOptions) -> SharedPlanKey {
-    let PrepareOptions { search_path, parameter_types, default_timezone, generate_series_end_exclusive } = options;
-    SharedPlanKey {
-        source: source.to_owned(), search_path: search_path.clone(), parameter_types: parameter_types.clone(),
-        timezone: default_timezone.clone(), generate_series_end_exclusive: *generate_series_end_exclusive,
-    }
-}
-
 fn insert_shared_plan_on_miss(
-    plans: &SharedPlans, key: SharedPlanKey, planned: Result<Option<SharablePlan>>,
+    plans: &SharedPlans, key: PlanLookup<'_>, planned: Result<Option<SharablePlan>>,
 ) -> Result<Option<Arc<SharedPlan>>> {
     match (shared_plan_miss(&planned), planned) {
-        (SharedPlanMissAction::InsertAndReturn, Ok(Some((lookups, query, inferred, notices)))) => plans.insert(key, lookups, query, inferred, notices),
+        (SharedPlanMissAction::InsertAndReturn, Ok(Some((lookups, query, inferred, notices)))) => plans.insert(key.into_owned(), lookups, query, inferred, notices),
         (SharedPlanMissAction::PropagateError, Err(error)) => Err(error),
         _ => Ok(None),
     }

@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use crate::shared_plan_key::SharedPlanKey;
+use crate::shared_plan_key::{PlanLookup, SharedPlanKey};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -18,14 +18,19 @@ pub open spec fn distinct_keys<V>(entries: Seq<(SharedPlanKey, V)>) -> bool {
         out matches Some(index) ==> index < entries@.len() && entries@[index as int].0 == *key,
         out is None ==> forall|i: int| 0 <= i < entries@.len() ==> entries@[i].0 != *key,
 ))]
-pub(crate) fn find<V>(entries: &Vec<(SharedPlanKey, V)>, key: &SharedPlanKey) -> Option<usize> {
+pub(crate) fn find<V>(entries: &Vec<(SharedPlanKey, V)>, key: &PlanLookup<'_>) -> Option<usize> {
+    if entries.len() == 0 { return None; }
+    // A hit moves to the newest end. Check that entry first, even when the cache is full.
+    let newest = entries.len() - 1;
+    if entries[newest].0 == *key { return Some(newest); }
     let mut index = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(invariant
-        index <= entries@.len(),
+        index <= newest, newest + 1 == entries@.len(),
+        entries@[newest as int].0 != *key,
         forall|i: int| 0 <= i < index ==> entries@[i].0 != *key,
-        decreases entries@.len() - index,
+        decreases newest - index,
     ))]
-    while index < entries.len() {
+    while index < newest {
         if entries[index].0 == *key { return Some(index); }
         index += 1;
     }
