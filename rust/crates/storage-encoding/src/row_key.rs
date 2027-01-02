@@ -3,6 +3,7 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
+#[allow(dead_code, reason = "Verus-verified module; row_key pre-sizes the buffer directly.")]
 #[path = "row_key_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_key_step;
@@ -21,7 +22,9 @@ pub use range::holds;
 
 /// Concatenating the ordered leading component with its suffix preserves tuple order.
 pub fn row_key(prefix: &[u8], id: &[u8]) -> Vec<u8> {
-    row_key_step::owned_key(prefix, id)
+    let mut bytes = Vec::with_capacity(prefix.len().saturating_add(id.len()).saturating_add(2));
+    row_key_into(prefix, id, &mut bytes);
+    bytes
 }
 
 /// Use a storage key for one lookup without retaining its bytes.

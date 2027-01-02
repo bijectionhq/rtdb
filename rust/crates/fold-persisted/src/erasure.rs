@@ -69,7 +69,7 @@ fn raw_units_closed<'a>(
 ) -> bool {
     match event_step::seen_of(is_receipts, version) {
         Some(recorded) => units.any(|unit| masks.closes_raw_dependency(unit, recorded)),
-        None => has_closed_units && units.any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
+        None => has_closed_units && units.any(|unit| masks.closes_raw_unit(unit)),
     }
 }
 

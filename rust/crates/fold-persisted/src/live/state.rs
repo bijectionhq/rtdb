@@ -68,35 +68,55 @@ fn position(key: TransactionKey) -> Result<u64> {
 
 /// Whether `merge_column_types(table, appended)` would give `table` back unchanged, in field and leg order too.
 pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: &StructFields<LogicalType>) -> bool {
+    if std::ptr::eq(table, appended) {
+        return true;
+    }
+    if appended.len() > table.len() {
+        return false;
+    }
     // A table's writes name its columns in one order almost always, and then no name is looked up.
-    if layout_step::same_arity(table.len(), appended.len()) && table.keys().eq(appended.keys()) {
-        return table.values().zip(appended.values()).all(|(ty, other)| identical_type(ty, other) || type_absorbs(ty, other));
+    if layout_step::same_arity(table.len(), appended.len()) {
+        if table.keys().eq(appended.keys()) {
+            return table.values().zip(appended.values()).all(|(ty, other)| identical_type(ty, other) || type_absorbs(ty, other));
+        }
+        // Equal arity with distinct keys: every key of `table` found in `appended` proves identical key sets in one pass.
+        return table.iter().all(|(name, ty)| {
+            appended.get(name).is_some_and(|other| identical_type(ty, other) || type_absorbs(ty, other))
+        });
     }
     let appended_absent = absent_type(appended);
-    if appended.len() < table.len() {
-        let mut ai = 0usize;
-        let mut all_ok = true;
-        for (name, ty) in table.iter() {
-            if let Some((app_name, app_ty)) = appended.get_index(ai)
-                && app_name == name
-            {
-                ai += 1;
-                if !(identical_type(ty, app_ty) || type_absorbs(ty, app_ty)) {
-                    return false;
-                }
-            } else if !(identical_type(ty, &appended_absent) || type_absorbs(ty, &appended_absent)) {
-                all_ok = false;
+    let mut ai = 0usize;
+    let mut all_ok = true;
+    for (name, ty) in table.iter() {
+        if let Some((app_name, app_ty)) = appended.get_index(ai)
+            && app_name == name
+        {
+            ai += 1;
+            if !(identical_type(ty, app_ty) || type_absorbs(ty, app_ty)) {
+                return false;
             }
-        }
-        if ai == appended.len() {
-            return all_ok;
+        } else if !(identical_type(ty, &appended_absent) || type_absorbs(ty, &appended_absent)) {
+            all_ok = false;
         }
     }
-    appended.keys().all(|name| table.contains_key(name))
-        && table.iter().all(|(name, ty)| {
-            let other = appended.get(name).unwrap_or(&appended_absent);
-            identical_type(ty, other) || type_absorbs(ty, other)
-        })
+    if ai == appended.len() {
+        return all_ok;
+    }
+    // Out-of-order subset: single pass counting matched keys avoids a second hash loop over `table`.
+    let mut matched = 0usize;
+    for (name, ty) in table.iter() {
+        let other = match appended.get(name) {
+            Some(other) => {
+                matched += 1;
+                other
+            }
+            None => &appended_absent,
+        };
+        if !(identical_type(ty, other) || type_absorbs(ty, other)) {
+            return false;
+        }
+    }
+    matched == appended.len()
 }
 
 type LayoutOf<'a> = layout_step::Layout<&'a ScalarType, (&'a ListKind, &'a LogicalType), &'a StructFields<LogicalType>, &'a LogicalType>;

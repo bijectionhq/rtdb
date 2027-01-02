@@ -20,7 +20,7 @@
 //! then owes its own erase a resolution too ([`LineageErasures::owe_rows`]). The last of those entries resolves it, and
 //! each one before it is a part ([`LineageErasures::record_part`]).
 
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallible, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, HashMap, btree_map::Entry}, convert::Infallible, hash::{BuildHasherDefault, Hasher}, sync::Arc};
 
 use rtdb_storage_encoding::{coord::Version, id::Iid};
 use {rtdb_storage_encoding::id::TableRef, rtdb_value::{time::Interval, timestamp::Timestamp}};
@@ -281,11 +281,36 @@ impl PartialEq for ClosureStamp {
 
 impl Eq for ClosureStamp {}
 
+#[derive(Default)]
+struct RawSuffixHasher(u64);
+
+impl Hasher for RawSuffixHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        // Bytes 1..33 of a raw dependency suffix are a SHA-256 digest; reading one word XOR the tag byte is uniform and O(1).
+        if bytes.len() >= 9 {
+            let word = u64::from_ne_bytes([
+                bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
+            ]);
+            self.0 = word ^ u64::from(bytes[0]);
+        } else {
+            let mut h = self.0;
+            for &b in bytes {
+                h = h.rotate_left(8) ^ u64::from(b);
+            }
+            self.0 = h;
+        }
+    }
+}
+
 /// Raw suffix bounds matching [`ClosedDependencies`] without `KeyId` double-hashing.
 #[derive(Debug, Default)]
 struct RawClosedDependencies {
     any: u64,
-    named: BTreeMap<[u8; dependency::RAW_SUFFIX_LEN], u64>,
+    named: HashMap<[u8; dependency::RAW_SUFFIX_LEN], u64, BuildHasherDefault<RawSuffixHasher>>,
 }
 
 impl RawClosedDependencies {
@@ -294,7 +319,12 @@ impl RawClosedDependencies {
     }
 
     fn close_named(&mut self, key: [u8; dependency::RAW_SUFFIX_LEN], bound: u64) {
-        note(&mut self.named, key, bound, further);
+        self.named
+            .entry(key)
+            .and_modify(|held| {
+                if further(*held, bound) { *held = bound; }
+            })
+            .or_insert(bound);
     }
 }
 
@@ -720,6 +750,12 @@ impl LineageErasures {
             return false;
         }
         self.closes_in_memory(&cached_key_id(raw))
+    }
+
+    /// Whether `raw` (a non-receipt attachment's raw bytes) is closed in memory,
+    /// reusing the thread-local `KeyId` cache to skip repeated SHA-256 hashing.
+    pub fn closes_raw_unit(&self, raw: &[u8]) -> bool {
+        self.has_closed_units() && self.closes_in_memory(&cached_key_id(raw))
     }
 
     fn dependents(&self) -> &ClosedDependencies { self.dependents.digests.get_or_init(|| self.closed_dependencies()) }

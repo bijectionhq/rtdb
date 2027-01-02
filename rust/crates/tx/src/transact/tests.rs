@@ -243,7 +243,7 @@ fn ordered_erase_replay(
             let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
             let vacant = Vacant::assumed(&self.0);
             let time = GrantedTime::at_head(view.cut, self.0.receipt.system_time, None)?;
-            Ok(super::decide::Decision::Append { tx: self.0, typed: None, author, time, vacant })
+            Ok(super::decide::Decision::Append { tx: Box::new(self.0), typed: None, author, time, vacant })
         }
     }
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), Recorded(record))?;

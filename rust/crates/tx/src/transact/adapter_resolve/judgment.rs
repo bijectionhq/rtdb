@@ -319,7 +319,7 @@ fn append_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
         request: Some(recorded), adapter_frame: Some(frame), opened, appended: None,
     };
     let typed = TypedArtifacts { publication_intent: request.retained_publication_intent() };
-    Ok(Decision::Append { tx, typed: Some(typed), author, time, vacant })
+    Ok(Decision::Append { tx: Box::new(tx), typed: Some(typed), author, time, vacant })
 }
 
 /// What the outcome of `batch` does to the candidate. A refusal writes only the bounds that it reclaims.

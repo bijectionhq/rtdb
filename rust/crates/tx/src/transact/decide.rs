@@ -29,7 +29,7 @@ pub(crate) enum Decision<'v> {
     /// The receipt fixes the record's publication cut.
     /// Typed judgments also carry the staging data that would otherwise require decoding the request and frame.
     Append {
-        tx: ResolvedTransact,
+        tx: Box<ResolvedTransact>,
         typed: Option<TypedArtifacts>,
         author: Author,
         /// The time of the receipt, under the grant that covers the head the decision was made at.
@@ -249,7 +249,7 @@ fn append_plain<'v>(
         adapter_frame: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author, time, vacant })
+    Ok(Decision::Append { tx: Box::new(tx), typed: None, author, time, vacant })
 }
 
 #[derive(Clone, Copy)]

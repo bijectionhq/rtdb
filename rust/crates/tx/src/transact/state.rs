@@ -50,8 +50,7 @@ pub enum Resolved {
     NeedReads(BTreeSet<ReadKey>),
 }
 
-/// One decision ready to append: its record with the rows staged from it, which no caller can take apart and rejoin.
-pub struct PreparedAppend {
+struct PreparedAppendInner {
     judged: Judged<TransactionRecord, Arc<StagedWrite>>,
     /// The metadata once the record publishes.
     meta: Arc<DbHead>,
@@ -61,6 +60,9 @@ pub struct PreparedAppend {
     /// The strict check of the record, over the head it follows.
     _appendable: Appendable,
 }
+
+/// One decision ready to append: its record with the rows staged from it, which no caller can take apart and rejoin.
+pub struct PreparedAppend(Box<PreparedAppendInner>);
 
 /// A resolver-certified batch (ordinary single-table put/delete or standard typed adapter submit) and its ledger entry.
 /// No decision or catalog lookup is needed to apply the captured census events to a later compatible head.
@@ -411,7 +413,7 @@ mod rebind_eligibility {
             receipt.reservation_guard.is_none(),
         );
         let tx_ok = state_step::adapter_tx_write_rebind_eligible(
-            adapter_tx_plain(tx), prepared.sections.only_addresses(), adapter_write_plain(write, head),
+            adapter_tx_plain(tx), prepared.0.sections.only_addresses(), adapter_write_plain(write, head),
         );
         rebind_step::adapter_envelope(head_ok, receipt_ok, tx_ok)
     }
@@ -1019,7 +1021,7 @@ mod rebinding {
             let table = tx.order_independent_row(request)?;
             let definition = head.meta.table(table);
             let eligible = state_step::plain_table_rebind_eligible(
-                self.sections.is_empty(), write.can_rebind_order(table),
+                self.0.sections.is_empty(), write.can_rebind_order(table),
                 write.registers_tables(head.snapshot().table_catalog()), head.meta.placed(),
                 head.snapshot().placement(table).is_home(), plain_table_def_rebindable(definition),
             );
@@ -1123,7 +1125,7 @@ mod rebinding {
         ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
             let Some((index_effect_indices, changes_effect_offsets)) = classify_adapter_tx_effects(tx, &sets, &mut changes) else { return Ok(None) };
             if !changes.consumed() { return Ok(None); }
-            let Some((keyed_row_addresses, canonical_len)) = capture_adapter_row_addresses(&self.sections, total_rows)
+            let Some((keyed_row_addresses, canonical_len)) = capture_adapter_row_addresses(&self.0.sections, total_rows)
                 .zip(tx.requested_bytes()) else { return Ok(None) };
             let bytes = plain_rebind_payload_bytes(tx, canonical_len)?.saturating_add(frame_len.saturating_mul(2));
             let state = AdapterRebindable {
@@ -1436,11 +1438,12 @@ mod rebinding {
         }
 
         pub fn catalog_matches(&self, meta: &DbHead) -> bool {
-            meta.changed_catalog() == self.prepared.meta.changed_catalog()
-                && meta.admitted_schemas() == self.prepared.meta.admitted_schemas()
-                && meta.last_restore_marker() == self.prepared.meta.last_restore_marker()
-                && meta.raised_floor() == self.prepared.meta.raised_floor()
-                && meta.history_window() == self.prepared.meta.history_window()
+            let prepared_meta = self.prepared.meta();
+            meta.changed_catalog() == prepared_meta.changed_catalog()
+                && meta.admitted_schemas() == prepared_meta.admitted_schemas()
+                && meta.last_restore_marker() == prepared_meta.last_restore_marker()
+                && meta.raised_floor() == prepared_meta.raised_floor()
+                && meta.history_window() == prepared_meta.history_window()
         }
 
         pub fn matches_request(&self, request: &GuardedWrite) -> bool {
@@ -1494,7 +1497,7 @@ mod rebinding {
         ) -> Result<Option<MovedAppend>> {
             let Some(resolved_valids) = resolve_plain_rebind_valids(request, rows.len(), cut.system_time) else { return Ok(None) };
             let updated = Self::changed_intervals(&resolved_valids, &rows);
-            let PreparedAppend { judged, sections, looked_up, .. } = prepared;
+            let PreparedAppendInner { judged, sections, looked_up, .. } = *prepared.0;
             let Some(judged) = rebind_plain_judged(judged, &table, cut, now, census_moment, updated, tx_basis, memory)? else { return Ok(None) };
             let Some(census_ops) = build_plain_rebound_census(table_id, rows, resolved_valids) else { return Ok(None) };
             footprint.rebind_position(cut.basis.position());
@@ -1636,7 +1639,7 @@ mod rebinding {
             census_moment: Timestamp, from_commit: Interval, encoded_frame: Vec<u8>,
             tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
         ) -> Result<Option<ReboundAppend>> {
-            let PreparedAppend { judged, meta, mut sections, looked_up, .. } = prepared;
+            let PreparedAppendInner { judged, mut sections, looked_up, .. } = *prepared.0;
             let Some((judged, rebound_addresses)) = Self::rebind_adapter_judged(
                 judged, &mut sections, &tables, &sliced_sections, keyed_row_addresses,
                 &index_effect_indices, &changes_effect_offsets, &lineage_keys, cut, old_cut,
@@ -1667,7 +1670,7 @@ mod rebinding {
         ) -> Result<Option<ReboundAppend>> {
             let AdapterRebindable { split_frame, tables, index_effect_indices, changes_effect_offsets, sliced_sections, keyed_row_addresses, unchanged_bases, before_bound, lineage_keys } = adapter_state;
             let TransactionRecord::Tx(tx) = prepared.record();
-            let check_meta = state_w47_step::check_metadata(meta_for_checks, prepared.meta.as_ref());
+            let check_meta = state_w47_step::check_metadata(meta_for_checks, prepared.0.meta.as_ref());
             if !Self::check_adapter_rebind_pre(tx, request, original_request, request_matched, &frame, now, predecessor, check_meta) { return Ok(None); }
             let Some((order, cut, census_moment)) = Self::adapter_rebound_order(&frame, predecessor, now, snapshot_cut, before_bound)? else {
                 return Ok(None);
@@ -1749,32 +1752,32 @@ impl MovedAppend {
     pub fn checked_after(self, before: &HeadState) -> Result<(PreparedAppend, rtdb_fold_persisted::persisted::ReadFootprint)> {
         let TransactionRecord::Tx(tx) = self.judged.record();
         let appendable = Appendable::after(before, tx)?;
-        let prepared = PreparedAppend {
+        let prepared = PreparedAppend(Box::new(PreparedAppendInner {
             judged: self.judged, meta: self.meta, sections: self.sections, looked_up: self.looked_up, _appendable: appendable,
-        };
+        }));
         Ok((prepared, self.footprint))
     }
 }
 
 impl PreparedAppend {
     pub fn position(&self) -> u64 { self.cut().basis.position() }
-    pub fn record(&self) -> &TransactionRecord { self.judged.record() }
+    pub fn record(&self) -> &TransactionRecord { self.0.judged.record() }
     /// The rows staged from the record.
-    pub fn write(&self) -> &StagedWrite { self.judged.rows() }
+    pub fn write(&self) -> &StagedWrite { self.0.judged.rows() }
     /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
-    pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record().entry(&self.sections) }
-    pub fn into_record(self) -> TransactionRecord { self.judged.into_parts().0 }
-    pub(crate) fn into_parts(self) -> (Judged<TransactionRecord, Arc<StagedWrite>>, SharedSections) { (self.judged, self.sections) }
+    pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record().entry(&self.0.sections) }
+    pub fn into_record(self) -> TransactionRecord { self.0.judged.into_parts().0 }
+    pub(crate) fn into_parts(self) -> (Judged<TransactionRecord, Arc<StagedWrite>>, SharedSections) { (self.0.judged, self.0.sections) }
     pub(crate) fn can_defer_entry(&self) -> bool {
         let TransactionRecord::Tx(tx) = self.record();
         state_step::can_defer_entry_parts(
             tx.metadata.is_empty(),
             tx.receipt.erasure.is_none(),
-            self.sections.only_addresses(),
+            self.0.sections.only_addresses(),
             tx.check_owner_sections().is_ok(),
         )
     }
-    pub fn meta(&self) -> &Arc<DbHead> { &self.meta }
+    pub fn meta(&self) -> &Arc<DbHead> { &self.0.meta }
     /// The cut the record publishes at.
     pub fn cut(&self) -> Cut {
         let TransactionRecord::Tx(tx) = self.record();
@@ -2506,18 +2509,18 @@ mod decisions {
         /// Adopts a decision that no writer has queued.
         pub fn adopt_prepared(&mut self, prepared: &PreparedAppend) -> Result<Receipt> {
             let TransactionRecord::Tx(tx) = prepared.record();
-            self.adopt_with_proof(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut(), Some(&prepared._appendable))?;
+            self.adopt_with_proof(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut(), Some(&prepared.0._appendable))?;
             Ok(tx.receipt.clone())
         }
 
         /// Install a decision whose caller needs no journal entry or staged rows afterwards.
         /// The reply takes the record's key and evidence with it.
         pub fn adopt_owned(&mut self, prepared: PreparedAppend) -> Result<Receipt> {
-            let PreparedAppend { judged, meta, _appendable: proof, .. } = prepared;
-            let TransactionRecord::Tx(tx) = judged.record();
-            let write = judged.installable().ok_or_else(invalid_record)?;
-            self.adopt_with_proof(tx, write, meta, tx.receipt.timed_cut(), Some(&proof))?;
-            let (TransactionRecord::Tx(tx), _) = judged.into_parts();
+            let inner = prepared.0;
+            let TransactionRecord::Tx(tx) = inner.judged.record();
+            let write = inner.judged.installable().ok_or_else(invalid_record)?;
+            self.adopt_with_proof(tx, write, inner.meta, tx.receipt.timed_cut(), Some(&inner._appendable))?;
+            let (TransactionRecord::Tx(tx), _) = inner.judged.into_parts();
             Ok(tx.receipt)
         }
 
@@ -2957,7 +2960,7 @@ fn author_submission<'a, S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
 }
 
 fn stage_author<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
-    head: &HeadState, memory: &Arc<MemoryBudget>, reads: &Reads<'_>, tx: ResolvedTransact,
+    head: &HeadState, memory: &Arc<MemoryBudget>, reads: &Reads<'_>, tx: Box<ResolvedTransact>,
     route: Route, looked_up: super::receipts::LookedUp, request: Option<&GuardedWriteOf<S>>,
 ) -> Result<Resolved> {
     let judged = Judged::stage(tx, |mut tx| {
@@ -2965,7 +2968,7 @@ fn stage_author<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
         tx.ended_labels = ended_labels;
         let sections = sections.shared();
         attach_appended_sections(&mut tx, &sections);
-        Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
+        Ok::<_, Anomaly>((TransactionRecord::Tx(*tx), write, (meta, sections)))
     });
     let misses = reads.misses();
     if let Some(missing) = state_step::retry_decision(misses.len(), false, misses) {
@@ -2975,7 +2978,7 @@ fn stage_author<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     let TransactionRecord::Tx(recorded) = judged.record();
     let author = request.and_then(|req| author_submission(req, recorded));
     let appendable = Appendable::after_with_author(head, recorded, author.as_ref())?;
-    Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
+    Ok(Resolved::Decided(PreparedAppend(Box::new(PreparedAppendInner { judged, meta, sections, looked_up, _appendable: appendable }))))
 }
 
 fn decision_misses<T>(reads: &Reads<'_>, result: &Result<T>) -> Option<BTreeSet<ReadKey>> {

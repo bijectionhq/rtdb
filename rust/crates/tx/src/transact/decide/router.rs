@@ -319,7 +319,7 @@ fn append_router<'v>(
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, opened: Default::default(), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes(), time, vacant })
+    Ok(Decision::Append { tx: Box::new(tx), typed: None, author: super::author::Engine::writes(), time, vacant })
 }
 
 /// The rows that an erase names by their id, with the places where they stood. A learned model does not say which rows trained

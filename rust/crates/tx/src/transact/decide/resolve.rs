@@ -87,7 +87,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     let erase_by = resolution_due(view, resolution, cut, legal_erasure_bound)?;
     let opened = super::super::opened::Opened::default().leaving(left);
     let tx = resolution_record(resolution, cut, erase_by, metadata, effects, now, census_moment, opened);
-    Ok(Decision::Append { tx, typed: None, author, time, vacant })
+    Ok(Decision::Append { tx: Box::new(tx), typed: None, author, time, vacant })
 }
 
 /// The deadline of the erase counts here too, and its first record here can have set an earlier one. A resolution that lands
