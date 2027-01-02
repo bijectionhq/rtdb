@@ -1,14 +1,10 @@
-#[path = "control_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod control_step;
-
 use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_registers::timing::ACT_TIMEOUT;
 use rtdb_cell::control::{ControlHandler, ControlPlane};
 use rtdb_cell_membership::membership::{
     MembershipClient,
-    agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain},
+    agent::{MembershipAgent, MembershipConfig, StatelessDrain},
 };
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell_registers::records::{ControlRecords, MemberRole};
@@ -17,14 +13,14 @@ use rtdb_net::listen::AcceptMetrics;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::control_step;
 use crate::driver::{Addresses, HostDriver, Supervision};
-use crate::handle::HostHandle;
+use crate::handle::{ControlMembership, HostHandle};
 use rtdb_telemetry::metric_export::{MetricsExporter, Process, Role};
 use rtdb_observe::registry::{MetricRegistration};
 use rtdb_telemetry::metrics::{Registry};
 use crate::providers::ControlProviders;
 use crate::spec::ControlSections;
-use control_step::{Presence, Readiness};
 
 /// What the process's metric registry and its export may hold. The process has no other memory budget.
 const TELEMETRY_BYTES: usize = 16 << 20;
@@ -41,15 +37,6 @@ fn telemetry(
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
     let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
     Ok(MetricsExporter::open(modules, #[cfg(feature = "cloudwatch")] None, registry, process, crate::meters::unexplained_changes(Default::default()), effects, network)?.map(|(_, exporter)| (exporter, doors)))
-}
-
-fn presence(state: &PresenceState) -> Presence {
-    match state {
-        PresenceState::Starting => Presence::Starting,
-        PresenceState::Active { .. } => Presence::Active,
-        PresenceState::Lapsed { .. } => Presence::Lapsed,
-        PresenceState::Displaced => Presence::Displaced,
-    }
 }
 
 /// Assembles the operator API under the control pool's identity behind one [`HostDriver`] (Pass C §3.3, I05-36;
@@ -182,7 +169,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         let member_agent = Arc::clone(&member_agent);
         driver.spawn(member_agent.run(cancellation));
     }
-    let handle_membership = Arc::clone(&membership);
+    let handle_membership = ControlMembership { members: Arc::clone(&membership), local: member_agent.presence() };
     {
         let reader_entropy = effects.entropy().clone();
         let refresh_wall = Arc::clone(&peer_wall);
@@ -217,16 +204,10 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         plane: Arc::clone(&plane),
     }), cancellation));
     driver.hold(certification);
-    let monotonic = Arc::clone(effects.monotonic());
+    let control = handle_membership.clone();
     driver.ready_with(Box::pin(async move {
         plane.genesis_databases(&genesis_databases).await?;
-        loop {
-            match control_step::readiness(presence(&member_agent.state())) {
-                Readiness::Ready => break,
-                Readiness::Refused => return Err(Anomaly::from_code(crate::errors::NOT_SERVING, "The Control member identity is already in use")),
-                Readiness::Wait => monotonic.sleep(Duration::from_millis(100)).await,
-            }
-        }
+        control.advertised().await?;
         Ok(Addresses { peer: Some(bound), operator: operator_bound, node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None).with_control_membership(handle_membership), driver))

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use rtdb_cell::agent::Agent;
+use rtdb_cell_membership::membership::{Membership, agent::PresenceState};
 use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::Verdict;
@@ -25,6 +26,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::mpsc;
 
 use crate::ServerHandle;
+use crate::control_step::{self, Presence, Readiness};
 use crate::driver::{Command, HostLifecycle};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -52,13 +54,41 @@ enum HostNodeParts {
     },
 }
 
+fn presence(state: &PresenceState) -> Presence {
+    match state {
+        PresenceState::Starting => Presence::Starting,
+        PresenceState::Active { .. } => Presence::Active,
+        PresenceState::Lapsed { .. } => Presence::Lapsed,
+        PresenceState::Displaced => Presence::Displaced,
+    }
+}
+
+/// The control process's own advertisement and its view of the cell's members.
+#[derive(Clone)]
+pub(crate) struct ControlMembership {
+    pub(crate) members: Arc<Membership>,
+    pub(crate) local: tokio::sync::watch::Receiver<PresenceState>,
+}
+
+impl ControlMembership {
+    pub(crate) async fn advertised(&self) -> Result<()> {
+        let mut local = self.local.clone();
+        let state = local.wait_for(|state| !matches!(control_step::readiness(presence(state)), Readiness::Wait))
+            .await.map_err(|_| Anomaly::from_code(crate::errors::NOT_SERVING, "The Control member stopped"))?;
+        if matches!(control_step::readiness(presence(&state)), Readiness::Refused) {
+            return Err(Anomaly::from_code(crate::errors::NOT_SERVING, "The Control member identity is already in use"));
+        }
+        Ok(())
+    }
+}
+
 /// Passive: one running process's lifecycle and controls.
 #[derive(Clone)]
 pub struct HostHandle {
     commands: mpsc::UnboundedSender<Command>,
     lifecycle: HostLifecycle,
     node: Option<HostNodeParts>,
-    control_membership: Option<Arc<rtdb_cell_membership::membership::Membership>>,
+    control_membership: Option<ControlMembership>,
 }
 
 impl HostHandle {
@@ -80,10 +110,7 @@ impl HostHandle {
         }
     }
 
-    pub(crate) fn with_control_membership(
-        mut self,
-        membership: Arc<rtdb_cell_membership::membership::Membership>,
-    ) -> Self {
+    pub(crate) fn with_control_membership(mut self, membership: ControlMembership) -> Self {
         self.control_membership = Some(membership);
         self
     }
@@ -96,9 +123,16 @@ impl HostHandle {
         }
     }
 
+    /// Waits for the local Control member to be reachable for registration. Genesis may still need the node.
+    pub async fn wait_for_control_member(&self) -> Result<()> {
+        self.control_membership.as_ref()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NOT_SERVING, "The process is not Control"))?
+            .advertised().await
+    }
+
     /// Waits until this control host's membership view observes available placement capacity for `pool`.
     pub async fn wait_for_pool_capacity(&self, pool: &Pool, wall: &dyn bijection_effects::WallClock) {
-        let Some(membership) = &self.control_membership else { return; };
+        let Some(ControlMembership { members: membership, .. }) = &self.control_membership else { return; };
         let mut changes = membership.changes();
         loop {
             if !handle_step::keeps_waiting(has_capacity(membership, pool, wall), true) {
@@ -194,7 +228,7 @@ fn no_node() -> Anomaly { Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a
 
 /// Whether the membership view shows capacity to place a database in `pool` now.
 fn has_capacity(
-    membership: &rtdb_cell_membership::membership::Membership, pool: &Pool, wall: &dyn bijection_effects::WallClock,
+    membership: &Membership, pool: &Pool, wall: &dyn bijection_effects::WallClock,
 ) -> bool {
     let now = rtdb_cell_registers::timing::wall_millis(wall);
     matches!(membership.placement_capacity(pool, now), rtdb_cell_membership::pool_envelope::PlacementCapacity::Available(_))

@@ -22,6 +22,8 @@ compile_error!("dst-fast-crypto requires the simulated host");
 
 pub mod errors;
 mod control;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_step;
 pub mod assemble;
 pub mod handle;
 #[cfg(any(test, feature = "memory"))]

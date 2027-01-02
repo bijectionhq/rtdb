@@ -148,7 +148,7 @@ pub struct MembershipAgent {
     opened: Option<StorageBinding>,
     /// Whether [`Self::enter`] found the pool still bound to them.
     entered: AtomicBool,
-    state: Mutex<PresenceState>,
+    state: tokio::sync::watch::Sender<PresenceState>,
     /// One advertisement write at a time, so none sends a record built before a later one landed. `true` once this
     /// process withdrew its record: it never advertises again.
     withdrawn: tokio::sync::Mutex<bool>,
@@ -186,7 +186,7 @@ impl MembershipAgent {
             drain,
             opened: None,
             entered: AtomicBool::new(false),
-            state: Mutex::new(PresenceState::Starting),
+            state: tokio::sync::watch::Sender::new(PresenceState::Starting),
             withdrawn: tokio::sync::Mutex::new(false),
         })
     }
@@ -209,7 +209,10 @@ impl MembershipAgent {
 
     pub fn instance(&self) -> uuid::Uuid { self.instance }
 
-    pub fn state(&self) -> PresenceState { self.state.lock().clone() }
+    pub fn state(&self) -> PresenceState { self.state.borrow().clone() }
+
+    /// The published state, including the current value for a late subscriber.
+    pub fn presence(&self) -> tokio::sync::watch::Receiver<PresenceState> { self.state.subscribe() }
 
     /// Updates the serving state for the next conditional rewrite.
     pub fn set_draining(&self, value: bool) {
@@ -404,7 +407,7 @@ impl MembershipAgent {
             }
         };
         let next = PresenceState::from(renew_step(&current, now, prior_expiry, outcome));
-        *self.state.lock() = next.clone();
+        self.state.send_replace(next.clone());
         (next, failed)
     }
 
@@ -415,7 +418,7 @@ impl MembershipAgent {
         let (active, last) = super::renew_step::withdraw_sources(RenewState::from(self.state()));
         let tag = step::withdraw_tag(active, last);
         // It has no advertisement any more, so it does not enter its pool on the one it had.
-        *self.state.lock() = PresenceState::Starting;
+        self.state.send_replace(PresenceState::Starting);
         if let Some(tag) = tag {
             let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
             if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
@@ -656,8 +659,12 @@ mod tests {
             drain.clone(),
         ).unwrap());
 
-        // Initial conditional claim succeeds.
-        assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
+        let mut presence = agent.presence();
+        assert_eq!(*presence.borrow(), PresenceState::Starting);
+        let active = agent.renew_once().await;
+        assert!(matches!(active, PresenceState::Active { .. }));
+        assert_eq!(*presence.borrow_and_update(), active);
+        assert_eq!(*agent.presence().borrow(), active);
 
         // Another writer (different process instance) overwrites our key with a different tag (foreign displacement).
         let key = records.member_key(&pool, &node).unwrap();
@@ -670,6 +677,8 @@ mod tests {
         // Next run step sees foreign tag, triggers bounded drain, and exits Displaced.
         let displaced = agent.run(CancellationToken::new()).await.unwrap_err();
         assert_eq!(displaced.code, rtdb_cell_registers::errors::MEMBER_DISPLACED);
+        presence.changed().await.unwrap();
+        assert_eq!(*presence.borrow(), PresenceState::Displaced);
         assert!(drain.0.load(Ordering::SeqCst));
     }
 

@@ -139,6 +139,8 @@
 -- A binding may be deleted only after Control durably advances its non-deletable monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) to or past the key's embedded horizon under a witness whose per-answer `policy_floor` covers the cell's admissible clock policy.
 -- Live data-pool nodes supply validated X-7 keeper witnesses (`ForkTimeWitness`, carrying both per-answer `policy_floor` and fleet `effective_bounds`) via `ReclaimReceiptBirths` routed through `ControlRank::Reclamation` and `LifecycleRead::ForkTime` via `KeeperTime::witness_scope_for_policy`, including when zero databases, writers, forks, or installations remain, and never a host wall clock.
 -- After activating its authority cut and before serving, Control joins deployment.keepers.clockBounds from ControlSections into the nondeletable ReceiptSweep/clock register.
+-- In a combined local process Control runs and advertises its membership before the node assembles.
+-- Node assembly may need that member to register its pool clock, while Control's full readiness may need that node to commission genesis databases.
 -- Before serving or advertising, a data node registers its configured PoolLog policy through RegisterReceiptPolicy on the authenticated cell channel.
 -- After a registration landed, Control copies the pool's registered bounds into the cell-admin register pool-clock-statement, which nodes read and only Control writes.
 -- The registered bounds and the copy only join, so the copy never says more than Control holds, however old it is.

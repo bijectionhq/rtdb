@@ -301,16 +301,32 @@ async fn run_local(
     if let Some((directory, bytes)) = nvme { rtdb_deploy::config::configure_nvme(&mut node_spec, directory, bytes)?; }
     let (control_providers, node_providers) = providers::local_providers(deployment, process, effects, log_bootstraps).await?;
     let (control, control_driver) = rtdb_host::assemble::assemble(control_spec, control_providers).await?;
-    let (node, node_driver) = match rtdb_host::assemble::assemble(node_spec, node_providers).await {
-        Ok(node) => node,
-        Err(error) => {
-            control.kill();
-            let _ = control_driver.run().await;
-            return Err(error);
-        }
-    };
     let mut running = tokio::task::JoinSet::new();
     running.spawn(control_driver.run());
+
+    // A fresh node registers its receipt policy with Control during assembly. Full Control
+    // readiness can depend on that same node commissioning the configured databases.
+    let start = async {
+        control.wait_for_control_member().await?;
+        rtdb_host::assemble::assemble(node_spec, node_providers).await
+    };
+    let started = tokio::select! {
+        biased;
+        () = cancellation.cancelled() => Ok(None),
+        Some(finished) = running.join_next() => return driver_result(finished),
+        node = start => node.map(Some),
+    };
+    let (node, node_driver) = match started {
+        Ok(Some(pair)) => pair,
+        Ok(None) => {
+            control.shutdown();
+            return join_drivers(running, Ok(())).await;
+        }
+        Err(error) => {
+            control.kill();
+            return join_drivers(running, Err(error)).await;
+        }
+    };
     running.spawn(node_driver.run());
 
     let mut control_lifecycle = control.lifecycle();
@@ -333,7 +349,7 @@ async fn run_local(
         }
         std::future::pending::<Result<()>>().await
     };
-    let mut result = tokio::select! {
+    let result = tokio::select! {
         biased;
         () = cancellation.cancelled() => Ok(()),
         Some(finished) = running.join_next() => driver_result(finished),
@@ -341,6 +357,10 @@ async fn run_local(
     };
     node.shutdown();
     control.shutdown();
+    join_drivers(running, result).await
+}
+
+async fn join_drivers(mut running: tokio::task::JoinSet<Result<()>>, mut result: Result<()>) -> Result<()> {
     while let Some(finished) = running.join_next().await {
         result = result.and(driver_result(finished));
     }

@@ -650,11 +650,15 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let control_providers = media.control_providers().await.unwrap();
     let (control_handle, control_driver) = assemble(control(id), control_providers).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
+    tokio::time::timeout(Duration::from_secs(10), control_handle.wait_for_control_member()).await.unwrap().unwrap();
+    assert!(matches!(control_handle.lifecycle().current(), crate::driver::HostStatus::Starting));
+    assert!(records.stated_pool_clock(&cell, &pool).await.unwrap().is_none());
     let cache = tempfile::tempdir().unwrap();
     let mut node = node_spec(&media, cache.path());
     let Role::Node(sections) = &mut node.role else { unreachable!() };
     sections.configuration = crate::config::NodeConfiguration::from_engine(crate::config::yaml::parse_yaml("compactor: {threads: 0}\nauthn: !SingleRootUser {password: secret}").unwrap(), std::time::UNIX_EPOCH).unwrap();
     let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
+    assert!(records.stated_pool_clock(&cell, &pool).await.unwrap().is_some());
     let node_run = tokio::spawn(node_driver.run());
     let mut lifecycle = control_handle.lifecycle();
     tokio::time::timeout(Duration::from_secs(45), lifecycle.serving()).await.unwrap().unwrap();
