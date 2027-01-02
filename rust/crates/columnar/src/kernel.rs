@@ -24,58 +24,18 @@ use crate::funded::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kernel_step;
 
-/// Maps live non-zero-capacity input buffer allocation bases (`Buffer::data_ptr`) to their
-/// owning [`FundedAllocation`] handles so pass-through buffers inherit input ownership without
-/// charging twice. Zero-capacity buffers share Arrow's dangling base and are never indexed.
-struct InputOwners {
-    by_base: Vec<(usize, Vec<Arc<FundedAllocation>>)>,
+/// Only bases in the result can inherit funding. A page may draw on thousands
+/// of input batches while producing just a handful of distinct buffers.
+struct OutputBuffer {
+    base: usize,
+    backing: Buffer,
+    capacity: usize,
+    inherited: Vec<Arc<FundedAllocation>>,
 }
 
-impl InputOwners {
-    fn new() -> Self {
-        Self {
-            by_base: Vec::new(),
-        }
-    }
-
-    fn index_column(&mut self, column: &FundedColumn) {
-        if column.owners().is_empty() {
-            return;
-        }
-        visit_data_buffers(&column.array().to_data(), &mut |buffer| {
-            if buffer.capacity() == 0 {
-                return;
-            }
-            let base = buffer.data_ptr().as_ptr() as usize;
-            let entry = match self.by_base.binary_search_by_key(&base, |(k, _)| *k) {
-                Ok(idx) => &mut self.by_base[idx].1,
-                Err(idx) => {
-                    self.by_base.insert(idx, (base, Vec::with_capacity(column.owners().len())));
-                    &mut self.by_base[idx].1
-                }
-            };
-            for owner in column.owners() {
-                crate::funded::retain_distinct_owner(entry, owner);
-            }
-        });
-    }
-
-    fn index_batch(&mut self, batch: &FundedBatch) {
-        for column in batch.columns() {
-            self.index_column(column);
-        }
-    }
-
-    fn get(&self, base: usize) -> Option<&[Arc<FundedAllocation>]> {
-        self.by_base
-            .binary_search_by_key(&base, |(k, _)| *k)
-            .ok()
-            .map(|idx| self.by_base[idx].1.as_slice())
-    }
-
-    fn contains(&self, base: usize) -> bool {
-        self.by_base.binary_search_by_key(&base, |(k, _)| *k).is_ok()
-    }
+enum OutputOwner {
+    Inherited(Vec<Arc<FundedAllocation>>),
+    Adopted(Arc<FundedAllocation>),
 }
 
 /// Core B-none kernel boundary for single-array third-party kernels.
@@ -92,16 +52,10 @@ pub fn run_bounded_array(
     budget: &Arc<MemoryBudget>,
     kernel: impl FnOnce() -> Result<ArrayRef>,
 ) -> Result<FundedColumn> {
-    let mut input_owners = InputOwners::new();
-    for col in inputs {
-        input_owners.index_column(col);
-    }
     let mut draw = budget.reserve(bound)?;
     let raw = kernel()?;
-    let (new_allocs, new_total) = collect_new_allocations(&[&raw], &input_owners)?;
-    let new_owners = freeze_new_allocations(new_allocs, new_total, &mut draw)?;
-    let column = wrap_output_column(&raw, &input_owners, &new_owners)?;
-    Ok(column)
+    let owners = fund_outputs(output_buffers([&raw]), inputs.iter().copied(), &mut draw)?;
+    wrap_output_column(&raw, &owners)
 }
 
 /// Core B-none kernel boundary for record-batch third-party kernels.
@@ -111,94 +65,104 @@ pub fn run_bounded_batch(
     budget: &Arc<MemoryBudget>,
     kernel: impl FnOnce() -> Result<RecordBatch>,
 ) -> Result<FundedBatch> {
-    let mut input_owners = InputOwners::new();
-    for batch in inputs {
-        input_owners.index_batch(batch);
-    }
     let mut draw = budget.reserve(bound)?;
     let raw = kernel()?;
-    let col_refs = raw.columns().iter().collect::<Vec<_>>();
-    let (new_allocs, new_total) = collect_new_allocations(&col_refs, &input_owners)?;
-    let new_owners = freeze_new_allocations(new_allocs, new_total, &mut draw)?;
+    let sources = inputs.iter().flat_map(|batch| batch.columns());
+    let owners = fund_outputs(output_buffers(raw.columns()), sources, &mut draw)?;
     let mut columns = Vec::with_capacity(raw.num_columns());
     for array in raw.columns() {
-        columns.push(wrap_output_column(array, &input_owners, &new_owners)?);
+        columns.push(wrap_output_column(array, &owners)?);
     }
     FundedBatch::from_columns(raw.schema(), columns, raw.num_rows())
 }
 
-fn collect_new_allocations(
-    arrays: &[&ArrayRef],
-    inputs: &InputOwners,
-) -> Result<(Vec<(usize, Buffer, usize)>, usize)> {
-    let mut new_allocs: Vec<(usize, Buffer, usize)> = Vec::new();
+fn output_buffers<'a>(arrays: impl IntoIterator<Item = &'a ArrayRef>) -> Vec<OutputBuffer> {
+    let mut buffers = Vec::new();
     for array in arrays {
         visit_data_buffers(&array.to_data(), &mut |buffer| {
-            let base = buffer.data_ptr().as_ptr() as usize;
-            if !kernel_step::charge_buffer(buffer.capacity(), inputs.contains(base)) {
-                return;
-            }
-            let cap = buffer.capacity();
-            match new_allocs.binary_search_by_key(&base, |(k, _, _)| *k) {
-                Ok(idx) => {
-                    let existing_cap = &mut new_allocs[idx].2;
-                    *existing_cap = kernel_step::backing_bound(*existing_cap, cap);
-                }
-                Err(idx) => {
-                    new_allocs.insert(idx, (base, buffer.clone(), cap));
-                }
-            }
+            // Empty buffers may all have the same dangling address.
+            if buffer.capacity() == 0 { return; }
+            buffers.push(OutputBuffer {
+                base: buffer.data_ptr().as_ptr() as usize,
+                backing: buffer.clone(),
+                capacity: buffer.capacity(),
+                inherited: Vec::new(),
+            });
         });
     }
-    let total = new_allocs.iter().try_fold(0usize, |acc, (_, _, cap)| {
-        acc.checked_add(*cap).ok_or_else(|| {
+    buffers.sort_unstable_by_key(|buffer| buffer.base);
+    buffers.dedup_by(|other, kept| {
+        if other.base != kept.base { return false; }
+        kept.capacity = kernel_step::backing_bound(kept.capacity, other.capacity);
+        true
+    });
+    buffers
+}
+
+fn inherit_column(buffers: &mut [OutputBuffer], column: &FundedColumn) {
+    if column.owners().is_empty() { return; }
+    visit_data_buffers(&column.array().to_data(), &mut |buffer| {
+        if buffer.capacity() == 0 { return; }
+        let base = buffer.data_ptr().as_ptr() as usize;
+        let Ok(idx) = buffers.binary_search_by_key(&base, |output| output.base) else { return };
+        let Some(output) = buffers.get_mut(idx) else { return };
+        for owner in column.owners() {
+            crate::funded::retain_distinct_owner(&mut output.inherited, owner);
+        }
+    });
+}
+
+fn fund_outputs<'a>(
+    mut buffers: Vec<OutputBuffer>,
+    inputs: impl IntoIterator<Item = &'a FundedColumn>,
+    draw: &mut Arc<MemoryReservation>,
+) -> Result<Vec<(usize, OutputOwner)>> {
+    if !buffers.is_empty() {
+        for column in inputs { inherit_column(&mut buffers, column); }
+    }
+    let new_total = buffers.iter().try_fold(0usize, |total, buffer| {
+        if !kernel_step::charge_buffer(buffer.capacity, !buffer.inherited.is_empty()) { return Ok(total); }
+        total.checked_add(buffer.capacity).ok_or_else(|| {
             Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, "Arrow kernel output buffer capacities overflowed usize")
         })
     })?;
-    Ok((new_allocs, total))
-}
-
-fn freeze_new_allocations(
-    new_allocs: Vec<(usize, Buffer, usize)>,
-    new_total: usize,
-    draw: &mut Arc<MemoryReservation>,
-) -> Result<Vec<(usize, Arc<FundedAllocation>)>> {
     if !kernel_step::within_reservation(new_total, draw.bytes()) {
         return Err(Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, format!(
-                "Arrow kernel output ({new_total} bytes) exceeded pre-computed bound ({} bytes)",
-                draw.bytes()
-            )));
+            "Arrow kernel output ({new_total} bytes) exceeded pre-computed bound ({} bytes)",
+            draw.bytes()
+        )));
     }
     let draw_mut = Arc::get_mut(draw).ok_or_else(|| {
         Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Kernel draw reservation escaped before completion")
     })?;
     draw_mut.settle_to(new_total)?;
-    let mut new_owners = Vec::with_capacity(new_allocs.len());
-    for (base, backing, cap) in new_allocs {
-        let sub_reservation = draw_mut.split_off(cap)?;
-        let owner = FundedAllocation::adopt_single(backing, sub_reservation, None);
-        new_owners.push((base, owner));
+    let mut owners = Vec::with_capacity(buffers.len());
+    for buffer in buffers {
+        let owner = if buffer.inherited.is_empty() {
+            let charge = draw_mut.split_off(buffer.capacity)?;
+            OutputOwner::Adopted(FundedAllocation::adopt_single(buffer.backing, charge, None))
+        } else {
+            OutputOwner::Inherited(buffer.inherited)
+        };
+        owners.push((buffer.base, owner));
     }
-    Ok(new_owners)
+    Ok(owners)
 }
 
-fn wrap_output_column(
-    array: &ArrayRef,
-    inputs: &InputOwners,
-    new_owners: &[(usize, Arc<FundedAllocation>)],
-) -> Result<FundedColumn> {
+fn wrap_output_column(array: &ArrayRef, owners: &[(usize, OutputOwner)]) -> Result<FundedColumn> {
     let mut col_owners = Vec::new();
     let wrapped = rewrap_array_data(array.to_data(), &mut |buffer| {
         let base = buffer.data_ptr().as_ptr() as usize;
-        if let Some(inherited) = inputs.get(base) {
-            col_owners.extend(inherited.iter().cloned());
-            None
-        } else if let Ok(idx) = new_owners.binary_search_by_key(&base, |(k, _)| *k) {
-            let owner = &new_owners[idx].1;
-            col_owners.push(Arc::clone(owner));
-            Some(owner)
-        } else {
-            None
+        let idx = owners.binary_search_by_key(&base, |(key, _)| *key).ok()?;
+        match &owners.get(idx)?.1 {
+            OutputOwner::Inherited(inherited) => {
+                col_owners.extend(inherited.iter().cloned());
+                None
+            }
+            OutputOwner::Adopted(owner) => {
+                col_owners.push(Arc::clone(owner));
+                Some(owner)
+            }
         }
     })?;
     Ok(FundedColumn::from_parts(make_array(wrapped), col_owners))
