@@ -835,8 +835,7 @@ fn surviving_older_mask(
         return Ok(OlderSurvivors::All);
     }
     let reservation = memory.reserve(PredicateSelection::bitmap_bound(older_len))?;
-    let mut bits = arrow_buffer::BooleanBufferBuilder::new(older_len);
-    bits.append_n(older_len, true);
+    let mut words = vec![u64::MAX; older_len.div_ceil(64)];
     let mut superseded = 0usize;
     if newer_len.saturating_mul(6) < older_len {
         let mut base = 0usize;
@@ -848,7 +847,7 @@ fn surviving_older_mask(
                 let offset = gallop_plain_iids(tail, key);
                 let pos = base + offset;
                 if older_slice.get(pos).is_some_and(|v| u128::from_be_bytes(*v) == key) {
-                    bits.set_bit(pos, false);
+                    if let Some(word) = words.get_mut(pos >> 6) { *word &= !(1u64 << (pos & 63)); }
                     superseded += 1;
                     base = pos + 1;
                 } else {
@@ -866,7 +865,7 @@ fn surviving_older_mask(
                 let offset = tail.gallop_partition_point(key);
                 let pos = base + offset;
                 if older.get_u128(pos) == Some(key) {
-                    bits.set_bit(pos, false);
+                    if let Some(word) = words.get_mut(pos >> 6) { *word &= !(1u64 << (pos & 63)); }
                     superseded += 1;
                     base = pos + 1;
                 } else {
@@ -886,7 +885,7 @@ fn surviving_older_mask(
                 std::cmp::Ordering::Less => i += 1,
                 std::cmp::Ordering::Greater => j += 1,
                 std::cmp::Ordering::Equal => {
-                    bits.set_bit(i, false);
+                    if let Some(word) = words.get_mut(i >> 6) { *word &= !(1u64 << (i & 63)); }
                     superseded += 1;
                     i += 1;
                     j += 1;
@@ -902,7 +901,7 @@ fn surviving_older_mask(
                 std::cmp::Ordering::Less => i += 1,
                 std::cmp::Ordering::Greater => j += 1,
                 std::cmp::Ordering::Equal => {
-                    bits.set_bit(i, false);
+                    if let Some(word) = words.get_mut(i >> 6) { *word &= !(1u64 << (i & 63)); }
                     superseded += 1;
                     i += 1;
                     j += 1;
@@ -916,7 +915,8 @@ fn surviving_older_mask(
     if superseded == older_len {
         return Ok(OlderSurvivors::None);
     }
-    let selection = PredicateSelection::settled(bits.finish(), reservation)?;
+    let bits = arrow_buffer::BooleanBuffer::new(arrow_buffer::Buffer::from_vec(words), 0, older_len);
+    let selection = PredicateSelection::settled(bits, reservation)?;
     selection.validate_len(older_len)?;
     Ok(OlderSurvivors::Some(selection))
 }
