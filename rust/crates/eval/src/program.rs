@@ -70,22 +70,34 @@ impl<const N: usize> BoundOperator<N> {
         step::column_kernel(declared.contains(&LogicalType::Nothing), columnar).then_some(*handle)
     }
 
-    /// Every choice of one leg for each operand.
+    /// Every choice of one leg for each operand, in first-seen order.
     fn signatures(types: [&LogicalType; N], declared: &[LogicalType; N]) -> Vec<[LogicalType; N]> {
-        let mut signatures = vec![declared.clone()];
+        use std::borrow::Cow;
+        if declared.contains(&LogicalType::Nothing) { return Vec::new(); }
+        let mut signatures = Cow::Borrowed(std::slice::from_ref(declared));
         for (index, ty) in types.into_iter().enumerate() {
-            let legs = ty.legs();
-            signatures = signatures.into_iter().flat_map(|signature| {
-                legs.iter().map(move |leg| {
-                    let mut signature = signature.clone();
-                    #[allow(clippy::indexing_slicing, reason = "`index` counts `types`, which has as many entries as a signature.")]
-                    let slot = &mut signature[index];
-                    *slot = leg.clone();
-                    signature
-                })
-            }).collect();
+            if ty.is_plain_leg() { continue; }
+            signatures = Cow::Owned(match ty {
+                LogicalType::Maybe(value) if matches!(value.as_ref(), LogicalType::Scalar(_)) => {
+                    Self::expand(&signatures, index, [value.as_ref(), &LogicalType::Null].into_iter())
+                }
+                _ => Self::expand(&signatures, index, ty.legs().iter()),
+            });
         }
-        signatures
+        signatures.into_owned()
+    }
+
+    fn expand<'a>(
+        signatures: &[[LogicalType; N]], index: usize, legs: impl ExactSizeIterator<Item = &'a LogicalType> + Clone,
+    ) -> Vec<[LogicalType; N]> {
+        let mut expanded = Vec::with_capacity(signatures.len().saturating_mul(legs.len()));
+        for signature in signatures {
+            for leg in legs.clone() {
+                #[allow(clippy::indexing_slicing, reason = "The generated array and signature have the same length N.")]
+                expanded.push(std::array::from_fn(|i| if i == index { leg.clone() } else { signature[i].clone() }));
+            }
+        }
+        expanded
     }
 
     pub(crate) fn row(&self, types: &[LogicalType; N]) -> Option<&Result<BoundKernel>> {
@@ -1033,4 +1045,24 @@ fn unary_op_to_scalar(op: UnaryOp) -> Option<ScalarId> {
 /// Scalar lookup for constant folding and execution uses the binder's dispatch.
 pub(crate) fn binary_op_to_scalar(op: BinaryOp) -> Option<ScalarId> {
     program_w42_step::scalar(lower_binary(op))
+}
+
+#[cfg(test)]
+#[test]
+fn operator_signatures_preserve_operand_order_nulls_and_empty_products() {
+    use LogicalType as L;
+    let int = L::Scalar(ScalarType::I64);
+    let text = L::Scalar(ScalarType::Utf8);
+    let union = L::Union([L::Null, int.clone(), text.clone()].into());
+    let cases = [int.clone(), int.clone().maybe(), text.maybe(), union, L::Nothing, L::Null];
+    for left in &cases {
+        for right in &cases {
+            let mut expected = Vec::new();
+            for a in left.legs() {
+                for b in right.legs() { expected.push([a.clone(), b]); }
+            }
+            let actual = BoundOperator::signatures([left, right], &[left.clone(), right.clone()]);
+            assert_eq!(actual, expected);
+        }
+    }
 }
