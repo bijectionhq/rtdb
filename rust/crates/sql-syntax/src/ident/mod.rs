@@ -143,28 +143,78 @@ lexicon_table! {
 
 const _: () = assert!(SPELLINGS.len() == ALL_KEYWORDS.len() && lexicon::spellings_distinct(SPELLINGS));
 
+/// Only a spelling beginning with the word's first byte, uppercased as ASCII, can match.
+/// Partition the single table once, retaining its order and keyword classes within each group.
+const KEYWORDS: usize = ALL_KEYWORDS.len();
+const ASCII: usize = 128;
+
+struct KeywordIndex {
+    words: [Keyword; KEYWORDS],
+    spellings: [&'static [u8]; KEYWORDS],
+    starts: [usize; ASCII + 1],
+}
+
+#[allow(clippy::indexing_slicing, reason = "The compiler evaluates and bounds-checks this fixed table.")]
+static BY_INITIAL: KeywordIndex = {
+    let mut index = KeywordIndex {
+        words: [ALL_KEYWORDS[0]; KEYWORDS],
+        spellings: [SPELLINGS[0]; KEYWORDS],
+        starts: [0; ASCII + 1],
+    };
+    let mut out = 0;
+    let mut initial = 0;
+    while initial < ASCII {
+        let mut i = 0;
+        while i < KEYWORDS {
+            if SPELLINGS[i][0] as usize == initial {
+                index.words[out] = ALL_KEYWORDS[i];
+                index.spellings[out] = SPELLINGS[i];
+                out += 1;
+            }
+            i += 1;
+        }
+        initial += 1;
+        index.starts[initial] = out;
+    }
+    assert!(out == KEYWORDS);
+    index
+};
+
+impl KeywordIndex {
+    fn candidates(&self, word: &str) -> (&[Keyword], &[&[u8]]) {
+        let Some(first) = word.as_bytes().first() else { return (&[], &[]); };
+        let initial = usize::from(first.to_ascii_uppercase());
+        let Some(&[start, end]) = self.starts.get(initial..=initial + 1) else { return (&[], &[]); };
+        (self.words.get(start..end).unwrap_or_default(), self.spellings.get(start..end).unwrap_or_default())
+    }
+}
+
 impl Lexicon {
     /// Looks up an SQL keyword case-insensitively.
     /// The keyword is the table entry the word spells (verified `lexicon::lookup_in`).
     pub fn lookup(word: &str) -> Option<Keyword> {
-        lexicon::lookup_in(ALL_KEYWORDS, SPELLINGS, word.as_bytes())
+        let (words, spellings) = BY_INITIAL.candidates(word);
+        lexicon::lookup_in(words, spellings, word.as_bytes())
     }
 
     /// Returns `true` if `word` is an RTDB SQL keyword.
     pub fn is_keyword(word: &str) -> bool {
-        lexicon::is_keyword_in(SPELLINGS, word.as_bytes())
+        let (_, spellings) = BY_INITIAL.candidates(word);
+        lexicon::is_keyword_in(spellings, word.as_bytes())
     }
 
     /// Returns `true` if `ident` can be written unquoted in rendered SQL without case-folding change (`quote_ident`).
     pub fn is_unquoted_identifier(ident: &str) -> bool {
-        qualified::is_unquoted_identifier(SPELLINGS, ident.as_bytes())
+        let (_, spellings) = BY_INITIAL.candidates(ident);
+        qualified::is_unquoted_identifier(spellings, ident.as_bytes())
     }
 }
 
 /// Quotes `ident` using the single RTDB SQL lexicon, escaping embedded `"` as `""`.
 #[allow(clippy::expect_used, reason = "`qualified::quote_ident_bytes` is verified to leave UTF-8 text valid.")]
 pub fn quote_ident(ident: &str) -> String {
-    String::from_utf8(qualified::quote_ident_bytes(SPELLINGS, ident.as_bytes())).expect("A quoted identifier is UTF-8")
+    let (_, spellings) = BY_INITIAL.candidates(ident);
+    String::from_utf8(qualified::quote_ident_bytes(spellings, ident.as_bytes())).expect("A quoted identifier is UTF-8")
 }
 
 /// Normalizes one decoded identifier, folding ASCII capitals only when it was unquoted.
@@ -211,6 +261,27 @@ mod tests {
         }
         assert_eq!(Lexicon::lookup("CuRrEnT_tImEsTaMp"), Lexicon::lookup("CURRENT_TIMESTAMP"));
         assert_eq!(Lexicon::lookup("sélect"), None);
+    }
+
+    #[test]
+    fn lexical_lookup_and_quoting_agree_with_the_complete_table() {
+        let check = |word: &str| {
+            let bytes = word.as_bytes();
+            let expected = lexicon::lookup_in(ALL_KEYWORDS, SPELLINGS, bytes);
+            assert_eq!(Lexicon::lookup(word), expected, "{word}");
+            assert_eq!(Lexicon::is_keyword(word), expected.is_some(), "{word}");
+            assert_eq!(Lexicon::is_unquoted_identifier(word), qualified::is_unquoted_identifier(SPELLINGS, bytes), "{word}");
+            assert_eq!(quote_ident(word).as_bytes(), qualified::quote_ident_bytes(SPELLINGS, bytes), "{word}");
+        };
+        for word in ["", "_pg_expandarray", "_pg_expandarray2", "étoile", "seℓect", "日本語", "a\"b"] {
+            check(word);
+        }
+        for keyword in ALL_KEYWORDS {
+            let lower = keyword.canonical.to_ascii_lowercase();
+            check(&lower);
+            check(&format!("{lower}_"));
+            check(&lower[1..]);
+        }
     }
 
     #[test]
