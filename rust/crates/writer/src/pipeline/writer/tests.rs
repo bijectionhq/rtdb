@@ -2190,6 +2190,31 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
 }
 
 #[tokio::test]
+async fn delivery_replays_a_lagging_prefix_only_for_an_assigned_follower() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let mut reader = cell.reader(DATABASE).await;
+    let owner = std::sync::Arc::new(());
+    reader.assign_follower(&owner).await.unwrap();
+    let before = reader.state().head;
+    writer.transact(put(1, 1, "first")).await.unwrap();
+    let advanced = cell.committed(DATABASE).await;
+    assert!(advanced > before);
+    reader.refresh_for_delivery().await.unwrap();
+    assert_eq!(reader.follower_state(&owner).unwrap().head, advanced);
+    assert!(reader.seat.phase.writer().is_none());
+
+    drop(owner);
+    writer.transact(put(2, 2, "second")).await.unwrap();
+    let refused = reader.refresh_for_delivery().await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::no_writer().code);
+    assert_eq!(reader.state().head, advanced);
+}
+
+#[tokio::test]
 async fn delivery_checks_share_a_refresh_but_judge_each_cut_and_restore_in_order() {
     use crate::test_support::{Cell, DATABASE};
     use tokio::sync::oneshot::error::TryRecvError;

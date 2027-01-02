@@ -180,11 +180,19 @@ impl WriterCore {
         }
         let end = self.db_log.fresh_end().await?;
         if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
+        let fresh = rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh;
         if self.seat.phase.writer().is_none() {
+            // The replica advances on its own task. Its read-only seat still has the prefix
+            // from assignment, so replay a changed log before checking a held answer.
+            if let Some(owner) = self.seat.assigned_follower.upgrade()
+                && self.follower_state(&owner)?.head != end
+            {
+                return self.refresh_log_at_marks(end, fresh).await.map(drop);
+            }
             self.current_receipts().await?;
             return self.erasure_work().refresh_ledgers_now().await;
         }
-        self.refresh_log_at_marks(end, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
+        self.refresh_log_at_marks(end, fresh).await.map(drop)
     }
 
     /// Whether this writer serves and still has the log. A writer that was fenced, or whose log ended, goes on to the fresh end.
