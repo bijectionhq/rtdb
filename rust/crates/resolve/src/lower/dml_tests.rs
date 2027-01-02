@@ -158,7 +158,7 @@ fn update_evaluates_each_set_expression_once_per_row() {
     assert_eq!(count_calls(&input, "gen_random_uuid"), 1, "SET RHS must be evaluated once before change detection and projection");
 }
 
-fn period_context() -> Arc<QueryContext> {
+fn period_context(timezone: &str) -> Arc<QueryContext> {
     let memory = MemoryBudget::new(1 << 27);
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let mut first = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, Arc::clone(&memory)).unwrap();
@@ -172,7 +172,7 @@ fn period_context() -> Arc<QueryContext> {
     state.apply(&second.stage().unwrap()).unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, memory, Timestamp(25), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, memory, Timestamp(25), timezone, rtdb_domain::scope::ScopeFilter::Database, QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 
 async fn collect_rows(relation: Arc<Relation>, context: Arc<QueryContext>) -> Result<(Schema, Vec<Vec<V>>)> {
@@ -189,8 +189,33 @@ async fn collect_rows(relation: Arc<Relation>, context: Arc<QueryContext>) -> Re
 }
 
 #[tokio::test]
+async fn dated_inserts_claim_only_their_inputs_and_observe_the_session_zone() -> Result<()> {
+    use rtdb_storage_encoding::logical::TimeUnit;
+    let zone = "America/New_York";
+    let context = period_context(zone);
+    let options = PrepareOptions { default_timezone: zone.into(), ..PrepareOptions::default() };
+    let bounds = "DATE '2020-03-08', TIMESTAMP '2020-03-09 00:00:00'";
+    for (source, tables) in [
+        (format!("VALUES (1, {bounds})"), BTreeSet::new()),
+        (format!("SELECT _id, {bounds} FROM foo"), BTreeSet::from([TableRef::new("public", "foo")])),
+    ] {
+        let sql = format!("INSERT INTO dated (_id, _valid_from, _valid_to) {source}");
+        let Lowered::Rows(RowWrite { input, .. }) = lower_sql(&sql, &context.catalog, &options)? else { panic!("expected insert") };
+        let query = PreparedQuery::new(Arc::clone(&input))?;
+        let claim = query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[]));
+        let regions = claim.regions().expect("a temporal cast should not claim the entire database");
+        assert_eq!(regions.iter().map(|region| region.table().clone()).collect::<BTreeSet<_>>(), tables);
+        let rows = collect_rows(input, Arc::clone(&context)).await?.1;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0][0], V::instant(1_583_643_600_000_000, TimeUnit::Microsecond, "UTC"));
+        assert_eq!(rows[0][1], V::instant(1_583_726_400_000_000, TimeUnit::Microsecond, "UTC"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn insert_without_returning_keeps_the_renamed_columns_of_each_copied_document() {
-    let context = period_context();
+    let context = period_context("UTC");
     for sql in [
         "INSERT INTO foo (_id,v) VALUES (-1,'first'), (2,'second')",
         "INSERT INTO foo (_id,v) SELECT * FROM (VALUES (-1,'first'), (2,'second')) AS t(id,name)",
@@ -208,7 +233,7 @@ async fn insert_without_returning_keeps_the_renamed_columns_of_each_copied_docum
 
 #[tokio::test]
 async fn dml_period_names_keep_physical_null_scan_and_never_become_document_fields() {
-    let context = period_context();
+    let context = period_context("UTC");
     let mutation = lower_sql("UPDATE foo SET v=LOWER(_valid_time)", &context.catalog, &PrepareOptions::default()).unwrap();
     let Lowered::Rows(RowWrite { input, kind: RowKind::Put { .. }, .. }) = mutation else { panic!("Expected put") };
     let rows = collect_rows(input, Arc::clone(&context)).await.unwrap().1;
