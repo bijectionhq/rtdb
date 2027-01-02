@@ -109983,8 +109983,8 @@
         "rtdb_host::assemble::assemble_step::probe": "rust/crates/host/src/assemble_step.rs",
         "rtdb_host::assemble::assemble_step::probe_supported": "rust/crates/host/src/assemble_step.rs",
         "rtdb_host::assemble::assemble_step::worker": "rust/crates/host/src/assemble_step.rs",
-        "rtdb_host::control::control_step::exports": "rust/crates/host/src/control_step.rs",
-        "rtdb_host::control::control_step::readiness": "rust/crates/host/src/control_step.rs",
+        "rtdb_host::control_step::exports": "rust/crates/host/src/control_step.rs",
+        "rtdb_host::control_step::readiness": "rust/crates/host/src/control_step.rs",
         "rtdb_host::driver::ending_step::component_end": "rust/crates/host/src/driver/ending_step.rs",
         "rtdb_host::driver::ending_step::ending": "rust/crates/host/src/driver/ending_step.rs",
         "rtdb_host::driver::ending_step::failure_of": "rust/crates/host/src/driver/ending_step.rs",
@@ -111107,13 +111107,13 @@
           "defect": "Reads no text at all."
         },
         "w28_c20_control_exports": {
-          "function": "rtdb_host::control::control_step::exports",
+          "function": "rtdb_host::control_step::exports",
           "file": "rust/crates/host/src/control_step.rs",
           "find": "    modules > 0\n}",
           "replace": "    true\n}"
         },
         "w28_c20_control_readiness": {
-          "function": "rtdb_host::control::control_step::readiness",
+          "function": "rtdb_host::control_step::readiness",
           "file": "rust/crates/host/src/control_step.rs",
           "find": "        Presence::Displaced => Readiness::Refused,\n        Presence::Starting | Presence::Lapsed => Readiness::Wait,\n",
           "replace": "        Presence::Displaced | Presence::Lapsed => Readiness::Refused,\n        Presence::Starting => Readiness::Wait,\n"
@@ -111277,7 +111277,7 @@
           "defect": "Reports that there is no chain when its read failed."
         },
         "active_host_waits": {
-          "function": "rtdb_host::control::control_step::readiness",
+          "function": "rtdb_host::control_step::readiness",
           "file": "rust/crates/host/src/control_step.rs",
           "find": "Presence::Active => Readiness::Ready,",
           "replace": "Presence::Active => Readiness::Wait,",

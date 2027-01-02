@@ -342,7 +342,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a positioned row takes its origin from the write version before any time lookup": "(?s)match recorded_origin\\(own, written, header\\) \\{\\s*Some\\(origin\\) => origin,\\s*None => AdapterOrigin::Committed \\{ database: None, position: captured\\.written_at\\(header\\.system_from\\)\\.await\\? \\},.*?let position = adapter_read_step::transaction_position\\(header\\.position\\?\\.transaction\\.0\\)\\?;"
+        "a positioned row takes its origin from the write version before any time lookup": "(?s)match recorded_origin\\(own, written, header\\) \\{\\s*Some\\(origin\\) => origin,\\s*None => AdapterOrigin::Committed \\{ database: None, position: Box::pin\\(captured\\.written_at\\(header\\.system_from\\)\\)\\.await\\? \\},.*?let position = adapter_read_step::transaction_position\\(header\\.position\\?\\.transaction\\.0\\)\\?;"
       }
     },
     {
