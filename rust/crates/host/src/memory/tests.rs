@@ -455,7 +455,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);
     run.await.unwrap().unwrap();
 
-    // A control process refuses a certificate outside the cell's control pool.
+    // The node certificate is refused before Control joins the pool.
     let Providers::Node(node) = media.providers("pool-a").await.unwrap() else { panic!("expected node") };
     let non_control = Providers::Control(crate::providers::ControlProviders {
         effects: node.effects,
@@ -478,7 +478,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         }),
     };
     let refused = assemble(spec, non_control).await.err().unwrap();
-    assert_eq!(refused.code.name, "rtdb.multi/control-pool");
+    assert_eq!(refused.code, rtdb_cell_registers::errors::CERTIFICATE_ROLE);
     assert_eq!(refused.category(), AnomalyCategory::Forbidden);
 }
 
@@ -615,6 +615,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
 
 #[tokio::test]
 async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement() {
+    use rtdb_domain::tenant::{AccountIncarnation, PrincipalIdentity, TenantMember};
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
     use rtdb_cell_registers::name::DatabaseName;
     use rtdb_cell_registers::records::ControlRecords;
@@ -670,11 +671,17 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();
-    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: name, incarnation: rtdb_domain::tenant::AccountIncarnation::ROOT })));
-    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "another-account", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
     let realm = rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
-    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [11; 32] })));
-    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
+    let creator = PrincipalIdentity::Local {
+        realm: realm.clone(), subject: name.to_owned(), incarnation: AccountIncarnation::ROOT,
+    };
+    assert!(binding.access.admits(creator.member_in(&realm)));
+    assert!(binding.access.admits(Some(creator.actor_key(&realm).unwrap().member())));
+    assert!(!binding.access.admits(None));
+    let other = AccountIncarnation::from_bytes([1; 16]);
+    assert!(!binding.access.admits(Some(TenantMember::Local { subject: name, incarnation: other })));
+    assert!(!binding.access.admits(Some(TenantMember::Local { subject: "another-account", incarnation: other })));
+    assert!(!binding.access.admits(Some(TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
     tokio::time::timeout(Duration::from_secs(10), node_handle.lifecycle().serving()).await.unwrap().unwrap();
     let attachment = node_handle.attach(name).await.unwrap();
     #[cfg(feature = "sim")]
