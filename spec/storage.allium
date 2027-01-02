@@ -506,6 +506,9 @@
 -- Only a failed condition (412, or Azure 409 BlobAlreadyExists on create), an S3 conditional-write conflict (409 ConditionalRequestConflict or OperationAborted), throttling before admission (429) and a denial (401/403, local PermissionDenied I/O error or denial service code) prove that it was not applied.
 -- A storage worker that stopped without a result leaves its write unknown, and so does a step that fails after the change was made. Only a refusal before the request left (`Error::Unsent`, admission) says that nothing was sent.
 -- What the filesystem tells of a durable object (there, absent, gone, written) survives a loss of power: the directory that shows it is synced first, because an earlier attempt may have changed the name without syncing it.
+-- No store operation removes a directory.
+-- With the root present, a confirmed missing ancestor never held the object, so there is no directory to sync.
+-- An unlocked read checks the change count after that observation and retries under the lock if the count is stale or unreadable.
 -- A handle remembers a directory that it synced until a name in it changes. Every handle counts a change in the lock file of the root before it makes it, so another handle syncs again.
 -- A filesystem that cannot sync the directory gives an error and not the answer. After a change, or for an earlier attempt of it, that error leaves the outcome unknown.
 -- A listing through a mount that is given an object outside the mount is refused. It never leaves the object out, because a caller reads what is left out as absent.

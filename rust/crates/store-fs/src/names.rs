@@ -1,8 +1,8 @@
 //! The door between the names under a storage root and a caller.
 //!
 //! What a caller is told survives a loss of power: an object is there, absent, gone or written only once the directory that
-//! says so is synced. Each answer goes through [`RootGuard::settle`], which knows the directories that this handle synced and
-//! that nobody changed since, and syncs any other. A sync that fails gives an error and never the answer.
+//! says so is synced. Reads can confirm a missing ancestor or a previously synced directory and its change count.
+//! Otherwise [`RootGuard::settle`] syncs the directory under the writer lock. A failed sync gives an error.
 //!
 //! Two things are outside. The object of a lease is written without a barrier, and a read of one promises nothing. The stage
 //! holds no object, and what it says of an upload is synced where it is told.
@@ -135,14 +135,32 @@ impl RootLock {
     /// The file of the object `key`, for a caller that only reads. `None`: it is absent. It takes the lock only to sync.
     pub(crate) fn find(&self, key: &ObjectKey, caller: &Weak<()>, custody: Custody) -> Result<Option<File>> {
         if custody == Custody::Durable {
-            // A directory we have never synced needs the locked observation anyway.
             // Recheck the count after opening, so it covers the name we actually saw.
+            // In an unsynced directory, observe the child only under the lock.
             let directory = directory_of(&self.root, key)?;
             if self.synced_at(&directory).is_some() {
                 let file = member_directory::open_regular(&self.root, key, caller)?;
                 if self.is_durable(&directory) { return Ok(file); }
             } else {
                 crate::directory_io::require_read_caller(caller)?;
+                #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+                {
+                    if let Some((mut guard, file)) =
+                        member_directory::guarded_regular(&self.root, key, caller, || self.lock(custody))?
+                    {
+                        let found = file.is_some();
+                        return guard.settle(&directory, Unsettled::new(file, found, Step::Before));
+                    }
+                    // No operation removes a directory. With the root present and
+                    // a checked ancestor missing there is no directory to sync.
+                    let count = self.names.lock().count;
+                    if self.counter_matches(count) {
+                        let missing = Unsettled::new(None, false, Step::Before);
+                        return missing.settled(Flush::Nowhere(std::io::ErrorKind::NotFound))
+                            .map(|(file, _)| file)
+                            .map_err(|refused| Error::io(directory, refused.error.into()));
+                    }
+                }
             }
         }
         self.lock(custody)?.find(key, caller, Step::Before)
@@ -539,6 +557,26 @@ mod tests {
         assert!(!absent.1, "an inventory absence needs no writer lock either");
         writer.announce(&disk.path().join("a")).unwrap();
         assert!(!lock.is_durable(&disk.path().join("a")), "an announced change ends that");
+    }
+
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    #[test]
+    fn a_missing_ancestor_does_not_count_as_a_synced_directory() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let lock = RootLock::open(root, FSYNC).unwrap();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        let key = ObjectKey::new("not/yet/created").unwrap();
+        let find = || lock.find(&key, &worker, Custody::Durable);
+        assert_eq!(syncing(|| find().unwrap().is_some()), (false, false));
+        assert!(lock.synced_at(&root.join("not/yet")).is_none());
+        fs::write(root.join(CAS_LOCK), b"torn").unwrap();
+        assert!(find().is_err());
+        fs::write(root.join(CAS_LOCK), 1u64.to_be_bytes()).unwrap();
+        fs::create_dir_all(root.join("not/yet")).unwrap();
+        assert_eq!(syncing(|| find().unwrap().is_some()), (false, true));
+        assert_eq!(syncing(|| find().unwrap().is_some()), (false, false));
     }
 
     #[test]

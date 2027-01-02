@@ -13,13 +13,23 @@
         "a name is linked only after it is announced": "self\\.announce\\(\\&directory\\)\\?;\\s+let\\s+failed\\s+=\\s+\\|error\\|\\s+Error::io\\(self\\.root\\.join\\(key\\.as_str\\(\\)\\),\\s+error\\);\\s+match\\s+staged\\.publish_new\\(\\)",
         "a name is replaced only after it is announced": "self\\.announce\\(\\&directory\\)\\?;\\s+let\\s+failed\\s+=\\s+\\|error\\|\\s+Error::io\\(self\\.root\\.join\\(key\\.as_str\\(\\)\\),\\s+error\\);\\s+let\\s+published\\s+=\\s+staged\\.publish\\(\\)",
         "a name is removed only after it is announced": "self\\.announce\\(\\&directory\\)\\?;\\s+let\\s+path\\s+=\\s+self\\.root\\.join\\(key\\.as_str\\(\\)\\);\\s+let\\s+gone\\s+=\\s+match\\s+fs::remove_file\\(\\&path\\)",
-        "a read without the lock looks before it compares the count": "let\\s+directory\\s+=\\s+directory_of\\(\\&self\\.root,\\s+key\\)\\?;\\s+if\\s+self\\.synced_at\\(\\&directory\\)\\.is_some\\(\\)\\s+\\{\\s+let\\s+file\\s+=\\s+member_directory::open_regular\\(\\&self\\.root,\\s+key,\\s+caller\\)\\?;\\s+if\\s+self\\.is_durable\\(\\&directory\\)\\s+\\{\\s+return\\s+Ok\\(file\\);\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+crate::directory_io::require_read_caller\\(caller\\)\\?;\\s+\\}\\s+\\}\\s+self\\.lock\\(custody\\)\\?\\.find\\(key,\\s+caller,\\s+Step::Before\\)",
+        "a read without the lock looks before it compares the count": "let\\s+directory\\s+=\\s+directory_of\\(\\&self\\.root,\\s+key\\)\\?;\\s+if\\s+self\\.synced_at\\(\\&directory\\)\\.is_some\\(\\)\\s+\\{\\s+let\\s+file\\s+=\\s+member_directory::open_regular\\(\\&self\\.root,\\s+key,\\s+caller\\)\\?;\\s+if\\s+self\\.is_durable\\(\\&directory\\)\\s+\\{\\s+return\\s+Ok\\(file\\);\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+crate::directory_io::require_read_caller\\(caller\\)\\?;",
+        "an unsynced directory observes and settles the child under the lock": "crate::directory_io::require_read_caller\\(caller\\)\\?;\\s+#\\[cfg\\(any\\(target_os\\s+=\\s+\"linux\",\\s+target_vendor\\s+=\\s+\"apple\"\\)\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(\\(mut\\s+guard,\\s+file\\)\\)\\s+=\\s+member_directory::guarded_regular\\(\\&self\\.root,\\s+key,\\s+caller,\\s+\\|\\|\\s+self\\.lock\\(custody\\)\\)\\?\\s+\\{\\s+let\\s+found\\s+=\\s+file\\.is_some\\(\\);\\s+return\\s+guard\\.settle\\(\\&directory,\\s+Unsettled::new\\(file,\\s+found,\\s+Step::Before\\)\\);\\s+\\}",
+        "a missing ancestor requires a current count or a locked retry": "let\\s+count\\s+=\\s+self\\.names\\.lock\\(\\)\\.count;\\s+if\\s+self\\.counter_matches\\(count\\)\\s+\\{\\s+let\\s+missing\\s+=\\s+Unsettled::new\\(None,\\s+false,\\s+Step::Before\\);\\s+return\\s+missing\\.settled\\(Flush::Nowhere\\(std::io::ErrorKind::NotFound\\)\\)\\s+\\.map\\(\\|\\(file,\\s+_\\)\\|\\s+file\\)\\s+\\.map_err\\(\\|refused\\|\\s+Error::io\\(directory,\\s+refused\\.error\\.into\\(\\)\\)\\);\\s+\\}\\s+\\}\\s+\\}\\s+\\}\\s+self\\.lock\\(custody\\)\\?\\.find\\(key,\\s+caller,\\s+Step::Before\\)",
         "an inventory absence needs a current durable directory or a locked sync": "if\\s+custody\\s+==\\s+Custody::Durable\\s+\\&\\&\\s+self\\.is_durable\\(directory\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.lock\\(custody\\)\\?\\.settle\\(directory,\\s+Unsettled::new\\(\\(\\),\\s+false,\\s+Step::Before\\)\\)",
         "a read without the lock compares the observed count": "self\\.synced_at\\(directory\\)\\.is_some_and\\(\\|count\\|\\s+self\\.counter_matches\\(count\\)\\)",
         "the count comes from the same observation as the directory": "let\\s+names\\s+=\\s+self\\.names\\.lock\\(\\);\\s+names\\.directories\\.contains\\(directory\\)\\.then_some\\(names\\.count\\)",
         "the counter path names the lock under the storage root": "counter_path:\\s+root\\.join\\(CAS_LOCK\\),",
         "the positional read checks the locked file and the exact length": "let\\s+Ok\\(stat\\)\\s+=\\s+fs::metadata\\(\\&self\\.counter_path\\)\\s+else\\s+\\{\\s+return\\s+false\\s+\\};\\s+if\\s+\\(stat\\.dev\\(\\),\\s+stat\\.ino\\(\\)\\)\\s+!=\\s+self\\.counter_identity\\s+\\{\\s+return\\s+false;\\s+\\}\\s+let\\s+Some\\(length\\)\\s+=\\s+bucket_step::counter_bytes\\(stat\\.len\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+false\\s+\\};\\s+let\\s+mut\\s+raw\\s+=\\s+\\[0;\\s+8\\];\\s+let\\s+Some\\(bytes\\)\\s+=\\s+raw\\.get_mut\\(\\.\\.length\\)\\s+else\\s+\\{\\s+return\\s+false\\s+\\};\\s+let\\s+read\\s+=\\s+self\\.counter\\.read_at\\(bytes,\\s+0\\);\\s+matches!\\(read,\\s+Ok\\(n\\)\\s+if\\s+n\\s+==\\s+length\\)\\s+\\&\\&\\s+count_still_current\\(count,\\s+read\\.map\\(\\|_\\|\\s+\\&\\*bytes\\)\\)",
         "the other platforms read the current lock name": "count_still_current\\(count,\\s+fs::read\\(self\\.root\\.join\\(CAS_LOCK\\)\\)\\.as_deref\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store-fs/src/member_directory.rs"
+      ],
+      "require": {
+        "the guard covers the child observation": "with_parent\\(root,\\s+key,\\s+caller,\\s+\\|directory,\\s+\\(_,\\s+name\\)\\|\\s+\\{\\s+let\\s+guard\\s+=\\s+guard\\(\\)\\?;\\s+let\\s+file\\s+=\\s+open_at\\(directory,\\s+name,\\s+\\|\\|\\s+root\\.join\\(key\\.as_str\\(\\)\\),\\s+OFlags::NONBLOCK,\\s+caller\\)\\?;\\s+Ok\\(\\(guard,\\s+file\\)\\)\\s+\\}\\)"
       }
     },
     {
@@ -38,7 +48,7 @@
         "rust/crates/store-fs/src/blob_store.rs"
       ],
       "forbid": {
-        "no object is opened past the door": "open_regular|LocalFile::open|sync_entries|sync_publication_parents|\\bfs::read\\("
+        "no object is opened past the door": "open_regular|guarded_regular|LocalFile::open|sync_entries|sync_publication_parents|\\bfs::read\\("
       }
     }
   ]

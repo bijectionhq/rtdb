@@ -132,10 +132,22 @@ mod platform {
         key: &ObjectKey,
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
-        let opened = with_parent(root, key, caller, |directory, (_, name)| {
-            open_at(directory, name, || root.join(key.as_str()), OFlags::NONBLOCK, caller)
-        })?;
-        Ok(opened.flatten())
+        Ok(guarded_regular(root, key, caller, || Ok(()))?.and_then(|(_, file)| file))
+    }
+
+    /// Acquire the caller's guard before observing the child. No guard is
+    /// needed if the directory walk itself confirms a missing ancestor.
+    pub(crate) fn guarded_regular<G>(
+        root: &Path,
+        key: &ObjectKey,
+        caller: &Weak<()>,
+        guard: impl FnOnce() -> Result<G>,
+    ) -> Result<Option<(G, Option<File>)>> {
+        with_parent(root, key, caller, |directory, (_, name)| {
+            let guard = guard()?;
+            let file = open_at(directory, name, || root.join(key.as_str()), OFlags::NONBLOCK, caller)?;
+            Ok((guard, file))
+        })
     }
 
     /// Open siblings one at a time under a single parent observation.
@@ -320,6 +332,34 @@ mod platform {
             Err(rustix::io::Errno::NOENT) => Ok(None),
             Err(error) => Err(Error::io(path(), io::Error::from(error))),
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn an_unknown_directory_guards_the_child_and_rechecks_its_parent_after_waiting() {
+        use std::{fs, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let key = ObjectKey::new("members/data").unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let missing = guarded_regular(root, &key, &caller, || -> Result<()> {
+            panic!("a missing ancestor should not take the writer lock")
+        }).unwrap();
+        assert!(missing.is_none());
+        fs::create_dir(root.join("members")).unwrap();
+        let observed = guarded_regular(root, &key, &caller, || {
+            fs::write(root.join(key.as_str()), b"x").unwrap();
+            Ok(())
+        }).unwrap();
+        assert!(matches!(observed, Some(((), Some(_)))));
+        let rebound = guarded_regular(root, &key, &caller, || {
+            fs::rename(root.join("members"), root.join("old")).unwrap();
+            fs::create_dir(root.join("members")).unwrap();
+            Ok(())
+        });
+        assert!(matches!(rebound, Err(Error::InvalidKey(_))));
     }
 
     #[cfg(test)]
@@ -734,6 +774,8 @@ mod platform {
 }
 
 pub(crate) use platform::{Directory, Entry, open_regular};
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+pub(crate) use platform::guarded_regular;
 #[cfg(target_vendor = "apple")]
 pub(crate) use platform::checked_directory;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
