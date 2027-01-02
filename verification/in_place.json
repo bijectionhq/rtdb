@@ -139006,6 +139006,7 @@
         "rtdb_query::operators::hash_split::Split::of": "rust/crates/query/src/operators/hash_split.rs",
         "rtdb_query::operators::hash_split::Split::part": "rust/crates/query/src/operators/hash_split.rs",
         "rtdb_query::operators::hash_split::Split::parts": "rust/crates/query/src/operators/hash_split.rs",
+        "rtdb_query::operators::hash_split::Split::whole": "rust/crates/query/src/operators/hash_split.rs",
         "rtdb_query::operators::hash_split::Walk::advance": "rust/crates/query/src/operators/hash_split.rs",
         "rtdb_query::operators::hash_split::Walk::new": "rust/crates/query/src/operators/hash_split.rs",
         "rtdb_query::operators::hash_split::Walk::part": "rust/crates/query/src/operators/hash_split.rs",
