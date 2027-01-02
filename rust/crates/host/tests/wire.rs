@@ -698,6 +698,37 @@ async fn simple_queries_and_transaction_visibility() {
 }
 
 #[tokio::test]
+async fn suspended_results_resume_at_the_first_unsent_row_across_delivery_chunks() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let values = (1..=1300).map(|id| format!("({id})")).collect::<Vec<_>>().join(",");
+    let insert = format!("INSERT INTO docs (_id) VALUES {values} RETURNING _id");
+    for (name, sql, completion) in [
+        ("insert", insert.as_str(), "INSERT 0 1300"),
+        ("read", "SELECT _id FROM docs ORDER BY _id", "SELECT 1300"),
+    ] {
+        client.parse(name, sql, &[]).await;
+        client.bind(name, name).await;
+        client.execute(name, 1025).await;
+        client.execute(name, 1).await;
+        client.execute(name, 0).await;
+        client.send(b'S', &[]).await;
+        let frames = client.through(b'Z').await;
+        let mut expected = b"12".to_vec();
+        expected.extend([b'D'; 1025]);
+        expected.extend(b"sDs");
+        expected.extend([b'D'; 274]);
+        expected.extend(b"CZ");
+        assert_eq!(tags(&frames), expected);
+        let wanted = (1..=1300).map(|id| vec![Some(id.to_string().into_bytes())]).collect::<Vec<_>>();
+        assert_eq!(rows(&frames), wanted);
+        assert_eq!(frames[frames.len() - 2].1, cstring(completion));
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn portal_limit_equal_to_remaining_rows_suspends_then_reports_cumulative_count() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

@@ -1150,11 +1150,11 @@ impl ProtocolSession {
             }
             ResultLayout::refresh(&mut returning.layout, batch.as_record_batch().schema_ref(), &memory)?;
             let layout = returning.layout.as_ref().ok_or_else(|| protocol("RETURNING portal has no result layout"))?;
-            let rows = (batch.num_rows() - returning.row).min(128);
+            let rows = batch.num_rows() - returning.row;
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             returning.read.check_delivery().await?;
             self.session.check_read_access(token).await?;
-            crate::wire::while_sending(token, async {
+            let rows = crate::wire::while_sending(token, async {
                 let result = write_result_rows(batch, columns, layout, &environment, &memory, returning.row..returning.row + rows, writer).await;
                 if !matches!(result, Err(Failure::Delivery(_))) { writer.flush().await?; }
                 result
@@ -1198,9 +1198,9 @@ impl ProtocolSession {
             let PortalPage::Rows { batch, row } = &query.page else { break false; };
             let row = *row;
             let layout = query.layout.as_ref().ok_or_else(|| protocol("Query portal has no result layout"))?;
-            let rows = (batch.num_rows() - row).min(128);
+            let rows = batch.num_rows() - row;
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
-            let consumption: Step<()> = async {
+            let consumption: Step<usize> = async {
                 self.session.check_read_access(token).await?;
                 crate::wire::while_sending(token, async {
                     let result = write_result_rows(batch, columns, layout, &environment, &memory, row..row + rows, writer).await;
@@ -1210,7 +1210,7 @@ impl ProtocolSession {
                     result
                 }).await
             }.await;
-            if let Err(failure) = consumption { query.cursor.record_consumer_error(); return Err(failure); }
+            let rows = consumption.inspect_err(|_| query.cursor.record_consumer_error())?;
             query.page.delivered(rows);
             query.sent = query.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
             emitted += rows;
@@ -1437,10 +1437,12 @@ fn sql_shape(prepared: PreparedSql, declared_parameters: usize, dynamic_pg: bool
     Ok(PreparedShape { kind, columns, parameter_count })
 }
 
+/// Offer one guarded chunk and report only complete rows. The caller flushes
+/// and rechecks both guards before sending any further rows in the range.
 async fn write_result_rows<W: AsyncWrite + Unpin>(
     batch: &FundedBatch, columns: &[Column], layout: &ResultLayout, environment: &SessionEnvironment,
     memory: &Arc<MemoryBudget>, rows: std::ops::Range<usize>, writer: &mut Writer<W>,
-) -> Step<()> {
+) -> Step<usize> {
     let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
     let batch = batch.as_record_batch();
     if columns.len() != batch.num_columns() || columns.len() != layout.types.len() {
@@ -1456,16 +1458,33 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
             ResultColumn::bind(encoder, schema.field(index), batch.column(index).as_ref())
         })
         .collect();
+    // For narrow primitive rows, use more of the 64 KiB output buffer
+    // without retaining a second copy. Check the byte target on whole
+    // frames once the first 128 rows have been offered.
+    const DEFAULT_ROWS: usize = 128;
+    const MAX_PRIMITIVE_ROWS: usize = 1024;
+    const BYTE_TARGET: usize = 48 * 1024;
+    let max_rows = if rows.len() > DEFAULT_ROWS && encoders.iter().all(|column| matches!(column, ResultColumn::Primitive(_))) {
+        MAX_PRIMITIVE_ROWS
+    } else {
+        DEFAULT_ROWS
+    };
     let mut body = DataRow::new(memory)?;
     let mut cells = CellScratch::new(memory);
-    for row in rows {
+    let mut sent = 0;
+    let mut bytes = 0usize;
+    for row in rows.take(max_rows) {
         body.begin(count)?;
         for encoder in &encoders {
             encoder.write(row, &mut cells, &mut body)?;
         }
-        writer.finish_frame(body.frame()?).await?;
+        let frame = body.frame()?;
+        writer.finish_frame(frame).await?;
+        sent += 1;
+        bytes = bytes.saturating_add(frame.len());
+        if sent >= DEFAULT_ROWS && bytes >= BYTE_TARGET { break; }
     }
-    Ok(())
+    Ok(sent)
 }
 
 fn retold_failure(failure: Failure) -> Failure {
@@ -1587,6 +1606,34 @@ mod tests {
         page = PortalPage::received(None, &mut layout, &memory).unwrap();
         assert!(matches!(page, PortalPage::Exhausted));
         assert!(layout.is_none());
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn result_chunks_count_only_complete_frames_up_to_the_portal_limit() {
+        use arrow_array::{ArrayRef, RecordBatch, StringArray};
+
+        let memory = MemoryBudget::new(1 << 22);
+        let columns = [Column { name: "s".into(), ty: PgType::Text, format: Format::Text }];
+        // One text column costs eleven bytes of framing in addition to its payload.
+        for (width, available, expected) in [(4, 17, 17), (4, 1300, 1024), (117, 500, 384), (118, 500, 382), (400, 300, 128)] {
+            let item = "v".repeat(width);
+            let text: ArrayRef = Arc::new(StringArray::from(vec![item.as_str(); 1320]));
+            let batch = RecordBatch::try_from_iter([("s", text)]).unwrap();
+            let layout = ResultLayout::new(batch.schema_ref(), &memory).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
+            let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+            let held = memory.used_bytes();
+            let count = write_result_rows(&batch, &columns, &layout, &SessionEnvironment::default(), &memory, 9..9 + available, &mut writer).await.unwrap();
+            assert_eq!(count, expected, "payload width {width}, {available} rows available");
+            assert_eq!(memory.used_bytes(), held);
+            let output = writer.into_inner();
+            assert_eq!(output.len(), count * (width + 11));
+            for frame in output.chunks_exact(width + 11) {
+                assert_eq!(frame[0], b'D');
+                assert_eq!(&frame[11..], item.as_bytes());
+            }
+        }
         assert_eq!(memory.used_bytes(), 0);
     }
 

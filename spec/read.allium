@@ -499,6 +499,11 @@ use "./history.allium" as history
 -- The encoding of a batch, and the digest of the rows that a native page passes over, are charged to the same allowance, and a use of it all refuses the next poll.
 -- A page requires separate live delivery authority after the pull and encoding, and does not prove receipt.
 -- Each PostgreSQL Execute checks its own guard before sending rows, suspending or completing an empty result.
+-- Query and RETURNING results check delivery and read access before each chunk, and flush before the next check.
+-- A chunk never crosses a batch or Execute limit.
+-- General encoders send at most 128 rows per chunk.
+-- Primitive encoders may continue past 128 while the complete frames total less than 48 KiB, up to 1,024 rows.
+-- Only complete rows actually sent count toward suspension, resumption and command completion.
 -- Once the call has sent guarded rows, the end-of-stream pull checks that guard again after the last flush.
 -- Its fresh judgement covers immediate completion only. Completion still requires live read access.
 
