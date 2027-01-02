@@ -189,6 +189,49 @@ impl<'a> KeyView<'a, KeyColumn<'a>> {
         };
         Some((values, validity))
     }
+
+    /// Direct or contiguous text/binary keys can walk offsets and values without per-row dispatch.
+    pub(crate) fn byte_span(self) -> Option<(&'a [i32], &'a [u8], Option<ArrowWindow<&'a NullBuffer>>)> {
+        let (offsets, values, nulls, first, len) = match self {
+            Self::Direct(KeyColumn::Utf8(array)) => (
+                array.value_offsets(),
+                array.value_data(),
+                array.nulls().filter(|n| n.null_count() != 0),
+                0,
+                array.len(),
+            ),
+            Self::Direct(KeyColumn::Binary(array)) => (
+                array.value_offsets(),
+                array.value_data(),
+                array.nulls().filter(|n| n.null_count() != 0),
+                0,
+                array.len(),
+            ),
+            Self::Selected(..) => match self.selected_range()? {
+                (KeyColumn::Utf8(array), rows) => (
+                    array.value_offsets().get(rows.start..rows.end.checked_add(1)?)?,
+                    array.value_data(),
+                    array.nulls().filter(|n| n.null_count() != 0),
+                    rows.start,
+                    rows.len(),
+                ),
+                (KeyColumn::Binary(array), rows) => (
+                    array.value_offsets().get(rows.start..rows.end.checked_add(1)?)?,
+                    array.value_data(),
+                    array.nulls().filter(|n| n.null_count() != 0),
+                    rows.start,
+                    rows.len(),
+                ),
+                _ => return None,
+            },
+            Self::Direct(_) => return None,
+        };
+        let validity = match nulls {
+            None => None,
+            Some(nulls) => Some(ArrowWindow::validity(nulls, first, len)?),
+        };
+        Some((offsets, values, validity))
+    }
 }
 
 /// Temporary bindings of selected sources for one projection. Direct keys need no source slots.

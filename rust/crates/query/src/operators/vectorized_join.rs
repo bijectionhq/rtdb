@@ -269,11 +269,16 @@ impl FlatJoinIndex {
         Ok(Some(index))
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`bind_join_key` returns an integer span with at least `batch.len` values.")]
+    #[allow(clippy::indexing_slicing, reason = "`bind_join_key` returns a span covering `batch.len` values.")]
     fn populate(&mut self, batches: &[ColumnBatch], rows: usize, work: &dyn BatchWork) -> Result<Option<BuildLinks>> {
         if matches!(self.firsts, FirstRows::Consecutive { .. }) && !matches!(self.positions, BuildPositions::Explicit(_)) {
             return Ok(Some(BuildLinks::Unique));
         }
+        let byte_sources = if matches!(self.firsts, FirstRows::Bytes(_)) {
+            BuildByteSources::extract(batches, self.key, self.kind, &self.positions)
+        } else {
+            None
+        };
         let mut duplicates = None;
         let mut ordinal = 0;
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
@@ -337,6 +342,44 @@ impl FlatJoinIndex {
                         }
                     }
                     FirstRows::Bytes(_) => return Err(super::broken("A byte index received an integer key")),
+                }
+                continue;
+            }
+            if let (Some(srcs), Some((offsets, values, None))) = (&byte_sources, column.byte_span()) {
+                if let BuildPositions::Explicit(entries) = &mut self.positions {
+                    let page_u32 = page as u32;
+                    entries.extend((0..batch.len).map(|row| (page_u32, row as u32)));
+                }
+                let positions = &self.positions;
+                let FirstRows::Bytes(slots) = &mut self.firsts else {
+                    return Err(super::broken("A byte batch entered a non-byte join index"));
+                };
+                let mut start = offsets[0] as usize;
+                for &end_i32 in &offsets[1..=batch.len] {
+                    work.check_cancelled_at(ordinal)?;
+                    let end = end_i32 as usize;
+                    let bytes = &values[start..end];
+                    start = end;
+                    let hash = slot_hash(bytes_hash(bytes));
+                    let first = match slots.find(hash, |key| {
+                        hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                    }) {
+                        Ok(existing) => existing.place.number(),
+                        Err(vacancy) => {
+                            let place = Place::new(ordinal).ok_or_else(super::errors::join_size_error)?;
+                            let vh = vacancy.hash();
+                            if !slots.store(vacancy, HashedPlace { hash: vh, place }) {
+                                return Err(super::broken("The slot of a new build key is taken"));
+                            }
+                            ordinal
+                        }
+                    };
+                    if duplicates.is_none() && first != ordinal {
+                        let Some(links) = DuplicateRuns::start(work, rows, ordinal)? else { return Ok(None) };
+                        duplicates = Some(links);
+                    }
+                    if let Some(links) = &mut duplicates { append_row(&mut links.runs, Some(first), ordinal)?; }
+                    ordinal += 1;
                 }
                 continue;
             }
@@ -411,7 +454,7 @@ impl FlatJoinIndex {
     fn find_bytes(&self, batches: &[ColumnBatch], bytes: &[u8]) -> std::result::Result<Place, Vacancy> {
         let FirstRows::Bytes(slots) = &self.firsts else { unreachable!("verified build key") };
         let hash = slot_hash(bytes_hash(bytes));
-        slots.find(hash, |key| hash_matches(key.hash, hash) && self.held_bytes(batches, key.place) == bytes).map(|key| key.place)
+        slots.find(hash, |key| hash_matches(key.hash, hash) && fast_bytes_eq(self.held_bytes(batches, key.place), bytes)).map(|key| key.place)
     }
 
     /// The text or binary key of build row `ordinal`, whose column was bound when the index was built.
@@ -595,6 +638,253 @@ impl<'a> BoundProbe<'a> {
         };
         Ok(Some(count))
     }
+
+    /// Visits `(probe_row, build_position)` for a contiguous range of non-null text/binary probe keys,
+    /// extracting build byte buffers once per morsel instead of downcasting per probe.
+    #[allow(clippy::indexing_slicing, reason = "Caller passes a `range` within `offsets` and Arrow offsets stay within `values`.")]
+    pub(crate) fn probe_bytes_range(
+        self,
+        offsets: &[i32],
+        values: &[u8],
+        range: std::ops::Range<usize>,
+        work: &dyn BatchWork,
+        mut emit: impl FnMut(usize, (usize, usize)) -> Result<()>,
+    ) -> Result<bool> {
+        let FirstRows::Bytes(slots) = &self.index.firsts else { return Ok(false); };
+        let Some(srcs) = BuildByteSources::extract(self.batches, self.index.key, self.index.kind, &self.index.positions) else {
+            return Ok(false);
+        };
+        if range.is_empty() {
+            return Ok(true);
+        }
+        let positions = &self.index.positions;
+        let base_row = range.start;
+        let mut start = offsets[range.start] as usize;
+        let ends = &offsets[range.start + 1..=range.end];
+        match &self.index.links {
+            BuildLinks::Unique => match positions {
+                BuildPositions::Page(page) => {
+                    let page = *page;
+                    for (i, &end_i32) in ends.iter().enumerate() {
+                        let row = base_row + i;
+                        work.check_cancelled_at(row)?;
+                        let end = end_i32 as usize;
+                        let bytes = &values[start..end];
+                        start = end;
+                        let hash = slot_hash(bytes_hash(bytes));
+                        if let Ok(found) = slots.find(hash, |key| {
+                            hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                        }) {
+                            emit(row, (page, found.place.number()))?;
+                        }
+                    }
+                }
+                BuildPositions::Blocks { shift, mask } => {
+                    let (shift, mask) = (*shift, *mask);
+                    for (i, &end_i32) in ends.iter().enumerate() {
+                        let row = base_row + i;
+                        work.check_cancelled_at(row)?;
+                        let end = end_i32 as usize;
+                        let bytes = &values[start..end];
+                        start = end;
+                        let hash = slot_hash(bytes_hash(bytes));
+                        if let Ok(found) = slots.find(hash, |key| {
+                            hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                        }) {
+                            let ordinal = found.place.number();
+                            emit(row, (ordinal >> shift, ordinal & mask))?;
+                        }
+                    }
+                }
+                BuildPositions::Explicit(rows) => {
+                    for (i, &end_i32) in ends.iter().enumerate() {
+                        let row = base_row + i;
+                        work.check_cancelled_at(row)?;
+                        let end = end_i32 as usize;
+                        let bytes = &values[start..end];
+                        start = end;
+                        let hash = slot_hash(bytes_hash(bytes));
+                        if let Ok(found) = slots.find(hash, |key| {
+                            hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                        }) {
+                            let (page, at) = rows[found.place.number()];
+                            emit(row, (page as usize, at as usize))?;
+                        }
+                    }
+                }
+            },
+            BuildLinks::Repeated { chains, .. } => {
+                for (i, &end_i32) in ends.iter().enumerate() {
+                    let row = base_row + i;
+                    work.check_cancelled_at(row)?;
+                    let end = end_i32 as usize;
+                    let bytes = &values[start..end];
+                    start = end;
+                    let hash = slot_hash(bytes_hash(bytes));
+                    if let Ok(found) = slots.find(hash, |key| {
+                        hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                    }) {
+                        let mut ordinal = found.place.number();
+                        loop {
+                            emit(row, positions.position(ordinal))?;
+                            let Some(next) = chains.after(ordinal) else { break };
+                            ordinal = next;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Counts matches for a contiguous range of non-null text/binary probe keys using direct build byte slices.
+    #[allow(clippy::indexing_slicing, reason = "Caller passes a `range` within `offsets` and Arrow offsets stay within `values`.")]
+    pub(crate) fn probe_bytes_count(
+        self,
+        offsets: &[i32],
+        values: &[u8],
+        range: std::ops::Range<usize>,
+        work: &dyn BatchWork,
+    ) -> Result<Option<usize>> {
+        let FirstRows::Bytes(slots) = &self.index.firsts else { return Ok(None); };
+        let Some(srcs) = BuildByteSources::extract(self.batches, self.index.key, self.index.kind, &self.index.positions) else {
+            return Ok(None);
+        };
+        if range.is_empty() {
+            return Ok(Some(0));
+        }
+        let positions = &self.index.positions;
+        let base_row = range.start;
+        let mut start = offsets[range.start] as usize;
+        let ends = &offsets[range.start + 1..=range.end];
+        let mut total = 0usize;
+        match &self.index.links {
+            BuildLinks::Unique => {
+                for (i, &end_i32) in ends.iter().enumerate() {
+                    work.check_cancelled_at(base_row + i)?;
+                    let end = end_i32 as usize;
+                    let bytes = &values[start..end];
+                    start = end;
+                    let hash = slot_hash(bytes_hash(bytes));
+                    if slots.find(hash, |key| {
+                        hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                    }).is_ok() {
+                        total += 1;
+                    }
+                }
+            }
+            BuildLinks::Repeated { chains, .. } => {
+                for (i, &end_i32) in ends.iter().enumerate() {
+                    work.check_cancelled_at(base_row + i)?;
+                    let end = end_i32 as usize;
+                    let bytes = &values[start..end];
+                    start = end;
+                    let hash = slot_hash(bytes_hash(bytes));
+                    if let Ok(found) = slots.find(hash, |key| {
+                        hash_matches(key.hash, hash) && fast_bytes_eq(srcs.at(positions, key.place), bytes)
+                    }) {
+                        total = total.checked_add(chains.item(found.place.number()) as usize)
+                            .ok_or_else(super::errors::join_size_error)?;
+                    }
+                }
+            }
+        }
+        Ok(Some(total))
+    }
+}
+
+/// Inline byte-slice equality avoiding `memcmp@plt` overhead on short join keys (<= 16 bytes).
+#[inline(always)]
+#[allow(clippy::indexing_slicing, reason = "Lengths are checked before each fixed-width slice comparison.")]
+fn fast_bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    let len = a.len();
+    if len != b.len() {
+        return false;
+    }
+    if len <= 16 {
+        if len >= 8 {
+            return a[..8] == b[..8] && a[len - 8..] == b[len - 8..];
+        }
+        if len >= 4 {
+            return a[..4] == b[..4] && a[len - 4..] == b[len - 4..];
+        }
+        let mut i = 0;
+        while i < len {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+    a == b
+}
+
+#[derive(Clone, Copy)]
+struct ByteSliceSource<'a> {
+    offsets: &'a [i32],
+    values: &'a [u8],
+}
+
+const EMPTY_BYTE_SOURCE: ByteSliceSource<'static> = ByteSliceSource { offsets: &[], values: &[] };
+
+impl<'a> ByteSliceSource<'a> {
+    #[inline(always)]
+    #[allow(clippy::indexing_slicing, reason = "Arrow byte arrays keep valid monotonic offsets within `values`.")]
+    fn value(self, row: usize) -> &'a [u8] {
+        let start = self.offsets[row] as usize;
+        let end = self.offsets[row + 1] as usize;
+        &self.values[start..end]
+    }
+}
+
+enum BuildByteSources<'a> {
+    Single(ByteSliceSource<'a>),
+    Many(Vec<ByteSliceSource<'a>>),
+}
+
+impl<'a> BuildByteSources<'a> {
+    fn extract(batches: &'a [ColumnBatch], key: usize, kind: KeyKind, positions: &BuildPositions) -> Option<Self> {
+        let extract_one = |batch: &'a ColumnBatch| -> Option<ByteSliceSource<'a>> {
+            if batch.len == 0 {
+                return Some(EMPTY_BYTE_SOURCE);
+            }
+            let rtdb_columnar::Column::Arrow { array, .. } = batch.columns.get(key)? else {
+                return None;
+            };
+            match kind {
+                KeyKind::Binary => {
+                    let arr = array.as_binary_opt::<i32>()?;
+                    Some(ByteSliceSource { offsets: arr.value_offsets(), values: arr.value_data() })
+                }
+                KeyKind::Utf8 => {
+                    let arr = array.as_string_opt::<i32>()?;
+                    Some(ByteSliceSource { offsets: arr.value_offsets(), values: arr.value_data() })
+                }
+                _ => None,
+            }
+        };
+        if batches.len() == 1 && matches!(positions, BuildPositions::Page(0)) {
+            return Some(Self::Single(extract_one(&batches[0])?));
+        }
+        let mut out = Vec::with_capacity(batches.len());
+        for batch in batches {
+            out.push(extract_one(batch)?);
+        }
+        Some(Self::Many(out))
+    }
+
+    #[inline(always)]
+    #[allow(clippy::indexing_slicing, reason = "Every `Place` in the index names a valid build row in `positions`.")]
+    fn at(&self, positions: &BuildPositions, place: Place) -> &'a [u8] {
+        match self {
+            Self::Single(src) => src.value(place.number()),
+            Self::Many(srcs) => {
+                let (page, row) = positions.position(place.number());
+                srcs[page].value(row)
+            }
+        }
+    }
 }
 
 #[inline(always)]
@@ -753,5 +1043,56 @@ mod specialized_word_tests {
                 assert_eq!(fast_count, None);
             }
         }
+    }
+
+    #[test]
+    fn byte_probe_matches_general_lookup_for_unique_and_repeated_single_and_multi_page() {
+        use arrow_array::StringArray;
+        let memory = Arc::new(MemoryBudget::new(8 << 20));
+        let work = Work(Arc::clone(&memory));
+        let utf8_batch = |vals: &[&str]| -> ColumnBatch {
+            let array: ArrayRef = Arc::new(StringArray::from(vals.to_vec()));
+            let field = Arc::new(arrow_schema::Field::new("k", arrow_schema::DataType::Utf8, false));
+            let col = Column::Arrow { array, field, logical: Some(LogicalType::Scalar(ScalarType::Utf8)) };
+            ColumnBatch::settled(vec![col], vals.len(), memory.reserve(4096).unwrap()).unwrap()
+        };
+
+        // Case 1: single page, unique keys covering lengths 0..=20
+        let build_unique = vec![utf8_batch(&["", "a", "ab", "abcd", "abcdefg", "abcdefgh", "0123456789abcdef", "longer-than-sixteen-bytes"])];
+        let probe = utf8_batch(&["abcdefgh", "miss", "", "longer-than-sixteen-bytes", "abcd", "0123456789abcdef", "a"]);
+        let index = FlatJoinIndex::try_build(&build_unique, 0, 8, &work).unwrap().unwrap();
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, &memory).unwrap();
+        let bound = index.bind(&build_unique, &probe, 0, &mut sources, &work).unwrap().unwrap();
+        let (offsets, values, nulls) = bound.column().byte_span().unwrap();
+        assert!(nulls.is_none());
+        let mut fast = Vec::new();
+        assert!(bound.probe_bytes_range(offsets, values, 0..probe.len, &work, |r, p| { fast.push((r, p)); Ok(()) }).unwrap());
+        let mut slow = Vec::new();
+        for r in 0..probe.len {
+            if let Some(eq) = bound.find(r) {
+                for (_, p) in eq.rows() { slow.push((r, p)); }
+            }
+        }
+        assert_eq!(fast, slow);
+        assert_eq!(bound.probe_bytes_count(offsets, values, 0..probe.len, &work).unwrap(), Some(slow.len()));
+
+        // Case 2: multi page with repeated keys
+        let build_dup = vec![utf8_batch(&["eng", "sales", "eng"]), utf8_batch(&["ops", "eng", "sales"])];
+        let probe_dup = utf8_batch(&["eng", "none", "sales", "ops"]);
+        let index_dup = FlatJoinIndex::try_build(&build_dup, 0, 6, &work).unwrap().unwrap();
+        let mut sources_dup = SourceReaders::for_keys(&probe_dup, &[0], KeyColumn::Nulls, &memory).unwrap();
+        let bound_dup = index_dup.bind(&build_dup, &probe_dup, 0, &mut sources_dup, &work).unwrap().unwrap();
+        let (offsets, values, nulls) = bound_dup.column().byte_span().unwrap();
+        assert!(nulls.is_none());
+        let mut fast_dup = Vec::new();
+        assert!(bound_dup.probe_bytes_range(offsets, values, 0..probe_dup.len, &work, |r, p| { fast_dup.push((r, p)); Ok(()) }).unwrap());
+        let mut slow_dup = Vec::new();
+        for r in 0..probe_dup.len {
+            if let Some(eq) = bound_dup.find(r) {
+                for (_, p) in eq.rows() { slow_dup.push((r, p)); }
+            }
+        }
+        assert_eq!(fast_dup, slow_dup);
+        assert_eq!(bound_dup.probe_bytes_count(offsets, values, 0..probe_dup.len, &work).unwrap(), Some(slow_dup.len()));
     }
 }

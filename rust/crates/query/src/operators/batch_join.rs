@@ -850,6 +850,10 @@ impl Spec {
                 Some((keys, Some(nulls))) => self.probe_flat(bound, unmatched, probe, |row| {
                     if nulls.present(row) { bound.find_word(keys[row] as u64) } else { None }
                 }),
+                None if self.kind == JoinKind::Inner => match bound.column().byte_span() {
+                    Some((offsets, values, None)) => self.probe_flat_inner_bytes(bound, probe, offsets, values).map(Some),
+                    _ => self.probe_flat(bound, unmatched, probe, |row| bound.find(row)),
+                },
                 None => self.probe_flat(bound, unmatched, probe, |row| bound.find(row)),
             }?;
             return Ok(Some(joined));
@@ -1364,6 +1368,47 @@ impl Spec {
                 for row in range {
                     work.check_cancelled_at(row)?;
                     if let Some(found) = bound.find_word(keys[row] as u64) {
+                        for (_, position) in found.rows() { matches.push(row, position, work)?; }
+                    }
+                }
+            }
+            matches.emit_inner_matches(bound.pages(), probe, widths, swapped, work)
+        })?;
+        Ok(outputs.into_iter().flatten().collect())
+    }
+
+    fn probe_flat_inner_bytes<'a>(
+        &self, bound: BoundProbe<'a>, probe: &ColumnBatch, offsets: &[i32], values: &[u8],
+    ) -> Result<Vec<ColumnBatch>> {
+        if bound.all_null() { return Ok(Vec::new()); }
+        if self.count_only {
+            let counts = self.probe_ranges(probe.len, |range, work| {
+                if let Some(total) = bound.probe_bytes_count(offsets, values, range.clone(), work)? {
+                    return Ok(total);
+                }
+                let mut total = 0usize;
+                for row in range {
+                    work.check_cancelled_at(row)?;
+                    if let Some(found) = bound.find(row) {
+                        total = sum_of(total, found.count()).ok_or_else(size_error)?;
+                    }
+                }
+                Ok(total)
+            })?;
+            let total = counts.into_iter().try_fold(0, sum_of).ok_or_else(size_error)?;
+            if total == 0 { return Ok(Vec::new()); }
+            return Ok(vec![ColumnBatch::settled(Vec::new(), total, self.work.memory().reserve(256)?)?]);
+        }
+        let (widths, swapped) = (self.widths, self.swapped);
+        let outputs = self.probe_ranges(probe.len, |range, work| {
+            let mut matches = InnerMatches::new(false);
+            let handled = bound.probe_bytes_range(offsets, values, range.clone(), work, |row, position| {
+                matches.push(row, position, work)
+            })?;
+            if !handled {
+                for row in range {
+                    work.check_cancelled_at(row)?;
+                    if let Some(found) = bound.find(row) {
                         for (_, position) in found.rows() { matches.push(row, position, work)?; }
                     }
                 }
