@@ -145,13 +145,51 @@ fn descend(from: &Key32, start: u8, prefix: u64) -> Key32 {
     seed
 }
 
+/// Lazy 16-page subtree cache anchored at depth 28: shares depth-30 (4-page) and depth-31
+/// (2-page) sibling nodes across sequential page writes and caches derived depth-32 leaf seeds
+/// for zero-HMAC repeated opens under an unpunctured root cover.
+struct PageTile16 {
+    depth28: Key32,
+    depth30: [OnceLock<Key32>; 4],
+    depth31: [OnceLock<Key32>; 8],
+    leaves: [OnceLock<Key32>; 16],
+}
+
+impl PageTile16 {
+    fn new(depth28: Key32) -> Self {
+        Self {
+            depth28,
+            depth30: std::array::from_fn(|_| OnceLock::new()),
+            depth31: std::array::from_fn(|_| OnceLock::new()),
+            leaves: std::array::from_fn(|_| OnceLock::new()),
+        }
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "`local` is masked to `0..16`, `pair` to `0..8`, and `quad` to `0..4`.")]
+    fn leaf(&self, local: usize) -> &Key32 {
+        let idx = local & 0xF;
+        self.leaves[idx].get_or_init(|| {
+            let pair = idx >> 1;
+            let d31 = self.depth31[pair].get_or_init(|| {
+                let quad = pair >> 1;
+                let d30 = self.depth30[quad].get_or_init(|| {
+                    let s0 = child(&self.depth28, ((quad >> 1) & 1) as u64);
+                    child(&s0, (quad & 1) as u64)
+                });
+                child(d30, (pair & 1) as u64)
+            });
+            child(d31, (idx & 1) as u64)
+        })
+    }
+}
+
 /// Lazy per-object page-tile cache under an unpunctured root cover: caches depth-16 (object),
-/// depth-24 (256-page blocks for pages `0..1024`), and depth-28 (16-page tiles for pages `0..1024`),
-/// cutting leaf derivation from 20 sequential HMAC-SHA256 steps down to 4.
+/// depth-24 (256-page blocks for pages `0..1024`), and lazy 16-page subtree tiles (depth 28..32),
+/// cutting sequential leaf derivation from 4 HMACs/page to 1.75 amortized and 0 on repeat reads.
 struct ObjectPageTiles {
     depth16: Key32,
     depth24: [OnceLock<Key32>; 4],
-    depth28: Box<[OnceLock<Key32>; 64]>,
+    tiles: Box<[OnceLock<Box<PageTile16>>; 64]>,
 }
 
 impl ObjectPageTiles {
@@ -164,14 +202,14 @@ impl ObjectPageTiles {
         Self {
             depth16: seed,
             depth24: std::array::from_fn(|_| OnceLock::new()),
-            depth28: Box::new(std::array::from_fn(|_| OnceLock::new())),
+            tiles: Box::new(std::array::from_fn(|_| OnceLock::new())),
         }
     }
 
-    fn seed_at_depth28(&self, page: u32) -> Option<&Key32> {
+    fn seed_at_leaf(&self, page: u32) -> Option<&Key32> {
         let tile = (page >> 4) as usize;
-        let slot = self.depth28.get(tile)?;
-        Some(slot.get_or_init(|| {
+        let slot = self.tiles.get(tile)?;
+        let tile_cache = slot.get_or_init(|| {
             let block = tile >> 4;
             let base = self.depth24.get(block).map(|cell| {
                 cell.get_or_init(|| {
@@ -191,8 +229,9 @@ impl ObjectPageTiles {
             for depth in 0..4 {
                 seed = child(&seed, turn(tile_low4, 4, depth).bit);
             }
-            seed
-        }))
+            Box::new(PageTile16::new(seed))
+        });
+        Some(tile_cache.leaf((page & 0xF) as usize))
     }
 }
 
@@ -239,8 +278,8 @@ impl PrefixCache {
         let d12 = self.seed_at_depth12(root, ggm_step::cache_bucket(object))?;
         if let Some(obj_slot) = self.objects.get(object as usize) {
             let tiles = obj_slot.get_or_init(|| ObjectPageTiles::new(d12, object));
-            if let Some(d28) = tiles.seed_at_depth28(page) {
-                return Some((28, d28));
+            if let Some(leaf) = tiles.seed_at_leaf(page) {
+                return Some((DEPTH, leaf));
             }
             return Some((16, &tiles.depth16));
         }
