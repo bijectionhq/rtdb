@@ -130,7 +130,7 @@ impl RootLock {
             // A directory we have never synced needs the locked observation anyway.
             // Recheck the count after opening, so it covers the name we actually saw.
             let directory = directory_of(&self.root, key)?;
-            if self.names.lock().directories.contains(&directory) {
+            if self.synced_at(&directory).is_some() {
                 let file = member_directory::open_regular(&self.root, key, caller)?;
                 if self.is_durable(&directory) { return Ok(file); }
             } else {
@@ -153,7 +153,7 @@ impl RootLock {
             if !parent.contains('/') { break; }
             path.push(&self.root);
             path.push(parent);
-            let remembered = self.names.lock().directories.contains(&path);
+            let remembered = self.synced_at(&path).is_some();
             if remembered && member_directory::checked_directory(&path) {
                 return (path, &name[split + 1..]);
             }
@@ -175,8 +175,14 @@ impl RootLock {
     /// Premise: the file system shows the eight bytes of one write as a whole. A mix of an old and a new count could equal the
     /// remembered one.
     fn is_durable(&self, directory: &Path) -> bool {
+        self.synced_at(directory).is_some_and(|count| self.counter_matches(count))
+    }
+
+    /// Take the directory and its count together after the lookup. Release
+    /// the mutex before asking the filesystem to confirm that count.
+    fn synced_at(&self, directory: &Path) -> Option<u64> {
         let names = self.names.lock();
-        names.directories.contains(directory) && self.counter_matches(names.count)
+        names.directories.contains(directory).then_some(names.count)
     }
 
     /// The lock already holds this file open. Check the name still refers to
@@ -525,6 +531,23 @@ mod tests {
         assert!(!absent.1, "an inventory absence needs no writer lock either");
         writer.announce(&disk.path().join("a")).unwrap();
         assert!(!lock.is_durable(&disk.path().join("a")), "an announced change ends that");
+    }
+
+    #[test]
+    fn a_change_after_reading_the_directory_invalidates_the_observed_count() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let lock = RootLock::open(root, FSYNC).unwrap();
+        let peer = RootLock::open(root, FSYNC).unwrap();
+        let key = ObjectKey::new("object").unwrap();
+        lock.confirm_absence(root, Custody::Durable).unwrap();
+        let before = lock.synced_at(root).unwrap();
+        peer.lock(Custody::Durable).unwrap().create(&key, staged(root, &key)).unwrap();
+        assert!(!lock.counter_matches(before));
+        assert!(!lock.is_durable(root));
+        assert!(syncing(|| lock.confirm_absence(root, Custody::Durable).unwrap()).1);
+        assert!(lock.is_durable(root));
+        assert!(!lock.counter_matches(before));
     }
 
     #[test]
