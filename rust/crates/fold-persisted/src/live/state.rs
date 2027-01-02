@@ -73,6 +73,25 @@ pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: 
         return table.values().zip(appended.values()).all(|(ty, other)| identical_type(ty, other) || type_absorbs(ty, other));
     }
     let appended_absent = absent_type(appended);
+    if appended.len() < table.len() {
+        let mut ai = 0usize;
+        let mut all_ok = true;
+        for (name, ty) in table.iter() {
+            if let Some((app_name, app_ty)) = appended.get_index(ai)
+                && app_name == name
+            {
+                ai += 1;
+                if !(identical_type(ty, app_ty) || type_absorbs(ty, app_ty)) {
+                    return false;
+                }
+            } else if !(identical_type(ty, &appended_absent) || type_absorbs(ty, &appended_absent)) {
+                all_ok = false;
+            }
+        }
+        if ai == appended.len() {
+            return all_ok;
+        }
+    }
     appended.keys().all(|name| table.contains_key(name))
         && table.iter().all(|(name, ty)| {
             let other = appended.get(name).unwrap_or(&appended_absent);

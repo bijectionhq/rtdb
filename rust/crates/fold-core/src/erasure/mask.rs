@@ -719,12 +719,80 @@ impl LineageErasures {
         if !self.has_closed_units() {
             return false;
         }
-        self.closes_in_memory(&KeyId::of(raw).0)
+        self.closes_in_memory(&cached_key_id(raw))
     }
 
     fn dependents(&self) -> &ClosedDependencies { self.dependents.digests.get_or_init(|| self.closed_dependencies()) }
 
     fn raw_dependents(&self) -> &RawClosedDependencies { self.dependents.raw.get_or_init(|| self.raw_closed_dependencies()) }
+}
+
+const KEY_ID_CACHE_SLOTS: usize = 256;
+const KEY_ID_CACHE_MAX_BYTES: usize = 96;
+
+#[derive(Clone, Copy)]
+struct KeyIdCacheSlot {
+    hash: u64,
+    len: u8,
+    valid: bool,
+    buf: [u8; KEY_ID_CACHE_MAX_BYTES],
+    digest: [u8; 32],
+}
+
+impl KeyIdCacheSlot {
+    const EMPTY: Self = Self {
+        hash: 0,
+        len: 0,
+        valid: false,
+        buf: [0; KEY_ID_CACHE_MAX_BYTES],
+        digest: [0; 32],
+    };
+}
+
+fn cached_key_id(raw: &[u8]) -> [u8; 32] {
+    use rtdb_storage_encoding::key_id::KeyId;
+
+    if raw.len() > KEY_ID_CACHE_MAX_BYTES {
+        return KeyId::of(raw).0;
+    }
+    const FX_K: u64 = 0x517c_c1b7_2722_0a95;
+    let mut h = (raw.len() as u64).wrapping_mul(FX_K);
+    let mut rem = raw;
+    while rem.len() >= 8 {
+        let (chunk, rest) = rem.split_at(8);
+        let word = u64::from_ne_bytes([
+            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+        ]);
+        h = (h.rotate_left(5) ^ word).wrapping_mul(FX_K);
+        rem = rest;
+    }
+    let mut tail = 0u64;
+    for &b in rem {
+        tail = (tail << 8) | u64::from(b);
+    }
+    h = (h.rotate_left(5) ^ tail).wrapping_mul(FX_K);
+    let idx = (h as usize) & (KEY_ID_CACHE_SLOTS - 1);
+    std::thread_local! {
+        static KEY_ID_CACHE: std::cell::RefCell<[KeyIdCacheSlot; KEY_ID_CACHE_SLOTS]> =
+            const { std::cell::RefCell::new([KeyIdCacheSlot::EMPTY; KEY_ID_CACHE_SLOTS]) };
+    }
+    KEY_ID_CACHE.with(|cache| {
+        let mut slots = cache.borrow_mut();
+        let slot = &mut slots[idx];
+        if slot.hash == h && slot.valid && usize::from(slot.len) == raw.len() && &slot.buf[..raw.len()] == raw {
+            return slot.digest;
+        }
+        let digest = KeyId::of(raw).0;
+        slot.hash = h;
+        slot.len = raw.len() as u8;
+        slot.valid = true;
+        slot.buf[..raw.len()].copy_from_slice(raw);
+        slot.digest = digest;
+        digest
+    })
+}
+
+impl LineageErasures {
 
     fn entry_standing(&self, issuer: [u8; 16], version: Version) -> Standing {
         let projected = self.projected_entries.as_ref().map(|entries| {

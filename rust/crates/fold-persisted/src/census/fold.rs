@@ -365,11 +365,29 @@ impl CensusFold {
     }
 
     pub fn drop_table(&mut self, table: Iid) -> Result<()> {
-        loop {
-            let first = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX)).next().map(|(&id, _)| id);
-            let Some(id) = first else { break; };
-            self.erase(id)?;
+        if self.rows.range((table, Iid::MIN)..=(table, Iid::MAX)).next().is_none() {
+            return Ok(());
         }
+        let (before, at_min, rest) = self.rows.clone().split_lookup(&(table, Iid::MIN));
+        let (mid, at_max, after) = rest.split_lookup(&(table, Iid::MAX));
+        let mut removed = Totals::default();
+        for row in at_min.iter().chain(mid.values()).chain(at_max.iter()) {
+            if let Some(size) = row.current() {
+                removed = removed.plus(size.into())?;
+            }
+        }
+        if census_step::holds_rows(removed.live_keys) {
+            self.aggregate.remove_totals(table, removed)?;
+        }
+        for (id, row) in at_min.into_iter().map(|r| ((table, Iid::MIN), r))
+            .chain(mid.into_iter())
+            .chain(at_max.into_iter().map(|r| ((table, Iid::MAX), r)))
+        {
+            if let Some(time) = row.next_change() {
+                self.due.remove(&(time, id));
+            }
+        }
+        self.rows = before.union(after);
         Ok(())
     }
 

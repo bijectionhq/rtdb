@@ -26,6 +26,161 @@ pub async fn prefetch(
     prefetch_from(head, storage, keys, set, valid_from, admission).await
 }
 
+/// Synchronous live-only fast path of [`prefetch`] for embedded / unflushed databases.
+/// Returns `Ok(Some(read_set))` when every requested key can be answered directly from
+/// live segments and the definitions range cache without constructing an async future,
+/// or `Ok(None)` leaving `basis` untouched so the caller falls back to [`prefetch`].
+pub fn try_prefetch_live(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: ReadSet, admission: &mut Admission,
+) -> Result<std::result::Result<ReadSet, ReadSet>> {
+    let at = basis.cut;
+    if prefetch_step::checks_undone(at == head.cut(), at.basis.position()).is_some() {
+        return Ok(Err(basis));
+    }
+    if !head.unresident(keys.iter().map(ReadKey::table_ref)).is_empty() {
+        return Ok(Err(basis));
+    }
+    let history = keys.iter().any(|key| match key {
+        ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_)
+        | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } => true,
+        ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => false,
+    });
+    let valid_from = count_horizon(keys, Timestamp(prefetch_step::history_from(history, at.system_time.0)));
+    let memory = Arc::clone(admission.reservation_mut().budget());
+    let reader = Reader::new(head, storage, at, memory)?.from_valid(valid_from);
+    let defs_table = crate::typed_definition::definitions();
+    let receipts_table = time_map::receipts_table_ref();
+    let mut cached_defs: Option<(Arc<RangeEntries>, usize)> = None;
+    for key in keys {
+        match key {
+            ReadKey::Point { table, .. } | ReadKey::Believed { table, .. } => {
+                if reader.snapshot.table_entry(table).is_some() {
+                    return Ok(Err(basis));
+                }
+            }
+            ReadKey::Receipt { .. } => {
+                if reader.snapshot.table_entry(receipts_table).is_some() {
+                    return Ok(Err(basis));
+                }
+            }
+            ReadKey::Coverage { .. } => {}
+            ReadKey::Range { table, lo, hi }
+                if lo.is_empty()
+                    && hi.is_empty()
+                    && *table == defs_table
+                    && reader.at_head
+                    && reader.cold_window.is_none()
+                    && reader.shown_from == 0
+                    && valid_from == Timestamp::MIN
+                    && reader.snapshot.cold_archive(table).is_none() =>
+            {
+                if cached_defs.is_none() {
+                    let Some(hit) = lookup_cached_definitions_range(reader.storage, &reader.snapshot, reader.cut, table) else {
+                        return Ok(Err(basis));
+                    };
+                    cached_defs = Some(hit);
+                }
+            }
+            _ => return Ok(Err(basis)),
+        }
+    }
+    let has_keys = !keys.is_empty();
+    let charge = Charge { admission, bytes: 0 };
+    let mut round = Prefetch { head, reader, valid_from, set: basis, charge };
+    let mut iter = keys.iter().peekable();
+    while let Some(key) = iter.next() {
+        match key {
+            ReadKey::Point { table, iid } => {
+                let (reader, set, charge) = (&round.reader, &mut round.set, &mut round.charge);
+                let single = [*iid];
+                let mut many = Vec::new();
+                while let Some(ReadKey::Point { table: next, iid: next_iid }) = iter.peek().copied() {
+                    if next != table { break; }
+                    if many.is_empty() { many.push(*iid); }
+                    many.push(*next_iid);
+                    iter.next();
+                }
+                let iids: &[Iid] = if many.is_empty() { &single } else { &many };
+                let histories = reader.point_histories_live(table, iids, &mut set.aside, &mut |event| charge.event(event))?;
+                let slot = match set.points.get_mut(table) {
+                    Some(rows) => rows,
+                    None => set.points.entry(table.clone()).or_default(),
+                };
+                for (&iid, events) in iids.iter().zip(histories) {
+                    slot.insert(iid, events);
+                }
+            }
+            ReadKey::Believed { table, iid, from } => {
+                let (reader, set, charge) = (&round.reader, &mut round.set, &mut round.charge);
+                let single = [(*iid, *from)];
+                let mut many = Vec::new();
+                while let Some(ReadKey::Believed { table: next, iid: next_iid, from: next_from }) = iter.peek().copied() {
+                    if next != table { break; }
+                    let last_iid = many.last().map_or(*iid, |(last, _)| *last);
+                    if prefetch_step::asked(Some(last_iid == *next_iid)) {
+                        if many.is_empty() { many.push((*iid, *from)); }
+                        many.push((*next_iid, *next_from));
+                    }
+                    iter.next();
+                }
+                let rows: &[(Iid, Timestamp)] = if many.is_empty() { &single } else { &many };
+                let histories = reader.standing_histories_live(table, rows, &mut |event| charge.event(event))?;
+                let slot = match set.believed.get_mut(table) {
+                    Some(existing) => existing,
+                    None => set.believed.entry(table.clone()).or_default(),
+                };
+                for (&(iid, from), (events, aside)) in rows.iter().zip(histories) {
+                    for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
+                    let read = Standing { from, events };
+                    if read_set_step::replaces(slot.get(&iid).map(|held| held.from.0), read.from.0) {
+                        slot.insert(iid, read);
+                    }
+                }
+            }
+            ReadKey::Receipt { anchor, namespace, key } => {
+                let (reader, set, charge) = (&round.reader, &mut round.set, &mut round.charge);
+                let at = reader.cut;
+                charge.hold(slot::retained_bytes::<rtdb_storage_encoding::id::Place, ReceiptRead>(key))?;
+                let table = receipts_table;
+                let iid = reader.snapshot.lineage_keys().row_iid_at(table, *anchor, &anchored_receipt_id(*anchor, *namespace, key));
+                let prepaid = reader.memory.is_prepaid().then_some(&reader.memory);
+                let mut any = false;
+                for segment in reader.snapshot.iter_segments(table) {
+                    let (rows, range) = segment.iid_rows(iid, prepaid)?;
+                    if rows.is_some() && !range.is_empty() {
+                        any = true;
+                        break;
+                    }
+                }
+                let events = if !any {
+                    Vec::new()
+                } else {
+                    reader.events_live(table, (iid, iid), &mut |event| charge.event(event))?
+                };
+                slot::store(&mut set.receipts, *anchor, *namespace, key, ReceiptRead { iid, events, at: at.system_time });
+            }
+            ReadKey::Range { table, .. } => {
+                let Some((entries, charged_bytes)) = cached_defs.as_ref() else {
+                    unreachable!("pre-checked definitions range cache hit");
+                };
+                round.charge.hold(*charged_bytes)?;
+                let slot = match round.set.ranges.get_mut(table) {
+                    Some(existing) => existing,
+                    None => round.set.ranges.entry(table.clone()).or_default(),
+                };
+                slot.insert(SpanKey(Vec::new(), Vec::new()), Arc::clone(entries));
+            }
+            ReadKey::Coverage { table, identity, generation } => {
+                round.fetch_coverage(table, *identity, *generation)?;
+            }
+            _ => unreachable!("pre-checked live-only ReadKey"),
+        }
+    }
+    let Prefetch { mut set, charge, .. } = round;
+    set.account.absorb(Account::fetched(has_keys, valid_from, at.system_time, charge.bytes));
+    Ok(Ok(set))
+}
+
 fn count_horizon(keys: &BTreeSet<ReadKey>, valid_from: Timestamp) -> Timestamp {
     keys.iter().filter_map(|key| match key {
         ReadKey::Count { range, .. } => range.valid_at(),

@@ -413,7 +413,7 @@ mod prefetched_reads {
             if let Some(iid) = self.placed_ref(table, id) { return Ok(iid); }
             let class = self.catalog.placement(table);
             if db_writer_w50_step::binary_key_suffices(
-                class.is_home(), class.placed_by_id(), typed_data_table(table), class.placed_by_key_place(),
+                class.is_home(), class.placed_by_id(), class.placed_by_key_place() && typed_data_table(table), class.placed_by_key_place(),
             ) {
                 return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
             }
@@ -1040,15 +1040,27 @@ impl<'a> RowChanges<'a> {
     ) -> Result<DbHead> {
         let RecordBody { effects, ended_labels: ended_source, erase_by, .. } = record;
         let mut rows = RowStep::at(buffer.staged_events());
+        let mut last_table: Option<(&TableRef, bool)> = None;
         for effect in effects {
-            require_stageable(effect)?;
-            let typed_key = typed_put_key(effect)?;
+            let is_typed = match effect.written_table() {
+                None => false,
+                Some(table) => match last_table {
+                    Some((prev, cached)) if prev == table => cached,
+                    _ => {
+                        let typed = typed_data_table(table);
+                        last_table = Some((table, typed));
+                        typed
+                    }
+                },
+            };
+            require_stageable_typed(effect, is_typed)?;
+            let typed_key = typed_put_key_flag(effect, is_typed)?;
             self.note_ledger(buffer, effect)?;
             meta = self.stage_effect(base, cut, floor, memory, buffer, meta, effect, typed_key, erase_by)?;
             rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(buffer, effect))
                 .ok_or_else(crate::errors::invalid_record)?;
             self.note_ended(base, &meta, histories, ended_source, buffer, effect)?;
-            self.address(base, address_admitted, buffer, effect)?;
+            self.address(base, address_admitted, buffer, effect, is_typed)?;
         }
         Ok(meta)
     }
@@ -1127,13 +1139,14 @@ impl<'a> RowChanges<'a> {
         Ok(())
     }
 
-    fn address<P: PutDocument>(&mut self, base: &HeadState, address_admitted: bool, buffer: &TransactionBuffer<Snapshot, P>, effect: &Effect) -> Result<()> {
+    fn address<P: PutDocument>(&mut self, base: &HeadState, address_admitted: bool, buffer: &TransactionBuffer<Snapshot, P>, effect: &Effect, is_typed: bool) -> Result<()> {
         if !address_admitted { return Ok(()); }
-        let Some((table, header)) = addressed_event(buffer, effect)? else { return refuse_unsigned(owes_an_address(effect)); };
+        let owes = owes_an_address_typed(effect, is_typed);
+        let Some((table, header)) = addressed_event(buffer, effect)? else { return refuse_unsigned(owes); };
         let receipt = rtdb_format::event::writer_change_key(table, header);
         let signed = self.keyed_rows.len();
-        self.keyed_rows.extend(signed_slice(base.snapshot().lineage_keys(), table, effect, header.iid, receipt)?);
-        refuse_unsigned(db_writer_w50_step::missing_signature(owes_an_address(effect), signed, self.keyed_rows.len()))?;
+        self.keyed_rows.extend(signed_slice_typed(base.snapshot().lineage_keys(), table, effect, header.iid, receipt, is_typed)?);
+        refuse_unsigned(db_writer_w50_step::missing_signature(owes, signed, self.keyed_rows.len()))?;
         self.row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
         Ok(())
     }
@@ -1148,15 +1161,36 @@ fn authored_labels(base: &HeadState, metadata: &super::Metadata, effects: &[Effe
 /// A record writes one row of the receipts, its own, which is appended after its effects. A keyed change read finds a typed row
 /// by its signed address, and the erase of a whole row signs none: a typed row is erased by its versions
 /// ([`keyed_exact_erase_addresses`]).
-fn require_stageable(effect: &Effect) -> Result<()> {
-    if effect.written_table().is_some_and(is_receipts_table) || erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }
+fn require_stageable_typed(effect: &Effect, is_typed: bool) -> Result<()> {
+    let erases_whole = effect.row_change().is_some_and(|change| change.is_unsigned(is_typed));
+    if effect.written_table().is_some_and(is_receipts_table) || erases_whole { return Err(crate::errors::invalid_record()); }
     Ok(())
 }
 
+fn typed_put_key_flag(effect: &Effect, is_typed: bool) -> Result<Option<&Vec<u8>>> {
+    match effect {
+        Effect::Put { cells, .. } if is_typed => match cells.get("_id") {
+            Some(Value::Binary(key)) => Ok(Some(key)),
+            _ => Err(crate::errors::invalid_record()),
+        },
+        _ => Ok(None),
+    }
+}
+
+fn owes_an_address_typed(effect: &Effect, is_typed: bool) -> bool {
+    effect.row_change().zip(effect.changed_row()).is_some_and(|(change, (_, key))|
+        change.owes_an_address(is_typed, skip_ordered_component(key).is_some()))
+}
+
 /// The address of the keyed row whose event `effect` staged, where it stages one.
-fn signed_slice(keys: &LineageKeys, table: &TableRef, effect: &Effect, iid: Iid, receipt: [u8; 32]) -> Result<Option<KeyedRowAddress>> {
+fn signed_slice_typed(keys: &LineageKeys, table: &TableRef, effect: &Effect, iid: Iid, receipt: [u8; 32], is_typed: bool) -> Result<Option<KeyedRowAddress>> {
+    if !is_typed { return Ok(None); }
     let Some((_, key)) = keyed_slice(effect) else { return Ok(None); };
-    keyed_address_for_key(keys, table, key, iid, receipt)
+    let Some((place, _)) = split_ordered_component_cow(key) else { return Ok(None); };
+    let row_hash = keys.row_coordinate(table, key);
+    Ok(Some(KeyedRowAddress {
+        writer_receipt: receipt, iid, place_digest: keys.change_place(table, &place), row_hash,
+    }))
 }
 
 fn refuse_unsigned(missing: bool) -> Result<()> {

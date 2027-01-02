@@ -341,6 +341,34 @@ impl<'a> Reader<'a> {
         self.visit_masked(table, selected, source_columns, extra, zone_map_filter, stats, aside, materialized, visit).await
     }
 
+    pub(super) fn visit_judged_live(
+        &self,
+        table: &TableRef,
+        selected: EventSelection<'_>,
+        mut aside: Option<&mut AsideCells>,
+        mut visit: impl FnMut(std::result::Result<StoredEvent, RebuildReason>) -> Result<()>,
+    ) -> Result<()> {
+        let erased = self.snapshot.lineage_erasures();
+        for segment in self.snapshot.iter_segments(table) {
+            self.visit_segment(segment, selected, false, &mut |batch, row, _| {
+                let read = batch.read_event_with_put_columns(row, None);
+                let judged = if batch.is_compact() {
+                    Ok(self.judge(erased, table, None, read?))
+                } else {
+                    let ev = batch.as_event_batch();
+                    let read = match aside.as_deref_mut() {
+                        Some(aside) => aside.read(table, ev, row, None, read),
+                        None => read,
+                    };
+                    let judge = |event| self.judge(erased, table, None, event);
+                    crate::unread_cell::judged_row(ev, row, None, read, judge)
+                }?;
+                visit(judged)
+            })?;
+        }
+        Ok(())
+    }
+
     /// Visits each selected row with what it is judged to show. A row is read with `source_columns`, and keeps none of the
     /// columns `extra`, which only the judgment needs.
     #[allow(clippy::too_many_arguments)]
@@ -643,6 +671,40 @@ mod range_reads {
     use super::*;
 
     impl<'a> Reader<'a> {
+        pub(in crate::persisted::read_set) fn events_live(
+            &self, table: &TableRef, span: (Iid, Iid), charge: &mut ChargeEvent<'_>,
+        ) -> Result<Vec<StoredEvent>> {
+            let mut events = Vec::new();
+            self.visit_judged_live(table, EventSelection::Span(span.0, span.1), None, |row| {
+                let Ok(event) = row else { return Ok(()) };
+                charge(&event)?;
+                if events.is_empty() {
+                    events.reserve_exact(1);
+                }
+                events.push(event);
+                Ok(())
+            })?;
+            newest_first(&mut events);
+            Ok(events)
+        }
+
+        pub(in crate::persisted::read_set) fn point_histories_live(
+            &self, table: &TableRef, iids: &[Iid], aside: &mut AsideCells, charge: &mut ChargeEvent<'_>,
+        ) -> Result<Vec<Vec<StoredEvent>>> {
+            let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
+            let mut histories = vec![Vec::new(); iids.len()];
+            self.visit_judged_live(table, EventSelection::Selected(iids), Some(aside), |row| {
+                let Ok(event) = row else { return Ok(()) };
+                charge(&event)?;
+                history_of(iids, &mut histories, &event.iid)?.push(event);
+                Ok(())
+            })?;
+            for events in &mut histories {
+                newest_first(events);
+            }
+            Ok(histories)
+        }
+
         /// Every version of the entities in `span` at or below the cut, newest first.
         pub(in crate::persisted::read_set) async fn events(&self, table: &TableRef, span: (Iid, Iid), charge: &mut ChargeEvent<'_>) -> Result<Vec<StoredEvent>> {
             let mut events = Vec::new();

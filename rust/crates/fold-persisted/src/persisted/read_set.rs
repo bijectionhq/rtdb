@@ -83,7 +83,7 @@ pub use self::histories::{
     entities_ever, label_index_versions, located_entities_ever, retained_table_history, stored_expiry,
 };
 pub use self::keys::{CountRange, ReadKey};
-pub use self::prefetch::{prefetch, prefetch_from};
+pub use self::prefetch::{prefetch, prefetch_from, try_prefetch_live};
 pub use self::scan::{
     EventSelection, SectionRows, count_rows_erased_after, file_row_groups, output_section_rows, rebuild_census,
     rebuild_census_tables,

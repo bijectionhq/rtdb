@@ -203,11 +203,14 @@ impl CompactPuts {
         let mut total_list_items = 0usize;
         for event in events {
             let Some(doc) = event.put_document() else { return Ok(None); };
-            for ((name, ty), field_ty) in put_types.iter().zip(put_field_types.iter()) {
+            for (col, ((name, ty), field_ty)) in put_types.iter().zip(put_field_types.iter()).enumerate() {
                 if ty != field_ty {
                     return Ok(None);
                 }
-                let val = doc.get(name).unwrap_or(&Value::Null);
+                let val = match doc.get_index(col) {
+                    Some((k, v)) if k == name => v,
+                    _ => doc.get(name).unwrap_or(&Value::Null),
+                };
                 let (allow_null, inner) = match ty {
                     LogicalType::Maybe(inner) => (true, inner.as_ref()),
                     other => (false, other),
@@ -320,8 +323,11 @@ impl CompactPuts {
         let id_col = put_types.keys().position(|name| name == "_id");
         for event in events {
             let Some(doc) = event.put_document() else { return Ok(None); };
-            for (name, ty) in put_types.iter() {
-                let val = doc.get(name).unwrap_or(&Value::Null);
+            for (col, (name, ty)) in put_types.iter().enumerate() {
+                let val = match doc.get_index(col) {
+                    Some((k, v)) if k == name => v,
+                    _ => doc.get(name).unwrap_or(&Value::Null),
+                };
                 let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
                 let cell = match (val, inner) {
                     (Value::Null, _) => CompactCell::Null,

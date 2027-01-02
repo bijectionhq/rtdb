@@ -18,7 +18,7 @@ use rtdb_domain::{
 };
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
-    HeadState, catalog::PageCache, history::DbHead, persisted::{batch_time, prefetch},
+    HeadState, catalog::PageCache, history::DbHead, persisted::{ReadSet, batch_time, prefetch, try_prefetch_live},
     read::{AdmittedCut, ReadCut},
 };
 use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
@@ -315,7 +315,10 @@ impl Engine {
         let context = DecisionContext::for_write(frame, Timestamp(times.lower), context);
         let mut admission = Admission::read(memory)?;
         let keys = read_keys_for_write(self.head(), &write, None)?;
-        let mut reads = inline(prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission))?;
+        let mut reads = match try_prefetch_live(self.head(), self.buffers(), &keys, ReadSet::from(self.cut()), &mut admission)? {
+            Ok(reads) => reads,
+            Err(basis) => inline(prefetch(self.head(), self.buffers(), &keys, basis, &mut admission))?,
+        };
         loop {
             let dispatched = dispatch_adapter_write(self.head(), memory, &reads, &write, context)?;
             let more = match Self::dispatch_result(dispatched)? {
@@ -323,7 +326,10 @@ impl Engine {
                 std::ops::ControlFlow::Continue(more) => more,
             };
             inline(replays.read_pending(self.buffers(), &mut admission))?;
-            reads = inline(prefetch(self.head(), self.buffers(), &more, reads, &mut admission))?;
+            reads = match try_prefetch_live(self.head(), self.buffers(), &more, reads, &mut admission)? {
+                Ok(reads) => reads,
+                Err(basis) => inline(prefetch(self.head(), self.buffers(), &more, basis, &mut admission))?,
+            };
         }
     }
 

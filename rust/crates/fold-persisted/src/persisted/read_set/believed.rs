@@ -262,6 +262,33 @@ impl Reader<'_> {
 
     /// As [`Self::believed_histories`], with a cell that no reader decodes left out of its put. Beside the versions of a row
     /// come the columns of such cells, for whoever may not go on without them.
+    pub(super) fn standing_histories_live(
+        &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
+    ) -> Result<impl Iterator<Item = (Vec<StoredEvent>, visible::Aside)> + use<>> {
+        let opening = Opening { aside: true, ..Opening::default() };
+        let (single, many) = if let &[(iid, from)] = asked {
+            let mut history = BelievedHistory::over(Window::standing(from));
+            let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
+            let _scratch = self.memory.reserve(believed_step::scratch_bytes(1, stride))?;
+            let mut rows = Rows { iids: &[iid], histories: std::slice::from_mut(&mut history), opening };
+            self.take_live_rows(table, &mut rows, charge)?;
+            (Some(history), Vec::new())
+        } else {
+            let mut ids = Vec::with_capacity(asked.len());
+            let mut histories = Vec::with_capacity(asked.len());
+            for &(iid, from) in asked {
+                ids.push(iid);
+                histories.push(BelievedHistory::over(Window::standing(from)));
+            }
+            let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
+            let _scratch = self.memory.reserve(believed_step::scratch_bytes(ids.len(), stride))?;
+            let mut rows = Rows { iids: &ids, histories: &mut histories, opening };
+            self.take_live_rows(table, &mut rows, charge)?;
+            (None, histories)
+        };
+        Ok(single.into_iter().chain(many).map(BelievedHistory::into_parts))
+    }
+
     pub(super) async fn standing_histories(
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
     ) -> Result<impl Iterator<Item = (Vec<StoredEvent>, visible::Aside)> + use<>> {

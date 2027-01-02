@@ -137,6 +137,19 @@ impl Aggregate {
         }
         Ok(())
     }
+
+    pub(super) fn remove_totals(&mut self, id: Iid, removed: Totals) -> Result<()> {
+        let entry = self.tables.get_mut(&id);
+        let next = entry.as_deref().copied().unwrap_or_default().without(removed)?;
+        if !census_step::holds_rows(next.live_keys) {
+            self.tables.remove(&id);
+        } else if let Some(held) = entry {
+            *held = next;
+        } else {
+            self.tables.insert(id, next);
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn totals_mismatch() -> Anomaly {
