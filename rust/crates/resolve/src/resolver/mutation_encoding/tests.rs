@@ -103,7 +103,7 @@ fn put_keys_judge_the_raw_id_before_opening_a_required_locality() -> Result<()> 
     use rtdb_storage_encoding::id::PlacementClass;
 
     let malformed = Field::new("place", DataType::Int32, false)
-        .with_metadata([("ARROW:extension:name".to_owned(), "unknown".to_owned())].into());
+        .with_metadata([("ARROW:extension:name".to_owned(), "unknown".to_owned())]);
     let document = StructArray::new(
         vec![Field::new("_id", DataType::Utf8, true), malformed.clone()].into(),
         vec![Arc::new(StringArray::from(vec![None, Some("ok")])), Arc::new(Int32Array::from(vec![0, 1]))], None,
