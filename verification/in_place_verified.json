@@ -136251,11 +136251,11 @@
       }
     },
     "rust/crates/catalog": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "93f1e9e144a8e92a2448d5ea51476ea5c0980849d4ec44cd898a11ba6648ba11",
-      "interface": "c885e208ef623d22e99d3ed2ed96682f0c84bb8af84018b58c6ff0e6fb354a68",
-      "proof_interface": "a9815ea5a9d4aeb7ff80b14d731e3eff9a462617e589caa10bd5c3480727ddd5",
+      "source": "536e35408bd646d32fad8fc24343c1af3f7e31a8b9163c62403d39507e249cc9",
+      "interface": "52f584d6ec16df4297f1f2b76f67ae9fbfbe84a2c32ea8cafa523ebd173ecf91",
+      "proof_interface": "1ce0df5c0c024055d5f652de78b1e00aa352667f0cacba2d703c44673f4c4429",
       "modules": {
         "account": {
           "body": "1dcf1c40b4c5ad7e3a2ee18d87698e97b08898800bbf45837e87ca72d524a768",
@@ -151381,6 +151381,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthRecord",
           "BirthRoute",
           "BirthWalk",
@@ -486356,11 +486357,11 @@
       }
     },
     "rust/crates/dr-export": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5e2047a5c3ae6abfe05c77262ec2e5052fcf514b7c6f5b8cd4581ab842f77603",
-      "interface": "c94466275a9cc31ab63783b5b8a5ca5a63bb369914d5a343178620221568206e",
-      "proof_interface": "1081fb2ec2a1b9f3d2a1b302dca0c5531a0d3eb8bb578369949c8f8a0aba6aec",
+      "source": "c8f95d8e1484f90397530cf5de8d5153ba93c392c929382538276547a42e76ae",
+      "interface": "26feea534f45fc94deba19150609caa6a8037a99bdb48b2a8deebbfd062db841",
+      "proof_interface": "5a9d260707c44c5aab075362b903621c2e68dbd03b490207bb3f4356b18592b5",
       "modules": {
         "image_export::cut_step": {
           "body": "454bb05fca97bd83db20a65ab2fd38580c14755773d4cf81ab140c04883b243d",
@@ -511182,6 +511183,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthPath",
           "BirthRecord",
           "BirthRoot",
@@ -611959,11 +611961,11 @@
       }
     },
     "rust/crates/erase-ledger": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1bf1366ce852c075e124c83e553037621c2ba9572841aa60fe381d7aeef9d37c",
-      "interface": "06341697bcea0b1ab7fdca263f02f59be3a7a667255518202102220acaff9efe",
-      "proof_interface": "c969c32bb19bf1502e5a244c9c219259a7a90e95793936d0e85cdad6b872d4cd",
+      "source": "31473f0eeab9e83f7fce5960f8e27c11ef9a97e311a72f2671aef180fb1e2279",
+      "interface": "4f9a4bd6fb20af7b3d67221e9b914e102677047373f51cc48263f6da8cfdb138",
+      "proof_interface": "7672a2158312680e5537fa975418ed521ebf587af3a79398dd744ba72b542299",
       "modules": {
         "carried::answer": {
           "body": "127eb7c0a6ef7166bc7f2c99fd0e6d6e6bd904fc9292228f9d3cfc4aac966dd9",
@@ -628328,6 +628330,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthRecord",
           "BirthRoute",
           "BirthWalk",
@@ -670101,11 +670104,11 @@
       }
     },
     "rust/crates/file-rewrite": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "7415f7d567ce3d1e13023ef364351051de965c57a7656ca56ea1317def63c8cc",
-      "interface": "c1c7473d0a657f4c184c7686940d66e4b126a5188eb6a65701bc0d1e3c15ac99",
-      "proof_interface": "9dc667e21bf0d7754cf68a6e8c33150da6b35c71873b3fd2844b4ec33409522e",
+      "source": "bd3e390fbba8c4a4b13dfd6028846dddffd540f9bf6fea323f39c5e14f6752d0",
+      "interface": "24d32b4365a2fcdbb2955f7c86bacdf60cb50af406c11aa9a73dfbc75988a9e3",
+      "proof_interface": "9dca0f98879eefb267249c80c9eeb7bc906ac2173386f4367df633344a556916",
       "modules": {
         "findings::findings_step": {
           "body": "d5271d5cdf1a3bfb1ad3c53cdd58c9614c377390e8bc1469ac314a3867ee3dc0",
@@ -684808,6 +684811,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthRecord",
           "BirthRoute",
           "BirthWalk",
@@ -746668,11 +746672,11 @@
       }
     },
     "rust/crates/fold-persisted": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "818705615d8d8e44f53ef1141a5c79faf7e677db5181e1b30088bac4a39fe1d8",
-      "interface": "dc77775c17cb4805d3e3e1d5a47a74a066916e8f6d0cb91cd7345ec6d4d25e59",
-      "proof_interface": "1479e62edc1c8f0459ef9f8d943e792a9911a46675497e98bd399f62dcb641f0",
+      "source": "6ef9fe39ffb580149d5802c30dfd36496bfc22a755a781bb9c0611e50b392e85",
+      "interface": "cf99d62a9cd6e7379706193cf3a409869b3eba5d2a84e4b4713ac570d9e337a9",
+      "proof_interface": "cdb556c57993cbf43841a1cb54c893838fda5218fc3626c7b9c1bcf0179bdd15",
       "modules": {
         "catalog::retirement_step": {
           "body": "4a288b1b8703269375ea28c755ae7601340d7d8605e5f269df4aebf389219f88",
@@ -778650,6 +778654,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthPath",
           "BirthRecord",
           "BirthRoot",
@@ -803455,11 +803460,11 @@
       }
     },
     "rust/crates/gc": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "b4ec5bdb5e1e0df7f2b8bb1f929fe5f5d4b72f747495bddab1278a58835888f4",
-      "interface": "ec2b4600d86dba24a09e88a6064fea8508449edcf40060e9b896afe64f840ce1",
-      "proof_interface": "12215abd4e9e46e6ffe62db5ff9643f675734c8dc43f37a4d617a92dfbcd4f9e",
+      "source": "0cd648934198ea218a8c2f46f9e566513bb2a2f5ba0da0320e13ebba5b75a110",
+      "interface": "652ee17bdfa68eae9d9f0243cec14f4d68d70ff2dfa99011842786170a30d86e",
+      "proof_interface": "e21ece4851010314a758611f9c104eed970a6e52986ac2bbc2832f26c6ed5c74",
       "modules": {
         "announcement": {
           "body": "1c37291bad18e9e9e4af0ef3fa4c0fdca5b7d3ef62b365e37b36c96c902f2967",
@@ -819585,6 +819590,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthRecord",
           "BirthRoute",
           "BirthWalk",
@@ -1261115,11 +1261121,11 @@
       }
     },
     "rust/crates/query-scan": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5839a6aed8d6927d3369e32dbef4accb9ec9d25a96a524210c45c039f42c55f2",
-      "interface": "6760cd42189aa31c9fcb9a0f8edada60353be1d476102c96d9a96bfd90fcbb92",
-      "proof_interface": "9dfd12ff91f481e6f4e196f7e20cce273e6552b2be9e0693990decb5638062bb",
+      "source": "194e1f3fd7e5016fd2bdb53485173d903951a76f90281a37ad35f1a1c2b8dc2a",
+      "interface": "a353eec4ea2d46422a36ea196b01711dfdebd29bc3c0a35d79141468a988a54c",
+      "proof_interface": "fe01558b02a6276f8f533b012a0c6c750c1e333627bb33e4a941f8a5f5adfabc",
       "modules": {
         "basis::basis_step": {
           "body": "dd839a760ee1b1eff337cb6a8ebba26f22a37dea9d6c6705aee2523bf6f65ca9",
@@ -1290275,6 +1290281,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthPath",
           "BirthRecord",
           "BirthRoot",
@@ -1315980,11 +1315987,11 @@
       }
     },
     "rust/crates/reclaim-ledger": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "48b059dc6446109993ebfbfd06ea054b9b68902df2a1f7ea3ac653f168673e8f",
-      "interface": "089e1417a6f4a2f2cf808e16d32c3ac19442480da572b7387e634fae85e54aa2",
-      "proof_interface": "02815da1ae56443da771c9d497af434bfceedf65484597d4064c5d760000bd59",
+      "source": "593644c99aaa6bd48243df4953fdc4494cbd8a7a38bd6c1a6b2ad8390bb34464",
+      "interface": "96b1769a384ac71225a6e2638b0ca1091883bd677301d3cb20f3a57f927f30d2",
+      "proof_interface": "742dd39073a7b35a017c282421dc4e6315f115774bb596af04a31f108df91dd2",
       "modules": {
         "collection::basis": {
           "body": "4c1b255b68d24feee0f0f4a10b9ebd091ad8e8e18158b25a885f00312ae40bab",
@@ -1332153,6 +1332160,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthRecord",
           "BirthRoute",
           "BirthWalk",
@@ -1599841,11 +1599849,11 @@
       }
     },
     "rust/crates/tx-derive": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "fb1a2238dbb7d7fbbb13f476d00d3c36dcbd88e7bd0eae4a47292cc1cf3bafa8",
-      "interface": "afb5fa544dfcb603741332e40b88e9d55505f6a8bfe3c1f60e3f001653427c6f",
-      "proof_interface": "bc718b671b488a892a51480a8cbb63da3cf5ceec7e119894e319c2023175bbcd",
+      "source": "e6244490835313bf7f03739757d21bbe749e29a615823034e29aaeaa10e3406a",
+      "interface": "60abc337faf25165f3073006961e7bd77c6713b59809d2bf501ad8ed1ca2919e",
+      "proof_interface": "22ca9b10520c0f9cd7c2088502dc45c2b9ec95256ad080dcf58347ce1ca818bc",
       "modules": {
         "adapter::fingerprint_step": {
           "body": "3d97f00061a686a9693aa14de6086079ec74e1d0f76147693ff58da55b6d646d",
@@ -1626248,6 +1626256,7 @@
           "Below",
           "Birth",
           "BirthAttempt",
+          "BirthCheck",
           "BirthPath",
           "BirthRecord",
           "BirthRoot",
@@ -1636490,11 +1636499,11 @@
       }
     },
     "rust/crates/unit-store": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "a43d794908d1baf6b704fd5e3a24a857aeb52041",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1060e2a22c70ee86d2c2d93a0133bdb01bd5c58a071b0d4a8cfe7d1fd09394ab",
-      "interface": "3af34eb7409dd71b1c5a1ddfc04be5debcf5d91949e0a39b6440c94b9bcd4086",
-      "proof_interface": "71c284cffdb036c6dd57395592eac054c600000d760072aba98e2e1791d52f8e",
+      "source": "5c807c65859952a452cf38835c969046fda294d94a289465103aa7d5041e62cb",
+      "interface": "92620ad59cc52180724a2b5c751543b0bf7497647f0079eb48505a5adc3455b0",
+      "proof_interface": "1b8ed599137f24cbca5941b9e1110339262643f8b07112da678687f78eb300bd",
       "modules": {
         "allocation_step": {
           "body": "67a577f63e73c5e4590ac69a85b21ba9f61342ca163f0004538bc96b9c8cf77c",
