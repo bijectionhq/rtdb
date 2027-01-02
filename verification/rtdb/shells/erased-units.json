@@ -144,7 +144,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+batch\\s*=\\s*TypedBatch::with_capacity\\(\\s*position,\\s*writes\\.len\\(\\)\\.saturating_mul\\(4\\)\\.saturating_add\\(usize::from\\(!closed\\.is_empty\\(\\)\\)\\),\\s*\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*batch\\s*=\\s*batch\\.other\\(EngineOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}\\s*lowered\\(lower_onto\\(batch, writes, commit_time, placed\\)\\?\\)",
+        "a submit's erases close their units before any of its rows are lowered": "lowered\\(lower_batch\\(writes, closed, position, commit_time, placed\\)\\?\\)[\\s\\S]*?let\\s+mut\\s+batch\\s*=\\s*TypedBatch::with_capacity\\(\\s*position,\\s*writes\\.len\\(\\)\\.saturating_mul\\(4\\)\\.saturating_add\\(usize::from\\(!closed\\.is_empty\\(\\)\\)\\),\\s*\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*batch\\s*=\\s*batch\\.other\\(EngineOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}\\s*lower_onto\\(batch, writes, commit_time, placed\\)",
         "a typed submit reads the marker of every unit it puts in its first round": "let\\s+marker\\s+=\\s+erased_units::marker_table_ref\\(\\);\\s*submit\\.visit_put_units\\(\\|unit\\|\\s*\\{\\s*let\\s+digest\\s+=\\s+rtdb_storage_encoding::key_id::KeyId::of\\(unit\\)\\.0;\\s*keys\\.insert\\(super::super::db_writer::history_read\\(marker,\\s*lineage_keys\\.binary_iid\\(marker,\\s*&digest\\)\\)\\);\\s*\\}\\);"
       }
     },
