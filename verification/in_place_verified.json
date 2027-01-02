@@ -14159,11 +14159,11 @@
       }
     },
     "rust/crates/adapter-feeds": {
-      "revision": "2254fb7bdb134f4ccfc393793f1c897c496a5347",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "67bbfbcf62cdc92f9333912819006b2f9bfd99cd41175d8d660c93a43a9d2c7c",
-      "interface": "a993b26cf7611dd31fa7b83b8893345a84348c9259dd4b868d68c083ec695186",
-      "proof_interface": "d9c631139603c1c3e71acc3961ce4999f3b101d66009bdb9da3aa4dc018c28b5",
+      "source": "9e0a6ab35cd14700b8b919650d5f5ef5848ca2186956b3ffeefa0b16b73fdae5",
+      "interface": "53a21cfe803c46aa6d766051b68ead245bbe997860994c3a8bdb2e309e2fa466",
+      "proof_interface": "ab0691daa2ac05901e8c8b650e1d1658d63fd2ceae248b1c1564d151d70e69ff",
       "modules": {
         "change_step": {
           "body": "84787d4d9ec22463957ba0048a52287a2ea29851db1e428451693fa0550e2dc7",
@@ -50371,6 +50371,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
@@ -746813,11 +746814,11 @@
       }
     },
     "rust/crates/fold-persisted": {
-      "revision": "2254fb7bdb134f4ccfc393793f1c897c496a5347",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "c840157e406913e7e6e3cd106b71111e99d2525212e03e9a29b94f0f41be41ea",
-      "interface": "8fefcb424cc7b30106ad9eefed636cd4676976e0244b453fd125457c90a03693",
-      "proof_interface": "4a174d6d0b69a8f50cdca6de75ca2343b61b3c3dd5e5280bb730523ee28e6a12",
+      "source": "a2214edcf604d4520cf599a9af28aaf9437c6cf56da3acf88f7354a0db63edf7",
+      "interface": "458ffdbd73c2fd175205dd56c57669ed544aa262daeab1775f218dcb0b632a8c",
+      "proof_interface": "f68b9f46e7139a01b61739f8ed759d6de970c73bcb3f6b8d1fd73a2bc31da79e",
       "modules": {
         "catalog::retirement_step": {
           "body": "4a288b1b8703269375ea28c755ae7601340d7d8605e5f269df4aebf389219f88",
@@ -1051578,11 +1051579,11 @@
       }
     },
     "rust/crates/maintenance": {
-      "revision": "2254fb7bdb134f4ccfc393793f1c897c496a5347",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ae3e406677fe57483bd9301c5555c6c8e09cfe95e26f314fd655732995da3e73",
-      "interface": "bb7232d85f78909290ec78b60a756f4caee2d5be16087ecce644c58bc6034feb",
-      "proof_interface": "a3148ba82fa2d5dde3d52453c78adc7359d600ce8dbc0b47461214d2d58b8e04",
+      "source": "3c0eadbacb36408ab4deaa61a278fa470031875a9ef96d080b0953aac7e2911c",
+      "interface": "5b4f8dbf8d9bc6bffe5f93c17ed2eb2679ac3fcb7050ea69d39857cd04d62c44",
+      "proof_interface": "389f72324b5539273d78630992d509f9bbf2908b45764ca192d59362744bf29c",
       "modules": {
         "carry_step": {
           "body": "17f96a14b15ec10b436c42178c6e8d40e0bf894d357e53fba4ed5ddcf7c72301",
@@ -1078027,6 +1078028,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
@@ -1339007,11 +1339009,11 @@
       }
     },
     "rust/crates/resolve": {
-      "revision": "2254fb7bdb134f4ccfc393793f1c897c496a5347",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0bde1b5b0c9e5d455b4f61ce83115b2c400893b8111ae4cb766a6f819b4008a9",
-      "interface": "022a811382ac650d70757d2ae9046a69e59c22a2cd952ce5bf293802d2e2d56d",
-      "proof_interface": "89c28c3f476294986984b9329541f85597125a9fc75730713a41d945ad443eda",
+      "source": "341e501fa3465de1c454e2c287d8311a6d1e1f1acf9b410387a70db9191a4a88",
+      "interface": "e3b47e8987a3f3d936e214de2f19835f26bcf021d589cd10f8c8b9ac2292dd8d",
+      "proof_interface": "3515d1f4e05b7e38c9d022d61ee62ec6dce9ad3db0b043d8e077d990005e0314",
       "modules": {
         "lower::dml_step": {
           "body": "931faf2699352a977f6286c411f0fe2aea3ba29fbb00ecf360bc61d8387c0e47",
@@ -1374977,6 +1374979,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
@@ -1547055,11 +1547058,11 @@
       }
     },
     "rust/crates/tx": {
-      "revision": "2254fb7bdb134f4ccfc393793f1c897c496a5347",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a0612f2dea18a9968645e29580a72d8f4967463469b0348d841bd006bf21d189",
-      "interface": "2aa4c4e8ed9269428e61a7bf4df3a9e3dcf9679d39e0b874e69908ede76c954d",
-      "proof_interface": "395a036615b27baac1843d36fb8ce29fa873c8ada557837ae54e8d556801abc7",
+      "source": "7ea81d20eb71e9f83c4cee6fd84b978c7b4e3ef469305193b9b988abc28eaff6",
+      "interface": "50bd1519a14f9d4cffecebedc210c3d304d5ad57066f28abde06f31629018b13",
+      "proof_interface": "38aac82eb8b08f615b7b978944f13aa837de07b5df0e2038feadca0cf08c88a8",
       "modules": {
         "decide_step": {
           "body": "4b6daab0f4c59c32040634364a4e0b153b26134b89a597e8e2bc44a56bf18dec",
@@ -1584848,6 +1584851,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
@@ -1600125,11 +1600129,11 @@
       }
     },
     "rust/crates/tx-derive": {
-      "revision": "35e6399579d566bc4a37361c1692f5c9f1bc2d31",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "b27628c7a7cf49208abd8c174efb5c5b41076c0bc5bd61064ad62c3fb3d50eeb",
-      "interface": "b238d1d0cc677122b6730523267407930cdc569bf6ff2c7638213f89fb5256f4",
-      "proof_interface": "86d46095fca86b15b01ce216fbe32d1d84dd98544c067ae93e1091adf67d7b46",
+      "source": "f9d362705ab1c2d3c2d14305de3641dac92ede9d45dd674abf9619c8c75c2c1a",
+      "interface": "9ad485500e496262835fa3b100f6efc3cc27d1299b5afeef094825b7d0d7447a",
+      "proof_interface": "e40fbbd83f505089861c795606daa6c3e7a144c33ea2277cbc48d3dc43eda469",
       "modules": {
         "adapter::fingerprint_step": {
           "body": "3d97f00061a686a9693aa14de6086079ec74e1d0f76147693ff58da55b6d646d",
@@ -1702524,11 +1702528,11 @@
       }
     },
     "rust/crates/writer-index": {
-      "revision": "2254fb7bdb134f4ccfc393793f1c897c496a5347",
+      "revision": "7751287002ace8f1ca1939f9b704459d91113c18",
       "verus": "0.2026.11.20.9da409b",
-      "source": "b3d9a71dd58045f90f2b3c0acac9606cd18c29e6293c1fc05756063dadb1076f",
-      "interface": "c9028b1f7bade5ab55d7c433b04f739da23630fd6da4fe590de24a6a73981cdf",
-      "proof_interface": "3f52e74f9749a937dea07e3dfed24a2eec2584dcfc83de5bee160ea293488560",
+      "source": "59d0569ef43d97d7f8f1985473ef6a80060313340cdd27b9e8f4b7a6e16aacdb",
+      "interface": "3cc2c1ba99f6c74b97aee846e078ecf81d17e70fed00cbd2035f67c7a941d91a",
+      "proof_interface": "4d5e9a44b912752a762f544dc7f244ab66672214fd5eeb7e9789bfd8ec489982",
       "modules": {
         "index_stages::registry_step": {
           "body": "902661dcbd0442126464f52618ca246e67bd9be6bbb8dd5a39a3d372a3c84f38",
@@ -1727032,6 +1727036,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
