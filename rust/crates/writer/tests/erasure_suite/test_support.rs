@@ -398,9 +398,6 @@ impl Cell {
     /// The directory registers' space, reached through [`Self::marks`].
     pub fn marks_space(&self) -> rtdb_blob::RegisterSpace { self.marks_space.clone() }
 
-    /// Refuse log trim with `StillNeeded` while `held` is true so published roots leave the open segment unretired.
-    pub fn hold_log_trim(&self, held: bool) { self.logs.keepers().set_trim_held(held); }
-
     /// The cell's store as a node reads it: its units opened under their keyrings.
     pub fn units(&self) -> Arc<UnitStore> {
         Arc::clone(&self.store)

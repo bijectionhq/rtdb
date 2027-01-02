@@ -4,6 +4,7 @@ use bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Ob
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
+use rtdb_log::test_support::timed::TrimPause;
 use std::collections::BTreeMap;
 
 use rtdb_storage_encoding::coord::{Version, WriterEpoch};
@@ -2092,7 +2093,7 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
-    cell.hold_log_trim(true);
+    cell.logs.keepers().pause_trim_at(Some(TrimPause::Checkpoint));
     writer.retained_root(None).await.unwrap();
     let collector = || Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
@@ -2115,13 +2116,48 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap();
     assert_eq!(found().await, Some(first), "an unchanged finding keeps its first time");
 
-    cell.hold_log_trim(false);
+    cell.logs.keepers().pause_trim_at(None);
     writer.park_cold().await.unwrap();
     cell.advance_by(100_000_000_000);
     assert_eq!(collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap(), FrameStanding::Settled);
     assert!(recorded().await);
     assert_eq!(found().await, None, "destruction ends the hold");
     assert_eq!(collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap(), FrameStanding::Settled);
+}
+
+#[tokio::test]
+async fn an_installed_checkpoint_with_an_unfinished_trim_gives_no_credit_for_destroyed_frames() {
+    use rtdb_erasure::{FrameStanding, FramesHeld, progress::EraseProgressRecords};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    cell.erase(&writer, erase(3, 1)).await.unwrap();
+    cell.logs.keepers().pause_trim_at(Some(TrimPause::Retirement));
+    writer.retained_root(None).await.unwrap();
+    let collector = Collector::over(&cell.erasure(), cell.observer_log());
+    let (position, _) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let pending = records.log_retirement(DATABASE).await.unwrap();
+    assert!(pending.is_owed());
+    let standing = collector.review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap();
+    assert!(matches!(standing, FrameStanding::Owed { held: FramesHeld::KeyTombstone, .. }));
+    let progress = EraseProgressRecords::new(cell.store.as_ref(), "test");
+    assert!(!progress.evidence(DATABASE, position).await.unwrap().frames_destroyed(DATABASE));
+
+    cell.logs.keepers().pause_trim_at(None);
+    writer.park_cold().await.unwrap();
+    cell.advance_by(100_000_000_000);
+    let resumed = CollectionRecords::new(cell.store.as_ref()).log_retirement(DATABASE).await.unwrap();
+    assert!(!resumed.is_owed());
+    assert!(resumed.through() >= pending.through());
+    let collector = Collector::over(&cell.erasure(), cell.observer_log());
+    let standing = collector.review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap();
+    assert_eq!(standing, FrameStanding::Settled);
+    assert!(progress.evidence(DATABASE, position).await.unwrap().frames_destroyed(DATABASE));
 }
 
 /// Erases every version that carries `unit` from `database`, through the writer that serves it.
@@ -2291,7 +2327,7 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
-    cell.hold_log_trim(true);
+    cell.logs.keepers().pause_trim_at(Some(TrimPause::Checkpoint));
     writer.retained_root(None).await.unwrap();
     let collector = Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
@@ -3115,7 +3151,7 @@ async fn a_closed_head_settles_no_frames_until_the_witness_passes_the_erase() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
-    cell.hold_log_trim(true);
+    cell.logs.keepers().pause_trim_at(Some(TrimPause::Checkpoint));
     writer.retained_root(None).await.unwrap();
     let (position, _) = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap()
         .into_iter().next().unwrap();
