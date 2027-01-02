@@ -1,6 +1,8 @@
-use rtdb_storage_encoding::ordered::StructFields;
+use rtdb_storage_encoding::ordered::{FastHasher, StructFields};
 use rtdb_schema_vocab::relation_types::{absent_type, add_declarations, declare_column_types, merge_column_types};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::BuildHasherDefault;
+use std::sync::{Arc, OnceLock};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
@@ -100,6 +102,36 @@ impl TableMeta {
     }
 }
 
+/// Derived O(1) lookup index over [`TableCatalog::placements`].
+/// Never iterated or serialized; cleared whenever `placements` changes.
+#[derive(Clone, Default)]
+struct PlacementIndex(Arc<OnceLock<HashMap<TableRef, PlacementClass, BuildHasherDefault<FastHasher>>>>);
+
+impl PlacementIndex {
+    fn get<'a>(&'a self, placements: &BTreeMap<TableRef, PlacementClass>, table: &TableRef) -> Option<&'a PlacementClass> {
+        let map = self.0.get_or_init(|| {
+            let mut index = HashMap::with_capacity_and_hasher(placements.len(), BuildHasherDefault::<FastHasher>::default());
+            for (k, v) in placements {
+                index.insert(k.clone(), v.clone());
+            }
+            index
+        });
+        map.get(table)
+    }
+}
+
+impl std::fmt::Debug for PlacementIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlacementIndex").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for PlacementIndex {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl Eq for PlacementIndex {}
+
 /// The table registry and per-table statistics, restored from the catalog's schema and stats pages.
 ///
 /// The registry is the database's one oid allocator. A table takes its oid when the first transaction that writes it
@@ -126,6 +158,7 @@ pub struct TableCatalog {
     /// The placement class of each table declared placed (SHARD-v1 §7); every other table is at `Home`.
     /// A class never changes once the table holds one, so neither a drop nor a fork takes it away.
     placements: BTreeMap<TableRef, PlacementClass>,
+    placement_index: PlacementIndex,
     /// Generic side-index declarations in force in this catalog, unique per `(table, name)`.
     index_declarations: BTreeMap<(TableRef, String), IndexDeclaration>,
 }
@@ -295,7 +328,12 @@ impl TableCatalog {
                 PlacementRecordGate::UnknownTable => return Err(invalid(format!("A placement names table oid {oid}, which the registry does not hold"))),
                 PlacementRecordGate::HomeRecorded => return Err(invalid("A schema page records a home placement")),
                 PlacementRecordGate::Duplicate => return Err(invalid("A schema page places one table twice")),
-                PlacementRecordGate::Accept => { if let Some(table) = table { self.placements.insert(table, class); } }
+                PlacementRecordGate::Accept => {
+                    if let Some(table) = table {
+                        self.placements.insert(table, class);
+                        self.placement_index = PlacementIndex::default();
+                    }
+                }
             }
         }
         Ok(self)
@@ -310,7 +348,10 @@ impl TableCatalog {
         if is_parent_table(table) {
             return &BOUND_PARENT;
         }
-        self.placements.get(table).unwrap_or(&HOME)
+        if self.placements.is_empty() {
+            return &HOME;
+        }
+        self.placement_index.get(&self.placements, table).unwrap_or(&HOME)
     }
 
     /// Every placed table's class, by its oid, as a schema page records them.
@@ -327,7 +368,11 @@ impl TableCatalog {
             HoldPlacementAction::ImmutableConflict => Err(Anomaly::from_code(
                 crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class"),
             )),
-            HoldPlacementAction::Insert => { self.placements.insert(table.clone(), class.clone()); Ok(()) }
+            HoldPlacementAction::Insert => {
+                self.placements.insert(table.clone(), class.clone());
+                self.placement_index = PlacementIndex::default();
+                Ok(())
+            }
         }
     }
 

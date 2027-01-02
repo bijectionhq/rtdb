@@ -256,18 +256,50 @@ fn apply_written_definitions(
     Ok(())
 }
 
+type DefinitionsLookup = std::collections::HashMap<TableName, Defined, std::hash::BuildHasherDefault<rtdb_storage_encoding::ordered::FastHasher>>;
+
+fn ledger_definitions_fast() -> &'static DefinitionsLookup {
+    static LEDGER_FAST: std::sync::OnceLock<DefinitionsLookup> = std::sync::OnceLock::new();
+    LEDGER_FAST.get_or_init(|| {
+        let base = ledger_definitions_base();
+        let mut map = DefinitionsLookup::with_capacity_and_hasher(base.len(), Default::default());
+        for (name, defined) in base {
+            map.insert(name.clone(), defined.clone());
+        }
+        map
+    })
+}
+
 /// Shared table definitions view combining decoded user `sys.definitions` rows with the
 /// static intrinsic bound ledger tables without cloning ledger definitions on every decode.
 #[derive(Clone, Debug, Default)]
 pub struct DefinitionsMap {
     user: Arc<BTreeMap<TableName, Defined>>,
+    /// Lazily built O(1) lookup index over `user` + `ledger_definitions_base` (shared across commits).
+    lookup: Arc<std::sync::OnceLock<DefinitionsLookup>>,
 }
 
 impl DefinitionsMap {
-    pub fn from_user(user: Arc<BTreeMap<TableName, Defined>>) -> Self { Self { user } }
+    pub fn from_user(user: Arc<BTreeMap<TableName, Defined>>) -> Self {
+        Self { user, lookup: Arc::new(std::sync::OnceLock::new()) }
+    }
 
     pub fn get(&self, name: &TableName) -> Option<&Defined> {
-        self.user.get(name).or_else(|| ledger_definitions_base().get(name))
+        if self.user.is_empty() {
+            return ledger_definitions_fast().get(name);
+        }
+        let map = self.lookup.get_or_init(|| {
+            let base = ledger_definitions_base();
+            let mut map = DefinitionsLookup::with_capacity_and_hasher(self.user.len() + base.len(), Default::default());
+            for (k, v) in base {
+                map.insert(k.clone(), v.clone());
+            }
+            for (k, v) in self.user.iter() {
+                map.insert(k.clone(), v.clone());
+            }
+            map
+        });
+        map.get(name)
     }
 
     pub fn contains_key(&self, name: &TableName) -> bool {

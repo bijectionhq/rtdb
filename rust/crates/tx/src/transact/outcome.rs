@@ -380,17 +380,6 @@ mod wire_encode {
             Some(())
         }
 
-        fn put_field(&mut self, table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> Option<()> {
-            match self {
-                Self::Measure(len) => {
-                    let (put_len, ..) = put_effect_body_len(table, valid, cells)?;
-                    **len = len.saturating_add(wire_step::put_field_len(put_len));
-                }
-                Self::Write(buf) => write_put_effect(table, valid, cells, *buf)?,
-            }
-            Some(())
-        }
-
         fn value_fields(&mut self, value: &Value) -> Option<()> {
             match value {
                 Value::Undefined => self.payload_field(1, &[]),
@@ -520,26 +509,60 @@ mod wire_encode {
         Some(fields_len)
     }
 
-    fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> Option<(usize, usize, usize, usize)> {
-        let table_len = payload_len(1, table.schema.len()).saturating_add(payload_len(2, table.table.len()));
-        let valid_len = signed_len(1, valid.lower().0) + signed_len(2, valid.upper().0);
-        let fields_len = fields_len(cells)?;
-        let put_len = wire_step::put_body_len(table_len, valid_len, fields_len);
-        Some((put_len, table_len, valid_len, fields_len))
+    struct PutSizes {
+        put_len: usize,
+        table_len: usize,
+        valid_len: usize,
+        fields_len: usize,
+        field_start: usize,
+        field_count: usize,
     }
 
-    fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut impl Destination) -> Option<()> {
-        let (put_len, table_len, valid_len, fields_len) = put_effect_body_len(table, valid, cells)?;
-        let effect_len = payload_len(1, put_len);
+    fn measure_put_effect(
+        table: &TableRef, valid: Interval, cells: &StructFields<Value>, field_v_lens: &mut Vec<usize>,
+    ) -> Option<PutSizes> {
+        let table_len = payload_len(1, table.schema.len()).saturating_add(payload_len(2, table.table.len()));
+        let valid_len = signed_len(1, valid.lower().0) + signed_len(2, valid.upper().0);
+        let field_start = field_v_lens.len();
+        let mut fields_len = 0usize;
+        for (name, val) in cells {
+            let v_len = value_body_len(val)?;
+            field_v_lens.push(v_len);
+            let f_len = entry_len(name.len(), v_len);
+            fields_len = wire_step::extend_fields_len(fields_len, f_len);
+        }
+        let put_len = wire_step::put_body_len(table_len, valid_len, fields_len);
+        Some(PutSizes { put_len, table_len, valid_len, fields_len, field_start, field_count: cells.len() })
+    }
+
+    fn write_put_effect_sized(
+        table: &TableRef, valid: Interval, cells: &StructFields<Value>, sizes: &PutSizes, v_lens: &[usize],
+        buf: &mut impl Destination,
+    ) -> Option<()> {
+        let effect_len = payload_len(1, sizes.put_len);
         buf.header(4, effect_len);
-        buf.header(1, put_len);
-        buf.header(1, table_len);
+        buf.header(1, sizes.put_len);
+        buf.header(1, sizes.table_len);
         buf.payload(1, table.schema.as_bytes());
         buf.payload(2, table.table.as_bytes());
-        buf.header(2, valid_len);
+        buf.header(2, sizes.valid_len);
         buf.signed(1, valid.lower().0);
         buf.signed(2, valid.upper().0);
-        write_fields(3, fields_len, cells, buf)
+        write_fields_with_lens(3, sizes.fields_len, cells, v_lens, buf)
+    }
+
+    fn write_fields_with_lens(
+        tag: u32, size: usize, cells: &StructFields<Value>, v_lens: &[usize], buf: &mut impl Destination,
+    ) -> Option<()> {
+        buf.header(tag, size);
+        for ((name, val), &v_len) in cells.iter().zip(v_lens) {
+            let f_len = entry_len(name.len(), v_len);
+            buf.header(1, f_len);
+            buf.payload(1, name.as_bytes());
+            buf.header(2, v_len);
+            Output::Write(&mut *buf).value_fields(val)?;
+        }
+        Some(())
     }
 
     fn write_fields(tag: u32, size: usize, cells: &StructFields<Value>, buf: &mut impl Destination) -> Option<()> {
@@ -561,6 +584,8 @@ mod wire_encode {
         metadata: Option<proto::TransactionMetadata>,
         dated: Vec<proto::DatedUnitAdmission>,
         other: Vec<proto::Effect>,
+        put_sizes: Vec<PutSizes>,
+        field_v_lens: Vec<usize>,
     }
 
     impl Tail<'_> {
@@ -577,9 +602,17 @@ mod wire_encode {
 
         fn effect_fields(&self, out: &mut Output<'_, impl Destination>) -> Option<()> {
             let mut other = self.other.iter();
+            let mut puts = self.put_sizes.iter();
             for entry in &self.tx.effects {
                 if let Effect::Put { table, valid, cells } = entry {
-                    out.put_field(table, *valid, cells)?;
+                    let sizes = puts.next()?;
+                    match out {
+                        Output::Measure(len) => **len = len.saturating_add(wire_step::put_field_len(sizes.put_len)),
+                        Output::Write(buf) => {
+                            let v_lens = self.field_v_lens.get(sizes.field_start..sizes.field_start + sizes.field_count)?;
+                            write_put_effect_sized(table, *valid, cells, sizes, v_lens, *buf)?;
+                        }
+                    }
                 } else {
                     out.message_field(4, other.next()?);
                 }
@@ -601,11 +634,6 @@ mod wire_encode {
         }
     }
 
-    fn indirect_effect(entry: &Effect) -> Option<proto::Effect> {
-        if let Effect::Put { .. } = entry { return None; }
-        Some(effect(entry))
-    }
-
     fn transaction_length_error() -> Anomaly {
         Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length")
     }
@@ -615,10 +643,28 @@ mod wire_encode {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its request"));
         };
         tx.check_unit_mints(tx.dated_units())?;
+        let mut put_count = 0usize;
+        let mut total_fields = 0usize;
+        for entry in &tx.effects {
+            if let Effect::Put { cells, .. } = entry {
+                put_count += 1;
+                total_fields += cells.len();
+            }
+        }
+        let mut put_sizes = Vec::with_capacity(put_count);
+        let mut field_v_lens = Vec::with_capacity(total_fields);
+        let mut other = Vec::with_capacity(tx.effects.len() - put_count);
+        for entry in &tx.effects {
+            if let Effect::Put { table, valid, cells } = entry {
+                put_sizes.push(measure_put_effect(table, *valid, cells, &mut field_v_lens).ok_or_else(transaction_length_error)?);
+            } else {
+                other.push(effect(entry));
+            }
+        }
         let tail = Tail {
             tx, request: request.as_bytes(), metadata: tx.metadata.message()?,
             dated: tx.dated_units().iter().map(dated_work::unit_message).collect(),
-            other: tx.effects.iter().filter_map(indirect_effect).collect(),
+            other, put_sizes, field_v_lens,
         };
         let mut tail_len = 0;
         tail.visit(&mut Output::<Vec<u8>>::Measure(&mut tail_len)).ok_or_else(transaction_length_error)?;

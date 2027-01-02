@@ -6,9 +6,9 @@ pub(crate) mod line;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definition_step;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, HashMap}, hash::BuildHasherDefault, sync::Arc};
 
-use rtdb_storage_encoding::coord::{Cut as Basis, Version};
+use rtdb_storage_encoding::{coord::{Cut as Basis, Version}, ordered::FastHasher};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use rtdb_storage_encoding::coord::TimedCut as Cut;
@@ -25,6 +25,7 @@ use super::{Carried, Defined, Map};
 pub(crate) struct DefinitionViews {
     encoded: std::sync::OnceLock<rtdb_storage_encoding::schema::Framed>,
     latest: std::sync::OnceLock<(Basis, ReadVisibility)>,
+    table_index: std::sync::OnceLock<HashMap<TableRef, Arc<Vec<Defined>>, BuildHasherDefault<FastHasher>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -110,9 +111,24 @@ impl Definitions {
         definition_step::shown_since(self.history(table, basis).map(|history| line::shown_from(history, basis.position(), Defined::line)))
     }
 
+    /// O(1) point lookup of `table`'s definition history via the shared immutable view index.
+    pub(crate) fn table_history(&self, table: &TableRef) -> Option<&[Defined]> {
+        if self.tables.is_empty() {
+            return None;
+        }
+        let index = self.views.table_index.get_or_init(|| {
+            let mut map = HashMap::with_capacity_and_hasher(self.tables.len(), BuildHasherDefault::<FastHasher>::default());
+            for (k, v) in &self.tables {
+                map.insert(k.clone(), Arc::clone(v));
+            }
+            map
+        });
+        index.get(table).map(|history| history.as_slice())
+    }
+
     /// The definitions of `table` in the database that `basis` names.
     fn history(&self, table: &TableRef, basis: Basis) -> Option<&[Defined]> {
-        Self::answering(self.tables.get(table)?, basis)
+        Self::answering(self.table_history(table)?, basis)
     }
 
     /// `history`, if it is of the database that `basis` names.
@@ -124,13 +140,13 @@ impl Definitions {
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
     /// An as-of read resolves its tables' definitions here at its cut's system time.
     pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
-        line::newest(self.tables.get(table)?.as_slice(), Asked::Time(time.0), Defined::line).map(|defined| &defined.definition)
+        line::newest(self.table_history(table)?, Asked::Time(time.0), Defined::line).map(|defined| &defined.definition)
     }
 
     /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
         let mut since = None;
-        for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().filter(|(_, defined)| defined.reached_by(at)) {
+        for (offset, defined) in self.table_history(table)?.iter().enumerate().rev().filter(|(_, defined)| defined.reached_by(at)) {
             let same = defined.definition.indexes.get(&index.name).map(|declared| declared == index);
             if !definition_step::extends_run(defined.definition.dropped, same) { break; }
             let carried = defined.carried.index_since.get(&index.name).copied();
@@ -152,7 +168,7 @@ impl Definitions {
     /// `horizon` the bound only rises. A dropped table that was not defined again shows no row at all. `None` where no such
     /// drop is known.
     pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<Version> {
-        line::dead_below(&lines(self.tables.get(table)?), horizon.0).map(Version)
+        line::dead_below(&lines(self.table_history(table)?), horizon.0).map(Version)
     }
 
     /// The definitions set by `basis` of each table that was ever dropped, oldest first.
@@ -178,7 +194,7 @@ impl Definitions {
 
     /// The basis of the newest definition of `table`, if any.
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
-        self.tables.get(table)?.last().map(|defined| defined.basis)
+        self.table_history(table)?.last().map(|defined| defined.basis)
     }
 
     pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {

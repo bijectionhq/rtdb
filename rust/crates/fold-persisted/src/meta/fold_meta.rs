@@ -673,14 +673,14 @@ impl DbHead {
     /// The version of the first definition of `table` after `after`, a drop included.
     pub fn defined_after(&self, table: &TableRef, after: rtdb_storage_encoding::coord::Version) -> Option<rtdb_storage_encoding::coord::Version> {
         let own = self.head().basis.database_id();
-        self.index.definitions.tables.get(table)?.iter()
+        self.index.definitions.table_history(table)?.iter()
             .find(|defined| fold_meta_step::definition_strictly_after(defined.basis.database_id() == own, defined.basis.position(), after.0))
             .map(|defined| defined.basis.version())
     }
 
     /// An ordered definition edit can interrupt a retained projection without changing the table generation.
     pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_storage_encoding::coord::Version, through: Basis) -> bool {
-        self.index.definitions.tables.get(table).is_some_and(|history| history.iter().rev().any(|defined| {
+        self.index.definitions.table_history(table).is_some_and(|history| history.iter().rev().any(|defined| {
             fold_meta_step::definition_in_window(
                 defined.basis.database_id() == through.database_id(),
                 after.0,
@@ -730,7 +730,7 @@ impl DbHead {
 
     /// A predecessor or repair may be read under any retained definition, including an inherited one.
     pub fn visibility_columns(&self, table: &TableRef) -> impl Iterator<Item = &str> {
-            self.index.definitions.tables.get(table).into_iter().flat_map(|history| history.iter())
+        self.index.definitions.table_history(table).into_iter().flat_map(|history| history.iter())
             .filter_map(|defined| defined.definition.visibility.as_ref()).map(|visibility| visibility.column.as_str())
     }
 
