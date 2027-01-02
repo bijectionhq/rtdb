@@ -738,6 +738,14 @@ impl TableDef {
 
     fn check_primary_columns(&self) -> Result<(), String> {
         let invalid = || format!("Table {} needs distinct, non-null, ordered primary key columns", self.table);
+        if self.primary_key.len() <= 8 {
+            for (i, name) in self.primary_key.iter().enumerate() {
+                let unique = !self.primary_key[..i].iter().any(|prev| prev == name);
+                let column = self.column(name).map(|c| (c.nullable, c.ty.ordered()));
+                if !model_step::primary_column_step(unique, column) { return Err(invalid()); }
+            }
+            return Ok(());
+        }
         let mut seen = BTreeSet::new();
         for name in &self.primary_key {
             let column = self.column(name).map(|c| (c.nullable, c.ty.ordered()));
@@ -931,9 +939,27 @@ impl Row {
 
     fn check_primary_address(&self, def: &TableDef) -> Result<(), String> {
         if def.primary_key != ["_id"] {
-            if self.key != def.primary_address(&self.columns)? {
-                return Err(format!("Row address disagrees with the primary key of {}", def.table));
+            std::thread_local! {
+                static PK_SCRATCH: std::cell::RefCell<(Vec<u8>, Vec<u8>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
             }
+            PK_SCRATCH.with(|cell| {
+                def.validate_primary_key()?;
+                let mut scratch = cell.borrow_mut();
+                let (prefix, suffix) = &mut *scratch;
+                prefix.clear();
+                suffix.clear();
+                for (i, name) in def.primary_key.iter().enumerate() {
+                    def.write_primary_part(i, name, &self.columns, prefix, suffix)?;
+                }
+                let expected_suffix: &[u8] = if suffix.is_empty() { &[0] } else { suffix.as_slice() };
+                if !model_step::row_key_sizes_valid(expected_suffix.len(), prefix.len()) {
+                    return Err(format!("Primary key of {} exceeds the key limit", def.table));
+                }
+                if self.key.prefix.as_slice() != prefix.as_slice() || self.key.suffix.as_slice() != expected_suffix {
+                    return Err(format!("Row address disagrees with the primary key of {}", def.table));
+                }
+                Ok(())
+            })?;
         }
         Ok(())
     }

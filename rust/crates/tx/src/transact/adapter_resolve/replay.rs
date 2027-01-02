@@ -711,6 +711,7 @@ fn plain_write(write: &adapter::Write) -> bool {
     match write {
         adapter::Write::Put { row, .. } => !row.columns.keys().any(|k| k.starts_with('_')),
         adapter::Write::Delete { units, .. } => units.is_empty(),
+        adapter::Write::SetGlobal { .. } => true,
         _ => false,
     }
 }
@@ -783,35 +784,70 @@ fn direct_rows<'a>(
                 index.check(prefix, key, position, rows)
             })
         }
+        adapter::Write::SetGlobal { .. } => true,
         adapter::Write::Delete { table, key, valid, units } if units.is_empty() => {
             let Some(expected_valid) = direct_delete_interval(valid, from_commit) else { return false; };
-            let Some(Effect::Delete {
-                table: target,
-                id: EntityId::Binary(actual_key),
-                valid: actual_valid,
-                units: actual_units,
-            }) = rows.next() else {
+            let (target, placed_iid) = match rows.next() {
+                Some(Effect::Delete {
+                    table: target,
+                    id: EntityId::Binary(actual_key),
+                    valid: actual_valid,
+                    units: actual_units,
+                }) => {
+                    if target.schema != table.schema
+                        || target.table != table.name
+                        || actual_key.as_slice() != key.as_slice()
+                        || *actual_valid != expected_valid
+                        || !actual_units.is_empty()
+                    {
+                        return false;
+                    }
+                    (target, None)
+                }
+                Some(Effect::DeletePlaced {
+                    table: target,
+                    id: EntityId::Binary(actual_key),
+                    iid: actual_iid,
+                    valid: actual_valid,
+                    units: actual_units,
+                }) => {
+                    if target.schema != table.schema
+                        || target.table != table.name
+                        || actual_key.as_slice() != key.as_slice()
+                        || *actual_valid != expected_valid
+                        || !actual_units.is_empty()
+                    {
+                        return false;
+                    }
+                    (target, Some(*actual_iid))
+                }
+                _ => return false,
+            };
+            let class = snapshot.placement(target);
+            let Some((place, suffix)) = rtdb_storage_encoding::index_key::split_ordered_component_cow(key) else {
                 return false;
             };
-            if target.schema != table.schema
-                || target.table != table.name
-                || actual_key.as_slice() != key.as_slice()
-                || *actual_valid != expected_valid
-                || !actual_units.is_empty()
-            {
-                return false;
-            }
-            let class = snapshot.placement(target);
-            if class.column().is_some_and(|col| col != "_id") {
-                return false;
+            match placed_iid {
+                None => {
+                    if class.column().is_some_and(|col| col != "_id") {
+                        return false;
+                    }
+                }
+                Some(actual_iid) => {
+                    if !class.placed_by_key_place() {
+                        return false;
+                    }
+                    let iids = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(target), class.clone());
+                    let expected_iid = iids.of(&EntityId::Binary(key.clone()), Some(&EntityId::Binary(place.to_vec())));
+                    if expected_iid != Some(actual_iid) {
+                        return false;
+                    }
+                }
             }
             if rtdb_bounds::bound::is_bound_table(table) {
                 return true;
             }
             let placed = table_placement(&mut cached_table, table, || class.placed_by_key_place());
-            let Some((place, suffix)) = rtdb_storage_encoding::index_key::split_ordered_component_cow(key) else {
-                return false;
-            };
             let Some(Effect::Put { table: idx_table, valid: idx_valid, cells }) = rows.next() else {
                 return false;
             };

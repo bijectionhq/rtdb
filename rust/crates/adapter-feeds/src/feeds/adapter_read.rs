@@ -1697,7 +1697,7 @@ async fn visit_row_versions(
         }
         return Ok(());
     }
-    visit_row_timeline(captured, own, live_at, valid_time, events, budget, &mut visit).await
+    Box::pin(visit_row_timeline(captured, own, live_at, valid_time, events, budget, &mut visit)).await
 }
 
 async fn visit_first_row(
@@ -1755,7 +1755,7 @@ async fn row_origin(
 ) -> Result<AdapterOrigin> {
     Ok(match recorded_origin(own, written, header) {
         Some(origin) => origin,
-        None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
+        None => AdapterOrigin::Committed { database: None, position: Box::pin(captured.written_at(header.system_from)).await? },
     })
 }
 

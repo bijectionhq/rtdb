@@ -820,19 +820,29 @@ mod range_reads {
             if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work, exhausted: true }); }
             let query = self.effective_seek_query(zone_map);
             let history_query = query.as_deref().map(ZoneMapQuery::for_history_resolution).filter(|q| !q.is_unrestricted());
-            let mut identity = vec!["_id".to_owned()];
-            identity.extend(unit_mask_columns(self.snapshot.lineage_erasures(), table).iter().map(|column| (*column).to_owned()));
-            let mut hold = WaitingKeys { bytes: 4096, scratch: self.memory.reserve(4096)? };
+            let mut identity = Vec::new();
+            let mut hold = WaitingKeys::new(&self.memory);
             let binary_tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
-            let live = self.live_names(table, seeks, allowance.is_some(), &identity, &mut work, &mut hold)?;
+            let live = self.live_names(table, seeks, allowance.is_some(), &mut identity, &mut work, &mut hold)?;
             let bounds = self.seek_bounds(table, seeks)?;
             let point = match bounds.as_slice() {
                 [range] if range.start() == range.end() => Some(*range.start()),
                 _ => None,
             };
-            let cold = self.resolve_cold_files(table, point).await?;
+            let cold = if self.snapshot.cold_archive(table).is_some() {
+                Box::pin(self.resolve_cold_files(table, point)).await?
+            } else {
+                Vec::new()
+            };
             let tries = self.seek_files(table, &cold, &bounds)?;
-            let mut keyed = self.open_history_files(table, &tries).await?;
+            let mut keyed = if tries.is_empty() {
+                Vec::new()
+            } else {
+                if identity.is_empty() {
+                    self.populate_identity(table, &mut identity);
+                }
+                Box::pin(self.open_history_files(table, &tries)).await?
+            };
             let mut read = ProjectedSeek {
                 reader: self, table, tries: &tries, binary_tag, live, identity: &identity, hold, work, versions,
                 compiled: compile_for_files(&keyed, query.as_deref()), has_query: query.is_some(), history_query,
@@ -841,9 +851,16 @@ mod range_reads {
             read.run_ranges(seeks, &bounds, &mut keyed).await
         }
 
+        fn populate_identity(&self, table: &TableRef, identity: &mut Vec<String>) {
+            let mask_cols = unit_mask_columns(self.snapshot.lineage_erasures(), table);
+            identity.reserve(1 + mask_cols.len());
+            identity.push("_id".to_owned());
+            identity.extend(mask_cols.iter().map(|column| (*column).to_owned()));
+        }
+
         fn live_names(
-            &self, table: &TableRef, seeks: &[KeySeek<'_>], windowed: bool, identity: &[String],
-            work: &mut OrderedWork, hold: &mut WaitingKeys,
+            &self, table: &TableRef, seeks: &[KeySeek<'_>], windowed: bool, identity: &mut Vec<String>,
+            work: &mut OrderedWork, hold: &mut WaitingKeys<'_>,
         ) -> Result<LiveNames> {
             use reader_step::LiveNameMode;
             let binary = seeks.iter().all(|seek| seek.binary_payload().is_some());
@@ -852,6 +869,9 @@ mod range_reads {
                 LiveNameMode::Ordered => return Ok(LiveNames::Ordered),
                 LiveNameMode::Exhausted => return Err(row_window_exhausted()),
                 LiveNameMode::Collect => {}
+            }
+            if identity.is_empty() {
+                self.populate_identity(table, identity);
             }
             let mut names = Vec::new();
             for segment in self.snapshot.iter_segments(table) {
@@ -862,7 +882,7 @@ mod range_reads {
         }
 
         fn collect_live_names(
-            &self, table: &TableRef, segment: &LiveTable, identity: &[String], hold: &mut WaitingKeys,
+            &self, table: &TableRef, segment: &LiveTable, identity: &[String], hold: &mut WaitingKeys<'_>,
             names: &mut Vec<(Value, Iid)>,
         ) -> Result<()> {
             use reader_step::LiveNameRead;
@@ -2107,7 +2127,7 @@ struct ProjectedSeek<'r, 'store, 'charge, E> {
     binary_tag: u8,
     live: LiveNames,
     identity: &'r [String],
-    hold: WaitingKeys,
+    hold: WaitingKeys<'r>,
     work: OrderedWork,
     versions: SeekVersions,
     compiled: Vec<Option<CompiledZoneMapQuery>>,
@@ -2563,18 +2583,32 @@ impl<F: std::future::Future<Output = FetchedNomination>> NominationQueue<F> {
 }
 
 /// The memory of the keys that wait in a walk.
-struct WaitingKeys {
+struct WaitingKeys<'m> {
     bytes: usize,
-    scratch: Arc<MemoryReservation>,
+    scratch: Option<Arc<MemoryReservation>>,
+    memory: &'m Arc<MemoryBudget>,
 }
 
-impl WaitingKeys {
+impl<'m> WaitingKeys<'m> {
     /// What the walk holds for each key beside its bytes.
     const EACH: usize = 96;
 
+    fn new(memory: &'m Arc<MemoryBudget>) -> Self {
+        Self { bytes: 0, scratch: None, memory }
+    }
+
     fn add(&mut self, key: usize) -> Result<()> {
+        if self.scratch.is_none() {
+            self.bytes = 4096;
+        }
         self.bytes = reader_step::waiting_keys_add_bytes(self.bytes, key, Self::EACH);
-        grow(&mut self.scratch, self.bytes)
+        match &mut self.scratch {
+            Some(scratch) => grow(scratch, self.bytes),
+            None => {
+                self.scratch = Some(self.memory.reserve(self.bytes)?);
+                Ok(())
+            }
+        }
     }
 
     /// Takes the memory of a key that a row of a page named.
@@ -2590,13 +2624,13 @@ impl WaitingKeys {
 }
 
 /// What the live keys that a walk takes cost the read.
-struct LiveKeys<'a> {
-    hold: &'a mut WaitingKeys,
+struct LiveKeys<'a, 'm> {
+    hold: &'a mut WaitingKeys<'m>,
     work: &'a mut OrderedWork,
     allowance: Option<&'a mut RowWindowAllowance>,
 }
 
-impl LiveKeys<'_> {
+impl LiveKeys<'_, '_> {
     /// Admits one live key, with its bytes where it waits from now on.
     fn take(&mut self, waits: Option<usize>) -> Result<Charged> {
         if let Some(allowance) = self.allowance.as_deref_mut() { allowance.read(1); }

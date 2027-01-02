@@ -279,7 +279,7 @@ impl Engine {
     async fn prepare_envelope(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
     ) -> Result<RawDecision> {
-        if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
+        if submit.prepare_local(false, false).is_none() && !Box::pin(self.occupied(principal, submit)).await? {
             return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
         }
         self.dispatch_write_raw(submit, principal, scope, times).await
@@ -289,10 +289,21 @@ impl Engine {
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
     ) -> Result<RawDecision> {
         let local = fold_step::local_write(self.cut().basis.position(), self.retained_floor().0);
-        let write = GuardedWriteOf::adapter_borrowed(principal, submit, scope.clone());
-        let write = rtdb_tx::transact::open_adapter_witnesses_of(
-            write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, AnswerFloor::at(local.answer_floor), local.writer_bound,
-        ).await;
+        let mut write = GuardedWriteOf::adapter_borrowed(principal, submit, scope.clone());
+        let has_witness_guard = submit.all_guards().any(|guard| matches!(
+            guard,
+            rtdb_submit::submit::Guard::Witnessed { .. } | rtdb_submit::submit::Guard::Query(_)
+        ));
+        let write = if has_witness_guard {
+            Box::pin(rtdb_tx::transact::open_adapter_witnesses_of(
+                write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, AnswerFloor::at(local.answer_floor), local.writer_bound,
+            )).await
+        } else {
+            if let Some(adapter) = &mut write.adapter {
+                adapter.answer_floor = AnswerFloor::at(local.answer_floor);
+            }
+            write
+        };
         let position = Version(local.position.ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {
             predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(times.observed), lead: None,
@@ -320,8 +331,8 @@ impl Engine {
                 std::ops::ControlFlow::Break(decision) => return Ok(decision),
                 std::ops::ControlFlow::Continue(more) => more,
             };
-            replays.read_pending(self.buffers(), &mut admission).await?;
-            reads = prefetch(self.head(), self.buffers(), &more, reads, &mut admission).await?;
+            Box::pin(replays.read_pending(self.buffers(), &mut admission)).await?;
+            reads = Box::pin(prefetch(self.head(), self.buffers(), &more, reads, &mut admission)).await?;
         }
     }
 

@@ -743,6 +743,112 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Which row writes in a batch must be recorded into [`Overlay::rows`] for subsequent operations.
+struct RowTracking<'a> {
+    /// Record every row write (e.g. `RequireUnique` or non-empty `initial` maintenance writes).
+    all: bool,
+    /// Last ordinal that reads whole tables (`Erase` or `Define*` with a vector index).
+    last_broad_reader: Option<usize>,
+    /// Last ordinal that reads a specific row key (`Delete`, `Retract`, or `AtomicAdd`).
+    last_key_reader: Option<usize>,
+    /// Last ordinal that reads `overlay.put` (`Define*` or `ActivateIndexStage`).
+    last_put_reader: Option<usize>,
+    /// Batch operations, used to test whether a later key reader targets a given `(table, key)`.
+    ops: &'a [Mutation],
+}
+
+impl<'a> RowTracking<'a> {
+    fn for_batch(initial_nonempty: bool, ops: &'a [Mutation]) -> Self {
+        use rtdb_schema::model::IndexKind;
+        let mut all = initial_nonempty;
+        let mut last_broad_reader = None;
+        let mut last_key_reader = None;
+        let mut last_put_reader = None;
+        for (i, op) in ops.iter().enumerate() {
+            match op {
+                Mutation::RequireUnique(_) => all = true,
+                Mutation::Erase(_) => last_broad_reader = Some(i),
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
+                    last_put_reader = Some(i);
+                    if def.indexes.iter().any(|idx| matches!(idx.kind, IndexKind::Vector { .. })) {
+                        last_broad_reader = Some(i);
+                    }
+                }
+                Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } => last_put_reader = Some(i),
+                Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::AtomicAdd(_) => {
+                    last_key_reader = Some(i);
+                }
+                _ => {}
+            }
+        }
+        Self { all, last_broad_reader, last_key_reader, last_put_reader, ops }
+    }
+
+    fn needs_put_flag(&self, ordinal: usize) -> bool {
+        self.all || self.last_put_reader.is_some_and(|last| ordinal < last)
+    }
+
+    fn needs_put_row(&self, ordinal: usize, table: &TableName, key: &rtdb_schema::model::PrimaryKey) -> bool {
+        if self.all || self.last_broad_reader.is_some_and(|last| ordinal < last) {
+            return true;
+        }
+        let Some(last) = self.last_key_reader.filter(|&last| ordinal < last) else {
+            return false;
+        };
+        let tail = self.ops.get(ordinal + 1..=last).unwrap_or(&[]);
+        tail.iter().any(|op| match op {
+            Mutation::Delete { table: t, key: k, .. }
+            | Mutation::Retract { table: t, key: k, .. }
+            | Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd { table: t, key: k, .. }) => {
+                t == table && k.prefix == key.prefix && k.suffix == key.suffix
+            }
+            _ => false,
+        })
+    }
+
+    fn needs_delete_row(&self, ordinal: usize, table: &TableName, encoded_key: &[u8]) -> bool {
+        if self.all || self.last_broad_reader.is_some_and(|last| ordinal < last) {
+            return true;
+        }
+        let Some(last) = self.last_key_reader.filter(|&last| ordinal < last) else {
+            return false;
+        };
+        let tail = self.ops.get(ordinal + 1..=last).unwrap_or(&[]);
+        tail.iter().any(|op| match op {
+            Mutation::Delete { table: t, key: k, .. }
+            | Mutation::Retract { table: t, key: k, .. }
+            | Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd { table: t, key: k, .. }) => {
+                t == table && with_row_key(&k.prefix, &k.suffix, |k_bytes| k_bytes == encoded_key)
+            }
+            _ => false,
+        })
+    }
+}
+
+/// Records `write` in the overlay at `ordinal` when a subsequent op may observe it, and appends it.
+fn append_at<V: Predecessor>(
+    overlay: &mut Overlay<'_, V>, tracking: &RowTracking<'_>, ordinal: usize, writes: &mut Vec<Write>, write: Write,
+) -> Result<(), Refusal> {
+    match &write {
+        Write::Put { table, row } => {
+            if tracking.needs_put_flag(ordinal) {
+                overlay.put.insert(table.clone());
+            }
+            if tracking.needs_put_row(ordinal, table, &row.key) {
+                overlay.replace(table, row.key(), row.valid, Some(row.clone()))?;
+            }
+        }
+        Write::Delete { table, key, valid, .. } => {
+            if tracking.needs_delete_row(ordinal, table, key) {
+                overlay.replace(table, key.clone(), valid.at(overlay.view.time), None)?;
+            }
+        }
+        _ => overlay.record(&write)?,
+    }
+    writes.push(write);
+    Ok(())
+}
+
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::index_projection`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
@@ -1327,9 +1433,8 @@ fn materialize<'v, V: Predecessor>(
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
-    let track_rows = !initial.is_empty()
-        || ops.iter().any(|op| !matches!(op, Mutation::Put { .. } | Mutation::SetGlobal { .. }));
-    let mut overlay = Overlay::new(judged, track_rows);
+    let tracking = RowTracking::for_batch(!initial.is_empty(), ops);
+    let mut overlay = Overlay::new(judged, tracking.all);
     let closing = closing_units(ops);
     let mut writes = initial_writes(&mut overlay, &closing, initial, ops.len())?;
     let mut effects = BatchEffects::default();
@@ -1345,7 +1450,7 @@ fn materialize<'v, V: Predecessor>(
         emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
         for write in emitted.drain(..) {
             unerased(view, &closing, &write, mutation)?;
-            append(&mut overlay, &mut writes, write)?;
+            append_at(&mut overlay, &tracking, mutation, &mut writes, write)?;
         }
     }
     check_mandatory(&overlay, ops)?;
@@ -1609,6 +1714,26 @@ type ExpiryFolds = BTreeMap<(TableName, Vec<u8>, Digest), BTreeSet<ExpiredEvent>
 
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.
 fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
+    let mut last_checked: Option<&TableName> = None;
+    let mut any_expires = false;
+    for write in writes {
+        let table = match write {
+            Write::Put { table, .. } | Write::Delete { table, .. } => table,
+            Write::Erase { table, ends_visible: true, .. } => table,
+            _ => continue,
+        };
+        if last_checked == Some(table) || overlay.fresh.contains(table) {
+            continue;
+        }
+        if view.definition(table)?.is_some_and(|defined| defined.def.expires) {
+            any_expires = true;
+            break;
+        }
+        last_checked = Some(table);
+    }
+    if !any_expires {
+        return Ok(Vec::new());
+    }
     let mut folds = ExpiryFolds::new();
     for (table, key) in collect_folded_ended_rows(overlay, writes) {
         let Some((defined, targets)) = fold_targets(view, table, &key)? else { continue; };

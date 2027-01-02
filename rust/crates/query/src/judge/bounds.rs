@@ -754,12 +754,20 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         Ok(Some((def.clone(), staged)))
     }
 
+    fn write_row_table(write: &Write) -> Option<&TableName> {
+        match write {
+            Write::Put { table, .. } | Write::Delete { table, .. } | Write::Erase { table, .. } => Some(table),
+            _ => None,
+        }
+    }
+
     fn record_one_write(
         &mut self, write: &Write, moves: Moves, seeded: &mut Vec<(TableName, String)>, invalid: &impl Fn() -> Refusal,
     ) -> Result<Moves, Refusal> {
         if self.record_ddl_write(write)? { return Ok(moves); }
-        let Some((changed, row_key)) = write.row_key() else { return Ok(moves) };
+        let Some(changed) = Self::write_row_table(write) else { return Ok(moves) };
         let Some((def, staged)) = self.charged_table(changed)? else { return Ok(moves) };
+        let Some((_, row_key)) = write.row_key() else { return Ok(moves) };
         let totals = self.write_totals(&def, changed, &row_key, write, &staged)?;
         if totals.is_empty() { return Ok(moves); }
         Self::record_seeded_names(changed, &totals, seeded);
@@ -1038,10 +1046,45 @@ fn collect_denial_contributors(group: &GroupPlan) -> BoundContributors {
     BoundContributors { mutations: group.contributors.iter().copied().collect() }
 }
 
+fn writes_may_affect_bounds<V: Predecessor>(
+    view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>,
+) -> Result<bool, Refusal> {
+    if ordered.seed.is_some() {
+        return Ok(true);
+    }
+    let mut last_uncharged: Option<&TableName> = None;
+    for write in ordered.writes {
+        match write {
+            Write::Define { .. } | Write::Drop(_) => return Ok(true),
+            Write::Put { table, .. } | Write::Delete { table, .. } | Write::Erase { table, .. } => {
+                if bound::is_bound_table(table) || last_uncharged == Some(table) {
+                    continue;
+                }
+                if let Some(defined) = view.definition(table)? {
+                    let has_seed = defined.staged.iter().any(|stage| {
+                        stage.seed.is_some_and(|generation| {
+                            bounds_step::seed_from_earlier_batch(true, generation, ordered.position.0)
+                        })
+                    });
+                    if bounds_step::counts_writes(declares_bound(&defined.def), usize::from(has_seed)) {
+                        return Ok(true);
+                    }
+                }
+                last_uncharged = Some(table);
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
 pub(super) fn spend<V: Predecessor>(
     view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>, reclaims: &mut Reclaims,
 ) -> Result<Spend, Refusal> {
+    if !writes_may_affect_bounds(view, ordered)? {
+        return Ok(Spend::Writes(Vec::new()));
+    }
     let plan = ordered.plan(view)?;
     let held = plan.charges.spends(|key| Ok(maximum(plan.overlay.definition(&key.table)?, plan.staged(&key.table)?, &key.index)))?;
     let Charges { groups: plan, histories, active } = plan.charges;
