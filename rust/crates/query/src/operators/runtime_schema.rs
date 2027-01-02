@@ -24,7 +24,8 @@ impl super::compiled::CompiledQuery {
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
         let reservation = reserve_emission(self.allocation_bound(physical.logical())?, parameters, memory)?;
-        emit_in(physical, parameters, &reservation, mode, &Cell::new(false))
+        let core = self.emitted.resolve(physical, parameters, &reservation, mode)?;
+        Ok(Arc::new(EmittedRelation { core, reservation }))
     }
 
     /// Validate every node in the same scope as execution, retaining only the requested fields.
@@ -46,6 +47,48 @@ pub(super) struct FieldChecks {
 struct DeclaredFields {
     root: Weak<PhysicalNode>,
     inputs: FieldSignature,
+    schema: Arc<Schema>,
+}
+
+/// Charge-free emitted execution tree cached on [`super::compiled::CompiledQuery`] so repeated
+/// prepared executions share compiled [`super::compiled::Operators`] without retaining any query
+/// reservation.
+#[derive(Default)]
+pub(super) struct EmittedCache {
+    execution: OnceLock<CachedEmitted>,
+}
+
+struct CachedEmitted {
+    root: Weak<PhysicalNode>,
+    inputs: FieldSignature,
+    core: Arc<EmittedCore>,
+}
+
+impl EmittedCache {
+    fn resolve(
+        &self, physical: &Arc<PhysicalNode>, parameters: &[L], reservation: &Arc<MemoryReservation>, mode: EmissionMode,
+    ) -> Result<Arc<EmittedCore>> {
+        if mode != EmissionMode::Execution {
+            return emit_in(physical, parameters, reservation, mode, &Cell::new(false));
+        }
+        let signature = FieldChecks::signature(parameters);
+        if let Some(cached) = self.execution.get()
+            && cached.root.as_ptr() == Arc::as_ptr(physical)
+            && signature.as_ref() == Some(&cached.inputs)
+        {
+            return Ok(Arc::clone(&cached.core));
+        }
+        let extra_charge = Cell::new(false);
+        let core: Arc<EmittedCore> = emit_in(physical, parameters, reservation, mode, &extra_charge)?;
+        if !extra_charge.get() && let Some(inputs) = signature {
+            let _ = self.execution.set(CachedEmitted {
+                root: Arc::downgrade(physical),
+                inputs,
+                core: Arc::clone(&core),
+            });
+        }
+        Ok(core)
+    }
 }
 
 // Keep short scalar signatures inline. In particular a time zone string belongs to the caller.
@@ -75,22 +118,23 @@ impl FieldChecks {
 
     fn resolve(
         &self, physical: &Arc<PhysicalNode>, parameters: &[L], reservation: &Arc<MemoryReservation>, mode: EmissionMode,
-    ) -> Result<Schema> {
+    ) -> Result<Arc<Schema>> {
         let slot = match mode { EmissionMode::ArrowFields => &self.arrow, EmissionMode::Execution => &self.execution };
         let signature = Self::signature(parameters);
         if let Some(checked) = slot.get()
             && checked.root.as_ptr() == Arc::as_ptr(physical)
             && signature.as_ref() == Some(&checked.inputs)
         {
-            return Ok(physical.schema().clone());
+            return Ok(Arc::clone(&checked.schema));
         }
         let extra_charge = Cell::new(false);
         let schema: Schema = emit_in(physical, parameters, reservation, mode, &extra_charge)?;
+        let schema = Arc::new(schema);
         // Equal logical types do not guarantee identical Arrow field order.
         if !extra_charge.get() && std::ptr::eq(schema.fields(), physical.schema().fields())
             && let Some(inputs) = signature
         {
-            slot.get_or_init(|| DeclaredFields { root: Arc::downgrade(physical), inputs });
+            slot.get_or_init(|| DeclaredFields { root: Arc::downgrade(physical), inputs, schema: Arc::clone(&schema) });
         }
         Ok(schema)
     }
@@ -171,7 +215,7 @@ fn declared_parameter_types(relation: &Relation) -> ParameterDeclarations {
 }
 
 /// Result fields emitted from the plan and retained with their memory reservation.
-pub struct RuntimeSchema { schema: Schema, _reservation: Arc<MemoryReservation> }
+pub struct RuntimeSchema { schema: Arc<Schema>, _reservation: Arc<MemoryReservation> }
 
 #[derive(Clone, Copy)]
 struct Emitter<'a> {
@@ -183,27 +227,35 @@ struct Emitter<'a> {
     extra_charge: &'a Cell<bool>,
 }
 
-pub struct EmittedRelation {
+struct EmittedCore {
     physical: Arc<PhysicalNode>,
-    output: Arc<RuntimeSchema>,
-    node: EmittedNode<Arc<EmittedRelation>, Vec<super::AggregateTypes>>,
+    schema: Arc<Schema>,
+    node: EmittedNode<Arc<EmittedCore>, Vec<super::AggregateTypes>>,
     operators: super::compiled::Operators,
 }
 
+pub struct EmittedRelation {
+    core: Arc<EmittedCore>,
+    reservation: Arc<MemoryReservation>,
+}
+
 impl EmittedRelation {
-    pub fn schema(&self) -> &Schema { self.output.schema() }
-    pub fn output(&self) -> Arc<RuntimeSchema> { Arc::clone(&self.output) }
-    pub fn physical(&self) -> &Arc<PhysicalNode> { &self.physical }
-    pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
+    pub fn schema(&self) -> &Schema { &self.core.schema }
+    pub fn output(&self) -> Arc<RuntimeSchema> {
+        Arc::new(RuntimeSchema { schema: Arc::clone(&self.core.schema), _reservation: Arc::clone(&self.reservation) })
+    }
+    pub fn physical(&self) -> &Arc<PhysicalNode> { &self.core.physical }
+    pub fn relation(&self) -> &Arc<Relation> { self.core.physical.logical() }
     pub fn child(&self, index: usize) -> Result<Arc<Self>> {
-        schema_step::child_step(&self.node, index).cloned()
-            .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Runtime relation child is absent"))
+        let child = schema_step::child_step(&self.core.node, index)
+            .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
+        Ok(Arc::new(Self { core: Arc::clone(child), reservation: Arc::clone(&self.reservation) }))
     }
     pub fn aggregates(&self) -> Result<&[super::AggregateTypes]> {
-        schema_step::aggregate_step(&self.node).map(Vec::as_slice)
+        schema_step::aggregate_step(&self.core.node).map(Vec::as_slice)
             .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Runtime relation is not an aggregate"))
     }
-    pub fn operators(&self) -> &super::compiled::Operators { &self.operators }
+    pub fn operators(&self) -> &super::compiled::Operators { &self.core.operators }
 }
 
 impl EmittedRelation {
@@ -213,7 +265,8 @@ impl EmittedRelation {
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
         let reservation = reserve_emission(rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory)?;
-        emit_in(&physical, parameters, &reservation, mode, &Cell::new(false))
+        let core: Arc<EmittedCore> = emit_in(&physical, parameters, &reservation, mode, &Cell::new(false))?;
+        Ok(Arc::new(Self { core, reservation }))
     }
 }
 
@@ -235,7 +288,7 @@ fn emit_in<T: EmissionOutput>(
 impl RuntimeSchema {
     pub fn fixed(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let reservation = memory.reserve(rtdb_plan::schema_allocation_bound(schema)?)?;
-        Ok(Arc::new(Self { schema: schema.clone(), _reservation: reservation }))
+        Ok(Arc::new(Self { schema: Arc::new(schema.clone()), _reservation: reservation }))
     }
     pub fn schema(&self) -> &Schema { &self.schema }
 }
@@ -258,13 +311,12 @@ impl EmissionOutput for Schema {
     fn finish(_: &Arc<PhysicalNode>, schema: Schema, _: EmittedNode<Self, Vec<()>>, _: &Emitter<'_>) -> Self { schema }
 }
 
-impl EmissionOutput for Arc<EmittedRelation> {
+impl EmissionOutput for Arc<EmittedCore> {
     type Aggregate = super::AggregateTypes;
-    fn schema(&self) -> &Schema { self.output.schema() }
+    fn schema(&self) -> &Schema { &self.schema }
     fn retain_type(types: super::AggregateTypes) -> Self::Aggregate { types }
-    fn finish(physical: &Arc<PhysicalNode>, schema: Schema, node: EmittedNode<Self, Vec<Self::Aggregate>>, emitter: &Emitter<'_>) -> Self {
-        let output = Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) });
-        Arc::new(EmittedRelation { physical: Arc::clone(physical), output, node, operators: Default::default() })
+    fn finish(physical: &Arc<PhysicalNode>, schema: Schema, node: EmittedNode<Self, Vec<Self::Aggregate>>, _: &Emitter<'_>) -> Self {
+        Arc::new(EmittedCore { physical: Arc::clone(physical), schema: Arc::new(schema), node, operators: Default::default() })
     }
 }
 
