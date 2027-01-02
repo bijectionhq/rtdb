@@ -887,6 +887,20 @@ pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usi
 
     if let Some(&first) = arrays.first() {
         let ty = first.data_type();
+        if arrays.len() == 1
+            && *ty == DataType::Utf8
+            && first.null_count() == 0
+            && first.len() <= u32::MAX as usize
+        {
+            let len = first.len();
+            if !rows.iter().all(|&(src, row)| src == 0 && row < len) {
+                return Err(invalid("Row position is outside its source batch"));
+            }
+            let indices = arrow_array::UInt32Array::from(
+                rows.iter().map(|&(_, row)| row as u32).collect::<Vec<_>>(),
+            );
+            return arrow_select::take::take(first, &indices, None).map_err(invalid);
+        }
         let fast = match ty {
             DataType::Int64 => gather_non_null_primitive::<Int64Type>(arrays, rows, ty),
             DataType::Int32 => gather_non_null_primitive::<Int32Type>(arrays, rows, ty),

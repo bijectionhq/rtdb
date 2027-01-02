@@ -637,8 +637,46 @@ impl Spec {
         self.finish_in_memory_build(batches, rows, probe, layout, &memory).await
     }
 
-    fn table(&self, batches: PaidVec<ColumnBatch>, rows: usize) -> Result<Table> {
+    fn probe_reads_build_batches(&self, batches: &[ColumnBatch]) -> bool {
+        if !self.count_only && self.widths[0] > 0 {
+            return true;
+        }
+        if !batch_join_step::can_use_flat_index(
+            self.build_keys.len(), self.probe_keys.len(), self.theta.is_empty(), self.residual.is_some(),
+        ) {
+            return true;
+        }
+        let Some(&build_key) = self.build_keys.first() else { return true };
+        let Some(first) = batches.iter().find(|b| b.len != 0) else { return false };
+        let Some(Column::Arrow { field, .. }) = first.columns.get(build_key) else { return true };
+        !matches!(
+            field.data_type(),
+            arrow_schema::DataType::Int8
+                | arrow_schema::DataType::Int16
+                | arrow_schema::DataType::Int32
+                | arrow_schema::DataType::Int64
+                | arrow_schema::DataType::UInt8
+                | arrow_schema::DataType::UInt16
+                | arrow_schema::DataType::UInt32
+                | arrow_schema::DataType::UInt64
+                | arrow_schema::DataType::Boolean
+                | arrow_schema::DataType::Date32
+                | arrow_schema::DataType::Date64
+                | arrow_schema::DataType::Timestamp(_, _)
+        )
+    }
+
+    fn table(&self, mut batches: PaidVec<ColumnBatch>, rows: usize) -> Result<Table> {
         let context = self.work.as_ref();
+        if batches.len() > 4 && rows > 0 && self.probe_reads_build_batches(&batches)
+            && let Some(coalesced) = rtdb_columnar::coalesce_uniform_batches(&batches, context.memory())?
+            && coalesced.len == rows
+        {
+            drop(batches);
+            let mut compact = PaidVec::with_capacity(context.memory(), 1)?;
+            compact.push(coalesced)?;
+            batches = compact;
+        }
         let starts_bytes = batch_join_step::descriptor_bytes(batches.len(), size_of::<usize>()).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(starts_bytes)?;
         let mut starts = Vec::with_capacity(batches.len());

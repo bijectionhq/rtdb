@@ -490,6 +490,118 @@ fn byte_payload<T: ByteArrayType>(
 }
 
 
+
+/// Coalesces multiple uniform scalar-Arrow batches into a single contiguous [`ColumnBatch`]
+/// when the combined output fits inside `memory` (via `try_reserve`). Returns `Ok(None)` when
+/// there are fewer than 2 non-empty batches, any column is non-uniform/non-scalar, or the
+/// budget cannot hold the temporary copy alongside the inputs.
+#[allow(clippy::indexing_slicing, reason = "Every batch column index is verified against the uniform width.")]
+pub fn coalesce_uniform_batches(
+    batches: &[impl Borrow<ColumnBatch>],
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    let mut non_empty: Vec<&ColumnBatch> = Vec::with_capacity(batches.len());
+    let mut total_rows = 0usize;
+    for b in batches {
+        let batch = b.borrow();
+        if batch.len == 0 {
+            continue;
+        }
+        total_rows = total_rows.checked_add(batch.len).ok_or_else(size_error)?;
+        non_empty.push(batch);
+    }
+    if non_empty.len() <= 1 || total_rows == 0 || total_rows > i32::MAX as usize {
+        return Ok(None);
+    }
+    let width = non_empty[0].columns.len();
+    if width == 0 {
+        return Ok(None);
+    }
+    if non_empty.iter().any(|b| b.columns.len() != width) {
+        return Ok(None);
+    }
+
+    let mut estimate = crate::batch_step::gather_header(width)
+        .checked_add(non_empty.len().saturating_mul(size_of::<&dyn Array>()))
+        .ok_or_else(size_error)?;
+
+    for col in 0..width {
+        let Column::Arrow { array: first_arr, field: first_field, logical: first_logical } = &non_empty[0].columns[col] else {
+            return Ok(None);
+        };
+        let ty = first_field.data_type();
+        if !scalar_layout(ty) || *ty == DataType::Null {
+            return Ok(None);
+        }
+        if first_arr.len() != non_empty[0].len || first_arr.data_type() != ty {
+            return Ok(None);
+        }
+        let mut col_bytes = first_arr.get_buffer_memory_size();
+        let mut byte_data_len = match ty {
+            DataType::Utf8 => first_arr.as_any().downcast_ref::<arrow_array::StringArray>().map_or(0, |a| a.value_data().len()),
+            DataType::Binary => first_arr.as_any().downcast_ref::<arrow_array::BinaryArray>().map_or(0, |a| a.value_data().len()),
+            _ => 0,
+        };
+        for batch in &non_empty[1..] {
+            let Column::Arrow { array, field, logical } = &batch.columns[col] else {
+                return Ok(None);
+            };
+            if array.len() != batch.len || array.data_type() != ty || field != first_field || logical != first_logical {
+                return Ok(None);
+            }
+            col_bytes = col_bytes.checked_add(array.get_buffer_memory_size()).ok_or_else(size_error)?;
+            match ty {
+                DataType::Utf8 => {
+                    let Some(s) = array.as_any().downcast_ref::<arrow_array::StringArray>() else { return Ok(None); };
+                    byte_data_len = byte_data_len.saturating_add(s.value_data().len());
+                }
+                DataType::Binary => {
+                    let Some(b) = array.as_any().downcast_ref::<arrow_array::BinaryArray>() else { return Ok(None); };
+                    byte_data_len = byte_data_len.saturating_add(b.value_data().len());
+                }
+                _ => {}
+            }
+        }
+        if matches!(ty, DataType::Utf8 | DataType::Binary) && byte_data_len > i32::MAX as usize {
+            return Ok(None);
+        }
+        let logical_bytes = first_logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+        let col_bound = col_bytes
+            .checked_add(gather_step::validity_bytes(total_rows))
+            .and_then(|b| b.checked_add(logical_bytes))
+            .and_then(|b| b.checked_add(4096))
+            .ok_or_else(size_error)?;
+        estimate = estimate.checked_add(col_bound).ok_or_else(size_error)?;
+    }
+
+    let Some(mut reservation) = memory.try_reserve(estimate) else {
+        return Ok(None);
+    };
+    let mut arrays: Vec<&dyn Array> = Vec::with_capacity(non_empty.len());
+    let mut columns = Vec::with_capacity(width);
+    let mut retained = crate::batch_step::gather_header(width);
+    for col in 0..width {
+        arrays.clear();
+        let Column::Arrow { field, logical, .. } = &non_empty[0].columns[col] else {
+            return Ok(None);
+        };
+        for batch in &non_empty {
+            let Column::Arrow { array, .. } = &batch.columns[col] else {
+                return Ok(None);
+            };
+            arrays.push(array.as_ref());
+        }
+        let array = arrow_select::concat::concat(&arrays).map_err(crate::arrow_error)?;
+        let column = Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() };
+        retained = retained.checked_add(column.retained_bytes()?).ok_or_else(size_error)?;
+        columns.push(column);
+    }
+    let charge = sole_charge(&mut reservation)?;
+    charge.cover(retained)?;
+    charge.settle_to(retained)?;
+    ColumnBatch::settled(columns, total_rows, reservation).map(Some)
+}
+
 #[cfg(test)]
 mod gather_remapped_tests {
     use super::*;
@@ -571,5 +683,46 @@ mod gather_remapped_tests {
         assert_eq!(selected.cells.len(), 2);
         assert_eq!(selected.cells.get(0), Some((0, 1)));
         assert_eq!(selected.cells.get(1), Some((1, 0)));
+    }
+
+    #[test]
+    fn coalesce_uniform_batches_merges_scalars_and_respects_tight_budget() {
+        use arrow_array::{Int64Array, StringArray};
+        use rtdb_storage_encoding::logical::ScalarType;
+
+        let budget = MemoryBudget::new(16 << 20);
+        let mk = |ids: &[i64], tags: &[&str]| -> ColumnBatch {
+            let i_ty = LogicalType::Scalar(ScalarType::I64);
+            let s_ty = LogicalType::Scalar(ScalarType::Utf8);
+            let c0 = Column::Arrow {
+                array: Arc::new(Int64Array::from(ids.to_vec())),
+                field: Arc::new(crate::to_field("id", &i_ty).unwrap()),
+                logical: Some(i_ty),
+            };
+            let c1 = Column::Arrow {
+                array: Arc::new(StringArray::from(tags.to_vec())),
+                field: Arc::new(crate::to_field("tag", &s_ty).unwrap()),
+                logical: Some(s_ty),
+            };
+            ColumnBatch::settled(vec![c0, c1], ids.len(), budget.reserve(4096).unwrap()).unwrap()
+        };
+
+        let b0 = mk(&[1, 2], &["a", "bb"]);
+        let b1 = mk(&[], &[]);
+        let b2 = mk(&[3, 4, 5], &["ccc", "d", "eeee"]);
+
+        let merged = coalesce_uniform_batches(&[&b0, &b1, &b2], &budget).unwrap().unwrap();
+        assert_eq!(merged.len, 5);
+        let ids: Vec<_> = (0..5).map(|r| merged.columns[0].value(r).unwrap()).collect();
+        let tags: Vec<_> = (0..5).map(|r| merged.columns[1].value(r).unwrap()).collect();
+        assert_eq!(ids, vec![1, 2, 3, 4, 5].into_iter().map(rtdb_storage_encoding::value::Value::I64).collect::<Vec<_>>());
+        assert_eq!(tags, vec!["a", "bb", "ccc", "d", "eeee"].into_iter().map(|s| rtdb_storage_encoding::value::Value::Utf8(s.into())).collect::<Vec<_>>());
+
+        // Single non-empty batch returns None
+        assert!(coalesce_uniform_batches(&[&b0, &b1], &budget).unwrap().is_none());
+
+        // Tight budget returns Ok(None) without erroring
+        let tiny = MemoryBudget::new(64);
+        assert!(coalesce_uniform_batches(&[&b0, &b2], &tiny).unwrap().is_none());
     }
 }

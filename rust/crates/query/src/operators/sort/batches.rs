@@ -736,9 +736,21 @@ impl Block {
         stable_sort(len, compare)
     }
 
-    fn order(self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape, types: &KeyTypes) -> Result<MemoryRun> {
+    fn order(mut self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape, types: &KeyTypes) -> Result<MemoryRun> {
         let len = self.positions.len();
         let limit = match usize::try_from(plan.limit) { Ok(v) => v, Err(_) => usize::MAX };
+        if self.batches.len() > 4 && len > 0 && matches!(self.size, BlockSize::Flat { .. }) {
+            let refs: Option<Vec<&ColumnBatch>> = self.batches.iter().map(|slot| slot.as_ref().map(|s| &s.batch)).collect();
+            if let Some(refs) = refs
+                && let Some(coalesced) = rtdb_columnar::coalesce_uniform_batches(&refs, plan.work.memory())?
+                && coalesced.len == len
+            {
+                self.batches = vec![Some(Source { remaining: len, batch: coalesced })];
+                for (row, slot) in self.positions.iter_mut().enumerate() {
+                    *slot = (0, row);
+                }
+            }
+        }
         let _temporary = plan.work.memory().reserve(sort_scratch_bytes(len)?)?;
         let mut order = match self.size {
             BlockSize::Flat { layout, readers, .. } => self.flat_order(plan, key_columns, types, layout, readers)?,
