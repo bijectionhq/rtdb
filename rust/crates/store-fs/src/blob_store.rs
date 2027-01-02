@@ -597,16 +597,20 @@ impl<'a> TaggedFile<'a> {
 fn read_all_interruptible(file: &mut impl Read, path: &Path, worker: &Weak<()>, length: u64) -> Result<Bytes> {
     // Length is a reservation hint. Only EOF ends the read, including when a file has changed size.
     let mut bytes = Vec::with_capacity(read_capacity(length).min(rtdb_blob::WHOLE_OBJECT_BYTES));
+    const CHUNK: usize = 16 * 1024;
     let mut interrupt = rtdb_buggify::buggify!("store_fs::interrupt_tagged_read");
     loop {
         require_read_caller(worker)?;
         let read = if std::mem::take(&mut interrupt) {
             Err(std::io::ErrorKind::Interrupted.into())
         } else {
-            file.by_ref().take(16 * 1024).read_to_end(&mut bytes)
+            file.by_ref().take(CHUNK as u64).read_to_end(&mut bytes)
         };
         let step = read_step(read.map_err(|error| (error.kind() == std::io::ErrorKind::Interrupted, error)));
-        if settled::read_progress(step).map_err(|error| Error::io(path, error))?.is_none() { break; }
+        let Some(n) = settled::read_progress(step).map_err(|error| Error::io(path, error))? else { break };
+        // A short read_to_end already saw EOF before reaching the limit.
+        // Some(0) is an interruption and must retry.
+        if n != 0 && n < CHUNK { break; }
     }
     require_read_caller(worker)?;
     Ok(Bytes::from(bytes))
@@ -1189,6 +1193,22 @@ mod tests {
                 assert_eq!(opened.as_ref(), bytes.as_slice());
             }
         }
+
+        struct Once<'a> {
+            remaining: &'a [u8],
+            ended: bool,
+        }
+        impl Read for Once<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                assert!(!self.ended, "the reader already returned EOF");
+                let n = self.remaining.read(buf)?;
+                self.ended = n == 0;
+                Ok(n)
+            }
+        }
+        let mut file = Once { remaining: b"one", ended: false };
+        assert_eq!(read_all_interruptible(&mut file, path, &worker, 1).unwrap().as_ref(), b"one");
+        assert!(file.ended);
 
         struct Cancel {
             caller: Option<Arc<()>>,
