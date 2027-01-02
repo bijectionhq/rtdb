@@ -78,7 +78,12 @@ impl SyncedDirectories {
     fn contains(&self, directory: &Path) -> bool {
         match self {
             Self::Empty => false,
-            Self::One(path) => path == directory,
+            Self::One(path) => {
+                // A hit usually has the same spelling. Reject different leaf names cheaply. For aliases,
+                // path ordering skips shared prefixes and still compares the complete component sequence.
+                path.as_os_str() == directory.as_os_str()
+                    || (path.file_name() == directory.file_name() && path.as_path().cmp(directory).is_eq())
+            }
             Self::Many(paths) => paths.contains(directory),
         }
     }
@@ -589,9 +594,12 @@ mod tests {
         fs::create_dir_all(&target).unwrap();
         fs::create_dir(&sibling).unwrap();
         let mut guard = lock.lock(Custody::Durable).unwrap();
-        for directory in [&target, &sibling] {
-            guard.settle(directory, Unsettled::new((), false, Step::Before)).unwrap();
-        }
+        guard.settle(&target, Unsettled::new((), false, Step::Before)).unwrap();
+        assert!(lock.synced_at(&target).is_some());
+        assert!(lock.synced_at(&alias).is_some());
+        assert!(lock.synced_at(&sibling).is_none());
+        assert!(lock.synced_at(&sibling.join("branch")).is_none());
+        guard.settle(&sibling, Unsettled::new((), false, Step::Before)).unwrap();
         assert!(lock.synced_at(&alias).is_some());
         guard.announce(&alias).unwrap();
         assert_eq!(lock.synced_at(&target), None);
