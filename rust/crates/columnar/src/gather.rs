@@ -270,16 +270,155 @@ fn gather_column(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], position: usize,
     custody: GatherCustody, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    if gather_step::try_scalars(custody == GatherCustody::Compact, sources.len(), rows.len())
-        && let Some(column) = gather_scalars(sources, rows, position, memory)?
-    {
-        return Ok(column);
+    if custody == GatherCustody::Compact && !rows.is_empty() {
+        if gather_step::try_scalars(true, sources.len(), rows.len())
+            && let Some(column) = gather_scalars(sources, rows, position, memory)?
+        {
+            return Ok(column);
+        }
+        if let Some(column) = gather_scalars_remapped(sources, rows, position, memory)? {
+            return Ok(column);
+        }
     }
     let cells = rows.iter().map(|&(index, row)| {
         let batch = sources.get(index)?.borrow();
         Some((batch.columns.get(position)?, batch.column_reservation(position), row))
     });
     take_arrow_rows(cells, rows.len(), custody == GatherCustody::RetainSources, memory, None)
+}
+
+#[derive(Clone, Copy)]
+enum ScalarBatchSlot {
+    Unseen,
+    Arrow(usize),
+    Selected(usize),
+}
+
+/// Compact scalar gather when `rows.len() < sources.len()` or one or more source columns are
+/// `Column::Selected`. Remaps only touched scalar sources into a flat `&[&dyn Array]` table
+/// without `BTreeMap` lookups or `StoredVector` `Arc` cloning, then delegates to Arrow interleave.
+fn gather_scalars_remapped(
+    sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], position: usize, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    if sources.len() > rows.len().saturating_mul(8).max(512) {
+        return Ok(None);
+    }
+    let Some(&(first_index, first_row)) = rows.first() else { return Ok(None) };
+    let Some(first_batch) = sources.get(first_index).map(Borrow::borrow) else { return Ok(None) };
+    let Some(first_col) = first_batch.columns.get(position) else { return Ok(None) };
+    let (field, logical) = match first_col {
+        Column::Arrow { field, logical, .. } => (field, logical),
+        Column::Selected(selected) => {
+            let Some((src, _)) = selected.cells.get(first_row) else { return Ok(None) };
+            let Some(Some((_, field, logical, _))) = selected.sources.get(src) else { return Ok(None) };
+            (field, logical)
+        }
+    };
+    let ty = field.data_type();
+    if !scalar_layout(ty) || *ty == DataType::Null { return Ok(None); }
+
+    let slots_bytes = sources.len().checked_mul(size_of::<ScalarBatchSlot>()).ok_or_else(size_error)?;
+    let mapped_bytes = rows.len().checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
+    let init_arrays = rows.len().min(sources.len()).max(1);
+    let arrays_bytes = init_arrays.checked_mul(size_of::<&dyn Array>()).ok_or_else(size_error)?;
+    let mut reserved = slots_bytes
+        .checked_add(mapped_bytes)
+        .and_then(|bytes| bytes.checked_add(arrays_bytes))
+        .and_then(|bytes| bytes.checked_add(4096))
+        .ok_or_else(size_error)?;
+    let mut scratch = memory.reserve(reserved)?;
+    let lease = sole_charge(&mut scratch)?;
+
+    let mut batch_slots = vec![ScalarBatchSlot::Unseen; sources.len()];
+    let mut arrays: Vec<&dyn Array> = Vec::with_capacity(init_arrays);
+    let mut mapped: Vec<(usize, usize)> = Vec::with_capacity(rows.len());
+
+    for &(batch_idx, row) in rows {
+        let Some(slot_entry) = batch_slots.get(batch_idx).copied() else { return Ok(None) };
+        match slot_entry {
+            ScalarBatchSlot::Arrow(slot) => mapped.push((slot, row)),
+            ScalarBatchSlot::Selected(base) => {
+                let Some(batch) = sources.get(batch_idx).map(Borrow::borrow) else { return Ok(None) };
+                let Some(Column::Selected(sel)) = batch.columns.get(position) else { return Ok(None) };
+                let Some((sub, off)) = sel.cells.get(row) else { return Ok(None) };
+                let target = base.checked_add(sub).ok_or_else(size_error)?;
+                let Some(&arr) = arrays.get(target) else { return Ok(None) };
+                if off >= arr.len() { return Ok(None); }
+                mapped.push((target, off));
+            }
+            ScalarBatchSlot::Unseen => {
+                let Some(batch) = sources.get(batch_idx).map(Borrow::borrow) else { return Ok(None) };
+                let Some(col) = batch.columns.get(position) else { return Ok(None) };
+                match col {
+                    Column::Arrow { array, field: other, logical: other_type } => {
+                        if !gather_step::uniform_source(
+                            array.len(), batch.len, array.data_type() == ty, field == other, logical == other_type,
+                        ) {
+                            return Ok(None);
+                        }
+                        if arrays.len() == arrays.capacity() {
+                            let extra = arrays.capacity().max(1).checked_mul(size_of::<&dyn Array>()).ok_or_else(size_error)?;
+                            reserved = reserved.checked_add(extra).ok_or_else(size_error)?;
+                            lease.cover(reserved)?;
+                        }
+                        let slot = arrays.len();
+                        arrays.push(array.as_ref());
+                        if let Some(entry) = batch_slots.get_mut(batch_idx) {
+                            *entry = ScalarBatchSlot::Arrow(slot);
+                        }
+                        mapped.push((slot, row));
+                    }
+                    Column::Selected(sel) => {
+                        if sel.sources.is_empty() { return Ok(None); }
+                        for source in sel.sources.iter() {
+                            let Some((array, other, other_type, _)) = source else { return Ok(None) };
+                            if array.data_type() != ty || field != other || logical != other_type {
+                                return Ok(None);
+                            }
+                        }
+                        let needed = arrays.len().checked_add(sel.sources.len()).ok_or_else(size_error)?;
+                        if needed > arrays.capacity() {
+                            let extra_slots = needed.checked_sub(arrays.capacity()).ok_or_else(size_error)?;
+                            let extra = extra_slots.checked_mul(size_of::<&dyn Array>()).ok_or_else(size_error)?;
+                            reserved = reserved.checked_add(extra).ok_or_else(size_error)?;
+                            lease.cover(reserved)?;
+                        }
+                        let base = arrays.len();
+                        for source in sel.sources.iter() {
+                            if let Some((array, ..)) = source {
+                                arrays.push(array.as_ref());
+                            }
+                        }
+                        if let Some(entry) = batch_slots.get_mut(batch_idx) {
+                            *entry = ScalarBatchSlot::Selected(base);
+                        }
+                        let Some((sub, off)) = sel.cells.get(row) else { return Ok(None) };
+                        let target = base.checked_add(sub).ok_or_else(size_error)?;
+                        let Some(&arr) = arrays.get(target) else { return Ok(None) };
+                        if off >= arr.len() { return Ok(None); }
+                        mapped.push((target, off));
+                    }
+                }
+            }
+        }
+    }
+
+    let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+    let view_bytes = size_of::<&dyn Array>() + size_of::<Option<(&[u8], usize)>>();
+    let views = arguments_step::all_of(arrays.len(), view_bytes).ok_or_else(size_error)?;
+    let base = gather_step::metadata_after(reserved, views, logical_bytes).ok_or_else(size_error)?;
+    lease.cover(base)?;
+    let Some(payload) = scalar_payload(&arrays, &mapped, ty)? else { return Ok(None) };
+    let bound = gather_step::metadata_after(base, gather_step::validity_bytes(mapped.len()), payload).ok_or_else(size_error)?;
+    lease.cover(bound)?;
+    let array = arrow_select::interleave::interleave(&arrays, &mapped)
+        .map_err(|error| invalid(crate::errors::COLUMN_SELECTION, error.to_string()))?;
+    drop(batch_slots);
+    drop(arrays);
+    drop(mapped);
+    let retained_base = gather_step::metadata_after(4096, 0, logical_bytes).ok_or_else(size_error)?;
+    cover_built(&mut scratch, retained_base, array.as_ref(), &[])?;
+    Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, scratch)))
 }
 
 /// Uniform scalar arrays already use the source numbers in `rows`. Borrow the arrays once
@@ -350,4 +489,89 @@ fn byte_payload<T: ByteArrayType>(
         payload = gather_w34_step::visible_after(payload, Some(bytes)).ok_or_else(size_error)?;
     }
     Ok(Some(payload))
+}
+
+
+#[cfg(test)]
+mod gather_remapped_tests {
+    use super::*;
+    use arrow_array::{Int64Array, StringArray};
+    use arrow_schema::Field as ArrowField;
+    use crate::{SelectedColumn, SelectedRows};
+
+    fn arrow_batch(values: Vec<i64>, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let len = values.len();
+        let array: ArrayRef = Arc::new(Int64Array::from(values));
+        let field = Arc::new(ArrowField::new("v", DataType::Int64, false));
+        let charge = memory.reserve(array.get_array_memory_size().max(64)).unwrap();
+        ColumnBatch::settled(vec![Column::Arrow { array, field, logical: None }], len, charge).unwrap()
+    }
+
+    fn selected_picks_batch(values: Vec<i64>, picks: Vec<(usize, usize)>, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let len = picks.len();
+        let array: ArrayRef = Arc::new(Int64Array::from(values));
+        let field = Arc::new(ArrowField::new("v", DataType::Int64, false));
+        let charge = memory.reserve(array.get_array_memory_size().max(64)).unwrap();
+        let batch_charge = memory.reserve(64).unwrap();
+        let sources = vec![Some((array, field, None, Some(charge)))];
+        let col = Column::Selected(SelectedColumn::new(sources, Arc::new(picks)));
+        ColumnBatch::settled(vec![col], len, batch_charge).unwrap()
+    }
+
+    fn selected_span_batch(values: Vec<i64>, span: Range<usize>, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let len = span.len();
+        let array: ArrayRef = Arc::new(Int64Array::from(values));
+        let field = Arc::new(ArrowField::new("v", DataType::Int64, false));
+        let charge = memory.reserve(array.get_array_memory_size().max(64)).unwrap();
+        let batch_charge = memory.reserve(64).unwrap();
+        let sources = Arc::new(vec![Some((array, field, None, Some(charge)))]);
+        let col = Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(span) });
+        ColumnBatch::settled(vec![col], len, batch_charge).unwrap()
+    }
+
+    #[test]
+    fn sparse_arrow_gather_matches_rows_when_sources_exceed_picks() {
+        let memory = MemoryBudget::new(1 << 20);
+        let sources: Vec<_> = (0..16).map(|i| arrow_batch(vec![i * 10, i * 10 + 1], &memory)).collect();
+        let rows = vec![(15, 1), (0, 0), (7, 1), (15, 0)];
+        let (col, res) = gather_column_rows(&sources, &rows, 0, &memory).unwrap();
+        let Column::Arrow { array, .. } = col else { panic!("expected Arrow column") };
+        let ints = array.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(ints.values().as_ref(), &[151, 0, 71, 150]);
+        drop((array, res, sources));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn mixed_arrow_and_selected_sources_gather_compact_scalars() {
+        let memory = MemoryBudget::new(1 << 20);
+        let sources = vec![
+            arrow_batch(vec![10, 20, 30], &memory),
+            selected_picks_batch(vec![100, 200, 300, 400], vec![(0, 3), (0, 1)], &memory),
+            selected_span_batch(vec![1000, 2000, 3000, 4000], 1..3, &memory),
+        ];
+        let rows = vec![(1, 0), (0, 2), (2, 1), (1, 1), (2, 0)];
+        let (col, res) = gather_column_rows(&sources, &rows, 0, &memory).unwrap();
+        let Column::Arrow { array, .. } = col else { panic!("expected Arrow column") };
+        let ints = array.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(ints.values().as_ref(), &[400, 30, 3000, 200, 2000]);
+        drop((array, res, sources));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn selected_with_missing_source_falls_back_cleanly() {
+        let memory = MemoryBudget::new(1 << 20);
+        let array: ArrayRef = Arc::new(StringArray::from(vec!["a", "b"]));
+        let field = Arc::new(ArrowField::new("s", DataType::Utf8, false));
+        let charge = memory.reserve(256).unwrap();
+        let batch_charge = memory.reserve(64).unwrap();
+        let sel = SelectedColumn::new(vec![Some((array, field, None, Some(charge))), None], Arc::new(vec![(0, 1), (1, 0)]));
+        let batch = ColumnBatch::settled(vec![Column::Selected(sel)], 2, batch_charge).unwrap();
+        let (col, _res) = gather_column_rows(&[batch], &[(0, 0), (0, 1)], 0, &memory).unwrap();
+        let Column::Selected(selected) = col else { panic!("expected Selected fallback for missing source") };
+        assert_eq!(selected.cells.len(), 2);
+        assert_eq!(selected.cells.get(0), Some((0, 1)));
+        assert_eq!(selected.cells.get(1), Some((1, 0)));
+    }
 }
