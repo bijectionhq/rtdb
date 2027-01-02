@@ -148,6 +148,24 @@ impl EventHeaderReader<'_> {
         self.iids.plain_keys()
     }
 
+    #[inline]
+    pub fn operations(&self) -> &UnionArray { self.operations }
+
+    #[inline]
+    pub fn system_from_values(&self) -> &[i64] { self.system_from.as_ref() }
+
+    #[inline]
+    pub fn valid_from_values(&self) -> &[i64] { self.valid_from.as_ref() }
+
+    #[inline]
+    pub fn valid_to_values(&self) -> &[i64] { self.valid_to.as_ref() }
+
+    #[inline]
+    pub fn has_event_positions(&self) -> bool { self.event_positions.is_some() }
+
+    #[inline]
+    pub fn has_commits(&self) -> bool { self.commits.is_some() }
+
     pub fn get(&self, row: usize) -> Result<EventHeader> {
         if !batch_step::row_in_bounds(row, self.batch.len()) { return Err(invalid("Event row exceeds batch length")); }
         let id = self.operations.type_id(row);

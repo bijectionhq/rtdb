@@ -2877,27 +2877,65 @@ pub(super) fn number(iid: Iid) -> u128 { u128::from_be_bytes(iid.0) }
 
 
 
-pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
-    use std::collections::BTreeMap;
-
-    let mut allocations = BTreeMap::<usize, usize>::new();
-    let mut metadata_bytes = std::mem::size_of::<arrow_array::RecordBatch>();
-    let mut stack: Vec<_> = batch.columns().iter().map(|c| c.to_data()).collect();
-    while let Some(data) = stack.pop() {
-        metadata_bytes = metadata_bytes.saturating_add(std::mem::size_of_val(&data));
-        if let Some(nulls) = data.nulls() { record_unique_buffer(nulls.buffer(), &mut allocations); }
-        for buf in data.buffers() { record_unique_buffer(buf, &mut allocations); }
-        let (_, _, _, _, _, children) = data.into_parts();
-        stack.extend(children);
-    }
-    allocations.into_values().fold(metadata_bytes, usize::saturating_add)
+struct SeenBuffers {
+    inline: [(usize, usize); 16],
+    inline_len: usize,
+    overflow: Vec<(usize, usize)>,
 }
 
-fn record_unique_buffer(buf: &Buffer, allocations: &mut std::collections::BTreeMap<usize, usize>) {
-    let size = reader_step::unique_buffer_size(buf.capacity(), buf.len());
-    if size == 0 { return; }
-    let base_ptr = buf.data_ptr().as_ptr() as usize;
-    allocations.entry(base_ptr).and_modify(|existing| *existing = reader_step::unique_buffer_size(*existing, size)).or_insert(size);
+impl SeenBuffers {
+    #[inline]
+    fn new() -> Self {
+        Self { inline: [(0, 0); 16], inline_len: 0, overflow: Vec::new() }
+    }
+
+    #[inline]
+    fn record(&mut self, buf: &Buffer) {
+        let size = reader_step::unique_buffer_size(buf.capacity(), buf.len());
+        if size == 0 { return; }
+        let base_ptr = buf.data_ptr().as_ptr() as usize;
+        for entry in self.inline.iter_mut().take(self.inline_len) {
+            if entry.0 == base_ptr {
+                entry.1 = reader_step::unique_buffer_size(entry.1, size);
+                return;
+            }
+        }
+        if let Some(slot) = self.inline.get_mut(self.inline_len) {
+            *slot = (base_ptr, size);
+            self.inline_len += 1;
+            return;
+        }
+        for entry in &mut self.overflow {
+            if entry.0 == base_ptr {
+                entry.1 = reader_step::unique_buffer_size(entry.1, size);
+                return;
+            }
+        }
+        self.overflow.push((base_ptr, size));
+    }
+
+    fn total_bytes(&self, metadata_bytes: usize) -> usize {
+        let sum = self.inline.iter().take(self.inline_len)
+            .fold(metadata_bytes, |acc, &(_, bytes)| acc.saturating_add(bytes));
+        self.overflow.iter().fold(sum, |acc, &(_, bytes)| acc.saturating_add(bytes))
+    }
+}
+
+pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
+    let mut seen = SeenBuffers::new();
+    let mut metadata_bytes = std::mem::size_of::<arrow_array::RecordBatch>();
+    let mut stack = Vec::new();
+    for column in batch.columns() {
+        stack.push(column.to_data());
+        while let Some(data) = stack.pop() {
+            metadata_bytes = metadata_bytes.saturating_add(std::mem::size_of_val(&data));
+            if let Some(nulls) = data.nulls() { seen.record(nulls.buffer()); }
+            for buf in data.buffers() { seen.record(buf); }
+            let (_, _, _, _, _, children) = data.into_parts();
+            stack.extend(children);
+        }
+    }
+    seen.total_bytes(metadata_bytes)
 }
 
 #[allow(clippy::too_many_arguments)]

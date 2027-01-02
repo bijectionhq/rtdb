@@ -258,6 +258,153 @@ fn extend_times(times: Option<(Timestamp, Timestamp)>, low: Timestamp, high: Tim
     (Timestamp(start), Timestamp(end))
 }
 
+fn summarize_page(events: &EventBatch) -> Result<CachedPageSummary> {
+    if let Some(summary) = summarize_page_puts_fast(events)? {
+        return Ok(summary);
+    }
+    summarize_page_general(events)
+}
+
+/// Fast raw-slice summary for the common persisted page shape: ordered plain-IID puts with
+/// no event positions or commit positions. Decodes at most 4 `EventHeader`s instead of one per row.
+fn summarize_page_puts_fast(events: &EventBatch) -> Result<Option<CachedPageSummary>> {
+    let len = events.len();
+    if len == 0 {
+        return Ok(Some(CachedPageSummary {
+            len: 0, system_times: None, ordered: true, consecutive_operations: true,
+            first: None, last: None, puts: None,
+        }));
+    }
+    let reader = events.header_reader()?;
+    if reader.has_event_positions() || reader.has_commits() {
+        return Ok(None);
+    }
+    let Some(iids) = reader.plain_iids() else { return Ok(None); };
+    let operations = reader.operations();
+    let type_ids: &[i8] = operations.type_ids().as_ref();
+    let sys = reader.system_from_values();
+    let vf = reader.valid_from_values();
+    let vt = reader.valid_to_values();
+    if iids.len() < len || type_ids.len() < len || sys.len() < len || vf.len() < len || vt.len() < len {
+        return Ok(None);
+    }
+    let first = reader.get(0)?;
+    if first.op != EventOp::Put {
+        return Ok(None);
+    }
+    let first_type = type_ids[0];
+    let first_offset = operations.value_offset(0);
+    let offsets = operations.offsets().map(|o| o.as_ref());
+    let first_vf = vf[0];
+    let first_vt = vt[0];
+    let mut min_sys = sys[0];
+    let mut max_sys = sys[0];
+    let mut oldest_idx = 0usize;
+    let mut newest_idx = 0usize;
+    let mut iid_count = 1usize;
+    let mut strict_times = true;
+    let mut consecutive_operations = true;
+    let mut overlap: Option<rtdb_value::time::Interval> = None;
+    let mut puts_valid = true;
+
+    for at in 1..len {
+        if type_ids[at] != first_type {
+            return Ok(None);
+        }
+        if consecutive_operations {
+            let val_off = match offsets {
+                Some(offs) => usize::try_from(offs[at]).unwrap_or(usize::MAX),
+                None => operations.value_offset(at),
+            };
+            consecutive_operations = rows_step::operation_at_offset(true, first_offset, at, val_off);
+        }
+        match iids[at].cmp(&iids[at - 1]) {
+            std::cmp::Ordering::Greater => {
+                iid_count = iid_count.saturating_add(1);
+            }
+            std::cmp::Ordering::Equal => {
+                if sys[at] > sys[at - 1] {
+                    return Ok(None);
+                }
+                if sys[at] == sys[at - 1] {
+                    strict_times = false;
+                }
+            }
+            std::cmp::Ordering::Less => return Ok(None),
+        }
+        let s = sys[at];
+        if s < min_sys {
+            min_sys = s;
+            oldest_idx = at;
+        }
+        if s > max_sys {
+            max_sys = s;
+            newest_idx = at;
+        }
+        let row_vf = vf[at];
+        let row_vt = vt[at];
+        if row_vf != first_vf || row_vt != first_vt {
+            let row_valid = rtdb_value::time::Interval::new(Timestamp(row_vf), Timestamp(row_vt))?;
+            if puts_valid {
+                match overlap.unwrap_or(first.valid_time).intersection(row_valid) {
+                    Some(inter) => overlap = Some(inter),
+                    None => puts_valid = false,
+                }
+            }
+        }
+    }
+
+    let last = if len == 1 { first } else { reader.get(len - 1)? };
+    let oldest = if oldest_idx == 0 { first } else if oldest_idx == len - 1 { last } else { reader.get(oldest_idx)? };
+    let newest = if newest_idx == 0 { first } else if newest_idx == len - 1 { last } else { reader.get(newest_idx)? };
+    let puts = puts_valid.then_some(rtdb_unit_store::decoded_page::CachedPutBounds {
+        oldest, newest, through: 0, iid_count, overlap, strict_times,
+    });
+    Ok(Some(CachedPageSummary {
+        len,
+        system_times: Some((Timestamp(min_sys), Timestamp(max_sys))),
+        ordered: true,
+        consecutive_operations,
+        first: Some(first),
+        last: Some(last),
+        puts,
+    }))
+}
+
+fn summarize_page_general(events: &EventBatch) -> Result<CachedPageSummary> {
+    use rtdb_storage_encoding::time::row_rank::precedes;
+    let len = events.len();
+    let mut system_times = None;
+    let mut ordered = true;
+    let mut previous = None;
+    let mut first = None;
+    let mut last = None;
+    let mut puts = None;
+    let operations = events.operations()?;
+    let reader = events.header_reader()?;
+    let mut consecutive_operations = true;
+    for at in 0..len {
+        let header = reader.get(at)?;
+        if at == 0 { first = Some(header); }
+        last = Some(header);
+        if at != 0 && consecutive_operations {
+            consecutive_operations = rows_step::operation_at_offset(
+                operations.type_id(at) == operations.type_id(0),
+                operations.value_offset(0), at, operations.value_offset(at),
+            );
+        }
+        system_times = Some(extend_times(system_times, header.system_from, header.system_from));
+        let rank = header.rank((0, 0, 0));
+        ordered = rows_step::extend_page_order(ordered, previous.is_some_and(|last| precedes(rank, last)));
+        previous = Some(rank);
+        super::PagePuts::summarize_put(&mut puts, at, header);
+    }
+    let puts = if ordered { puts.and_then(|accum| accum.finish()) } else { None };
+    Ok(CachedPageSummary {
+        len, system_times, ordered, consecutive_operations, first, last, puts,
+    })
+}
+
 pub(crate) trait PutEvent: EncodedEvent {
     fn put_document(&self) -> Option<&StructFields<Value>>;
 }
@@ -311,7 +458,6 @@ impl IndexBatch {
         page: &CachedEventPage, charge: Arc<MemoryReservation>, budget: &Arc<MemoryBudget>,
         backing: Option<Arc<dyn rtdb_columnar::FundedCustody>>,
     ) -> Result<Arc<Self>> {
-        use rtdb_storage_encoding::time::row_rank::precedes;
         let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, backing)?;
         let Some(original) = &page.events else { return Self::from_funded(funded, budget); };
         let header_reservation = budget.reserve(std::mem::size_of::<CachedPageSummary>())?;
@@ -319,36 +465,7 @@ impl IndexBatch {
         let summary = match page.summary.get() {
             Some(summary) => Arc::clone(summary),
             None => {
-                let len = events.len();
-                let mut system_times = None;
-                let mut ordered = true;
-                let mut previous = None;
-                let mut first = None;
-                let mut last = None;
-                let mut puts = None;
-                let operations = events.operations()?;
-                let reader = events.header_reader()?;
-                let mut consecutive_operations = true;
-                for at in 0..len {
-                    let header = reader.get(at)?;
-                    if at == 0 { first = Some(header); }
-                    last = Some(header);
-                    if at != 0 && consecutive_operations {
-                        consecutive_operations = rows_step::operation_at_offset(
-                            operations.type_id(at) == operations.type_id(0),
-                            operations.value_offset(0), at, operations.value_offset(at),
-                        );
-                    }
-                    system_times = Some(extend_times(system_times, header.system_from, header.system_from));
-                    let rank = header.rank((0, 0, 0));
-                    ordered = rows_step::extend_page_order(ordered, previous.is_some_and(|last| precedes(rank, last)));
-                    previous = Some(rank);
-                    super::PagePuts::summarize_put(&mut puts, at, header);
-                }
-                let puts = if ordered { puts.and_then(|accum| accum.finish()) } else { None };
-                let decoded = CachedPageSummary {
-                    len, system_times, ordered, consecutive_operations, first, last, puts,
-                };
+                let decoded = summarize_page(&events)?;
                 Arc::clone(page.summary.get_or_init(|| Arc::new(decoded)))
             }
         };
@@ -2013,5 +2130,60 @@ mod tests {
         let arrow_bytes: Vec<usize> = expected_arrow.view().page_events().unwrap().iter().map(|e| e.stored_bytes().unwrap()).collect();
         assert_eq!(compact_bytes, arrow_bytes);
         assert_eq!(joined.arrow(), expected_arrow.arrow());
+    }
+
+    #[test]
+    fn fast_page_summary_matches_general_summary_across_put_shapes() {
+        let budget = MemoryBudget::new(4 << 20);
+        let declared = StructFields::from([("_id".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))]);
+        let put = |iid_byte: u8, sys: i64, valid: Interval| StoredEvent {
+            position: None,
+            origin: None,
+            entity_key: None,
+            commit_position: 0,
+            iid: Iid([iid_byte; 16]),
+            system_from: Timestamp(sys),
+            valid_time: valid,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(i64::from(iid_byte)))])),
+        };
+        let v1 = Interval::from_micros(0, 100).unwrap();
+        let v2 = Interval::from_micros(50, 200).unwrap();
+        let v3 = Interval::from_micros(300, 400).unwrap();
+
+        let cases = [
+            // Distinct IIDs, uniform valid_time
+            vec![put(1, 30, Interval::ALL), put(2, 10, Interval::ALL), put(3, 20, Interval::ALL)],
+            // Duplicate IID descending system_from (strict_times = true)
+            vec![put(1, 30, v1), put(1, 10, v2), put(2, 20, v1)],
+            // Duplicate IID equal system_from (strict_times = false)
+            vec![put(1, 20, v1), put(1, 20, v1), put(2, 10, v1)],
+            // Disjoint valid_time intervals (puts = None)
+            vec![put(1, 10, v1), put(2, 20, v3)],
+        ];
+        for events in cases {
+            let batch = IndexBatch::copy_events_with_put_schema(&events, &declared, &budget).unwrap();
+            let view = batch.view();
+            let fast = summarize_page_puts_fast(view).unwrap().expect("fast path should apply");
+            let general = summarize_page_general(view).unwrap();
+            assert_eq!(fast.len, general.len);
+            assert_eq!(fast.system_times, general.system_times);
+            assert_eq!(fast.ordered, general.ordered);
+            assert_eq!(fast.consecutive_operations, general.consecutive_operations);
+            assert_eq!(fast.first, general.first);
+            assert_eq!(fast.last, general.last);
+            match (&fast.puts, &general.puts) {
+                (None, None) => {}
+                (Some(a), Some(b)) => {
+                    assert_eq!(a.oldest, b.oldest);
+                    assert_eq!(a.newest, b.newest);
+                    assert_eq!(a.through, b.through);
+                    assert_eq!(a.iid_count, b.iid_count);
+                    assert_eq!(a.overlap, b.overlap);
+                    assert_eq!(a.strict_times, b.strict_times);
+                }
+                _ => panic!("puts mismatch: fast={:?} general={:?}", fast.puts, general.puts),
+            }
+        }
     }
 }
