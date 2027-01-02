@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rtdb_sql_syntax::{Span, ast};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 
@@ -6,7 +8,7 @@ use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::sql_step;
 use crate::syntax_walk::{SyntaxReader, read_expr, read_statement};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TemporalLiteralKind {
     Date,
     Time,
@@ -40,55 +42,60 @@ impl TemporalLiteralKind {
     }
 }
 
-struct AdmittedLiteral {
-    occurrence: Span,
+type LiteralKey = (Span, TemporalLiteralKind);
+
+struct RejectedLiteral {
     kind: TemporalLiteralKind,
     input: String,
-    parsed: std::result::Result<Value, Option<String>>,
+    cause: Option<String>,
 }
 
 #[derive(Default)]
 pub(crate) struct LiteralAdmission {
-    temporal: Vec<AdmittedLiteral>,
+    ordered: Vec<(LiteralKey, Value)>,
+    out_of_order: BTreeMap<LiteralKey, Value>,
+    rejected: Vec<RejectedLiteral>,
 }
 
 impl LiteralAdmission {
     pub(crate) fn new() -> Self {
-        Self { temporal: Vec::new() }
+        Self::default()
     }
 
     pub fn temporal(&mut self, occurrence: Span, kind: TemporalLiteralKind, input: &str) -> Value {
-        if let Some(admitted) = self
-            .temporal
-            .iter()
-            .find(|entry| sql_step::same_literal(entry.occurrence == occurrence, entry.kind == kind))
-        {
-            return sql_step::admitted_value(admitted.parsed.clone(), Value::Null);
+        let key = (occurrence, kind);
+        let mut admit = || {
+            let parsed = kind.parse(input).map_err(|cause| {
+                self.rejected.push(RejectedLiteral { kind, input: input.to_owned(), cause });
+            });
+            sql_step::admitted_value(parsed, Value::Null)
+        };
+        // Most syntax visits increase by source offset. Append those once, then search
+        // them during binding. A different visit order must never shift the whole prefix.
+        if self.ordered.last().is_none_or(|(last, _)| *last < key) {
+            let value = admit();
+            self.ordered.push((key, value.clone()));
+            return value;
         }
-        let parsed = kind.parse(input);
-        let value = sql_step::admitted_value(parsed.clone(), Value::Null);
-        self.temporal.push(AdmittedLiteral {
-            occurrence,
-            kind,
-            input: input.to_owned(),
-            parsed,
-        });
-        value
+        let index = self.ordered.partition_point(|(seen, _)| *seen < key);
+        if let Some(((span, seen), value)) = self.ordered.get(index)
+            && sql_step::same_literal(*span == occurrence, *seen == kind)
+        {
+            return value.clone();
+        }
+        self.out_of_order.entry(key).or_insert_with(admit).clone()
     }
 
     pub fn check(&self) -> Result<()> {
-        let mut errors = self.temporal.iter().filter_map(|entry| {
-            let cause = entry.parsed.as_ref().err()?;
+        let mut errors = self.rejected.iter().map(|entry| {
             let (kind, key) = entry.kind.names();
             let input = &entry.input;
-            Some(
-                PlanningDiagnostic::new(format!(
-                    "Cannot parse {kind}: {input} - failed with message {}",
-                    sql_step::parse_message(cause.as_deref())
-                ))
-                .with_detail(key, input.clone())
-                .with_detail("msg", serde_json::json!(cause)),
-            )
+            PlanningDiagnostic::new(format!(
+                "Cannot parse {kind}: {input} - failed with message {}",
+                sql_step::parse_message(entry.cause.as_deref())
+            ))
+            .with_detail(key, input.clone())
+            .with_detail("msg", serde_json::json!(entry.cause))
         });
         match errors.next() {
             Some(first) => Err(first.into_anomaly(errors)),
@@ -181,5 +188,31 @@ impl SyntaxReader for LiteralAdmission {
             | ast::Literal::Null | ast::Literal::Bool(_) | ast::Literal::Number(_) | ast::Literal::String(_) => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LiteralAdmission, Span, TemporalLiteralKind as Kind, Value};
+
+    #[test]
+    fn temporal_admission_reuses_each_span_and_kind_and_keeps_first_error_order() {
+        let mut literals = LiteralAdmission::new();
+        let same = Span::new(25, 35);
+        let first = literals.temporal(same, Kind::Date, "1970-01-02");
+        assert_eq!(first, Value::DateDay(1));
+        assert_eq!(literals.temporal(same, Kind::Date, "ignored"), first);
+        assert_eq!(literals.temporal(same, Kind::Time, "invalid-time"), Value::Null);
+        assert_eq!(literals.temporal(Span::new(1, 11), Kind::Date, "invalid-date"), Value::Null);
+        assert_eq!(literals.temporal(same, Kind::Time, "12:00:00"), Value::Null);
+        assert_eq!(literals.temporal(Span::new(1, 11), Kind::Date, "1970-01-03"), Value::Null);
+        assert_eq!(literals.temporal(Span::new(40, 50), Kind::Date, "invalid-date"), Value::Null);
+        assert_eq!(literals.temporal(same, Kind::Date, "ignored"), first);
+        let error = literals.check().unwrap_err();
+        let errors = error.context["errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 3);
+        assert_eq!(errors[0]["t-str"], "invalid-time");
+        assert_eq!(errors[1]["d-str"], "invalid-date");
+        assert_eq!(errors[2]["d-str"], "invalid-date");
     }
 }

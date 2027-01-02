@@ -626,6 +626,26 @@ fn temporal_literal_plan_errors_report_diagnostics() {
 }
 
 #[test]
+fn a_bulk_insert_reports_each_bad_date_once_in_input_order() {
+    let rows = (0..512).map(|id| {
+        let date = match id {
+            0 | 511 => "bad",
+            213 => "other",
+            _ => "2020-01-01",
+        };
+        format!("({id}, DATE '{date}')")
+    }).collect::<Vec<_>>().join(", ");
+    let sql = format!("INSERT INTO foo (_id, _valid_from) VALUES {rows}");
+    let error = prepare(&sql, &Fixture, &PrepareOptions::default()).unwrap_err();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    let errors = error.context["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 3);
+    assert_eq!(errors[0]["d-str"], "bad");
+    assert_eq!(errors[1]["d-str"], "other");
+    assert_eq!(errors[2]["d-str"], "bad");
+}
+
+#[test]
 fn temporal_period_specifications_follow_xtdb_grammar_and_reject_misplaced_clauses() {
     let options = PrepareOptions::default();
     for rejected in [
