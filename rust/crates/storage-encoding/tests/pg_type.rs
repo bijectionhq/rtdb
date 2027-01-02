@@ -26,6 +26,30 @@ fn pgtype_union_widening_matches_numeric_and_array_families() {
 }
 
 #[test]
+fn pgtype_inference_ignores_duplicate_wire_types_but_checks_all_widths() {
+    let encoded = L::Scalar(S::I32).run_end_encoded(RunEndWidth::I32).unwrap();
+    let same = L::Union([L::Null, L::Scalar(S::U32), encoded, L::Scalar(S::I32)].into());
+    assert_eq!(P::from_logical(&same).unwrap(), P::Int4);
+    assert_eq!(P::from_logical(&L::Nothing).unwrap(), P::Null);
+    let nested = L::Union([same, L::Scalar(S::I16), L::Scalar(S::I64)].into());
+    assert_eq!(P::from_logical(&nested).unwrap(), P::Int8);
+    let invalid = L::Union([nested, L::Scalar(S::Bool), L::Scalar(S::F16)].into());
+    assert!(P::from_logical(&invalid).is_err());
+}
+
+#[test]
+fn pgtype_array_inference_distinguishes_element_unions_from_unions_of_arrays() {
+    let narrow = L::Scalar(S::F32);
+    let encoded = narrow.clone().run_end_encoded(RunEndWidth::I16).unwrap();
+    let elements = L::Union([encoded, L::Null, narrow].into());
+    assert_eq!(P::from_logical(&L::list(elements)).unwrap(), P::Float4s);
+    let arrays = L::Union([L::list(L::Scalar(S::U32)), L::list(L::Scalar(S::I64).maybe())].into());
+    assert_eq!(P::from_logical(&arrays).unwrap(), P::Int8s);
+    let mixed = L::list(L::Union([L::Scalar(S::U32), L::Scalar(S::I64)].into()));
+    assert_eq!(P::from_logical(&mixed).unwrap(), P::Default);
+}
+
+#[test]
 fn pgwire_bind_compatible_column_types_include_empty_arrays() {
     assert!(P::Default.accepts_result(&L::Scalar(S::I64)).unwrap());
     assert!(P::Int4.accepts_result(&L::Null).unwrap());

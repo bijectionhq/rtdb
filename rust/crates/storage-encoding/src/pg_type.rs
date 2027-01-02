@@ -3,8 +3,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pg_type_step;
 
-use std::collections::BTreeSet;
-
 use {rtdb_value::error::{Anomaly, Result}, crate::logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
 pub use pg_type_step::PgType;
 
@@ -101,47 +99,52 @@ impl PgType {
         }
     }
 
-    /// Maps union legs independently, widening mixed integer, float and integer-array widths.
+    /// Map union legs independently and widen mixed widths within a numeric family.
     pub fn from_logical(ty: &LogicalType) -> Result<Self> {
-        let types = ty.legs().iter().map(Self::from_mono).collect::<Result<BTreeSet<_>>>()?;
-        let types: BTreeSet<_> = types.into_iter().filter(|ty| *ty != Self::Null).collect();
-        let Some(first) = types.first() else { return Ok(Self::Null); };
-        if types.len() == 1 { return Ok(*first); }
-        let wide = pg_type_step::widening(*first);
-        Ok(if types.iter().all(|ty| pg_type_step::widening(*ty) == wide) { wide } else { Self::Default })
-    }
-
-    fn from_mono(ty: &LogicalType) -> Result<Self> {
         use LogicalType as L;
         Ok(match ty {
             L::Nothing | L::Null => Self::Null,
-            L::List { kind: ListKind::TimestampTzRange, .. } => Self::TsTzRange,
-            L::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => Self::from_element(match element.as_ref() {
-                L::Maybe(inner) => inner.as_ref(), other => other,
-            }),
-            L::List { .. } | L::Struct(_) | L::RunEndEncoded { .. } => Self::Default,
-            L::Maybe(_) | L::Union(_) => return Self::from_logical(ty),
+            L::Maybe(value) | L::RunEndEncoded { value, .. } => return Self::from_logical(value),
+            L::Union(legs) => {
+                // Even after a conflict, later legs can fail with an unsupported width.
+                let mut result = Self::Null;
+                for leg in legs {
+                    result = result.merge_leg(Self::from_logical(leg)?);
+                }
+                result
+            }
             L::Scalar(scalar) => return Self::from_scalar(scalar),
+            L::List { kind: ListKind::TimestampTzRange, .. } => Self::TsTzRange,
+            L::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => Self::from_element(element),
+            L::List { .. } | L::Struct(_) => Self::Default,
         })
+    }
+
+    fn merge_leg(self, other: Self) -> Self {
+        if self == Self::Null { return other; }
+        if other == Self::Null || self == other { return self; }
+        let wide = pg_type_step::widening(self);
+        if wide == pg_type_step::widening(other) { wide } else { Self::Default }
     }
 
     fn from_element(element: &LogicalType) -> Self {
         use LogicalType as L;
         use ScalarType as S;
         match element {
+            L::Maybe(value) | L::RunEndEncoded { value, .. } => Self::from_element(value),
             L::Scalar(S::I32 | S::U32) => Self::Int4s,
             L::Scalar(S::I64 | S::U64) => Self::Int8s,
             L::Scalar(S::Utf8) => Self::Texts,
             L::Scalar(S::F32) => Self::Float4s,
             L::Scalar(S::F64) => Self::Float8s,
-            L::Union(_) if Self::float_elements(element) => Self::Float8s,
+            // Encoded versions of the same element can collapse to one width.
+            L::Union(_) => match &element.unencoded() {
+                L::Union(legs) if legs.iter().all(|leg| matches!(leg, L::Null | L::Scalar(S::F32 | S::F64))) => Self::Float8s,
+                L::Union(_) => Self::Default,
+                single => Self::from_element(single),
+            },
             _ => Self::Default,
         }
-    }
-
-    fn float_elements(element: &LogicalType) -> bool {
-        element.legs().iter().all(|leg| matches!(leg,
-            LogicalType::Null | LogicalType::Scalar(ScalarType::F32 | ScalarType::F64)))
     }
 
     fn from_scalar(scalar: &ScalarType) -> Result<Self> {
