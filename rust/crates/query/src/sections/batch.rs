@@ -23,6 +23,9 @@ pub trait TypedReadView: SectionSource {
     /// Prepares the view for the queries that the shared evaluation answers, and that a recording reads again.
     fn admit(&mut self, _queries: &[Query], _definitions: &BTreeMap<TableName, Defined>) {}
 
+    /// Fast synchronous pre-check before boxing and polling [`Self::direct`].
+    fn may_answer_direct(&self, _read: &DirectRead<'_>) -> bool { true }
+
     /// Answers one query from an index or a column layout that only this store has. None leaves it to the shared evaluation,
     /// which gives the same rows, resume point and evidence.
     fn direct(&self, _read: DirectRead<'_>, _budget: &mut Self::Budget) -> impl Future<Output = Result<Option<DirectAnswer>>> + Send {
@@ -112,7 +115,14 @@ async fn direct_answers<V: TypedReadView>(
     let mut shared = Vec::new();
     for (index, query) in queries.iter().enumerate() {
         let answer = match batch.admits_direct(query) {
-            Some(defined) => Box::pin(view.direct(DirectRead { index, query, defined, batch }, budget)).await,
+            Some(defined) => {
+                let read = DirectRead { index, query, defined, batch };
+                if view.may_answer_direct(&read) {
+                    Box::pin(view.direct(read, budget)).await
+                } else {
+                    Ok(None)
+                }
+            }
             None => Ok(None),
         };
         match answer {
@@ -147,7 +157,7 @@ pub async fn evaluate<V: TypedReadView>(
         // A recording reads the dependencies of every query through this view, those that the store answered included.
         view.admit(if batch.records { queries } else { &asked }, batch.definitions);
         let report = ReadReport::from(batch.report.enabled());
-        match batch.pages(view, budget, &asked, &report).await {
+        match Box::pin(batch.pages(view, budget, &asked, &report)).await {
             Ok(result) => result,
             Err(error) => {
                 batch.record_refused(queries.len(), &direct, &shared, report.refused());

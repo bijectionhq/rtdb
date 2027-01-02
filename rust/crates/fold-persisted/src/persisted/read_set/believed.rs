@@ -348,17 +348,19 @@ impl Reader<'_> {
             // A file without a known last position is always opened. Behind the others, its pages can be left by their times.
             files.sort_by_key(|file| std::cmp::Reverse((file.written_through(), file.key.through())));
             for file in files {
-                self.take_file(table, &entry.slug, file, &mut rows, charge).await?;
+                Box::pin(self.take_file(table, &entry.slug, file, &mut rows, charge)).await?;
             }
-            // The key of an archived run says nothing of this history where a fork or a restore inherits runs.
-            let inherits = self.snapshot.inherited_cold_cap(table, Version(0)).is_some();
-            let written = Version(believed_step::archive_floor(inherits, rows.settled_from()));
-            let cold = matching_cold_tries(
-                &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), written,
-                |entry| Ok(iids.iter().any(|&iid| entry.matches_iid(iid))), None,
-            ).await?;
-            for file in cold.iter().rev() {
-                self.take_file(table, &entry.slug, file, &mut rows, charge).await?;
+            if self.snapshot.cold_archive(table).is_some() {
+                // The key of an archived run says nothing of this history where a fork or a restore inherits runs.
+                let inherits = self.snapshot.inherited_cold_cap(table, Version(0)).is_some();
+                let written = Version(believed_step::archive_floor(inherits, rows.settled_from()));
+                let cold = Box::pin(matching_cold_tries(
+                    &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), written,
+                    |entry| Ok(iids.iter().any(|&iid| entry.matches_iid(iid))), None,
+                )).await?;
+                for file in cold.iter().rev() {
+                    Box::pin(self.take_file(table, &entry.slug, file, &mut rows, charge)).await?;
+                }
             }
         }
         Ok(())

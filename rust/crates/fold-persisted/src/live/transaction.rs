@@ -656,18 +656,20 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         // The segments only served the transaction's own reads; the staged write supersedes them.
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
         let shared_time_col: std::sync::OnceLock<rtdb_columnar::FundedColumn> = std::sync::OnceLock::new();
-        let tables = self.tables.into_iter().map(|(table, pending)| {
+        let mut tables = BTreeMap::new();
+        let mut multi_horizons = Vec::new();
+        for (table, pending) in self.tables {
             let template = self.base.existing_table(&table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
             let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&table);
             let mut single_horizon = [None; 1];
-            let mut multi_horizons = Vec::new();
             let horizons_slice: Option<&[Option<Timestamp>]> = if is_receipts && pending.batches().is_empty() {
                 let events = pending.events.as_slice();
                 if events.len() == 1 {
                     single_horizon[0] = crate::live::rows::receipt_horizon(&events[0])?;
                     Some(&single_horizon[..])
                 } else {
-                    multi_horizons.reserve_exact(events.len());
+                    multi_horizons.clear();
+                    multi_horizons.reserve(events.len());
                     for event in events {
                         multi_horizons.push(crate::live::rows::receipt_horizon(event)?);
                     }
@@ -698,8 +700,8 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
                 }
                 None => TableWrite::from_batch(batch),
             };
-            Ok((table, write))
-        }).collect::<Result<_>>()?;
+            tables.insert(table, write);
+        }
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
             .with_index_changes(self.index_changes)
             .with_sql_tables(self.sql_tables))

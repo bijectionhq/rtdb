@@ -924,12 +924,12 @@ async fn evaluate_pages<S: SectionSource>(
     let joins = queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. }));
     let fusion = queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. }));
     match page_policy::batch_mode(joins, fusion) {
-        BatchMode::Sequence => evaluate_sequence(
+        BatchMode::Sequence => Box::pin(evaluate_sequence(
             captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, report, max_page_bytes,
-        ).await,
-        BatchMode::Expand => evaluate_fused(
+        )).await,
+        BatchMode::Expand => Box::pin(evaluate_fused(
             captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, report, max_page_bytes,
-        ).await,
+        )).await,
         BatchMode::Direct => {
             let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
             let result = answer_at(

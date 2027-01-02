@@ -997,6 +997,7 @@ pub struct EventSchema {
     operations: UnionFields,
     schema: SchemaRef,
     reservation: Arc<MemoryReservation>,
+    plain_put_flags: u8,
 }
 
 impl EventSchema {
@@ -1004,19 +1005,29 @@ impl EventSchema {
     pub fn schema(&self) -> &SchemaRef { &self.schema }
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.reservation }
 
+    fn compute_plain_put_flags(schema: &SchemaRef, operations: &UnionFields) -> u8 {
+        let ops = slab_step::plain_put_union(
+            operations.len(),
+            operations.iter().any(|(_, f)| f.name() == "put"),
+            operations.iter().any(|(_, f)| f.name() == "redacted"),
+        );
+        let without = template_schema_matches(
+            schema, ops, false, false, false, false,
+            Some(EventPositionLayout::Positioned), false, false,
+        );
+        let with = template_schema_matches(
+            schema, ops, false, false, false, false,
+            Some(EventPositionLayout::Positioned), false, true,
+        );
+        u8::from(without) | (u8::from(with) << 1)
+    }
+
     /// Whether this schema has the exact canonical 6-column positioned Put layout
     /// (`_iid`, `_system_from`, `_valid_from`, `_valid_to`, `op(delete,erase,put)`, `_event_position` non-null)
     /// with empty schema metadata so a pre-validated Put batch is guaranteed to reuse it with zero schema allocations.
+    #[inline]
     pub fn is_plain_positioned_put(&self, with_retry_horizon: bool) -> bool {
-        let operations = slab_step::plain_put_union(
-            self.operations.len(),
-            self.operations.iter().any(|(_, f)| f.name() == "put"),
-            self.operations.iter().any(|(_, f)| f.name() == "redacted"),
-        );
-        template_schema_matches(
-            &self.schema, operations, false, false, false, false,
-            Some(EventPositionLayout::Positioned), false, with_retry_horizon,
-        )
+        (self.plain_put_flags & (1u8 << u8::from(with_retry_horizon))) != 0
     }
 
     /// Builds a canonical plain positioned-put [`EventSchema`] directly from `put_fields` without
@@ -1044,12 +1055,14 @@ impl EventSchema {
             fields.push(static_retry_horizon_field());
         }
         let schema = Arc::new(Schema::new(fields));
+        let plain_put_flags = Self::compute_plain_put_flags(&schema, &operations);
         Ok(Some(Arc::new(Self {
             put: Arc::clone(put_fields),
             columns,
             operations,
             schema,
             reservation,
+            plain_put_flags,
         })))
     }
 
@@ -1057,7 +1070,8 @@ impl EventSchema {
         let DataType::Union(operations, _) = find_field(schema, "op").and_then(|at| schema.fields().get(at))?.data_type() else { return None };
         let (_, document) = operations.iter().find(|(_, leg)| leg.name() == page_rules::leg_spelling(Leg::Put))?;
         let DataType::Struct(columns) = document.data_type() else { return None };
-        Some(Self { put: Arc::clone(put), columns: columns.clone(), operations: operations.clone(), schema: Arc::clone(schema), reservation })
+        let plain_put_flags = Self::compute_plain_put_flags(schema, operations);
+        Some(Self { put: Arc::clone(put), columns: columns.clone(), operations: operations.clone(), schema: Arc::clone(schema), reservation, plain_put_flags })
     }
 }
 

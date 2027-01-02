@@ -1120,6 +1120,17 @@ impl TypedReadView for DurableSections<'_> {
         self.populate_table_zone_maps(queries, definitions);
     }
 
+    fn may_answer_direct(&self, read: &DirectRead<'_>) -> bool {
+        if self.scope.access() == RowAccess::Hidden {
+            return false;
+        }
+        if read.batch.columns {
+            return true;
+        }
+        !read.defined.def.indexes.is_empty()
+            && !matches!(read.query.shape, rtdb_read::query::Shape::PrimaryRows { .. })
+    }
+
     async fn direct(&self, read: DirectRead<'_>, budget: &mut ReadBudget) -> Result<Option<DirectAnswer>> {
         let table = self.registry.storage_table(&read.defined.def.table)?;
         let visibility = scope_column_at_cut(self.head, table, self.cut.basis);

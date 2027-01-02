@@ -50,7 +50,7 @@ pub async fn prefetch_from(
     let head = if prefetch_step::is_resident(missing.len()) { head } else {
         let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
         let needed: Vec<_> = named.into_iter().collect();
-        resident = head.make_resident(&needed).await?;
+        resident = Box::pin(head.make_resident(&needed)).await?;
         &resident
     };
     let memory = Arc::clone(admission.reservation_mut().budget());
@@ -89,11 +89,11 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
                 self.fetch_row(key, keys, table, *iid).await,
             ReadKey::Keys { table, lo, hi } | ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } =>
                 self.fetch_bounds(key, keys, table, lo, hi).await,
-            ReadKey::Carriers(read) => self.fetch_carriers(read).await,
-            ReadKey::Shown(read) => self.fetch_shown(read).await,
-            ReadKey::Count { table, range } => self.fetch_count(table, range).await,
+            ReadKey::Carriers(read) => Box::pin(self.fetch_carriers(read)).await,
+            ReadKey::Shown(read) => Box::pin(self.fetch_shown(read)).await,
+            ReadKey::Count { table, range } => Box::pin(self.fetch_count(table, range)).await,
             ReadKey::Receipt { anchor, namespace, key } => self.fetch_receipt(*anchor, *namespace, key).await,
-            ReadKey::BatchTime { pos } => self.fetch_batch_time(*pos).await,
+            ReadKey::BatchTime { pos } => Box::pin(self.fetch_batch_time(*pos)).await,
             ReadKey::Coverage { table, identity, generation } => self.fetch_coverage(table, *identity, *generation),
         }
     }
@@ -102,7 +102,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         if let ReadKey::Believed { from, .. } = key {
             self.fetch_believed(keys, table, iid, *from).await
         } else if let ReadKey::Since { since, .. } = key {
-            self.fetch_since(keys, table, iid, *since).await
+            Box::pin(self.fetch_since(keys, table, iid, *since)).await
         } else {
             self.fetch_points(keys, table, iid).await
         }
@@ -114,9 +114,9 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         if let ReadKey::Range { .. } = key {
             self.fetch_ranges(keys, table, lo, hi).await
         } else if let ReadKey::Seek { .. } = key {
-            self.fetch_seeks(keys, table, lo, hi).await
+            Box::pin(self.fetch_seeks(keys, table, lo, hi)).await
         } else {
-            self.fetch_keys(keys, table, lo, hi).await
+            Box::pin(self.fetch_keys(keys, table, lo, hi)).await
         }
     }
 
@@ -267,7 +267,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         }
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         let before = charge.bytes;
-        let results = reader.ranges(table, bounds, &mut |event| charge.event(event)).await?;
+        let results = Box::pin(reader.ranges(table, bounds, &mut |event| charge.event(event))).await?;
         let charged_bytes = charge.bytes.saturating_sub(before);
         let slot = match set.ranges.get_mut(table) {
             Some(existing) => existing,
@@ -326,7 +326,25 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         charge.hold(slot::retained_bytes::<rtdb_storage_encoding::id::Place, ReceiptRead>(key))?;
         let table = time_map::receipts_table_ref();
         let iid = reader.snapshot.lineage_keys().row_iid_at(table, anchor, &anchored_receipt_id(anchor, namespace, key));
-        let events = reader.events(table, (iid, iid), &mut |event| charge.event(event)).await?;
+        let live_only_absent = reader.snapshot.cold_archive(table).is_none()
+            && reader.snapshot.trie_entries(table)?.is_empty()
+            && {
+                let prepaid = reader.memory.is_prepaid().then_some(&reader.memory);
+                let mut any = false;
+                for segment in reader.snapshot.iter_segments(table) {
+                    let (rows, range) = segment.iid_rows(iid, prepaid)?;
+                    if rows.is_some() && !range.is_empty() {
+                        any = true;
+                        break;
+                    }
+                }
+                !any
+            };
+        let events = if live_only_absent {
+            Vec::new()
+        } else {
+            Box::pin(reader.events(table, (iid, iid), &mut |event| charge.event(event))).await?
+        };
         slot::store(&mut set.receipts, anchor, namespace, key, ReceiptRead { iid, events, at: at.system_time });
         Ok(())
     }

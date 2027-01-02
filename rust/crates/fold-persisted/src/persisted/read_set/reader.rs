@@ -578,11 +578,13 @@ impl<'a> Reader<'a> {
         let evidence = &self.snapshot.live().point_routes;
         let pool = self.storage.read_memory();
         let loaded;
-        let cold_tries = if let Some(tries) = captured_cold {
+        let cold_tries: &[CatalogTrie] = if let Some(tries) = captured_cold {
             tries
+        } else if self.snapshot.cold_archive(table).is_some() {
+            loaded = Box::pin(self.load_cold(table, selected)).await?;
+            loaded.as_slice()
         } else {
-            loaded = self.load_cold(table, selected).await?;
-            &loaded
+            &[]
         };
         let files = self.files(table, selected.point())?.into_iter().chain(cold_tries.iter()).map(|trie| {
             let partition = captured_cold.is_some().then(|| path_range(trie.key.part())).transpose()?;
@@ -592,9 +594,9 @@ impl<'a> Reader<'a> {
         for SeenFile { trie, files, .. } in kept(files, &wanted) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
-            let routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
-                |first, last| selected.meets(first, last)).await?;
-            self.visit_routed(trie, files, routed, selected, source_columns, zone_map_filter, stats.as_deref_mut(), &mut visit).await?;
+            let routed = Box::pin(page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
+                |first, last| selected.meets(first, last))).await?;
+            Box::pin(self.visit_routed(trie, files, routed, selected, source_columns, zone_map_filter, stats.as_deref_mut(), &mut visit)).await?;
         }
         Ok(())
     }

@@ -1046,6 +1046,15 @@ fn collect_denial_contributors(group: &GroupPlan) -> BoundContributors {
     BoundContributors { mutations: group.contributors.iter().copied().collect() }
 }
 
+fn table_has_bound_or_seed(defined: &Defined, position: u64) -> bool {
+    let has_seed = defined.staged.iter().any(|stage| {
+        stage.seed.is_some_and(|generation| {
+            bounds_step::seed_from_earlier_batch(true, generation, position)
+        })
+    });
+    bounds_step::counts_writes(declares_bound(&defined.def), usize::from(has_seed))
+}
+
 fn writes_may_affect_bounds<V: Predecessor>(
     view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>,
 ) -> Result<bool, Refusal> {
@@ -1055,20 +1064,32 @@ fn writes_may_affect_bounds<V: Predecessor>(
     let mut last_uncharged: Option<&TableName> = None;
     for write in ordered.writes {
         match write {
-            Write::Define { .. } | Write::Drop(_) => return Ok(true),
+            Write::Define { def, lineage, .. } => {
+                if declares_bound(def) {
+                    return Ok(true);
+                }
+                if let Lineage::Evolves { staged, .. } = lineage
+                    && staged.iter().any(|stage| stage.seed.is_some())
+                {
+                    return Ok(true);
+                }
+                if view.definition(&def.table)?.is_some_and(|prior| table_has_bound_or_seed(prior, ordered.position.0)) {
+                    return Ok(true);
+                }
+                last_uncharged = Some(&def.table);
+            }
+            Write::Drop(table) => {
+                if view.definition(table)?.is_some_and(|prior| table_has_bound_or_seed(prior, ordered.position.0)) {
+                    return Ok(true);
+                }
+                last_uncharged = Some(table);
+            }
             Write::Put { table, .. } | Write::Delete { table, .. } | Write::Erase { table, .. } => {
                 if bound::is_bound_table(table) || last_uncharged == Some(table) {
                     continue;
                 }
-                if let Some(defined) = view.definition(table)? {
-                    let has_seed = defined.staged.iter().any(|stage| {
-                        stage.seed.is_some_and(|generation| {
-                            bounds_step::seed_from_earlier_batch(true, generation, ordered.position.0)
-                        })
-                    });
-                    if bounds_step::counts_writes(declares_bound(&defined.def), usize::from(has_seed)) {
-                        return Ok(true);
-                    }
+                if view.definition(table)?.is_some_and(|defined| table_has_bound_or_seed(defined, ordered.position.0)) {
+                    return Ok(true);
                 }
                 last_uncharged = Some(table);
             }
