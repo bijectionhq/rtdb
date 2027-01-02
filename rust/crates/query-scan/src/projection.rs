@@ -45,18 +45,16 @@ impl<'a> PutLeg<'a> {
         Some((self.put.column(index), fields.get(index)?, self.batch.put_field_type(index)))
     }
 
-    fn retain(&mut self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
-        if let Some(owner) = &self.custody { return Ok(Arc::clone(owner)); }
-        let funded = self.batch.funded();
-        let operation = funded.schema().index_of("op")
-            .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
-        let owners = funded.column(operation)?.owners();
-        let owner = match projection_step::sole_owner(owners) {
-            Some(only) => Arc::clone(only.reservation()),
-            None => memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?,
-        };
-        self.custody = Some(Arc::clone(&owner));
-        Ok(owner)
+    fn lend_child(
+        &mut self,
+        array: arrow_array::ArrayRef,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(arrow_array::ArrayRef, Arc<MemoryReservation>)> {
+        let (array, owner) = self.batch.lend_column(array, "op", memory)?;
+        if self.custody.is_none() {
+            self.custody = Some(Arc::clone(&owner));
+        }
+        Ok((array, owner))
     }
 }
 
@@ -164,10 +162,9 @@ fn iid_span<'a>(rows: &[ResolvedRow<(u32, u32)>], batches: &'a [Arc<IndexBatch>]
 fn iid_column(rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     // IIDs use event positions, which can differ from dense put offsets.
     if let Some((batch, span)) = iid_span(rows, batches) {
-        let funded = batch.funded();
-        let index = funded.schema().index_of("_iid").map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
-        let input = funded.column(index)?;
-        let array = input.array();
+        let record = batch.arrow();
+        let index = record.schema_ref().index_of("_iid").map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
+        let array = record.column(index);
         if projection_step::reuse_iids(array.data_type() == &DataType::FixedSizeBinary(16), array.null_count()) {
             let whole = projection_step::whole_iids(span.start, span.end, array.len())
                 .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its IID column"))?;
@@ -175,8 +172,9 @@ fn iid_column(rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], mem
             let field = Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false));
             let logical = from_field(&field)?;
             let bytes = projection_step::retained(headers, field.size(), logical.retained_bytes()?).ok_or_else(size_error)?;
-            let charge = memory.reserve_with_backing(bytes, input.owners().iter().map(|owner| Arc::clone(owner.reservation())))?;
-            let array = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
+            let sliced = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
+            let (array, owner) = batch.lend_column(sliced, "_iid", memory)?;
+            let charge = memory.reserve_with_backing(bytes, std::iter::once(owner))?;
             return Ok((Column::Arrow { array, field, logical: Some(logical) }, Some(charge)));
         }
     }
@@ -531,7 +529,11 @@ fn gather_picks(
         return Ok((column, None));
     }
     for (child, source) in children.iter_mut().zip(sources) {
-        if let (Some((_, _, _, owner)), PutSource::Arrow(leg)) = (child, source) { *owner = Some(leg.retain(memory)?); }
+        if let (Some((array, _, _, owner)), PutSource::Arrow(leg)) = (child, source) {
+            let (wrapped, retained) = leg.lend_child(Arc::clone(array), memory)?;
+            *array = wrapped;
+            *owner = Some(retained);
+        }
     }
     Ok((Column::Selected(SelectedColumn::new(children, Arc::clone(cells))), None))
 }
@@ -542,16 +544,17 @@ fn lend_rows(source: &mut PutLeg<'_>, rows: &Range<usize>, name: &str, memory: &
     };
     let whole = projection_step::whole_iids(rows.start, rows.end, array.len())
         .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its child column"))?;
-    let owner = source.retain(memory)?;
     // Fragment encoding needs the original parent range to skip unreferenced children.
     if nested_layout(field.data_type()) {
+        let (array, owner) = source.lend_child(array, memory)?;
         let sources = Arc::new(vec![Some((array, field, logical, Some(owner)))]);
         return Ok((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows.clone()) }), None));
     }
     let headers = if whole { 0 } else { projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size()) };
     let bytes = slice_bytes(headers, logical.as_ref())?;
+    let sliced = if whole { array } else { array.slice(rows.start, rows.len()) };
+    let (array, owner) = source.lend_child(sliced, memory)?;
     let charge = memory.reserve_with_backing(bytes, std::iter::once(owner))?;
-    let array = if whole { array } else { array.slice(rows.start, rows.len()) };
     Ok((Column::Arrow { array, field, logical }, Some(charge)))
 }
 

@@ -161,8 +161,76 @@ impl Headers {
 }
 
 #[derive(Debug)]
+enum ArrowPageStorage {
+    Funded {
+        funded: FundedBatch,
+        events: EventBatch,
+    },
+    /// A warm `CachedEventPage` whose buffers are already validated and immutable.
+    /// Holds `charge` and `backing` for the lifetime of the `IndexBatch`, materializing
+    /// a full `FundedBatch` only if a caller explicitly requests `IndexBatch::funded()`.
+    Cached {
+        batch: Arc<RecordBatch>,
+        events: Arc<EventBatch>,
+        charge: Arc<MemoryReservation>,
+        backing: Option<Arc<dyn rtdb_columnar::FundedCustody>>,
+        funded: OnceLock<FundedBatch>,
+    },
+}
+
+impl ArrowPageStorage {
+    #[inline]
+    fn from_funded(funded: FundedBatch, events: EventBatch) -> Box<Self> {
+        Box::new(Self::Funded { funded, events })
+    }
+
+    #[inline]
+    fn events(&self) -> &EventBatch {
+        match self {
+            Self::Funded { events, .. } => events,
+            Self::Cached { events, .. } => events.as_ref(),
+        }
+    }
+
+    #[inline]
+    fn record_batch(&self) -> &RecordBatch {
+        match self {
+            Self::Funded { funded, .. } => funded.as_record_batch(),
+            Self::Cached { batch, .. } => batch.as_ref(),
+        }
+    }
+
+    #[inline]
+    fn schema(&self) -> &arrow_schema::SchemaRef {
+        match self {
+            Self::Funded { funded, .. } => funded.schema(),
+            Self::Cached { batch, .. } => batch.schema_ref(),
+        }
+    }
+
+    #[inline]
+    fn schema_reservation(&self) -> Option<&Arc<MemoryReservation>> {
+        match self {
+            Self::Funded { funded, .. } => funded.schema_reservation(),
+            Self::Cached { .. } => None,
+        }
+    }
+
+    #[allow(clippy::expect_used, reason = "CachedEventPage holds an already-validated Arrow RecordBatch whose buffer rewrapping cannot fail.")]
+    fn funded(&self) -> &FundedBatch {
+        match self {
+            Self::Funded { funded, .. } => funded,
+            Self::Cached { batch, charge, backing, funded, .. } => funded.get_or_init(|| {
+                FundedBatch::admit_transport(batch.as_ref().clone(), Arc::clone(charge), backing.clone())
+                    .expect("CachedEventPage holds an already-validated Arrow RecordBatch")
+            }),
+        }
+    }
+}
+
+#[derive(Debug)]
 pub struct IndexBatch {
-    storage: BatchStorage<Box<(FundedBatch, EventBatch)>, CompactPuts>,
+    storage: BatchStorage<Box<ArrowPageStorage>, CompactPuts>,
     put_types: Arc<StructFields<LogicalType>>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
     put_field_types: Arc<[LogicalType]>,
@@ -458,20 +526,53 @@ impl IndexBatch {
         page: &CachedEventPage, charge: Arc<MemoryReservation>, budget: &Arc<MemoryBudget>,
         backing: Option<Arc<dyn rtdb_columnar::FundedCustody>>,
     ) -> Result<Arc<Self>> {
-        let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, backing)?;
-        let Some(original) = &page.events else { return Self::from_funded(funded, budget); };
+        let Some(original) = &page.events else {
+            let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, backing)?;
+            return Self::from_funded(funded, budget);
+        };
         let header_reservation = budget.reserve(std::mem::size_of::<CachedPageSummary>())?;
-        let events = original.with_same_schema(funded.as_record_batch().clone())?;
         let summary = match page.summary.get() {
             Some(summary) => Arc::clone(summary),
             None => {
-                let decoded = summarize_page(&events)?;
+                let decoded = summarize_page(original.as_ref())?;
                 Arc::clone(page.summary.get_or_init(|| Arc::new(decoded)))
             }
         };
-        Self::with_decoded_headers(
-            funded, events, Headers::Page { summary, materialized: OnceLock::new() }, header_reservation,
-        )
+        let headers = Headers::Page { summary, materialized: OnceLock::new() };
+        if !rows_step::headers_match(headers.len(), original.len()) {
+            return Err(invalid("Event headers and rows disagree"));
+        }
+        let (put_types, put_field_types) = match original.cached_put_types() {
+            Some(cached) => cached,
+            None => {
+                let schema = page.batch.schema_ref();
+                let index = schema.index_of("op").map_err(invalid)?;
+                let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
+                original.seed_put_types_shared(&put_types, &put_field_types);
+                (put_types, put_field_types)
+            }
+        };
+        let system_times = headers.system_times();
+        let retained_bytes = rows_step::batch_charge(charge.bytes() as u64, header_reservation.bytes() as u64);
+        let storage = Box::new(ArrowPageStorage::Cached {
+            batch: Arc::clone(&page.batch),
+            events: Arc::clone(original),
+            charge,
+            backing,
+            funded: OnceLock::new(),
+        });
+        Ok(Arc::new(Self {
+            storage: BatchStorage::Arrow(storage),
+            schema: None,
+            put_types,
+            put_field_types,
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers, header_reservation),
+        }))
     }
 
     /// Whether a stored page has already been checked in IID and descending system-position order.
@@ -521,7 +622,7 @@ impl IndexBatch {
         }
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
         let events = match &original.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.with_same_schema(funded.as_record_batch().clone())?,
+            BatchStorage::Arrow(arrow) => arrow.events().with_same_schema(funded.as_record_batch().clone())?,
             BatchStorage::Compact(_) => {
                 let events = EventBatch::new(funded.as_record_batch().clone())?;
                 events.seed_put_types(&original.put_types, &original.put_field_types);
@@ -532,7 +633,7 @@ impl IndexBatch {
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         let (funded, schema) = original.share_schema(funded);
         Ok(Arc::new(Self {
-            storage: BatchStorage::Arrow(Box::new((funded, events))),
+            storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, events)),
             schema,
             put_types: Arc::clone(&original.put_types),
             put_field_types: Arc::clone(&original.put_field_types),
@@ -553,7 +654,7 @@ impl IndexBatch {
         let events = self.view().with_same_schema(funded.as_record_batch().clone())?;
         let share = u128::from(self.retained_bytes) * headers.len() as u128 / self.len().max(1) as u128;
         Ok(Arc::new(Self {
-            storage: BatchStorage::Arrow(Box::new((funded, events))),
+            storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, events)),
             schema: self.schema.clone(),
             put_types: Arc::clone(&self.put_types),
             put_field_types: Arc::clone(&self.put_field_types),
@@ -580,7 +681,7 @@ impl IndexBatch {
         };
         let system_times = headers.system_times();
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
-        Ok(Arc::new(Self { storage: BatchStorage::Arrow(Box::new((funded, events))), schema: None, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers, header_reservation) }))
+        Ok(Arc::new(Self { storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, events)), schema: None, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers, header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
@@ -604,7 +705,7 @@ impl IndexBatch {
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         let (funded, schema) = first.share_schema(funded);
         Ok(Arc::new(Self {
-            storage: BatchStorage::Arrow(Box::new((funded, events))), schema, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
+            storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, events)), schema, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
             retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (Headers::from_vec(headers), header_reservation),
         }))
     }
@@ -713,7 +814,7 @@ impl IndexBatch {
             let system_times = header_times(&headers);
             let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
             return Ok(Arc::new(Self {
-                storage: BatchStorage::Arrow(Box::new((funded, batch_events))),
+                storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, batch_events)),
                 schema: None,
                 put_types: Arc::clone(put_fields),
                 put_field_types,
@@ -815,7 +916,7 @@ impl IndexBatch {
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
-            storage: BatchStorage::Arrow(Box::new((funded, events))),
+            storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, events)),
             schema: None,
             put_types,
             put_field_types,
@@ -942,7 +1043,7 @@ impl IndexBatch {
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
-            storage: BatchStorage::Arrow(Box::new((funded, events))),
+            storage: BatchStorage::Arrow(ArrowPageStorage::from_funded(funded, events)),
             schema: None,
             put_types: Arc::clone(&hint.put_types),
             put_field_types: Arc::clone(&hint.put_field_types),
@@ -1237,14 +1338,14 @@ impl IndexBatch {
     /// Borrows an existing Arrow view without expanding a compact batch.
     pub fn resident_view(&self) -> Option<&EventBatch> {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => Some(&arrow.1),
+            BatchStorage::Arrow(arrow) => Some(arrow.events()),
             BatchStorage::Compact(compact) => compact.resident_view(),
         }
     }
 
     pub fn view(&self) -> &EventBatch {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => &arrow.1,
+            BatchStorage::Arrow(arrow) => arrow.events(),
             BatchStorage::Compact(compact) => {
                 &compact.materialized(self.headers(), &self.put_types, &self.put_field_types, &self.headers.1).1
             }
@@ -1322,14 +1423,14 @@ impl IndexBatch {
     /// Compact puts carry neither entity keys nor origins. Check the row without expanding their documents.
     pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
         match rows_step::metadata_source(&self.storage) {
-            Some(arrow) => arrow.1.entity_key(row),
+            Some(arrow) => arrow.events().entity_key(row),
             None => self.header(row).map(|_| None),
         }
     }
 
     pub fn origin(&self, row: usize) -> Result<Option<EventOrigin>> {
         match rows_step::metadata_source(&self.storage) {
-            Some(arrow) => arrow.1.origin(row),
+            Some(arrow) => arrow.events().origin(row),
             None => self.header(row).map(|_| None),
         }
     }
@@ -1344,63 +1445,63 @@ impl IndexBatch {
 
     pub fn has_entity_keys(&self) -> bool {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.has_entity_keys(),
+            BatchStorage::Arrow(arrow) => arrow.events().has_entity_keys(),
             BatchStorage::Compact(_) => false,
         }
     }
 
     pub fn has_commit_positions(&self) -> bool {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.has_commit_positions(),
+            BatchStorage::Arrow(arrow) => arrow.events().has_commit_positions(),
             BatchStorage::Compact(_) => false,
         }
     }
 
     pub fn has_origin_column(&self) -> bool {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.has_origin_column(),
+            BatchStorage::Arrow(arrow) => arrow.events().has_origin_column(),
             BatchStorage::Compact(_) => false,
         }
     }
 
     pub fn has_redacted_leg(&self) -> bool {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.has_redacted_leg(),
+            BatchStorage::Arrow(arrow) => arrow.events().has_redacted_leg(),
             BatchStorage::Compact(_) => false,
         }
     }
 
     pub fn has_position_column(&self) -> bool {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.has_position_column(),
+            BatchStorage::Arrow(arrow) => arrow.events().has_position_column(),
             BatchStorage::Compact(_) => true,
         }
     }
 
     pub fn has_delete_units(&self) -> bool {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.has_delete_units(),
+            BatchStorage::Arrow(arrow) => arrow.events().has_delete_units(),
             BatchStorage::Compact(_) => false,
         }
     }
 
     pub fn schema_ref(&self) -> &arrow_schema::SchemaRef {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.0.schema(),
+            BatchStorage::Arrow(arrow) => arrow.schema(),
             BatchStorage::Compact(compact) => compact.schema().schema(),
         }
     }
 
     pub(super) fn schema_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.0.schema_reservation(),
+            BatchStorage::Arrow(arrow) => arrow.schema_reservation(),
             BatchStorage::Compact(compact) => Some(compact.schema().reservation()),
         }
     }
 
     pub(super) fn approx_array_memory_size(&self) -> usize {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.0.as_record_batch().get_array_memory_size(),
+            BatchStorage::Arrow(arrow) => arrow.record_batch().get_array_memory_size(),
             BatchStorage::Compact(compact) => compact.approx_array_memory_size(self.headers().len()),
         }
     }
@@ -1476,7 +1577,7 @@ impl IndexBatch {
     pub fn read_event(&self, row: usize) -> Result<StoredEvent> {
         match &self.storage {
             BatchStorage::Compact(compact) => compact.read_event(self.headers(), &self.put_types, &self.put_field_types, row, None),
-            BatchStorage::Arrow(arrow) => arrow.1.read_event(row),
+            BatchStorage::Arrow(arrow) => arrow.events().read_event(row),
         }
     }
 
@@ -1484,7 +1585,7 @@ impl IndexBatch {
     pub fn read_event_with_put_columns(&self, row: usize, columns: Option<&[String]>) -> Result<StoredEvent> {
         match &self.storage {
             BatchStorage::Compact(compact) => compact.read_event(self.headers(), &self.put_types, &self.put_field_types, row, columns),
-            BatchStorage::Arrow(arrow) => arrow.1.read_event_with_put_columns(row, columns),
+            BatchStorage::Arrow(arrow) => arrow.events().read_event_with_put_columns(row, columns),
         }
     }
 
@@ -1492,7 +1593,7 @@ impl IndexBatch {
     pub fn read_put_cell(&self, row: usize, name: &str) -> Result<Option<Value>> {
         match &self.storage {
             BatchStorage::Compact(compact) => compact.read_put_cell(&self.put_types, &self.put_field_types, row, name),
-            BatchStorage::Arrow(arrow) => arrow.1.read_put_cell_with_types(row, name, &self.put_field_types),
+            BatchStorage::Arrow(arrow) => arrow.events().read_put_cell_with_types(row, name, &self.put_field_types),
         }
     }
 
@@ -1508,7 +1609,7 @@ impl IndexBatch {
                     _ => None,
                 })
             }
-            BatchStorage::Arrow(arrow) => arrow.1.put_binary_cell(row, name),
+            BatchStorage::Arrow(arrow) => arrow.events().put_binary_cell(row, name),
         }
     }
 
@@ -1516,7 +1617,7 @@ impl IndexBatch {
     pub fn reserve_event_read(&self, row: usize, columns: Option<&[String]>, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
         match &self.storage {
             BatchStorage::Compact(compact) => compact.reserve_event_read(columns, memory),
-            BatchStorage::Arrow(arrow) => arrow.1.reserve_event_read(row, columns, memory),
+            BatchStorage::Arrow(arrow) => arrow.events().reserve_event_read(row, columns, memory),
         }
     }
 
@@ -1635,14 +1736,48 @@ impl IndexBatch {
 
     pub fn funded(&self) -> &FundedBatch {
         match &self.storage {
-            BatchStorage::Arrow(arrow) => &arrow.0,
+            BatchStorage::Arrow(arrow) => arrow.funded(),
             BatchStorage::Compact(compact) => {
                 &compact.materialized(self.headers(), &self.put_types, &self.put_field_types, &self.headers.1).0
             }
         }
     }
 
-    pub fn arrow(&self) -> &RecordBatch { self.funded().as_record_batch() }
+    pub fn arrow(&self) -> &RecordBatch {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.record_batch(),
+            BatchStorage::Compact(_) => self.funded().as_record_batch(),
+        }
+    }
+
+    /// Admits one borrowed leaf column from this batch under the batch's reservation and custody.
+    /// For a warm cached page this rewraps only the requested column (avoiding full-batch `op`
+    /// union revalidation); for an already-funded batch the column buffers already carry ownership.
+    pub fn lend_column(
+        &self,
+        array: arrow_array::ArrayRef,
+        column_name: &str,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(arrow_array::ArrayRef, Arc<MemoryReservation>)> {
+        if let BatchStorage::Arrow(arrow) = &self.storage
+            && let ArrowPageStorage::Cached { charge, backing, .. } = arrow.as_ref()
+        {
+            let funded = rtdb_columnar::FundedColumn::admit_transport(
+                array,
+                Arc::clone(charge),
+                backing.clone(),
+            )?;
+            return Ok((Arc::clone(funded.array()), Arc::clone(charge)));
+        }
+        let funded = self.funded();
+        let index = funded.schema().index_of(column_name).map_err(invalid)?;
+        let owners = funded.column(index)?.owners();
+        let owner = match owners {
+            [only] => Arc::clone(only.reservation()),
+            _ => memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?,
+        };
+        Ok((array, owner))
+    }
     /// The batch's header reservation, which carries the owning memory budget.
     pub fn arrow_reservation(&self) -> &Arc<MemoryReservation> { &self.headers.1 }
     pub fn len(&self) -> usize { self.headers.0.len() }
@@ -2187,5 +2322,50 @@ mod tests {
                 _ => panic!("puts mismatch: fast={:?} general={:?}", fast.puts, general.puts),
             }
         }
+    }
+
+    #[test]
+    fn cached_page_defers_full_funded_admission_and_retains_custody_through_lent_column() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        #[derive(Debug)]
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); }
+        }
+        let source_budget = MemoryBudget::new(4 << 20);
+        let built = IndexBatch::from_events(&[event(1, 8)], &StructFields::new(), &source_budget).unwrap();
+        let raw = Arc::new(built.arrow().clone());
+        let events = Arc::new(EventBatch::new(raw.as_ref().clone()).unwrap());
+        let cached = CachedEventPage {
+            batch: raw,
+            events: Some(events),
+            iids_sorted: true,
+            summary: OnceLock::new(),
+            rows_only: true,
+        };
+        drop(built);
+
+        let budget = MemoryBudget::new(4 << 20);
+        let dropped = Arc::new(AtomicBool::new(false));
+        let backing: Arc<dyn rtdb_columnar::FundedCustody> = Arc::new(DropFlag(Arc::clone(&dropped)));
+        let charge = budget.reserve(4096).unwrap();
+        let batch = IndexBatch::from_page(&cached, charge, &budget, Some(backing)).unwrap();
+        assert_eq!(batch.len(), 1);
+        if let BatchStorage::Arrow(arrow) = &batch.storage {
+            assert!(matches!(arrow.as_ref(), ArrowPageStorage::Cached { funded, .. } if funded.get().is_none()));
+        } else {
+            panic!("expected cached Arrow storage");
+        }
+        let put_doc = batch.view().put_document().unwrap().unwrap();
+        let leaf = Arc::clone(put_doc.column(0));
+        let (wrapped, owner) = batch.lend_column(leaf, "op", &budget).unwrap();
+        drop(batch);
+        assert!(!dropped.load(Ordering::SeqCst));
+        assert!(budget.used_bytes() >= 4096);
+        drop(owner);
+        assert!(!dropped.load(Ordering::SeqCst));
+        drop(wrapped);
+        assert!(dropped.load(Ordering::SeqCst));
+        assert_eq!(budget.used_bytes(), 0);
     }
 }
