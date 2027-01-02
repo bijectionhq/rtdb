@@ -73663,8 +73663,8 @@
         "table_batch_group_single": {
           "function": "rtdb_fold_persisted::live::state::table_step::group_read_step",
           "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
-          "find": "(None, None) => if count == 1 {",
-          "replace": "(None, None) => if count >= 1 {",
+          "find": "(None, None) if count == 1 => GroupRead::Single(first),",
+          "replace": "(None, None) if count >= 1 => GroupRead::Single(first),",
           "defect": "Locate only the first of several IIDs of a leaf."
         },
         "table_batch_group_cached": {

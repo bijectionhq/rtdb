@@ -136260,11 +136260,11 @@
       }
     },
     "rust/crates/catalog": {
-      "revision": "7cad3d6d8feed5a7d9c578eb5245135de23be41c",
+      "revision": "d757094842c5d478bee46432f323f18e443eb6c6",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ae6a1dab7c04766d66d4f82dfd034e90c359c1336b3a64d70077543285de0463",
-      "interface": "4cef134476e43d489bafe5cdc2368ef884a78ff428d1ebdc130db4637361e1e1",
-      "proof_interface": "71ddf3d89b5036587fa7af6607b64b83c3bad0defae0cb9c5ea7cca5446c7b6a",
+      "source": "3c566ec72cb1c4db2856de8ab92b2018b369211b3ce9f719eacf0e274353a88d",
+      "interface": "d0064ebbb78ee4f70bd6b8e9f694c7b7fd0f55a29b0249dd183430128630b710",
+      "proof_interface": "2412d678d1824ef28c223ebde444655fffda1588b823d35fbb0e8205387ab5fc",
       "modules": {
         "account": {
           "body": "1dcf1c40b4c5ad7e3a2ee18d87698e97b08898800bbf45837e87ca72d524a768",
@@ -1461584,11 +1461584,11 @@
       }
     },
     "rust/crates/sql": {
-      "revision": "d99b4e3732b02f717b8258eda2eef779cbe0e3df",
+      "revision": "d757094842c5d478bee46432f323f18e443eb6c6",
       "verus": "0.2026.11.20.9da409b",
-      "source": "c46776f1b9daca438eb625a67a8376c5c17ffd53840a2cf98eba2b624c9cafc0",
-      "interface": "67bfd63ee8b643763f821e616a5d0971569531b98b6f4fbbf6bc891beab5a011",
-      "proof_interface": "e079a75b9b5899dd68626b24eec6495237b0e2194696b59b16b70c587febad1b",
+      "source": "cace6d821792723ccd009f390263e48589a3a685a5d0b98d87b6a42312ec222c",
+      "interface": "b949226d1946f4b0545e5d481391a1420faa0e36ff0cf4ef03b4489e6817f821",
+      "proof_interface": "453dbe2179b2713f2f83ef276b665897243107ed2e9f4ac793a6d6a49fc89d5b",
       "modules": {
         "bind_step": {
           "body": "36d2eaf3ed0f1cc3e8051a59ea71dfb07ae26ba4f49dd5bfc59550bb452bfc69",
@@ -1471119,6 +1471119,7 @@
           "defined_entry",
           "delimiter",
           "denotes",
+          "descends",
           "describes",
           "deserialize",
           "dictionary",
@@ -1471595,6 +1471596,7 @@
           "parsed",
           "part_worth",
           "parted",
+          "partition_point",
           "parts",
           "parts_bind",
           "parts_join",
@@ -1471681,6 +1471683,7 @@
           "register_count",
           "registers",
           "regular",
+          "rejected",
           "relist",
           "remainder",
           "remaining",
