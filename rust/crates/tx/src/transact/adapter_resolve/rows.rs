@@ -269,8 +269,24 @@ fn changed_keys<'v>(
 ) -> Result<impl Iterator<Item = &'v Vec<u8>>> {
     // Request every range before examining entries. One explicit place needs no range list.
     let (one, many) = if let Some(place) = single_place(predicate) {
-        let (lo, hi) = index::changed_after(place, since.0);
-        (Some(view.reads.keys(changes, &lo, &hi)?), Vec::new())
+        let slice = if place.len() <= 48 && !place.contains(&0) {
+            let from = since.0.saturating_add(1).to_be_bytes();
+            let mut lo = [0u8; 64];
+            let mut hi = [0u8; 64];
+            let n = place.len();
+            lo[..n].copy_from_slice(place);
+            lo[n] = 0;
+            lo[n + 1] = 1;
+            lo[n + 2..n + 10].copy_from_slice(&from);
+            hi[..n].copy_from_slice(place);
+            hi[n] = 0;
+            hi[n + 1] = 2;
+            view.reads.keys(changes, &lo[..n + 10], &hi[..n + 2])?
+        } else {
+            let (lo, hi) = index::changed_after(place, since.0);
+            view.reads.keys(changes, &lo, &hi)?
+        };
+        (Some(slice), Vec::new())
     } else {
         (None, keys_in_ranges(view, changes, predecessor::change_ranges(predicate, since.0))?)
     };
@@ -816,7 +832,9 @@ impl RowHistory<'_, '_> {
 
     fn first_redefinition(&self) -> Result<std::result::Result<Option<u64>, ChangeError>> {
         let registry = cells::definitions_table_ref();
-        let iid = self.view.reads.binary_iid(registry, &cells::definition_id(&self.defined.def.table))?;
+        let iid = rtdb_fold_persisted::typed_definition::with_definition_id(&self.defined.def.table, |id| {
+            self.view.reads.binary_iid(registry, id)
+        })?;
         let mut redefined = None;
         for event in self.view.reads.since(&registry, iid, self.basis.basis.position())? {
             match change_position(event, self.basis, self.latest) {

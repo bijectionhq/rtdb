@@ -6,7 +6,7 @@ pub(crate) mod line;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definition_step;
 
-use std::{collections::{BTreeMap, HashMap}, hash::BuildHasherDefault, sync::Arc};
+use std::{collections::{BTreeMap, HashMap}, hash::BuildHasherDefault, sync::{Arc, atomic::{AtomicU32, Ordering}}};
 
 use rtdb_storage_encoding::{coord::{Cut as Basis, Version}, ordered::FastHasher};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
@@ -25,6 +25,7 @@ use super::{Carried, Defined, Map};
 pub(crate) struct DefinitionViews {
     encoded: std::sync::OnceLock<rtdb_storage_encoding::schema::Framed>,
     latest: std::sync::OnceLock<(Basis, ReadVisibility)>,
+    lookups: AtomicU32,
     table_index: std::sync::OnceLock<HashMap<TableRef, Arc<Vec<Defined>>, BuildHasherDefault<FastHasher>>>,
 }
 
@@ -111,10 +112,18 @@ impl Definitions {
         definition_step::shown_since(self.history(table, basis).map(|history| line::shown_from(history, basis.position(), Defined::line)))
     }
 
-    /// O(1) point lookup of `table`'s definition history via the shared immutable view index.
+    /// Point lookup of `table`'s definition history. Uses `imbl::OrdMap` directly for transient
+    /// views (e.g. intermediate states during multi-table `Define` batches, avoiding O(N^2) hash
+    /// map rebuilds) and lazily promotes to an O(1) hash index once a view becomes read-hot.
     pub(crate) fn table_history(&self, table: &TableRef) -> Option<&[Defined]> {
         if self.tables.is_empty() {
             return None;
+        }
+        if let Some(index) = self.views.table_index.get() {
+            return index.get(table).map(|history| history.as_slice());
+        }
+        if self.views.lookups.fetch_add(1, Ordering::Relaxed) < 16 {
+            return self.tables.get(table).map(|history| history.as_slice());
         }
         let index = self.views.table_index.get_or_init(|| {
             let mut map = HashMap::with_capacity_and_hasher(self.tables.len(), BuildHasherDefault::<FastHasher>::default());

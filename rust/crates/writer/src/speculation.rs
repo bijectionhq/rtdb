@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, prefetch, prefetch_from}};
+use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, prefetch, prefetch_from, try_prefetch_live, try_prefetch_live_from}};
 use rtdb_store::register::Db;
 use rtdb_catalog::{Admission, StagingRoom};
 use rtdb_unit_store::cache::BufferPool;
@@ -148,7 +148,11 @@ impl DecisionSnapshot {
         }
         let namespace = authority.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, namespace, request.anchor);
-        prefetch(&self.durable, buffers, &BTreeSet::from([key]), self.durable.cut(), admission).await
+        let keys = BTreeSet::from([key]);
+        match try_prefetch_live(&self.durable, buffers, &keys, ReadSet::from(self.durable.cut()), admission)? {
+            Ok(reads) => Ok(reads),
+            Err(basis) => prefetch(&self.durable, buffers, &keys, basis, admission).await,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -232,7 +236,10 @@ impl DecisionSnapshot {
             if let Some((answers, replay_admission)) = &mut replays {
                 answers.read_pending(buffers, replay_admission).await?;
             }
-            reads = prefetch_from(&self.head, buffers, &more, reads, valid_from, admission).await?;
+            reads = match try_prefetch_live_from(&self.head, buffers, &more, reads, valid_from, admission)? {
+                Ok(reads) => reads,
+                Err(basis) => prefetch_from(&self.head, buffers, &more, basis, valid_from, admission).await?,
+            };
             retain_round_keys(&mut keys, more);
         };
         let resolved = self.build_preresolved(prepared, request, &reads, keys, features, authority, visibility, epoch)?;
@@ -254,10 +261,16 @@ impl DecisionSnapshot {
         let cut = self.head.cut();
         let Some((prior, mut missing)) = repair else {
             tracing::debug!(target: "rtdb::writer::commit", full_preparations = 1u64);
-            return prefetch_from(&self.head, buffers, keys, cut, valid_from, admission).await;
+            return match try_prefetch_live_from(&self.head, buffers, keys, ReadSet::from(cut), valid_from, admission)? {
+                Ok(reads) => Ok(reads),
+                Err(basis) => prefetch_from(&self.head, buffers, keys, basis, valid_from, admission).await,
+            };
         };
         missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
-        let fresh = prefetch_from(&self.head, buffers, &missing, cut, valid_from, admission).await?;
+        let fresh = match try_prefetch_live_from(&self.head, buffers, &missing, ReadSet::from(cut), valid_from, admission)? {
+            Ok(reads) => reads,
+            Err(basis) => prefetch_from(&self.head, buffers, &missing, basis, valid_from, admission).await?,
+        };
         tracing::debug!(target: "rtdb::writer::commit", repaired_preparations = 1u64);
         prior.rebase(cut, fresh)
     }

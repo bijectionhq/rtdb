@@ -769,6 +769,39 @@ mod range_reads {
             Ok(keys)
         }
 
+        /// Single-pass synchronous whole-table range scan for live-only tables without
+        /// lineage erasures (e.g. cold `sys.definitions` prefetch on an unflushed database).
+        pub(in crate::persisted::read_set) fn whole_range_live(
+            &self, table: &TableRef, charge: &mut ChargeEvent<'_>,
+        ) -> Result<RangeEntries> {
+            let mut by_iid = BTreeMap::<Iid, (Option<Vec<u8>>, Vec<StoredEvent>)>::new();
+            self.visit_judged_live(table, EventSelection::Span(Iid::MIN, Iid::MAX), None, |judged| {
+                let Ok(event) = judged else { return Ok(()); };
+                let entry = by_iid.entry(event.iid).or_insert_with(|| (None, Vec::new()));
+                if entry.0.is_none()
+                    && let StoredOperation::Put(cells) = &event.operation
+                    && let Some(id_cell) = cells.get("_id")
+                    && let Ok(id) = id_cell.owned_entity_id()
+                    && let EntityId::Binary(bytes) = id
+                {
+                    entry.0 = Some(bytes);
+                }
+                entry.1.push(event);
+                Ok(())
+            })?;
+            let mut entries = Vec::with_capacity(by_iid.len());
+            for (_, (key, mut events)) in by_iid {
+                let Some(key) = key else { continue; };
+                for event in &events {
+                    charge(event)?;
+                }
+                newest_first(&mut events);
+                entries.push((key, events));
+            }
+            entries.sort_by(|left, right| left.0.cmp(&right.0));
+            Ok(entries)
+        }
+
         pub(in crate::persisted::read_set) async fn ranges(
             &self, table: &TableRef, bounds: &[(&[u8], &[u8])], charge: &mut ChargeEvent<'_>,
         ) -> Result<Vec<RangeEntries>> {
@@ -2002,6 +2035,59 @@ mod history_reads {
 
         pub(in crate::persisted::read_set) async fn batch_time(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
             self.batch(head, pos, charge).await.map(|row| row.map(|(_, time)| time))
+        }
+
+        /// Synchronous live-only fast path of [`Self::batch_time`]. Returns `Ok(Some(time))`
+        /// when the lookup resolves from staged batches, the live batch-time index, or live
+        /// segments alone without consulting persisted files; returns `Ok(None)` when files
+        /// must be read asynchronously.
+        pub(in crate::persisted::read_set) fn batch_time_live(
+            &self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>,
+        ) -> Result<Option<Option<Timestamp>>> {
+            let mut at = pos;
+            loop {
+                let Some((iid, time)) = (match self.stored_batch_live(head, at, charge)? {
+                    Some(found) => found,
+                    None => return Ok(None),
+                }) else {
+                    return Ok(Some(None));
+                };
+                let undone = batch_pos(iid).and_then(|position| head.undone_cap(position).filter(|cap| *cap < position));
+                let Some(cap) = undone else { return Ok(Some(Some(time))); };
+                at = cap;
+            }
+        }
+
+        fn stored_batch_live(
+            &self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>,
+        ) -> Result<Option<Option<(Iid, Timestamp)>>> {
+            let through = reader_step::staged_through(pos, self.cut.basis.position());
+            if let Some((position, time)) = self.snapshot.staged_batch(through) {
+                return Ok(Some(Some((batch_iid(position), time))));
+            }
+            let live = head.snapshot().live();
+            let flushed = match live.flushed() {
+                Some(key) => u64::try_from(key.tx_id.0).map_err(|error| {
+                    Anomaly::from_code(crate::errors::QUERY_FLUSHED_POSITION, error.to_string())
+                })?,
+                None => 0,
+            };
+            let target = match live.lookup_batch_time(flushed, pos) {
+                TimeLookup::Live { position, time } => return Ok(Some(Some((batch_iid(position), time)))),
+                TimeLookup::Predecessor { iid_hi } => iid_hi,
+            };
+            let table = time_map::batches_table_ref();
+            if !self.snapshot.trie_entries(table)?.is_empty() || self.snapshot.cold_archive(table).is_some() {
+                return Ok(None);
+            }
+            let mut last = LastBelow::new(number(target));
+            for segment in self.snapshot.iter_segments(table) {
+                for row in segment.ordered_events()? { last.meet(number(row.header.iid), || row.source.event())?; }
+            }
+            let Some(event) = last.into_row() else { return Ok(Some(None)); };
+            charge(&event)?;
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(Some(None)); };
+            Ok(Some(time_cell(cells.get("t")).map(|time| (event.iid, time))))
         }
 
         /// The last batch at or below `pos` that the history holds. A batch that a restore took back can still be live or

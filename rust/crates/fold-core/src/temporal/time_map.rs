@@ -31,6 +31,11 @@ pub const RECEIPT_DECISION: &str = "decision";
 /// the batch's version, and placement never routes it.
 pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, super::table_class::BATCHES) }
 
+pub fn batches_table_ref() -> &'static TableRef {
+    static TABLE: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+    TABLE.get_or_init(batches_table)
+}
+
 pub fn receipts_table() -> TableRef { TableRef::new(RECEIPTS_TABLE.0, RECEIPTS_TABLE.1) }
 
 pub fn receipts_table_ref() -> &'static TableRef {

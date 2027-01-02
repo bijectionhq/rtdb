@@ -330,7 +330,10 @@ impl Local {
         if !fold_step::exclusive(Arc::strong_count(&self.answering)) { return Err(io::ErrorKind::ResourceBusy.into()); }
         let tip = self.log.tip();
         if !self.log.records_bytes()
-            && inline(crate::checkpoint::compact_volatile(&mut self.db, tip)).map_err(io::Error::other)?
+            && matches!(
+                inline(crate::checkpoint::compact_in_place(&mut self.db, tip)).map_err(io::Error::other)?,
+                crate::checkpoint::CompactOutcome::InPlace { .. }
+            )
         {
             self.replace_checkpoint(&[])?;
             self.image = None;
@@ -344,8 +347,28 @@ impl Local {
     }
 
     fn rebuild_checkpoint(&mut self, tip: Tip) -> io::Result<()> {
-        let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
-        let image = if self.log.records_bytes() { encode(&snapshot)? } else { Vec::new() };
+        let durable = self.log.records_bytes();
+        let (snapshot, streams) = if durable {
+            Image::capture_with_streams(&self.db, tip).map_err(io::Error::other)?
+        } else {
+            (Image::capture(&self.db, tip).map_err(io::Error::other)?, Default::default())
+        };
+        let image = if durable { encode(&snapshot)? } else { Vec::new() };
+        if durable {
+            let mut next = self.db.clone();
+            if let crate::checkpoint::CompactOutcome::InPlace { rebuilt } =
+                inline(crate::checkpoint::compact_in_place(&mut next, tip)).map_err(io::Error::other)?
+            {
+                self.replace_checkpoint(&image)?;
+                self.db = next;
+                self.image = if !rebuilt {
+                    Some(ImageBound::from_captured(&self.db, image.len() as u64, streams))
+                } else {
+                    Self::initial_bound(&self.db, tip)
+                };
+                return Ok(());
+            }
+        }
         let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports, self.limit).map_err(io::Error::other)?;
         inline(snapshot.install(&mut next, tip)).map_err(io::Error::other)?;
         self.replace_checkpoint(&image)?;
@@ -353,7 +376,7 @@ impl Local {
         // Installation may have rebuilt indexes or changed the retained masks.
         // Volatile logs never enforce serialized image bounds, so skip the
         // redundant second full-database capture and size-check pass.
-        self.image = if self.log.records_bytes() { Self::initial_bound(&self.db, tip) } else { None };
+        self.image = if durable { Self::initial_bound(&self.db, tip) } else { None };
         Ok(())
     }
 

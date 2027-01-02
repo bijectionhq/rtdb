@@ -410,7 +410,10 @@ impl Engine {
         let memory = self.state.memory();
         let mut admission = Admission::read(memory)?;
         let keys = read_keys_for_write(self.head(), write, None)?;
-        let mut reads = prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission).await?;
+        let mut reads = match try_prefetch_live(self.head(), self.buffers(), &keys, ReadSet::from(self.cut()), &mut admission)? {
+            Ok(reads) => reads,
+            Err(basis) => prefetch(self.head(), self.buffers(), &keys, basis, &mut admission).await?,
+        };
         loop {
             let dispatched = dispatch_adapter_write(self.head(), memory, &reads, write, context)?;
             let more = match Self::dispatch_result(dispatched)? {
@@ -418,7 +421,10 @@ impl Engine {
                 std::ops::ControlFlow::Continue(more) => more,
             };
             Box::pin(replays.read_pending(self.buffers(), &mut admission)).await?;
-            reads = Box::pin(prefetch(self.head(), self.buffers(), &more, reads, &mut admission)).await?;
+            reads = match try_prefetch_live(self.head(), self.buffers(), &more, reads, &mut admission)? {
+                Ok(reads) => reads,
+                Err(basis) => Box::pin(prefetch(self.head(), self.buffers(), &more, basis, &mut admission)).await?,
+            };
         }
     }
 

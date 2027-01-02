@@ -36,10 +36,10 @@ pub(crate) struct ImageBound {
     streams: Streams,
 }
 
-type Streams = imbl::OrdMap<Arc<TableRef>, StreamBound>;
+pub(crate) type Streams = imbl::OrdMap<Arc<TableRef>, StreamBound>;
 
 #[derive(Clone)]
-struct StreamBound {
+pub(crate) struct StreamBound {
     schema: arrow_schema::SchemaRef,
     fields: Arc<BTreeSet<String>>,
     put_fields: Arc<BTreeMap<String, arrow_schema::DataType>>,
@@ -55,6 +55,10 @@ impl ImageBound {
             bytes, streams: Default::default(),
             registers_without_addresses: db.head().meta.checkpoint_bytes_without_addresses().unwrap_or(0),
         }
+    }
+
+    pub fn from_captured(db: &Engine, bytes: u64, streams: Streams) -> Self {
+        Self { streams, ..Self::measured(db, bytes) }
     }
 
     pub fn measure(db: &Engine, tip: Tip) -> Result<Option<Self>> {
@@ -457,6 +461,12 @@ impl Image {
         Self::capture_into(db, tip, &mut Default::default())
     }
 
+    pub fn capture_with_streams(db: &Engine, tip: Tip) -> Result<(Self, Streams)> {
+        let mut streams = Default::default();
+        let image = Self::capture_into(db, tip, &mut streams)?;
+        Ok((image, streams))
+    }
+
     fn capture_into(db: &Engine, tip: Tip, streams: &mut Streams) -> Result<Self> {
         let head = db.head();
         if !fold_step::matches_cut(true, head.cut().basis.position(), tip.version.0) { return Err(invalid()); }
@@ -532,20 +542,38 @@ async fn refresh_census(db: &Engine, head: HeadState, cut: TimedCut, rebuild: bo
     Ok(head.with_census(census))
 }
 
-/// In-place volatile checkpoint compaction: masks erased rows and prunes
+/// Outcome of in-place checkpoint compaction.
+pub(crate) enum CompactOutcome {
+    /// Compacted in place without full Arrow decode/replay; `rebuilt` is true when
+    /// omitted index rows triggered a census/section rebuild that may alter the
+    /// serialized image bound.
+    InPlace { rebuilt: bool },
+    /// Sealed segments or below-floor held answers require full `Image::install`.
+    Fallback,
+}
+
+/// In-place checkpoint compaction: masks erased rows and prunes
 /// below-floor metadata directly on `db` without Arrow IPC encoding/decoding,
-/// register serialization, or full transaction replay. Returns `Ok(false)` to
+/// register serialization, or full transaction replay. Returns `Fallback` to
 /// fall back to full `Image::capture` + `install` when sealed segments or
 /// below-floor held answers are present.
-pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> {
+pub(crate) async fn compact_in_place(db: &mut Engine, tip: Tip) -> Result<CompactOutcome> {
     let head = db.head().clone();
     if !fold_step::matches_cut(true, head.cut().basis.position(), tip.version.0) {
         return Err(invalid());
     }
     let floor = db.retained_floor().0;
-    let Some((head, omitted_tables)) = compact_candidate(db, head, floor)? else { return Ok(false) };
+    let Some((head, omitted_tables)) = compact_candidate(db, head, floor)? else {
+        return Ok(CompactOutcome::Fallback);
+    };
+    let rebuilt = !omitted_tables.is_empty();
     install_compacted(db, head, floor, tip, &omitted_tables).await?;
-    Ok(true)
+    Ok(CompactOutcome::InPlace { rebuilt })
+}
+
+#[cfg(test)]
+pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> {
+    Ok(matches!(compact_in_place(db, tip).await?, CompactOutcome::InPlace { .. }))
 }
 
 fn compact_candidate(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, Vec<TableRef>)>> {

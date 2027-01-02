@@ -269,7 +269,7 @@ impl Reader<'_> {
         let (single, many) = if let &[(iid, from)] = asked {
             let mut history = BelievedHistory::over(Window::standing(from));
             let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
-            let _scratch = self.memory.reserve(believed_step::scratch_bytes(1, stride))?;
+            let _scratch = self.memory.reserve_owned(believed_step::scratch_bytes(1, stride))?;
             let mut rows = Rows { iids: &[iid], histories: std::slice::from_mut(&mut history), opening };
             self.take_live_rows(table, &mut rows, charge)?;
             (Some(history), Vec::new())
@@ -281,7 +281,7 @@ impl Reader<'_> {
                 histories.push(BelievedHistory::over(Window::standing(from)));
             }
             let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
-            let _scratch = self.memory.reserve(believed_step::scratch_bytes(ids.len(), stride))?;
+            let _scratch = self.memory.reserve_owned(believed_step::scratch_bytes(ids.len(), stride))?;
             let mut rows = Rows { iids: &ids, histories: &mut histories, opening };
             self.take_live_rows(table, &mut rows, charge)?;
             (None, histories)
@@ -308,6 +308,32 @@ impl Reader<'_> {
             (None, histories)
         };
         Ok(single.into_iter().chain(many).map(BelievedHistory::into_parts))
+    }
+
+    /// Synchronous live-only variant of [`Self::histories_since`] when `table` has no persisted files.
+    pub(super) fn histories_since_live(
+        &self, table: &TableRef, asked: &[(Iid, u64)], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        let opening = Opening::default();
+        if let &[(iid, basis)] = asked {
+            let mut history = BelievedHistory::over(Window::since(basis));
+            let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
+            let _scratch = self.memory.reserve_owned(believed_step::scratch_bytes(1, stride))?;
+            let mut rows = Rows { iids: &[iid], histories: std::slice::from_mut(&mut history), opening };
+            self.take_live_rows(table, &mut rows, charge)?;
+            return Ok(vec![history.into_events()]);
+        }
+        let mut ids = Vec::with_capacity(asked.len());
+        let mut histories = Vec::with_capacity(asked.len());
+        for &(iid, basis) in asked {
+            ids.push(iid);
+            histories.push(BelievedHistory::over(Window::since(basis)));
+        }
+        let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
+        let _scratch = self.memory.reserve_owned(believed_step::scratch_bytes(ids.len(), stride))?;
+        let mut rows = Rows { iids: &ids, histories: &mut histories, opening };
+        self.take_live_rows(table, &mut rows, charge)?;
+        Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
     }
 
     /// The versions of each row of `asked` written after the position of its basis, or without a position, and those that stood
@@ -366,7 +392,7 @@ impl Reader<'_> {
         &self, table: &TableRef, iids: &[Iid], histories: &mut [BelievedHistory], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
     ) -> Result<()> {
         let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
-        let _scratch = self.memory.reserve(believed_step::scratch_bytes(iids.len(), stride))?;
+        let _scratch = self.memory.reserve_owned(believed_step::scratch_bytes(iids.len(), stride))?;
         let mut rows = Rows { iids, histories, opening };
         self.take_live_rows(table, &mut rows, charge)?;
         if let Some(entry) = self.snapshot.table_entry(table) {

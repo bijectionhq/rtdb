@@ -57,6 +57,22 @@ pub fn definition_id(table: &TableName) -> Vec<u8> {
     envelope::registry_key(table.schema.as_bytes(), table.name.as_bytes())
 }
 
+/// Stack-allocated fast path for [`definition_id`] when the encoded key is at most 128 bytes.
+pub fn with_definition_id<R>(table: &TableName, f: impl FnOnce(&[u8]) -> R) -> R {
+    let s = table.schema.as_bytes();
+    let t = table.name.as_bytes();
+    let total = s.len() + 1 + t.len();
+    if total <= 128 {
+        let mut buf = [0u8; 128];
+        buf[..s.len()].copy_from_slice(s);
+        buf[s.len()] = b'.';
+        buf[s.len() + 1..total].copy_from_slice(t);
+        return f(&buf[..total]);
+    }
+    let owned = definition_id(table);
+    f(&owned)
+}
+
 pub fn encode_definition(defined: &Defined) -> Result<Value> {
     if let Some(hit) = TLS_ENCODED_DEFINITIONS.with(|cell| {
         let mut cache = cell.borrow_mut();

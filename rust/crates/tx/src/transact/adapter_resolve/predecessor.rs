@@ -30,6 +30,11 @@ fn add_guard_rows_keys<S>(
 ) {
     match GuardRows::of(request, guard, predicate) {
         // What the row shows now. The next round reads what changed in it since a basis, if the change index names it.
+        GuardRows::SinglePinned(key) => {
+            let table = predicate.table.table_ref();
+            let placement = class(&table);
+            keys.insert(typed_row(lineage_keys, &placement, &table, &key, meta.head().system_time));
+        }
         GuardRows::Pinned(pinned) => {
             let table = predicate.table.table_ref();
             let placement = class(&table);
@@ -51,8 +56,8 @@ fn add_guard_read_keys<'a, S>(
     guard: &'a adapter::Guard,
     meta: &rtdb_fold_persisted::history::DbHead,
     registry: &TableRef,
-    seen_changes: &mut BTreeSet<(&'a TableName, &'a BTreeSet<Vec<u8>>, &'a BTreeSet<Vec<u8>>, u64)>,
-    seen_def_since: &mut BTreeSet<(&'a TableName, u64)>,
+    seen_changes: &mut Vec<(&'a TableName, &'a BTreeSet<Vec<u8>>, &'a BTreeSet<Vec<u8>>, u64)>,
+    seen_def_since: &mut Vec<(&'a TableName, u64)>,
     keys: &mut BTreeSet<ReadKey>,
 ) {
     if guard.indexed_basis().is_some() { return; }
@@ -66,15 +71,21 @@ fn add_guard_read_keys<'a, S>(
 
 fn add_change_reads<'a>(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, registry: &TableRef, predicate: &'a Predicate, since: u64, after: u64,
-    seen_changes: &mut BTreeSet<(&'a TableName, &'a BTreeSet<Vec<u8>>, &'a BTreeSet<Vec<u8>>, u64)>,
-    seen_def_since: &mut BTreeSet<(&'a TableName, u64)>, keys: &mut BTreeSet<ReadKey>,
+    seen_changes: &mut Vec<(&'a TableName, &'a BTreeSet<Vec<u8>>, &'a BTreeSet<Vec<u8>>, u64)>,
+    seen_def_since: &mut Vec<(&'a TableName, u64)>, keys: &mut BTreeSet<ReadKey>,
 ) {
-    if seen_changes.insert((&predicate.table, &predicate.partition_in, &predicate.partition_prefixes, after)) {
+    let change_key = (&predicate.table, &predicate.partition_in, &predicate.partition_prefixes, after);
+    if !seen_changes.contains(&change_key) {
+        seen_changes.push(change_key);
         keys.extend(change_keys(predicate, after));
     }
-    if seen_def_since.insert((&predicate.table, since)) {
+    let def_key = (&predicate.table, since);
+    if !seen_def_since.contains(&def_key) {
+        seen_def_since.push(def_key);
         keys.insert(ReadKey::BatchTime { pos: since });
-        let iid = lineage_keys.binary_iid(registry, &cells::definition_id(&predicate.table));
+        let iid = rtdb_fold_persisted::typed_definition::with_definition_id(&predicate.table, |id| {
+            lineage_keys.binary_iid(registry, id)
+        });
         keys.insert(ReadKey::Since { table: registry.clone(), iid, since });
     }
 }
@@ -119,16 +130,16 @@ pub(in crate::transact) fn read_keys<S: std::borrow::Borrow<adapter::Submit>>(
     meta: &rtdb_fold_persisted::history::DbHead, snapshot: Option<&rtdb_fold_persisted::snapshot::Snapshot>, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = request.submit.borrow();
-    let registry = cells::definitions();
+    let registry = cells::definitions_table_ref();
     if !registry_covers_guards(submit, meta, snapshot) {
-        keys.insert(whole_table(&registry));
+        keys.insert(whole_table(registry));
     }
     add_submission_reads(lineage_keys, class, submit, meta.head().system_time, keys);
-    let mut seen_changes = BTreeSet::new();
-    let mut seen_def_since = BTreeSet::new();
+    let mut seen_changes = Vec::new();
+    let mut seen_def_since = Vec::new();
     for guard in submit.all_guards() {
         add_guard_read_keys(
-            lineage_keys, class, request, guard, meta, &registry, &mut seen_changes, &mut seen_def_since, keys,
+            lineage_keys, class, request, guard, meta, registry, &mut seen_changes, &mut seen_def_since, keys,
         );
     }
 }
@@ -140,6 +151,7 @@ pub(in crate::transact) fn read_keys<S: std::borrow::Borrow<adapter::Submit>>(
 /// Unchanged's ordinary seek: even nonmatches can bind receipt erasure units.
 enum GuardRows<'a> {
     None,
+    SinglePinned(Vec<u8>),
     Pinned(BTreeSet<Vec<u8>>),
     Seek(Option<&'a (u64, [u8; 32])>),
 }
@@ -153,6 +165,9 @@ impl<'a> GuardRows<'a> {
             adapter::Guard::Unchanged { .. } | adapter::Guard::Witnessed { .. }
             | adapter::Guard::Query(_) | adapter::Guard::Global { .. } => return Self::None,
         };
+        if let Some(key) = predicate.single_pinned_key() {
+            return Self::SinglePinned(key);
+        }
         predicate.pinned_keys().map_or(Self::Seek(prefix), Self::Pinned)
     }
 }
@@ -207,7 +222,8 @@ pub(super) fn change_ranges(predicate: &Predicate, since: u64) -> impl Iterator<
 }
 
 pub(super) fn change_keys(predicate: &Predicate, since: u64) -> impl Iterator<Item = ReadKey> {
-    change_ranges(predicate, since).map(move |entries| key_range(Index::Changes.of(&predicate.table), entries))
+    let changes_table = Index::Changes.of(&predicate.table);
+    change_ranges(predicate, since).map(move |entries| key_range(changes_table.clone(), entries))
 }
 
 /// The adapter's view of the decision's head, including trailing control records after the last batch.
@@ -238,9 +254,45 @@ impl std::fmt::Display for Piece {
     }
 }
 
+enum CachedPlaceScope {
+    Single(Vec<u8>),
+    Multi {
+        partition_in: BTreeSet<Vec<u8>>,
+        partition_prefixes: BTreeSet<Vec<u8>>,
+    },
+}
+
+impl CachedPlaceScope {
+    fn from_predicate(predicate: &Predicate) -> Self {
+        if predicate.partition_in.len() == 1 && predicate.partition_prefixes.is_empty()
+            && let Some(place) = predicate.partition_in.first()
+        {
+            return Self::Single(place.clone());
+        }
+        Self::Multi {
+            partition_in: predicate.partition_in.clone(),
+            partition_prefixes: predicate.partition_prefixes.clone(),
+        }
+    }
+
+    fn matches(&self, predicate: &Predicate) -> bool {
+        match self {
+            Self::Single(place) => view_step::place_match_step(
+                predicate.partition_in.len() == 1 && predicate.partition_in.first() == Some(place),
+                || predicate.partition_prefixes.is_empty(),
+            ),
+            Self::Multi { partition_in, partition_prefixes } => view_step::place_match_step(
+                *partition_in == predicate.partition_in,
+                || *partition_prefixes == predicate.partition_prefixes,
+            ),
+        }
+    }
+}
+
 struct PlaceChangeEntry {
-    partition_in: BTreeSet<Vec<u8>>,
-    partition_prefixes: BTreeSet<Vec<u8>>,
+    table: TableName,
+    since: Version,
+    scope: CachedPlaceScope,
     result: std::result::Result<TableChanges, ChangeError>,
 }
 
@@ -286,7 +338,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     pub(super) unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
-    place_changes: BTreeMap<TableName, BTreeMap<Version, Vec<PlaceChangeEntry>>>,
+    place_changes: Vec<PlaceChangeEntry>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     indexed_guards: IndexedSelections,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
@@ -437,7 +489,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             head, key,
             definitions, label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
-            place_changes: BTreeMap::new(), changes: BTreeMap::new(), indexed_guards: IndexedSelections::default(),
+            place_changes: Vec::new(), changes: BTreeMap::new(), indexed_guards: IndexedSelections::default(),
             witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             coverage: BTreeMap::new(), row_ends: Default::default(),
             has_open_ancestor: view_step::open_ancestor_flag(view.meta().ancestors().is_empty(), request.closed_ancestors),
@@ -600,6 +652,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<()> {
         let view = self.view;
         match GuardRows::of(request, guard, predicate) {
+            GuardRows::SinglePinned(key) => { ids.insert((predicate.table.clone(), key)); }
             GuardRows::Pinned(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
             GuardRows::Seek(prefix) => if !self.sought.contains_key(predicate) {
                 let rows = staged_absence_rows(view, def, predicate, prefix)?;
@@ -630,16 +683,17 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     }
 
     fn cached_place_change(&self, predicate: &Predicate, since: Version) -> Option<&PlaceChangeEntry> {
-        self.place_changes.get(&predicate.table)?.get(&since)?.iter().find(|entry| {
-            view_step::place_match_step(entry.partition_in == predicate.partition_in, || {
-                entry.partition_prefixes == predicate.partition_prefixes
-            })
+        self.place_changes.iter().find(|entry| {
+            entry.since == since && entry.table == predicate.table && entry.scope.matches(predicate)
         })
     }
 
     fn can_share_changes(&self, predicate: &Predicate) -> bool {
-        let table = predicate.table.table_ref();
         let erasures = self.view.head.snapshot().lineage_erasures();
+        if erasures.is_empty() {
+            return true;
+        }
+        let table = predicate.table.table_ref();
         view_step::share_changes_step(erasures.table(&table).is_some(), || {
             erasures.named_rows(&table, |_| true)
         })
@@ -654,11 +708,10 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     }
 
     fn remember_changes(&mut self, predicate: &Predicate, since: Version, result: std::result::Result<TableChanges, ChangeError>) {
-        let entries = self.place_changes.entry(predicate.table.clone()).or_default()
-            .entry(since).or_insert_with(|| Vec::with_capacity(1));
-        entries.push(PlaceChangeEntry {
-            partition_in: predicate.partition_in.clone(),
-            partition_prefixes: predicate.partition_prefixes.clone(),
+        self.place_changes.push(PlaceChangeEntry {
+            table: predicate.table.clone(),
+            since,
+            scope: CachedPlaceScope::from_predicate(predicate),
             result,
         });
     }

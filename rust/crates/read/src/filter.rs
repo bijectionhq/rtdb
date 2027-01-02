@@ -811,9 +811,24 @@ impl Predicate {
         places::is_closed(self.naming()).then_some(&self.partition_in)
     }
 
+    /// Fast path for a predicate pinning a single storage key (one closed place and one point id),
+    /// avoiding intermediate `BTreeSet` allocations.
+    pub fn single_pinned_key(&self) -> Option<Vec<u8>> {
+        let places = self.closed_partitions()?;
+        if places.len() != 1 {
+            return None;
+        }
+        let place = places.first()?;
+        let id = self.point_id()?;
+        Some(row_key(place, id))
+    }
+
     /// The rows a predicate pins by id, as storage keys: each pinned id at each of its [closed places](Self::closed_partitions).
     pub fn pinned_keys(&self) -> Option<BTreeSet<Vec<u8>>> {
         let places = self.closed_partitions()?;
+        if let Some(id) = self.point_id() {
+            return Some(places.iter().map(|place| row_key(place, id)).collect());
+        }
         let ids = self.pinned_ids()?;
         Some(places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }

@@ -115,12 +115,44 @@ struct BinaryKeyRef<'a>(&'a [u8], Iid);
 impl BinaryKeyLike for BinaryKeyRef<'_> {
     fn key_parts(&self) -> (&[u8], Iid) { (self.0, self.1) }
 }
+/// Persistent singly-linked chain of inline `MemoryReservation`s.
+/// Cloning is O(1) (one Arc refcount bump), pushing allocates a single small node
+/// instead of cloning a 512-byte `imbl::Vector` chunk plus an extra `Arc<MemoryReservation>`,
+/// and dropping unwinds iteratively so long chains never overflow the stack.
+#[derive(Debug)]
+struct ReservationNode {
+    _reservation: MemoryReservation,
+    prev: Option<Arc<ReservationNode>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ReservationChain(Option<Arc<ReservationNode>>);
+
+impl ReservationChain {
+    fn push(&mut self, reservation: MemoryReservation) {
+        let prev = self.0.take();
+        self.0 = Some(Arc::new(ReservationNode { _reservation: reservation, prev }));
+    }
+}
+
+impl Drop for ReservationChain {
+    fn drop(&mut self) {
+        let mut current = self.0.take();
+        while let Some(node) = current {
+            match Arc::try_unwrap(node) {
+                Ok(mut owned) => current = owned.prev.take(),
+                Err(_) => break,
+            }
+        }
+    }
+}
+
 /// Ordered nominations of binary entity identities held by a live table.
 /// The immutable directory shares its prefix between versions of the live relation.
 #[derive(Clone, Debug, Default)]
 pub(super) struct BinaryKeys {
     pub(super) entries: imbl::OrdMap<BinaryKey, ()>,
-    pub(super) reservations: imbl::Vector<Arc<MemoryReservation>>,
+    pub(super) reservations: ReservationChain,
     pub(super) bytes: u64,
 }
 
@@ -236,9 +268,9 @@ impl BinaryKeys {
             }
         }
         if inserted {
-            let reserved = memory.reserve(deduped_bytes)?;
+            let reserved = memory.reserve_owned(deduped_bytes)?;
             self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
-            self.reservations.push_back(reserved);
+            self.reservations.push(reserved);
         }
         Ok(())
     }
@@ -256,9 +288,9 @@ impl BinaryKeys {
                 let Some(bytes) = first.compact_binary_id(0) else { return Ok(false); };
                 if let Some(key_len) = self.insert_slice(bytes, header.iid) {
                     let deduped_bytes = table_step::binary_key_bytes_step(0, key_len);
-                    let reserved = memory.reserve(deduped_bytes)?;
+                    let reserved = memory.reserve_owned(deduped_bytes)?;
                     self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
-                    self.reservations.push_back(reserved);
+                    self.reservations.push(reserved);
                 }
                 return Ok(true);
             }
@@ -273,9 +305,9 @@ impl BinaryKeys {
                 let bytes = ids.value(offset);
                 if let Some(key_len) = self.insert_slice(bytes, header.iid) {
                     let deduped_bytes = table_step::binary_key_bytes_step(0, key_len);
-                    let reserved = memory.reserve(deduped_bytes)?;
+                    let reserved = memory.reserve_owned(deduped_bytes)?;
                     self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
-                    self.reservations.push_back(reserved);
+                    self.reservations.push(reserved);
                 }
                 return Ok(true);
             }

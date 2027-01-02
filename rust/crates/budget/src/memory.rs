@@ -247,6 +247,12 @@ impl MemoryBudget {
         self.lease(bytes).map(Arc::new).map_err(|refusal| self.refused(refusal, 0))
     }
 
+    /// Reserves bytes without heap-wrapping the handle in an `Arc`.
+    /// Useful for stack-scoped scratch reservations or structs that store reservations inline.
+    pub fn reserve_owned(self: &Arc<Self>, bytes: usize) -> Result<MemoryReservation> {
+        self.lease(bytes).map_err(|refusal| self.refused(refusal, 0))
+    }
+
     /// Reserves bytes if this budget and every ancestor have room for them, and returns `None` otherwise.
     /// A refusal leaves every budget's retained bytes as they were; ancestor peaks may record the temporary admission.
     pub fn try_reserve(self: &Arc<Self>, bytes: usize) -> Option<Arc<MemoryReservation>> {

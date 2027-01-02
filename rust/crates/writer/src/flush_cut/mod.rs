@@ -266,18 +266,38 @@ impl Flush<'_> {
 /// The stream-local `rtdb$batches` rows of this stream's own frozen batches that no file of that table holds, keyed by each
 /// batch's version. Its files reach `flushed`.
 fn batch_time_rows(frozen: &FrozenLive, flushed: Option<u64>, memory: &Arc<MemoryBudget>) -> Result<LiveTable> {
+    const CHUNK_ROWS: usize = 128;
     let table = batches_table();
     let schema = batches_columns();
     let mut live = LiveTable::new(table, TrieConfig::default());
+    let mut events = Vec::new();
+    let mut chunk_bytes = 0usize;
+    let mut max_time: Option<rtdb_value::timestamp::Timestamp> = None;
+    let mut flush_chunk = |live: &mut LiveTable, events: &mut Vec<_>, chunk_bytes: &mut usize, max_time: &mut Option<rtdb_value::timestamp::Timestamp>| -> Result<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let _labels = memory.reserve_owned(*chunk_bytes)?;
+        let rows = IndexBatch::copy_events(events, &schema, memory)?;
+        let t = max_time.unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
+        *live = live.append(&TableWrite::new(schema.clone(), Some(rows)), t)?;
+        events.clear();
+        *chunk_bytes = 0;
+        *max_time = None;
+        Ok(())
+    };
     for (&at, batch) in unfiled_batches(frozen, flushed) {
-        let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| cut_step::with_label(total, label.len(), std::mem::size_of::<Value>()));
-        let _labels = memory.reserve(
-            label_bytes.ok_or_else(|| invalid("Batch labels exceed addressable memory"))?,
-        )?;
-        let event = batch_time_event(at, batch)?;
-        let rows = IndexBatch::copy_events(&[event], &schema, memory)?;
-        live = live.append(&TableWrite::new(schema.clone(), Some(rows)), batch.t)?;
+        let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| cut_step::with_label(total, label.len(), std::mem::size_of::<Value>()))
+            .ok_or_else(|| invalid("Batch labels exceed addressable memory"))?;
+        if !events.is_empty() && (events.len() >= CHUNK_ROWS || chunk_bytes.saturating_add(label_bytes) > (1 << 20)) {
+            flush_chunk(&mut live, &mut events, &mut chunk_bytes, &mut max_time)?;
+        }
+        chunk_bytes = chunk_bytes.checked_add(label_bytes)
+            .ok_or_else(|| invalid("Batch labels exceed addressable memory"))?;
+        max_time = Some(max_time.map_or(batch.t, |prev| prev.max(batch.t)));
+        events.push(batch_time_event(at, batch)?);
     }
+    flush_chunk(&mut live, &mut events, &mut chunk_bytes, &mut max_time)?;
     Ok(live)
 }
 
