@@ -145,11 +145,64 @@ fn descend(from: &Key32, start: u8, prefix: u64) -> Key32 {
     seed
 }
 
+/// Lazy per-object page-tile cache under an unpunctured root cover: caches depth-16 (object),
+/// depth-24 (256-page blocks for pages `0..1024`), and depth-28 (16-page tiles for pages `0..1024`),
+/// cutting leaf derivation from 20 sequential HMAC-SHA256 steps down to 4.
+struct ObjectPageTiles {
+    depth16: Key32,
+    depth24: [OnceLock<Key32>; 4],
+    depth28: Box<[OnceLock<Key32>; 64]>,
+}
+
+impl ObjectPageTiles {
+    fn new(depth12: &Key32, object: u32) -> Self {
+        let mut seed = depth12.clone();
+        let low4 = u64::from(object & 0xF);
+        for depth in 0..4 {
+            seed = child(&seed, turn(low4, 4, depth).bit);
+        }
+        Self {
+            depth16: seed,
+            depth24: std::array::from_fn(|_| OnceLock::new()),
+            depth28: Box::new(std::array::from_fn(|_| OnceLock::new())),
+        }
+    }
+
+    fn seed_at_depth28(&self, page: u32) -> Option<&Key32> {
+        let tile = (page >> 4) as usize;
+        let slot = self.depth28.get(tile)?;
+        Some(slot.get_or_init(|| {
+            let block = tile >> 4;
+            let base = self.depth24.get(block).map(|cell| {
+                cell.get_or_init(|| {
+                    let mut seed = self.depth16.clone();
+                    let block_bits = block as u64;
+                    for depth in 0..8 {
+                        seed = child(&seed, turn(block_bits, 8, depth).bit);
+                    }
+                    seed
+                })
+            });
+            let mut seed = match base {
+                Some(b) => b.clone(),
+                None => self.depth16.clone(),
+            };
+            let tile_low4 = (tile & 0xF) as u64;
+            for depth in 0..4 {
+                seed = child(&seed, turn(tile_low4, 4, depth).bit);
+            }
+            seed
+        }))
+    }
+}
+
 /// Lock-free prefix cache for unpunctured root covers: caches depth-12 seeds for object ordinals `0..4096`
-/// (256 buckets of 16 objects each), saving 12 sequential HMAC-SHA256 steps on every leaf derivation.
+/// (256 buckets of 16 objects each), plus lazy depth-28 page tiles (16 pages/tile, pages `0..1024`) for
+/// objects `0..64`, saving 28 of 32 sequential HMAC-SHA256 steps on sequential page reads and writes.
 struct PrefixCache {
     depth4_zero: OnceLock<Key32>,
     depth12: Box<[OnceLock<Key32>; 256]>,
+    objects: Box<[OnceLock<ObjectPageTiles>; 64]>,
 }
 
 impl PrefixCache {
@@ -157,6 +210,7 @@ impl PrefixCache {
         Self {
             depth4_zero: OnceLock::new(),
             depth12: Box::new(std::array::from_fn(|_| OnceLock::new())),
+            objects: Box::new(std::array::from_fn(|_| OnceLock::new())),
         }
     }
 
@@ -178,6 +232,19 @@ impl PrefixCache {
             }
             seed
         }))
+    }
+
+    /// Deepest cached ancestor seed `(depth, &Key32)` for `(object, page)` under an unpunctured `root`.
+    fn deepest_seed(&self, root: &Key32, object: u32, page: u32) -> Option<(u8, &Key32)> {
+        let d12 = self.seed_at_depth12(root, ggm_step::cache_bucket(object))?;
+        if let Some(obj_slot) = self.objects.get(object as usize) {
+            let tiles = obj_slot.get_or_init(|| ObjectPageTiles::new(d12, object));
+            if let Some(d28) = tiles.seed_at_depth28(page) {
+                return Some((28, d28));
+            }
+            return Some((16, &tiles.depth16));
+        }
+        Some((12, d12))
     }
 }
 
@@ -220,19 +287,19 @@ impl Cover {
     /// The seed of `leaf`, or [`LeafError::Punctured`] where no node covers it.
     pub(crate) fn leaf(&self, leaf: Leaf) -> Result<Key32> {
         let target = Subtree::page(leaf)?;
-        if let Some(cached) = self.cached_prefix(leaf.object) {
-            return Ok(descend(cached, 12, target.prefix));
+        if let Some((depth, cached)) = self.cached_prefix(leaf.object, leaf.page) {
+            return Ok(descend(cached, depth, target.prefix));
         }
         let node = self.nodes.iter().find(|node| node.at.contains(target)).ok_or(LeafError::Punctured)?;
         Ok(descend(&node.seed, node.at.depth, target.prefix))
     }
 
-    fn cached_prefix(&self, object: u32) -> Option<&Key32> {
+    fn cached_prefix(&self, object: u32, page: u32) -> Option<(u8, &Key32)> {
         let root = self.nodes.first()?;
         if !ggm_step::cache_root(self.nodes.len(), root.at.depth) {
             return None;
         }
-        self.cache.seed_at_depth12(&root.seed, ggm_step::cache_bucket(object))
+        self.cache.deepest_seed(&root.seed, object, page)
     }
 
     /// Whether the nodes are disjoint and derive no leaf of `punctures`.
@@ -437,5 +504,26 @@ mod tests {
             if leaf.object == 16 { continue; }
             assert_eq!(cover.leaf(leaf).unwrap(), direct(leaf), "post-puncture {leaf:?}");
         }
+    }
+
+    #[test]
+    fn depth28_page_tile_cache_matches_full_descent_and_invalidates_on_puncture() {
+        let root = Key32::new([0x5Au8; 32]);
+        let mut cover = Cover::new(root.clone());
+        for object in [0u32, 1, 15, 16, 63, 64, 300] {
+            for page in [0u32, 1, 15, 16, 17, 255, 256, 257, 1023, 1024, 2000] {
+                let leaf = Leaf { object, page };
+                let target = Subtree::page(leaf).unwrap();
+                let expected = descend(&root, 0, target.prefix);
+                assert_eq!(cover.leaf(leaf).unwrap(), expected, "mismatch for {leaf:?}");
+            }
+        }
+        // Puncturing one leaf must clear the cache and refuse that leaf while preserving neighbors.
+        let gone = Leaf { object: 0, page: 17 };
+        cover.puncture(Subtree::page(gone).unwrap());
+        assert_eq!(cover.leaf(gone), Err(LeafError::Punctured));
+        let neighbor = Leaf { object: 0, page: 16 };
+        let expected_neighbor = descend(&root, 0, Subtree::page(neighbor).unwrap().prefix);
+        assert_eq!(cover.leaf(neighbor).unwrap(), expected_neighbor);
     }
 }
