@@ -1482,7 +1482,9 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
         writer.finish_frame(frame).await?;
         sent += 1;
         bytes = bytes.saturating_add(frame.len());
-        if sent >= DEFAULT_ROWS && bytes >= BYTE_TARGET { break; }
+        // Extend only if another equally sized group of rows would stay below the target.
+        if sent == DEFAULT_ROWS && bytes >= BYTE_TARGET / 2 { break; }
+        if sent > DEFAULT_ROWS && bytes >= BYTE_TARGET { break; }
     }
     Ok(sent)
 }
@@ -1616,7 +1618,10 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let columns = [Column { name: "s".into(), ty: PgType::Text, format: Format::Text }];
         // One text column costs eleven bytes of framing in addition to its payload.
-        for (width, available, expected) in [(4, 17, 17), (4, 1300, 1024), (117, 500, 384), (118, 500, 382), (400, 300, 128)] {
+        for (width, available, expected) in [
+            (4, 17, 17), (4, 1300, 1024), (117, 500, 384), (118, 500, 382),
+            (180, 500, 258), (181, 500, 128), (400, 300, 128),
+        ] {
             let item = "v".repeat(width);
             let text: ArrayRef = Arc::new(StringArray::from(vec![item.as_str(); 1320]));
             let batch = RecordBatch::try_from_iter([("s", text)]).unwrap();

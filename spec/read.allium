@@ -502,7 +502,8 @@ use "./history.allium" as history
 -- Query and RETURNING results check delivery and read access before each chunk, and flush before the next check.
 -- A chunk never crosses a batch or Execute limit.
 -- General encoders send at most 128 rows per chunk.
--- Primitive encoders may continue past 128 while the complete frames total less than 48 KiB, up to 1,024 rows.
+-- Primitive encoders may continue past 128 if those frames total less than 24 KiB.
+-- They then stop at the first whole frame reaching 48 KiB or at 1,024 rows, whichever comes first.
 -- Only complete rows actually sent count toward suspension, resumption and command completion.
 -- Once the call has sent guarded rows, the end-of-stream pull checks that guard again after the last flush.
 -- Its fresh judgement covers immediate completion only. Completion still requires live read access.
