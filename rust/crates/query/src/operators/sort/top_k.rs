@@ -13,6 +13,7 @@ use std::cmp::Ordering;
 use std::mem::size_of;
 use std::sync::Arc;
 
+use arrow_array::Array;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{
     BatchWork, Column, ColumnBatch,
@@ -77,6 +78,22 @@ impl<'a> TopColumn<'a> {
         let (reader, offset) = self.at(row);
         reader.bytes(offset)
     }
+    /// Choose the byte reader once per cutoff, including for very long runs
+    /// of rejected contenders. Other physical layouts keep their row mapping.
+    fn find_bytes(
+        self, run: Option<(SortColumn<'_>, usize)>, rows: &mut std::ops::Range<usize>,
+        work: &impl BatchWork, mut keep: impl FnMut(usize, Option<&[u8]>) -> bool,
+    ) -> Result<Option<usize>> {
+        match run {
+            Some((SortColumn::Key(KeyColumn::Utf8(text)), first)) if text.nulls().is_none() => {
+                find_row(rows, work, |row| keep(row, Some(text.value(first + row).as_bytes())))
+            }
+            Some((SortColumn::Key(KeyColumn::Binary(binary)), first)) if binary.nulls().is_none() => {
+                find_row(rows, work, |row| keep(row, Some(binary.value(first + row))))
+            }
+            _ => find_row(rows, work, |row| keep(row, self.bytes(row))),
+        }
+    }
 }
 
 /// How the rows of the retained and the incoming batch compare.
@@ -127,7 +144,7 @@ impl RowOrder<'_> {
     #[allow(clippy::indexing_slicing, reason = "The incoming batch binds every key, and its columns cover every offered row.")]
     fn next_contender(
         &self, rows: &mut std::ops::Range<usize>, cutoff: Option<HeapItem>,
-        columns: &[TopColumn<'_>], work: &impl BatchWork,
+        columns: &[TopColumn<'_>], run: Option<(SortColumn<'_>, usize)>, work: &impl BatchWork,
     ) -> Result<Option<usize>> {
         let Some(last) = cutoff else {
             let row = rows.next();
@@ -147,14 +164,15 @@ impl RowOrder<'_> {
                 step::serial_contender(first, self.keys.len())
             }
         };
-        if let TopColumn::Direct(SortColumn::Key(KeyColumn::I64(values, None))) = leading {
+        if let Some((SortColumn::Key(KeyColumn::I64(values, None)), first)) = run {
+            let values = &values[first..];
             find_row(rows, work, |row| contender(key.words(last.word, Some(signed_order(values[row]))), row))
         } else if key.is_word() {
             find_row(rows, work, |row| contender(key.words(last.word, leading.word(row)), row))
         } else {
             let (reader, offset) = self.column(last, 0);
             let bytes = reader.bytes(offset);
-            find_row(rows, work, |row| contender(key.compare_bytes(bytes, leading.bytes(row)), row))
+            leading.find_bytes(run, rows, work, |row, value| contender(key.compare_bytes(bytes, value), row))
         }
     }
 
@@ -323,6 +341,9 @@ impl TopKHeap {
         // reservations with their items and compare the original occurrence last.
         let mut survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole)).enumerate();
         let mut rows = start..step::serial_rows(worker_heaps.is_some(), batch.len);
+        // Finding a contiguous run of selected rows can scan all the picks.
+        // Do it once for the page, never once per cutoff.
+        let run = leading.run();
         loop {
             let order = RowOrder {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, columns)),
@@ -333,7 +354,7 @@ impl TopKHeap {
             } else {
                 if rows.is_empty() { break; }
                 let last = step::cutoff_step(self.heap.first().copied(), self.heap.len(), self.limit);
-                let Some(row) = order.next_contender(&mut rows, last, columns, &plan.work)? else { break };
+                let Some(row) = order.next_contender(&mut rows, last, columns, run, &plan.work)? else { break };
                 item(row)
             };
             let offer = order.offer(&mut self.heap, self.limit, candidate, |item| item);

@@ -142,7 +142,10 @@ impl<T: Copy> KeyView<'_, T> {
         match self {
             Self::Direct(reader) => (reader, row),
             Self::Selected(cells, columns) => {
-                let (source, offset) = cells.get(row).expect("a bound selection covers the batch");
+                let (source, offset) = match cells {
+                    SelectedRows::Picks(picks) => picks[row],
+                    cells => cells.get(row).expect("a bound selection covers the batch"),
+                };
                 (columns[source], offset)
             }
         }
