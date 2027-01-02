@@ -486441,11 +486441,11 @@
       }
     },
     "rust/crates/dr-export": {
-      "revision": "86de7efe604c4043ea33e9571901f59e914111c0",
+      "revision": "495dd58a056a46b35ef6d06134fdba947f31479e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "79fe656801704c35b4988e84475700c9746655f62a101c8ca0e58ca3e65dc53f",
-      "interface": "98604e65d32015f7e603efc7274c6101a2756316b3996ca418be24998a0fd175",
-      "proof_interface": "f039c8c9ed1df5ff61f6cf034a9c36112ddeaba90e6bf77cc19383e74d44059e",
+      "source": "40a010b3e6459d05ccc73e49248c689bd2d02b1aeb372dab2899b766673a88e7",
+      "interface": "b1bc6b18acd0379ebaec6e032f2735da193252fb4b2900c94e872c4ac4429125",
+      "proof_interface": "706d596f2655ad9b6a21fb75dc655afc0d2d30e3239ccfea84dcdc25464ef5bb",
       "modules": {
         "image_export::cut_step": {
           "body": "454bb05fca97bd83db20a65ab2fd38580c14755773d4cf81ab140c04883b243d",
@@ -493097,6 +493097,7 @@
           "Answer",
           "Any",
           "Append",
+          "AppendDirectory",
           "AppendIids",
           "Applied",
           "AppliedBasis",
@@ -630034,11 +630035,11 @@
       }
     },
     "rust/crates/erasure": {
-      "revision": "86de7efe604c4043ea33e9571901f59e914111c0",
+      "revision": "495dd58a056a46b35ef6d06134fdba947f31479e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "42d4866b6953066def992b6e693b7b19c1b27eab3bd662bed3361f1188633505",
-      "interface": "8360a4d58f35c0973e4d619af8de9e54f7a6541bddbe8dcb6aae13c42050f0bf",
-      "proof_interface": "b4b6fb3d570590267716f32def201e9492684d1c9e8ff1b1b2d2fcbfb6a0089d",
+      "source": "086f9e859139aa4975b8e69aa2c0bc75b0cb953501c777e9122f924e786e6346",
+      "interface": "c21ebe6e0eb1e4a38c17d54147837214517cc5e6d5a48aade610fb9989369cbb",
+      "proof_interface": "7c0e962a510ef43a649d2b75baddd3dcf32963e3d7fd313856638c4f1b445ccf",
       "modules": {
         "asked_step": {
           "body": "b8b9ef8c7a6915d24780cc80cac6d3358d157d566c8686d18f31efdc9aece254",
@@ -639243,6 +639244,7 @@
           "Answer",
           "Any",
           "Append",
+          "AppendDirectory",
           "AppendIids",
           "Applied",
           "AppliedBasis",
@@ -746829,11 +746831,11 @@
       }
     },
     "rust/crates/fold-persisted": {
-      "revision": "86de7efe604c4043ea33e9571901f59e914111c0",
+      "revision": "495dd58a056a46b35ef6d06134fdba947f31479e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0b3eddbc95df81f8a4d8def0c6ac2ec1bac0cbea9d0c5a152923a1c74fab2c23",
-      "interface": "bcca385d9ac80c838da9339f7f9056967f591c46b50ba7bacc31aa867eba534e",
-      "proof_interface": "3ba62e3120cfc096e88431da028ef531fb3881bb12d8ece283279b0defc4dbc7",
+      "source": "60e251a507758998b474aa6c2503db763e0c1c370fe30a2ea53400e4d3069866",
+      "interface": "0d6e460ee3c0755530394fa6f709cdbf99d9529154c040fb0157897dc194f2d5",
+      "proof_interface": "96eb13d3927658ae3dad951566355a6b95897a7937fb0f5b95da30ff2951b757",
       "modules": {
         "catalog::retirement_step": {
           "body": "4a288b1b8703269375ea28c755ae7601340d7d8605e5f269df4aebf389219f88",
@@ -1261333,11 +1261335,11 @@
       }
     },
     "rust/crates/query-scan": {
-      "revision": "b36324e2f2d08e4706e6761688a75e5003dcaf3a",
+      "revision": "495dd58a056a46b35ef6d06134fdba947f31479e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a05644bf0c340fccc3c4201633081ca27da36f84e0c5b07f9824710a742d970c",
-      "interface": "061712489f4399c61ad9f7a11f36e003b7c33fbec5b7a998c31e97b01af24b1b",
-      "proof_interface": "2820b2d74a6c72db1b240ac9d001ebe35341b50659925a7f06083e2fc5e81e15",
+      "source": "1a340c64e28b6447b020b157fa1d905cae8f20df2efe1b148789f42798c4ee68",
+      "interface": "fac032c956799df42ec760dcc9725440e6bfecd970ebc143dda7c5c2640e3fcf",
+      "proof_interface": "e51da7f1152fffbf6bb235187b159d5c6d5dedc01f0f8189a0727f43e933d504",
       "modules": {
         "basis::basis_step": {
           "body": "dd839a760ee1b1eff337cb6a8ebba26f22a37dea9d6c6705aee2523bf6f65ca9",
@@ -1268904,6 +1268906,7 @@
           "Answer",
           "Any",
           "Append",
+          "AppendDirectory",
           "AppendIids",
           "Applied",
           "AppliedBasis",
@@ -1600169,11 +1600172,11 @@
       }
     },
     "rust/crates/tx-derive": {
-      "revision": "86de7efe604c4043ea33e9571901f59e914111c0",
+      "revision": "495dd58a056a46b35ef6d06134fdba947f31479e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "4aa74e293e30673bcc8405e3e7d0a2fc1b9bb0e08ae09e8456f20485250cf774",
-      "interface": "51f133a4b73d6d2c43d71af6f0eafaeb6bc249b0f0a26f2d9a06c0164c60805f",
-      "proof_interface": "c8e38e7bb739961db8e4c8a6e42613f59b87e011b0cfd1012d29d62b6f0eb836",
+      "source": "26c42048512fbca4f6588fc400e1a04fba81808e82ee61db5f1d87e7a3578a26",
+      "interface": "84e833444b1c924dd3aeb8672ce8fc91ca873740ccc25d66a9be8f3ca8427338",
+      "proof_interface": "7ca51aa0162dd9a15ba4ebd6e8ad19f13b84604a38c8fac4bc22a84eb9f9733b",
       "modules": {
         "adapter::fingerprint_step": {
           "body": "3d97f00061a686a9693aa14de6086079ec74e1d0f76147693ff58da55b6d646d",
@@ -1608278,6 +1608281,7 @@
           "Answer",
           "Any",
           "Append",
+          "AppendDirectory",
           "AppendIids",
           "Applied",
           "AppliedBasis",
@@ -1730166,11 +1730170,11 @@
       }
     },
     "rust/crates/writer-retention": {
-      "revision": "86de7efe604c4043ea33e9571901f59e914111c0",
+      "revision": "495dd58a056a46b35ef6d06134fdba947f31479e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "bcf06478dc450822301756fe79a8e8d5887715f445ba6805d276d233f0f1a045",
-      "interface": "3fcb5d3be367e7680b328fb8ca28226c202d1171d92e878eb0bc6d9c46011803",
-      "proof_interface": "592934fd29eaa40300554e6bac8bc7445775671c7bd92a683eafbd40d95d689e",
+      "source": "f2d397708363bac61903af6b8b27da34410b26037ece55affcf3e4f66b89b52f",
+      "interface": "48d4bb8e626481f89de000f551d6ba892ed964c2b796f935a30ba1bb54828935",
+      "proof_interface": "23d48e6c5a413d51ee6128e97b58adafd3e41b198569dc8fe181801f893e7373",
       "modules": {
         "parked_floor_step": {
           "body": "81d8fa39eaa47e3e97b2a734fb954207ca9cf6ac4de7c86a6305e17cd773e60a",
@@ -1736956,6 +1736960,7 @@
           "Answer",
           "Any",
           "Append",
+          "AppendDirectory",
           "AppendIids",
           "Applied",
           "AppliedBasis",
