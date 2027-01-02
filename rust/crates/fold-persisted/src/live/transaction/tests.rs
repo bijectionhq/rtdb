@@ -916,6 +916,55 @@ use arrow_array::Array;
     }
 
     #[test]
+    fn sparse_writer_probes_keep_pending_history_and_reuse_only_funded_rows() {
+        let docs = TableRef::new("public", "docs");
+        let iid = |id| test_iid(&docs, &EntityId::Integer(id));
+        let memory = MemoryBudget::new(1 << 26);
+        let mut live = LiveTable::new(docs.clone(), TrieConfig::default());
+        for id in 0..128 { live = live.append(&put(id, &memory), Timestamp(id)).unwrap(); }
+        let pending = [7, 128].map(|id| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: iid(id),
+            system_from: Timestamp(128), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None,
+        });
+        let batch = IndexBatch::copy_events(&pending, &StructFields::new(), &memory).unwrap();
+        live = live.append(&TableWrite::new(StructFields::new(), Some(batch)), Timestamp(128)).unwrap();
+        let leaf = live.trie().leaves()[0];
+        assert_eq!((leaf.data().len(), leaf.pending().len()), (128, 2));
+        let held = memory.used_bytes();
+        let keys = [128, 7, 999, 9, 7].map(iid);
+        let sparse = live.read_set_rows(&keys, &memory).unwrap();
+        assert_eq!(sparse.len(), keys.len());
+        assert!(memory.used_bytes() > held);
+        for (&key, (rows, span)) in keys.iter().zip(&sparse) {
+            let rows = rows.as_ref().unwrap();
+            assert_eq!(rows.headers.len(), 4);
+            let expected = live.iid_headers(key).unwrap().collect::<Vec<_>>();
+            assert_eq!(&rows.headers[span.clone()], expected.as_slice());
+            for at in span.clone() { assert_eq!(live.header_at(rows.located[at]).unwrap(), rows.headers[at]); }
+        }
+        let (rows, range) = &sparse[1];
+        assert_eq!(rows.as_ref().unwrap().headers[range.clone()].iter().map(|h| h.system_from).collect::<Vec<_>>(),
+            [Timestamp(128), Timestamp(7)]);
+        drop(sparse);
+        let absent = live.read_set_rows(&[iid(999), iid(998)], &memory).unwrap();
+        assert!(absent.iter().all(|(rows, span)| rows.is_none() && span.is_empty()));
+        assert_eq!(memory.used_bytes(), held);
+
+        let dense = live.read_set_rows(&[1, 2, 3, 4, 5].map(iid), &memory).unwrap();
+        let cached = dense[0].0.as_ref().unwrap();
+        assert_eq!(cached.headers.len(), 130);
+        let funded = live.read_set_rows(&keys, &memory).unwrap();
+        assert!(funded.iter().all(|(rows, _)| Arc::ptr_eq(rows.as_ref().unwrap(), cached)));
+        let prepaid = memory.prepay(1 << 20).unwrap();
+        let private = live.read_set_rows(&keys, &prepaid).unwrap();
+        assert!(private.iter().all(|(rows, _)| !Arc::ptr_eq(rows.as_ref().unwrap(), cached)));
+        assert!(prepaid.used_bytes() > 0);
+        drop(private);
+        assert_eq!(prepaid.used_bytes(), 0);
+    }
+
+    #[test]
     fn a_snapshot_locates_a_leaf_once_and_a_later_append_relocates_it() {
         let memory = MemoryBudget::new(1 << 26);
         let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());

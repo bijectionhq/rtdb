@@ -617,6 +617,8 @@ entity TypedRead {
     -- A batch need not open the data reader when no page at its cut can contain a requested IID.
     -- Count every located live version once per distinct physical IID and every distinct persisted page decoded for history, even if an earlier result settles it in flight.
     -- Distinct probes can share a live leaf lookup and borrow its batch only for versions the history still wants.
+    -- A sparse writer read set can locate the requested histories without retaining a whole leaf in the shared cache.
+    -- It still includes the leaf's pending rows, returns each history in query order and charges all retained locations.
     -- Equal system times still use transaction and ordinal precedence, including when physical order differs.
     -- A selected file without a table directory entry refuses the read, while absent optional page bounds keep the page eligible.
     -- A refused lookup or copy never supplies an empty history to a caller.

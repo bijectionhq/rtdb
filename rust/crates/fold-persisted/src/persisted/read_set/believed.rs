@@ -344,7 +344,7 @@ impl Reader<'_> {
                 let prepaid = self.memory.is_prepaid().then_some(&self.memory);
                 (Some(segment.iid_rows(iid, prepaid)?), Vec::new())
             } else {
-                (None, segment.batch_iid_rows(iids, &self.memory)?)
+                (None, segment.read_set_rows(iids, &self.memory)?)
             };
             for ((leaf, range), history) in single.into_iter().chain(many).zip(rows.histories.iter_mut()) {
                 let Some(leaf) = leaf else { continue; };

@@ -306,25 +306,29 @@ pub(super) enum GroupRead<M, R, I> {
     Prepaid(M),
     Cached(R),
     Single(I),
+    Sparse,
     Whole,
 }
 
 /// A prepaid read never takes shared rows.
-/// Without cached rows, a lone IID is located by itself and several are read with the whole leaf.
+/// On a cache miss, a single IID or a sparse read set can probe only the requested rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Prepaid <==> prepaid is Some,
     out is Cached <==> (prepaid is None && cached is Some),
     out is Single <==> (prepaid is None && cached is None && count == 1),
-    out is Whole <==> (prepaid is None && cached is None && count != 1),
+    out is Sparse <==> (prepaid is None && cached is None && count != 1 && sparse),
+    out is Whole <==> (prepaid is None && cached is None && count != 1 && !sparse),
     out matches GroupRead::Prepaid(memory) ==> prepaid == Some(memory),
     out matches GroupRead::Cached(rows) ==> cached == Some(rows),
     out matches GroupRead::Single(iid) ==> iid == first,
 ))]
-pub(super) fn group_read_step<M, R, I>(prepaid: Option<M>, cached: Option<R>, count: usize, first: I) -> GroupRead<M, R, I> {
+pub(super) fn group_read_step<M, R, I>(prepaid: Option<M>, cached: Option<R>, count: usize, first: I, sparse: bool) -> GroupRead<M, R, I> {
     match (prepaid, cached) {
         (Some(memory), _) => GroupRead::Prepaid(memory),
         (None, Some(rows)) => GroupRead::Cached(rows),
-        (None, None) => if count == 1 { GroupRead::Single(first) } else { GroupRead::Whole },
+        (None, None) if count == 1 => GroupRead::Single(first),
+        (None, None) if sparse => GroupRead::Sparse,
+        (None, None) => GroupRead::Whole,
     }
 }
 

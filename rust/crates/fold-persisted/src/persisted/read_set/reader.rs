@@ -1465,7 +1465,7 @@ mod history_reads {
                 }
             }
             let segments = self.snapshot.iter_segments(table).map(|segment| {
-                Ok(ProbedSegment { table: segment.as_ref(), probes: segment.batch_iid_rows(iids, &self.memory)? })
+                Ok(ProbedSegment { table: segment.as_ref(), probes: segment.read_set_rows(iids, &self.memory)? })
             }).collect::<Result<Vec<_>>>()?;
             if segments.is_empty() {
                 for history in histories { history.enter_closure(); }
@@ -1777,7 +1777,7 @@ mod history_reads {
                     let prepaid = self.memory.is_prepaid().then_some(&self.memory);
                     (Some(segment.iid_rows(iid, prepaid)?), Vec::new())
                 } else {
-                    (None, segment.batch_iid_rows(iids, &self.memory)?)
+                    (None, segment.read_set_rows(iids, &self.memory)?)
                 };
                 for ((rows, range), history) in one.into_iter().chain(many).zip(histories.iter_mut()) {
                     live_versions = reader_w29_step::add_versions(live_versions, range.len() as u64);

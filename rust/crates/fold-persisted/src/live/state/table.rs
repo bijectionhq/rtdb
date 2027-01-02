@@ -13,6 +13,9 @@ pub(in crate::live) enum ErasedPut {
     Keyed,
 }
 
+#[derive(Clone, Copy)]
+enum BatchLookup { Query, ReadSet }
+
 #[derive(Clone, Debug)]
 pub struct LiveTable {
     pub(super) table: Arc<TableRef>,
@@ -791,12 +794,12 @@ impl LiveTable {
         Ok(RowSource { batch: Arc::clone(self.chunk(index)?), row: offset as usize })
     }
 
-    fn locate_single_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iid: Iid, memory: Option<&Arc<MemoryBudget>>) -> Result<Option<Arc<LocatedRows>>> {
-        let rows = leaf.rows_of([iid], &PointIids::new(self))?;
+    fn probe_iids(&self, leaf: &rtdb_format::trie::Leaf, iids: impl IntoIterator<Item = Iid>) -> Result<Option<Arc<LocatedRows>>> {
+        let rows = leaf.rows_of(iids, &PointIids::new(self))?;
         if rows.is_empty() {
             return Ok(None);
         }
-        let reservation = memory.map(|memory| memory.reserve(Self::located_row_bytes(rows.len())?)).transpose()?;
+        let reservation = self.shared_located_budget().map(|memory| memory.reserve(Self::located_row_bytes(rows.len())?)).transpose()?;
         self.copy_located_rows(&rows, reservation).map(Some)
     }
 
@@ -839,7 +842,7 @@ impl LiveTable {
             IidLookup::Prepaid(leaf, memory) => Some(self.located_rows_in(leaf, memory)?),
             IidLookup::Shared(leaf) => match self.cached_located_rows(leaf)? {
                 Some(rows) => Some(rows),
-                None => self.locate_single_iid_rows(leaf, iid, self.shared_located_budget())?,
+                None => self.probe_iids(leaf, [iid])?,
             },
         };
         let span = Self::iid_span(rows.as_ref(), iid)?;
@@ -851,6 +854,20 @@ impl LiveTable {
     pub fn batch_iid_rows(
         &self, iids: &[Iid], memory: &Arc<MemoryBudget>,
     ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
+        self.batch_rows(iids, memory, BatchLookup::Query)
+    }
+
+    /// The writer probes a predecessor once and can move to a new snapshot immediately.
+    /// Use an existing leaf cache, but avoid filling it for a sparse read set.
+    pub(crate) fn read_set_rows(
+        &self, iids: &[Iid], memory: &Arc<MemoryBudget>,
+    ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
+        self.batch_rows(iids, memory, BatchLookup::ReadSet)
+    }
+
+    fn batch_rows(
+        &self, iids: &[Iid], memory: &Arc<MemoryBudget>, lookup: BatchLookup,
+    ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
         let prepaid = memory.is_prepaid().then_some(memory);
         match iids {
             [] => return Ok(Vec::new()),
@@ -858,12 +875,12 @@ impl LiveTable {
             _ => {}
         }
         if iids.is_sorted_by(|left, right| left < right) {
-            return self.sorted_iid_rows(iids, prepaid);
+            return self.sorted_iid_rows(iids, prepaid, lookup);
         }
         let mut sorted = iids.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
-        let located = self.sorted_iid_rows(&sorted, prepaid)?;
+        let located = self.sorted_iid_rows(&sorted, prepaid, lookup)?;
         iids.iter().map(|iid| {
             sorted.binary_search(iid).ok().and_then(|index| located.get(index)).cloned()
                 .ok_or_else(|| invalid("An IID is missing from its sorted batch"))
@@ -873,7 +890,7 @@ impl LiveTable {
     /// A trie leaf covers a contiguous prefix range in IID order. Walk one run
     /// at a time so an ordered request needs only its result vector.
     fn sorted_iid_rows(
-        &self, mut iids: &[Iid], prepaid: Option<&Arc<MemoryBudget>>,
+        &self, mut iids: &[Iid], prepaid: Option<&Arc<MemoryBudget>>, lookup: BatchLookup,
     ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
         use table_step::GroupRead;
         let mut out = Vec::with_capacity(iids.len());
@@ -892,10 +909,15 @@ impl LiveTable {
                 Some(_) => None,
                 None => self.cached_located_rows(leaf)?,
             };
-            let rows = match table_step::group_read_step(prepaid, cached, group.len(), first) {
+            // A probe searches the sorted rows and scans the pending log. Limit both
+            // the number of searches and the total log comparisons against a full pass.
+            let sparse = matches!(lookup, BatchLookup::ReadSet)
+                && group.len() <= leaf.data().len() / leaf.pending().len().max(32);
+            let rows = match table_step::group_read_step(prepaid, cached, group.len(), first, sparse) {
                 GroupRead::Prepaid(memory) => Some(self.locate_iid_rows(leaf, group.iter().copied(), Some(memory))?),
                 GroupRead::Cached(rows) => Some(rows),
-                GroupRead::Single(only) => self.locate_single_iid_rows(leaf, only, self.shared_located_budget())?,
+                GroupRead::Single(only) => self.probe_iids(leaf, [only])?,
+                GroupRead::Sparse => self.probe_iids(leaf, group.iter().copied())?,
                 GroupRead::Whole => Some(self.located_rows(leaf)?),
             };
             for &iid in group {
