@@ -616,7 +616,9 @@ use "./read.allium" as read
 -- An open that passed over a damaged newer root and finds records above the older root gone is refused `rtdb/root-damaged`, and never as a lost writer.
 -- A pass gives the log up through the newest segment end that a registered root replaces, or through the seal of the park that this writer woke from, and never past the drop limit.
 -- It punctures the records of those segments first, while the keepers still describe them, and only where the archive accounts for each record. A missing one refuses the pass as `rtdb/park-tail-retained`.
+-- Installing the checkpoint binds the recovery point without issuing a segment drop. The writer verifies that the registered image reads back at that cursor and digest.
 -- Then it stores the decision in the log retirement of the database, and after that the keys, the keepers' copies and the copies in the recovery history go (LogRetirement in reclamation.allium).
+-- A keeper erasing a copy can leave that decision outstanding across flush, park and reopen. Only the exact completed trim settles it.
 -- The hosted writer arms Collect before anything goes and once more when the decision stands, because nothing walks the rows for one that a crash left alone.
 -- A failed arm stops the pass. A writer without a reporter arms nothing, and only its own next pass goes on.
 -- A segment that no keeper describes holds up no recovery, because Logkeeper has it on its own record and the pass finds it there.

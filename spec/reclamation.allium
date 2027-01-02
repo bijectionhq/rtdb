@@ -276,7 +276,10 @@ entity LogRetirement {
     -- The writer arms collection before and after the conditional write that raises the requested position.
     -- Each retry reads a fresh root object, checks its database and position, and compares its digest with the installed root.
     -- The archive must account for the whole requested prefix.
-    -- A trim confirms only the exact cursor and digest that the administrative handle returned.
+    -- Installing the checkpoint gives no retirement credit. The durable request precedes the first segment drop.
+    -- A trim confirms only the exact cursor and digest that the administrative handle returned after all required proofs.
+    -- When every outstanding store reports erasure in progress the pass can finish with the prefix still due.
+    -- A silent store, any other unconfirmed reply or unresolved key retirement cannot be classified as erasure in progress.
     -- A refusal, lost reply or later request leaves the outstanding prefix due.
     -- A terminal request requires recorded disposal evidence and an independent or disposed successor when loss named one.
     -- An end below a request or different from an existing end is refused.

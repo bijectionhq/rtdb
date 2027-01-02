@@ -2120,22 +2120,22 @@ impl FlushWriter<'_> {
         if self.database.require_prefix()?.newest_root().map(|root| (root.at, root.root)) != published { return Ok(()); }
         self.database.seat_lifecycle().release_read_records(cursor.through()).await?;
         if !drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0) { return Ok(()); }
-        let Some(installed) = self.trim_log(&cursor, &root).await? else { return Ok(()) };
+        let Some(installed) = self.install_trim_checkpoint(&cursor, &root).await? else { return Ok(()) };
         self.settle_trim(writer_epoch, &root, installed).await
     }
 
-    /// Lets the log drop what lies below `cursor`. `None` where it keeps the records: a departed segment accepts only a
-    /// committed end or its boundary, and a segment that still holds unarchived records is kept until a later root covers it.
-    async fn trim_log(&self, cursor: &LogCursor, root: &PublishedCut) -> Result<Option<DurableRoot>> {
+    /// Install coverage only. No segment can be retired until the registered root and archive have been checked and the
+    /// retirement recorded. A departed segment may need a later root at its boundary or committed end.
+    async fn install_trim_checkpoint(&self, cursor: &LogCursor, root: &PublishedCut) -> Result<Option<DurableRoot>> {
         let log = Arc::clone(self.database.log());
-        match log.admin().trim(cursor, root.cut().digest).await {
+        match log.admin().install_checkpoint(cursor, root.cut().digest).await {
             Ok(installed) => Ok(Some(installed)),
             Err(MutationError::Refused(StorageRefusal::EndMismatch { .. } | StorageRefusal::StillNeeded { .. })) => Ok(None),
             Err(error) => Err(error.anomaly()),
         }
     }
 
-    /// Records what the log dropped, and tells the register of the root that it stands on.
+    /// Register the recovery point even when the keepers still owe physical retirement.
     async fn settle_trim(&mut self, writer_epoch: AppendAuthority, root: &PublishedCut, installed: DurableRoot) -> Result<()> {
         if let Some(seat) = self.database.db_log.seat() { seat.adopt_generation(); }
         let evidence = root.trim_evidence(installed.clone()).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?;

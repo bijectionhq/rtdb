@@ -142,17 +142,23 @@ impl CollectionRecords<'_> {
         let cursor = basis.cursor();
         let row = self.request_trim(basis, accounted).await?;
         if !step::trim_due_step(row.is_owed(), row.ending.is_some(), row.requested, cursor.through().0) { return Ok(row); }
-        let installed = match log.admin().trim(cursor, basis.digest()).await {
-            Ok(root) => root,
+        let installed = match log.admin().advance_trim(cursor, basis.digest()).await {
+            Ok(Some(root)) => root,
+            Ok(None) => {
+                tracing::debug!(target: "rtdb::writer::flow", through = cursor.through().0, "Log retirement remains owed");
+                return Ok(row);
+            }
             Err(MutationError::Refused(StorageRefusal::StillNeeded { .. } | StorageRefusal::EndMismatch { .. })) => return Ok(row),
             Err(error) => return Err(error.anomaly()),
         };
         let through = step::trim_receipt_step(installed.cursor() == cursor, installed.digest(), basis.digest(), cursor.through().0)
             .ok_or_else(malformed_retirement)?;
-        self.edit_log_retirement(cursor.database().uuid(), |row| {
+        let updated = self.edit_log_retirement(cursor.database().uuid(), |row| {
             row.confirmed = row.confirmed.max(through);
             Ok(())
-        }).await
+        }).await?;
+        tracing::debug!(target: "rtdb::writer::flow", through, "Log retirement confirmed");
+        Ok(updated)
     }
 
     /// The release is issued only from durable disposal evidence.

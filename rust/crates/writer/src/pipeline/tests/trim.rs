@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::pipeline::{LogAppend, LogBudget};
 use crate::test_support::{Cell, DATABASE};
-use rtdb_log::test_support::held_log;
+use rtdb_log::test_support::{held_log, scheduled_drop_log};
 use rtdb_log::{AppendBatch, AppendOutcome, Frame, MutationError, RtdbLog, StorageRefusal, root_digest};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn};
 
@@ -66,10 +66,19 @@ impl RootReadBack for Images {
 
 #[tokio::test]
 async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_coverage() {
+    let (log, hold) = held_log();
+    check_pending_retirement(log, async { hold.release() }).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn erasure_in_progress_keeps_the_log_due_across_reopen_until_every_store_confirms() {
+    check_pending_retirement(scheduled_drop_log(), tokio::time::advance(std::time::Duration::from_secs(60))).await;
+}
+
+async fn check_pending_retirement(log: rtdb_log::Adapter, finish: impl std::future::Future<Output = ()>) {
     let cell = Cell::new();
     rtdb_unit_store::birth_records::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
     let database = DatabaseId::from(DATABASE);
-    let (log, hold) = held_log();
     let records = CollectionRecords::new(cell.store.as_ref());
     let images = Images(rtdb_keys::memory::memory_bucket("recovery"));
     log.birth(database, root_digest(b"empty")).await.unwrap();
@@ -106,10 +115,12 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     assert!(owed.is_owed());
     assert_eq!(owed.through(), Lsn(1));
     let fresh = CollectionRecords::new(cell.store.as_ref());
+    assert_eq!(fresh.log_retirement(DATABASE).await.unwrap(), owed);
+    let basis = fresh.trim_basis(&log, evidence(), &images).await.unwrap().unwrap();
     let archive = AccountedHistory::read(cell.store.as_ref(), domain, DATABASE, Lsn(1)).await.unwrap().unwrap();
     assert_eq!(fresh.retire_through(&log, &basis, &archive).await.unwrap(), owed);
     assert_eq!(images.0.get("image").await.unwrap().unwrap().0, image);
-    // A parked cut covers Lsn(1) via its sealed predecessor, so `read` reports it retired while the hold prevents retirement.
+    // A parked cut covers Lsn(1) via its sealed predecessor, so `read` reports it retired while retirement is still pending.
     assert!(matches!(log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await, Err(StorageRefusal::Gone)));
 
     let now = log.time_window().await.unwrap().into();
@@ -124,7 +135,7 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let Err(pressure) = budget(first).admit([1].into_iter(), LogAppend::Client) else { panic!("expected pressure") };
     assert_eq!(pressure.code, crate::errors::LOG_FLUSH_PRESSURE);
     assert!(budget(first).admit([1].into_iter(), LogAppend::Flush).is_ok());
-    hold.release();
+    finish.await;
     let caught_up = fresh.retire_through(&log, &basis, &archive).await.unwrap();
     assert!(!caught_up.is_owed());
     assert_eq!(fresh.log_retirement(DATABASE).await.unwrap(), caught_up);

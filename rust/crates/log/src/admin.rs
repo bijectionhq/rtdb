@@ -62,6 +62,20 @@ impl logkeeper::StoreDestructionAuthority for Authority {
 pub struct Admin(pub(crate) Port);
 
 impl Admin {
+    /// Bind a recovery point without giving up the records it covers.
+    pub async fn install_checkpoint(&self, cursor: &LogCursor, digest: [u8; 32]) -> Result<DurableRoot, MutationError> {
+        self.0.changing()?.admin().install_checkpoint(&cursor.0, digest).await.map(Into::into).map_err(Into::into)
+    }
+
+    /// The caller has recorded the trim. `None` means all outstanding stores
+    /// reported erasure in progress. Only a returned root confirms retirement.
+    pub async fn advance_trim(&self, cursor: &LogCursor, digest: [u8; 32]) -> Result<Option<DurableRoot>, MutationError> {
+        match self.0.changing()?.advance_trim(&cursor.0, digest).await? {
+            logkeeper::TrimProgress::Complete(root) => Ok(Some(root.into())),
+            logkeeper::TrimProgress::Erasing => Ok(None),
+        }
+    }
+
     /// The caller must persist the image before handing over its digest.
     pub async fn trim(&self, cursor: &LogCursor, digest: [u8; 32]) -> Result<DurableRoot, MutationError> {
         self.0.changing()?.trim(&cursor.0, digest).await.map(Into::into).map_err(Into::into)

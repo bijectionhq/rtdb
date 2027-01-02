@@ -51,14 +51,14 @@ impl LogBackend for Timed {
         Box::pin(async move { Ok(sample) })
     }
 
-    fn trim<'a>(
+    fn advance_trim<'a>(
         &'a self, cursor: &'a logkeeper::LogCursor, root: logkeeper::Digest32,
-    ) -> BoxFuture<'a, std::result::Result<logkeeper::DurableRoot, logkeeper::WriteError>> {
+    ) -> BoxFuture<'a, std::result::Result<logkeeper::TrimProgress, logkeeper::WriteError>> {
         if self.trim_held.load(Ordering::Acquire) {
             let why = logkeeper::Precondition::StillNeeded { through: cursor.through() };
             return Box::pin(async move { Err(logkeeper::WriteError::Refused(logkeeper::Refusal::Precondition(why))) });
         }
-        LogBackend::trim(&self.log, cursor, root)
+        LogBackend::advance_trim(&self.log, cursor, root)
     }
 }
 

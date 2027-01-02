@@ -27,6 +27,13 @@ impl Adapter {
     }
 }
 
+/// Exercise the interval between a drop and the keeper's scheduled checkpoint.
+pub fn scheduled_drop_log() -> Adapter {
+    let cluster = TestCluster::builder().build();
+    for replica in cluster.replicas() { cluster.checkpoint_drops_on_schedule(replica); }
+    Adapter::bind(cluster.log(Node(0)))
+}
+
 /// A fresh log whose node cannot reach any replica.
 pub fn partitioned_log() -> Adapter {
     let cluster = TestCluster::builder().build();
@@ -60,14 +67,14 @@ impl LogBackend for RetentionHold {
     fn admin(&self) -> logkeeper::Admin { self.log.admin() }
     fn log_ref_of(&self, id: logkeeper::LogId) -> logkeeper::LogRef { self.log.log_ref_of(id) }
 
-    fn trim<'a>(
+    fn advance_trim<'a>(
         &'a self, cursor: &'a logkeeper::LogCursor, root: logkeeper::Digest32,
-    ) -> BoxFuture<'a, Result<logkeeper::DurableRoot, WriteError>> {
+    ) -> BoxFuture<'a, Result<logkeeper::TrimProgress, WriteError>> {
         if self.held.load(Ordering::Acquire) {
             let why = Precondition::StillNeeded { through: cursor.through() };
             return Box::pin(async move { Err(WriteError::Refused(Refusal::Precondition(why))) });
         }
-        LogBackend::trim(&self.log, cursor, root)
+        LogBackend::advance_trim(&self.log, cursor, root)
     }
 }
 

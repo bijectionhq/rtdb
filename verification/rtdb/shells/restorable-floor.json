@@ -414,7 +414,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "what is given up is stored before the log is asked to drop it": "let row = self\\.request_trim\\(basis, accounted\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?log\\.admin\\(\\)\\.trim\\(cursor, basis\\.digest\\(\\)\\)\\.await[\\s\\S]*?let row = self\\.edit_log_retirement\\(database, \\|row\\| row\\.end_at\\(end\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?log\\.admin\\(\\)\\.retire_log\\(DatabaseId::from\\(database\\)\\)\\.await"
+        "what is given up is stored before the log is asked to drop it": "let row = self\\.request_trim\\(basis, accounted\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?log\\.admin\\(\\)\\.advance_trim\\(cursor, basis\\.digest\\(\\)\\)\\.await[\\s\\S]*?let row = self\\.edit_log_retirement\\(database, \\|row\\| row\\.end_at\\(end\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?log\\.admin\\(\\)\\.retire_log\\(DatabaseId::from\\(database\\)\\)\\.await"
       }
     },
     {
@@ -422,7 +422,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "nothing of a log is given up past its trim basis or past what the archive accounts for": "if !accounted\\.covers\\(database, through\\) \\{ return Err\\(malformed_retirement\\(\\)\\); \\}[\\s\\S]*?let cursor = basis\\.cursor\\(\\);\\s*let row = self\\.request_trim\\(basis, accounted\\)\\.await\\?;\\s*if !step::trim_due_step\\(row\\.is_owed\\(\\), row\\.ending\\.is_some\\(\\), row\\.requested, cursor\\.through\\(\\)\\.0\\) \\{ return Ok\\(row\\); \\}\\s*let installed = match log\\.admin\\(\\)\\.trim\\(cursor, basis\\.digest\\(\\)\\)\\.await \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?let through = step::trim_receipt_step\\(installed\\.cursor\\(\\) == cursor, installed\\.digest\\(\\), basis\\.digest\\(\\), cursor\\.through\\(\\)\\.0\\)\\s*\\.ok_or_else\\(malformed_retirement\\)\\?;"
+        "nothing of a log is given up past its trim basis or past what the archive accounts for": "if !accounted\\.covers\\(database, through\\) \\{ return Err\\(malformed_retirement\\(\\)\\); \\}[\\s\\S]*?let cursor = basis\\.cursor\\(\\);\\s*let row = self\\.request_trim\\(basis, accounted\\)\\.await\\?;\\s*if !step::trim_due_step\\(row\\.is_owed\\(\\), row\\.ending\\.is_some\\(\\), row\\.requested, cursor\\.through\\(\\)\\.0\\) \\{ return Ok\\(row\\); \\}\\s*let installed = match log\\.admin\\(\\)\\.advance_trim\\(cursor, basis\\.digest\\(\\)\\)\\.await \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?let through = step::trim_receipt_step\\(installed\\.cursor\\(\\) == cursor, installed\\.digest\\(\\), basis\\.digest\\(\\), cursor\\.through\\(\\)\\.0\\)\\s*\\.ok_or_else\\(malformed_retirement\\)\\?;"
       }
     },
     {

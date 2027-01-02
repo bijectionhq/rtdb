@@ -171,7 +171,10 @@ Positive maximum ages also arm the idle writer.
 Two table uploads can overlap under the same frozen prefix.
 Once a root is registered, a byte-due successor can freeze and upload its files while the previous root supplies evidence for segment retirement.
 The older segments go once that root is registered ([The retirement of a log](reclamation.md#the-retirement-of-a-log)).
-The writer punctures their records, stores how far the log is given up, and lets `CollectionRecords::retire_through` take the keys and the copies.
+The writer punctures the records and installs the checkpoint without asking the keepers to drop a segment.
+It verifies the registered image and archive coverage, stores how far the log is given up, and lets `CollectionRecords::retire_through` take the keys and the copies.
+A keeper can report that it is still erasing its copy while it waits for its next checkpoint. The writer can finish that pass if every outstanding reply says this.
+Retirement stays due until a matching trim confirms every obligation. Silence or an ambiguous answer still fails the pass.
 What that pass leaves is on the row, and the next pass or a collection goes on from there.
 Only a rolled segment that was not given up blocks parking.
 An explicit drain or waiting derived publication excludes this scheduling choice.
