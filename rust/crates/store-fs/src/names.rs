@@ -54,7 +54,10 @@ pub(crate) enum Custody {
 pub(crate) struct RootLock {
     root: PathBuf,
     apple_sync: AppleSync,
-    pub(crate) cas: Mutex<File>,
+    pub(crate) cas: Mutex<()>,
+    counter: File,
+    #[cfg(unix)]
+    counter_identity: (u64, u64),
     /// Taken inside `cas`, and never held through a sync, so a read does not wait for a writer's.
     names: Mutex<Names>,
     _holder: File,
@@ -92,15 +95,29 @@ impl RootLock {
 
     fn held(root: &Path, apple_sync: AppleSync, holder: File) -> Result<Self> {
         holder.lock_shared().map_err(|error| Error::io(root, error))?;
-        let cas = Mutex::new(lock_file(root, CAS_LOCK)?);
-        Ok(Self { root: root.to_owned(), apple_sync, cas, names: Mutex::default(), _holder: holder })
+        let counter = lock_file(root, CAS_LOCK)?;
+        #[cfg(unix)]
+        let counter_identity = {
+            use std::os::unix::fs::MetadataExt;
+            let stat = counter.metadata().map_err(|error| Error::io(CAS_LOCK, error))?;
+            (stat.dev(), stat.ino())
+        };
+        Ok(Self {
+            root: root.to_owned(), apple_sync, cas: Mutex::new(()), counter,
+            #[cfg(unix)]
+            counter_identity,
+            names: Mutex::default(), _holder: holder,
+        })
     }
 
     /// Excludes every other handle's compare-and-set on the root until the guard drops.
     pub(crate) fn lock(&self, custody: Custody) -> Result<RootGuard<'_>> {
-        let file = self.cas.lock();
-        file.lock().map_err(|error| Error::io(CAS_LOCK, error))?;
-        let mut guard = RootGuard { file, names: &self.names, root: &self.root, apple_sync: self.apple_sync, custody };
+        let exclusive = self.cas.lock();
+        self.counter.lock().map_err(|error| Error::io(CAS_LOCK, error))?;
+        let mut guard = RootGuard {
+            _exclusive: exclusive, file: &self.counter, names: &self.names, root: &self.root,
+            apple_sync: self.apple_sync, custody,
+        };
         if custody == Custody::Durable {
             guard.recount()?;
         }
@@ -129,8 +146,27 @@ impl RootLock {
     /// remembered one.
     fn is_durable(&self, directory: &Path) -> bool {
         let names = self.names.lock();
-        names.directories.contains(directory)
-            && count_still_current(names.count, fs::read(self.root.join(CAS_LOCK)).as_deref())
+        names.directories.contains(directory) && self.counter_matches(names.count)
+    }
+
+    /// The lock already holds this file open. Check the name still refers to
+    /// that file, then read the whole counter without moving a writer's cursor.
+    #[cfg(unix)]
+    fn counter_matches(&self, count: u64) -> bool {
+        use std::os::unix::fs::{FileExt, MetadataExt};
+
+        let Ok(stat) = fs::metadata(self.root.join(CAS_LOCK)) else { return false };
+        if (stat.dev(), stat.ino()) != self.counter_identity { return false; }
+        let Some(length) = bucket_step::counter_bytes(stat.len()) else { return false };
+        let mut raw = [0; 8];
+        let Some(bytes) = raw.get_mut(..length) else { return false };
+        let read = self.counter.read_at(bytes, 0);
+        matches!(read, Ok(n) if n == length) && count_still_current(count, read.map(|_| &*bytes))
+    }
+
+    #[cfg(not(unix))]
+    fn counter_matches(&self, count: u64) -> bool {
+        count_still_current(count, fs::read(self.root.join(CAS_LOCK)).as_deref())
     }
 }
 
@@ -148,7 +184,8 @@ fn lock_file(root: &Path, name: &str) -> Result<File> {
 
 /// One operation's exclusion on its root, and the only way from a name under the root to an answer.
 pub(crate) struct RootGuard<'a> {
-    file: MutexGuard<'a, File>,
+    _exclusive: MutexGuard<'a, ()>,
+    file: &'a File,
     names: &'a Mutex<Names>,
     root: &'a Path,
     apple_sync: AppleSync,
@@ -457,6 +494,15 @@ mod tests {
         fs::write(&counter, 0u64.to_be_bytes()).unwrap();
         assert!(lock.is_durable(root));
         assert!(!count_still_current(0, Err(std::io::ErrorKind::PermissionDenied)));
+        fs::write(&counter, [0; 9]).unwrap();
+        assert!(!lock.is_durable(root));
+        #[cfg(unix)]
+        {
+            fs::rename(&counter, root.join("previous")).unwrap();
+            assert!(!lock.is_durable(root));
+            fs::write(&counter, 0u64.to_be_bytes()).unwrap();
+            assert!(!lock.is_durable(root));
+        }
     }
 
     #[test]
