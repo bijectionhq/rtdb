@@ -365,29 +365,30 @@ impl CensusFold {
     }
 
     pub fn drop_table(&mut self, table: Iid) -> Result<()> {
-        if self.rows.range((table, Iid::MIN)..=(table, Iid::MAX)).next().is_none() {
+        let ids: Vec<RowId> = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX))
+            .map(|(&id, _)| id)
+            .collect();
+        if ids.is_empty() {
             return Ok(());
         }
-        let (before, at_min, rest) = self.rows.clone().split_lookup(&(table, Iid::MIN));
-        let (mid, at_max, after) = rest.split_lookup(&(table, Iid::MAX));
         let mut removed = Totals::default();
-        for row in at_min.iter().chain(mid.values()).chain(at_max.iter()) {
-            if let Some(size) = row.current() {
+        for &id in &ids {
+            if let Some(row) = self.rows.get(&id)
+                && let Some(size) = row.current()
+            {
                 removed = removed.plus(size.into())?;
             }
         }
         if census_step::holds_rows(removed.live_keys) {
             self.aggregate.remove_totals(table, removed)?;
         }
-        for (id, row) in at_min.into_iter().map(|r| ((table, Iid::MIN), r))
-            .chain(mid.into_iter())
-            .chain(at_max.into_iter().map(|r| ((table, Iid::MAX), r)))
-        {
-            if let Some(time) = row.next_change() {
+        for id in ids {
+            if let Some(row) = self.rows.remove(&id)
+                && let Some(time) = row.next_change()
+            {
                 self.due.remove(&(time, id));
             }
         }
-        self.rows = before.union(after);
         Ok(())
     }
 

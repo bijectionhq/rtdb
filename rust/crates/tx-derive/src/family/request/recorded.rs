@@ -44,14 +44,32 @@ pub fn commitments(submit: &Submit) -> Commitments {
 /// `submit.ops` in a single pass, avoiding both intermediate `proto::Mutation` structs on the
 /// hot path and a second encoding pass when constructing [`RecordedRequest`].
 pub fn commitments_and_arm(submit: &Submit) -> (Commitments, Vec<u8>) {
-    let cap: usize = submit.ops.iter().map(|op| match op {
-        Mutation::Put { table, row } => {
-            let put_len = len_delimited(1, table_encoded_len(table)) + len_delimited(2, put_row_encoded_len(row));
-            len_delimited(1, len_delimited(3, put_len))
-        }
-        _ => 128,
-    }).sum();
-    let mut arm_bytes = Vec::with_capacity(cap);
+    let mut arm_bytes = if submit.ops.len() <= 1 {
+        Vec::new()
+    } else {
+        let cap: usize = submit.ops.iter().map(|op| match op {
+            Mutation::Put { table, row } => {
+                let put_len = len_delimited(1, table_encoded_len(table)) + len_delimited(2, put_row_encoded_len(row));
+                len_delimited(1, len_delimited(3, put_len))
+            }
+            Mutation::Delete { table, key, units } => {
+                let del_len = len_delimited(1, table_encoded_len(table))
+                    + units.iter().map(|u| len_delimited(4, u.len())).sum::<usize>()
+                    + len_delimited(5, row_key_payload_len(key));
+                len_delimited(1, len_delimited(4, del_len))
+            }
+            Mutation::SetGlobal { key, value_digest } => {
+                let g_len = len_delimited(1, key.len()) + len_delimited(2, value_digest.len());
+                len_delimited(1, len_delimited(17, g_len))
+            }
+            Mutation::Erase(erase) => {
+                let e_len: usize = erase.scope_keys.iter().map(|u| len_delimited(1, u.len())).sum();
+                len_delimited(1, len_delimited(6, e_len))
+            }
+            _ => 128,
+        }).sum();
+        Vec::with_capacity(cap)
+    };
     for op in &submit.ops {
         encode_mutation_entry(op, &mut arm_bytes);
     }
@@ -284,34 +302,68 @@ fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
             write_sized_submessage(2, row_len, out);
             encode_put_row(row, out);
         }
-        Mutation::Delete { table, key, units } => encode_named_mutation(4, table, out, |deleted| {
-            encode_byte_set(4, units, deleted);
-            encode_row_key(5, key, deleted);
-        }),
+        Mutation::Delete { table, key, units } => {
+            let table_len = table_encoded_len(table);
+            let del_len = len_delimited(1, table_len)
+                + units.iter().map(|u| len_delimited(4, u.len())).sum::<usize>()
+                + len_delimited(5, row_key_payload_len(key));
+            let op_len = len_delimited(4, del_len);
+            out.reserve(len_delimited(1, op_len));
+            write_sized_submessage(1, op_len, out);
+            write_sized_submessage(4, del_len, out);
+            write_sized_submessage(1, table_len, out);
+            encode_table(table, out);
+            encode_byte_set(4, units, out);
+            encode_row_key(5, key, out);
+        }
         Mutation::Retract { table, key, from, to, units } => encode_named_mutation(9, table, out, |retracted| {
             encode_byte_set(6, units, retracted);
             encode_length_delimited_msg(7, &bound_message(*from), retracted);
             encode_length_delimited_msg(8, &bound_message(*to), retracted);
             encode_row_key(9, key, retracted);
         }),
-        Mutation::AtomicAdd(delta) => encode_named_mutation(28, &delta.table, out, |add| {
-            encode_bytes_field(4, delta.column.as_bytes(), add);
-            encode_varint_field(5, zigzag(delta.delta), add);
-            encode_optional_varint(6, delta.min.map(zigzag), add);
-            encode_optional_varint(7, delta.max.map(zigzag), add);
-            encode_row_key(13, &delta.key, add);
-        }),
+        Mutation::AtomicAdd(delta) => {
+            let table_len = table_encoded_len(&delta.table);
+            let add_len = len_delimited(1, table_len)
+                + len_delimited(4, delta.column.len())
+                + varint_field_len(5, zigzag(delta.delta))
+                + delta.min.map_or(0, |v| varint_field_len(6, zigzag(v)))
+                + delta.max.map_or(0, |v| varint_field_len(7, zigzag(v)))
+                + len_delimited(13, row_key_payload_len(&delta.key));
+            let op_len = len_delimited(28, add_len);
+            out.reserve(len_delimited(1, op_len));
+            write_sized_submessage(1, op_len, out);
+            write_sized_submessage(28, add_len, out);
+            write_sized_submessage(1, table_len, out);
+            encode_table(&delta.table, out);
+            encode_bytes_field(4, delta.column.as_bytes(), out);
+            encode_varint_field(5, zigzag(delta.delta), out);
+            encode_optional_varint(6, delta.min.map(zigzag), out);
+            encode_optional_varint(7, delta.max.map(zigzag), out);
+            encode_row_key(13, &delta.key, out);
+        }
         Mutation::RequireUnique(condition) => encode_named_mutation(12, &condition.table, out, |unique| {
             encode_bytes_field(2, condition.index.as_bytes(), unique);
             for value in &condition.values { write_submessage(4, unique, |buf| encode_typed_value(value, buf)); }
             encode_bytes_field(5, &condition.partition_key, unique);
         }),
-        Mutation::SetGlobal { key, value_digest } => write_submessage(1, out, |entry| {
-            encode_set_global(17, key, value_digest, entry);
-        }),
-        Mutation::Erase(erase) => write_submessage(1, out, |entry| {
-            write_submessage(6, entry, |buf| encode_byte_set(1, &erase.scope_keys, buf));
-        }),
+        Mutation::SetGlobal { key, value_digest } => {
+            let g_len = len_delimited(1, key.len()) + len_delimited(2, value_digest.len());
+            let op_len = len_delimited(17, g_len);
+            out.reserve(len_delimited(1, op_len));
+            write_sized_submessage(1, op_len, out);
+            write_sized_submessage(17, g_len, out);
+            encode_bytes_field(1, key, out);
+            encode_bytes_field(2, value_digest, out);
+        }
+        Mutation::Erase(erase) => {
+            let e_len: usize = erase.scope_keys.iter().map(|u| len_delimited(1, u.len())).sum();
+            let op_len = len_delimited(6, e_len);
+            out.reserve(len_delimited(1, op_len));
+            write_sized_submessage(1, op_len, out);
+            write_sized_submessage(6, e_len, out);
+            encode_byte_set(1, &erase.scope_keys, out);
+        }
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::InstantSeries(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)

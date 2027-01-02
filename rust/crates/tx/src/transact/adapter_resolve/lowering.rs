@@ -41,7 +41,7 @@ pub(in crate::transact) enum EngineOp {
 /// A table definition and its ordered catalog and registry effects.
 pub(in crate::transact) enum TableOp {
     Catalog(CatalogEffect),
-    TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
+    TypedStorage { table: TableRef, columns: Arc<StructFields<LogicalType>> },
     /// Records a table's definition in the registry.
     Define { id: Vec<u8>, cells: StructFields<Value> },
     /// Ends a table's definition in the registry.
@@ -80,7 +80,7 @@ impl IntoIterator for Lowered {
 pub(in crate::transact) enum LoweredOp {
     Catalog(CatalogEffect),
     /// A typed table's row or index storage uses binary keys and its own definition registry.
-    TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
+    TypedStorage { table: TableRef, columns: Arc<StructFields<LogicalType>> },
     Put { table: TableRef, id: EntityId, valid: Option<ValidTime>, cells: StructFields<Value> },
     Row(RowEffect),
     /// Ends one row, named with the locality value that places it, over `valid`. The removal depends on `units`.
@@ -579,18 +579,29 @@ fn refusal_interval(ends: &adapter::DeleteValidTime, valid: Interval) -> Result<
 }
 
 /// The system columns every typed table declares, which redeclare a dropped table.
-fn system_schema() -> StructFields<LogicalType> {
-    StructFields::from([(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))])
+fn system_schema() -> Arc<StructFields<LogicalType>> {
+    static SCHEMA: std::sync::OnceLock<Arc<StructFields<LogicalType>>> = std::sync::OnceLock::new();
+    Arc::clone(SCHEMA.get_or_init(|| {
+        Arc::new(StructFields::from([(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]))
+    }))
 }
 
 /// The columns of an index table's entries: the storage key of the row each names, and, where the table is placed, the
 /// place cell the entry's own place is read from, as its rows' are.
-fn index_schema(placed: bool) -> StructFields<LogicalType> {
-    let mut schema = StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]);
+fn index_schema(placed: bool) -> Arc<StructFields<LogicalType>> {
+    static UNPLACED: std::sync::OnceLock<Arc<StructFields<LogicalType>>> = std::sync::OnceLock::new();
+    static PLACED: std::sync::OnceLock<Arc<StructFields<LogicalType>>> = std::sync::OnceLock::new();
     if placed {
-        schema.insert(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary));
+        Arc::clone(PLACED.get_or_init(|| {
+            let mut schema = StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]);
+            schema.insert(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary));
+            Arc::new(schema)
+        }))
+    } else {
+        Arc::clone(UNPLACED.get_or_init(|| {
+            Arc::new(StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]))
+        }))
     }
-    schema
 }
 
 #[cfg(test)]

@@ -91,6 +91,11 @@ fn narrow_place_range(range: KeyRange, place: &[u8], term: &Filter) -> KeyRange 
 
 /// Intersect the explicit place's bounds with conjuncts on its id.
 pub fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
+    if let Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) }) = predicate.row_filter() {
+        let key = row_key(place, id);
+        let end = rtdb_storage_encoding::key_span::after_row(&key);
+        return (key, end);
+    }
     let mut range = place_rows(place);
     let terms = match predicate.row_filter() {
         Some(Filter::And(terms)) => terms.as_slice(),
