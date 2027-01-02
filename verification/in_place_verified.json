@@ -14159,11 +14159,11 @@
       }
     },
     "rust/crates/adapter-feeds": {
-      "revision": "df9b0a025e25678aa31eabd1dddc30e6ce89e210",
+      "revision": "dfef7d7c139d65513bccf3861e92fa40fdb5a071",
       "verus": "0.2026.11.20.9da409b",
-      "source": "8cb0ee15aaf45a6eff505b98b06c810cd2a8907beebd589a026be891cdbb8667",
-      "interface": "b5f4e15ffd12d03f511cd7a65f0d672dd98d0e08f12e647ec11c46c0cc3fa7cd",
-      "proof_interface": "9f53dfe886d7d5bea1a0061596214942f2eddbea12ea43c6ceef38071462ec8c",
+      "source": "f2cce11e680f0cb49a69e00a9c7634ecee540e63da8efdcec5cd78566cf0f460",
+      "interface": "5acbf2b18e261d735d7d52e92d070a7738d5f5dda031b012347b64f8a17f3b87",
+      "proof_interface": "41a607b9080fd62c2a21cbd50b1c051f1823471185c87e61a06d9fcff58dd4f6",
       "modules": {
         "change_step": {
           "body": "84787d4d9ec22463957ba0048a52287a2ea29851db1e428451693fa0550e2dc7",
@@ -32488,6 +32488,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
@@ -1220979,11 +1220980,11 @@
       }
     },
     "rust/crates/query": {
-      "revision": "df9b0a025e25678aa31eabd1dddc30e6ce89e210",
+      "revision": "dfef7d7c139d65513bccf3861e92fa40fdb5a071",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a92bc5ec2df9ac307f43a27e5936d09179127d1c71199cb9c7e2dc8905513a25",
-      "interface": "dddc8edec8d790148092ec4503e2e6cd630df1ecec790327ac54f873abd4f2e5",
-      "proof_interface": "1ffcdeb75576ccec906eb647342cb1ee361b8ef27f776a8a4fb55c12c4c4b7cc",
+      "source": "f3394d34eecf440e460392a0a246ad4d08291c9a999b6edf6e32d0738d7cc408",
+      "interface": "eb4afb3107e1aaf75096aba55f2afd0594317e0de143c19794e3bd6e4525c75e",
+      "proof_interface": "3f6f08f7699b16e0f334bad0eaec6d86fe5beaa1583c01d1686bab1c8cfda33e",
       "modules": {
         "analysis::analysis_step": {
           "body": "52bae27798dbea95e74080eaa132542a7bc9ead855993c2ba82172d43d4e326e",
@@ -1246529,6 +1246530,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
@@ -1338756,11 +1338758,11 @@
       }
     },
     "rust/crates/resolve": {
-      "revision": "df9b0a025e25678aa31eabd1dddc30e6ce89e210",
+      "revision": "dfef7d7c139d65513bccf3861e92fa40fdb5a071",
       "verus": "0.2026.11.20.9da409b",
-      "source": "19d191511c15bdee6e5bb8e7b4e03088439aa4cf134df235aa36b66baf4833f3",
-      "interface": "7a991dc45dcc926e657bf2baaef1d5909f6ad3c80397f292c1d793ff0b0cc517",
-      "proof_interface": "1e33ab2ee61cc639615aa10e59eb132d82b8105d3bbbfcc66eaa172429470645",
+      "source": "cbea4a1a2af39f0eb64cf71b0341618e8dcc7b7471cc3f3ae52b39c73cd0ffcc",
+      "interface": "9313ae77a69daa9ead8d2b84dd45433cc04b81ad50aee981d3c8a65176b4e985",
+      "proof_interface": "04b8d3ef4e21ba241629f702565298dc9688c66b8bd8117c1b83fd9a95e3ab5d",
       "modules": {
         "lower::dml_step": {
           "body": "931faf2699352a977f6286c411f0fe2aea3ba29fbb00ecf360bc61d8387c0e47",
@@ -1356144,6 +1356146,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
@@ -1546741,11 +1546744,11 @@
       }
     },
     "rust/crates/tx": {
-      "revision": "df9b0a025e25678aa31eabd1dddc30e6ce89e210",
+      "revision": "dfef7d7c139d65513bccf3861e92fa40fdb5a071",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ea2e9e76c001d507f41837c322a225a369c6749cda6ac9583083042f2eec4c00",
-      "interface": "4b93128ca994e984a4f41bf1eec93bba8bad0d6095e67c2d955d6cd5b31f897a",
-      "proof_interface": "fcad9cf8b136faef23034b7a2c79a63e41db5e6ab83dc420f43bb8153fce3780",
+      "source": "817d411736e1988a2940962639a11d10365fd66f58bb01d3a8a622499874c6c1",
+      "interface": "85f6a0d48532b5b0053de92658b15a59fd1a11e9c661f56052dc9a6a20de55e5",
+      "proof_interface": "d1edb811511122091522b4ff7ec1dd74b672589fb706c28bfc956d14e7d80b95",
       "modules": {
         "decide_step": {
           "body": "4b6daab0f4c59c32040634364a4e0b153b26134b89a597e8e2bc44a56bf18dec",
@@ -1568552,6 +1568555,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
@@ -1702139,11 +1702143,11 @@
       }
     },
     "rust/crates/writer-index": {
-      "revision": "df9b0a025e25678aa31eabd1dddc30e6ce89e210",
+      "revision": "dfef7d7c139d65513bccf3861e92fa40fdb5a071",
       "verus": "0.2026.11.20.9da409b",
-      "source": "f260328e0a44c5e5e730ae9024ee3f99d9426fd8e12b10b68ffbe45b8b5d8710",
-      "interface": "676f527d22244a9c667a1f544d3b090736a23a4fb7d91ca31073a961db922071",
-      "proof_interface": "1a484c174d2550083c15fc56093cee6a78fe6cea5d6877cc59896240c7cc4266",
+      "source": "54dd428daf42b41d36b0e623196e85973d064970b9a410265da3b899bdfe9cc6",
+      "interface": "5098266403c91a4e241eb76f27269032003e4893ceaaefb21d271efea473b0eb",
+      "proof_interface": "0cf6cb009b92c7c4aa4918be149eaa744cccedcd4004ba08aa4e9583088f9661",
       "modules": {
         "index_stages::registry_step": {
           "body": "902661dcbd0442126464f52618ca246e67bd9be6bbb8dd5a39a3d372a3c84f38",
@@ -1718600,6 +1718604,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
