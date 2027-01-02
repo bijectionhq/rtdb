@@ -411,8 +411,7 @@ fn gather_scalars_remapped(
     let Some(payload) = scalar_payload(&arrays, &mapped, ty)? else { return Ok(None) };
     let bound = gather_step::metadata_after(base, gather_step::validity_bytes(mapped.len()), payload).ok_or_else(size_error)?;
     lease.cover(bound)?;
-    let array = arrow_select::interleave::interleave(&arrays, &mapped)
-        .map_err(|error| invalid(crate::errors::COLUMN_SELECTION, error.to_string()))?;
+    let array = crate::interleave::interleave_scalars_fast(&arrays, &mapped)?;
     drop(batch_slots);
     drop(arrays);
     drop(mapped);
@@ -455,8 +454,7 @@ fn gather_scalars(
     lease.cover(bound)?;
     // Compact custody must detach even a contiguous run or a whole page that
     // is itself a slice. Only retain_scalar_span may choose to pin its source.
-    let array = arrow_select::interleave::interleave(&arrays, rows)
-        .map_err(|error| invalid(crate::errors::COLUMN_SELECTION, error.to_string()))?;
+    let array = crate::interleave::interleave_scalars_fast(&arrays, rows)?;
     cover_built(&mut scratch, base, array.as_ref(), &[])?;
     Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, scratch)))
 }

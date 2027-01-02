@@ -19,7 +19,7 @@ pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<Arr
     match arrays.first().map(|array| array.data_type()) {
         Some(DataType::Union(fields, arrow_schema::UnionMode::Dense)) =>
             interleave_union(fields, arrays, cells.iter().copied(), cells.len(), Padding::Null, interleave),
-        _ => arrow_select::interleave::interleave(arrays, cells).map_err(invalid),
+        _ => interleave_scalars_fast(arrays, cells),
     }
 }
 
@@ -501,7 +501,7 @@ fn copy_valid_picks(arrays: &[&dyn Array], picks: &[Pick]) -> Result<ArrayRef> {
     if let Some(slice) = picked_slice(arrays, picks, interleave_step::whole_run) {
         return Ok(slice);
     }
-    arrow_select::interleave::interleave(arrays, picks).map_err(invalid)
+    interleave_scalars_fast(arrays, picks)
 }
 
 fn copy_visible_picks(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {
@@ -516,7 +516,7 @@ fn copy_visible_picks(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<Arr
         inputs.push(null.as_ref());
         arrow_select::interleave::interleave(&inputs, &picks).map_err(invalid)
     } else {
-        arrow_select::interleave::interleave(arrays, &picks).map_err(invalid)
+        interleave_scalars_fast(arrays, &picks)
     }
 }
 
@@ -836,4 +836,109 @@ fn compact_selection_keeps_sliced_run_end_values_encoded() {
     assert_eq!(selected.run_ends().values(), &[1, 3, 4, 6]);
     let actual = selected.values().as_any().downcast_ref::<Int64Array>().unwrap().iter().collect::<Vec<_>>();
     assert_eq!(actual, [Some(11), None, Some(7), Some(42)]);
+}
+
+
+fn gather_non_null_primitive<T: arrow_array::ArrowPrimitiveType>(
+    arrays: &[&dyn Array],
+    rows: &[(usize, usize)],
+    data_type: &DataType,
+) -> Option<Result<ArrayRef>> {
+    if arrays.len() == 1 {
+        let array = arrays[0];
+        if array.null_count() != 0 {
+            return None;
+        }
+        let slice = array.as_any().downcast_ref::<arrow_array::PrimitiveArray<T>>()?.values().as_ref();
+        if !rows.iter().all(|&(src, row)| src == 0 && row < slice.len()) {
+            return Some(Err(invalid("Row position is outside its source batch")));
+        }
+        let out: Vec<T::Native> = rows.iter().map(|&(_, row)| slice[row]).collect();
+        let built = arrow_array::PrimitiveArray::<T>::new(arrow_buffer::ScalarBuffer::from(out), None)
+            .with_data_type(data_type.clone());
+        return Some(Ok(Arc::new(built)));
+    }
+    let mut slices: Vec<&[T::Native]> = Vec::with_capacity(arrays.len());
+    for &array in arrays {
+        if array.null_count() != 0 {
+            return None;
+        }
+        let arr = array.as_any().downcast_ref::<arrow_array::PrimitiveArray<T>>()?;
+        slices.push(arr.values().as_ref());
+    }
+    if !rows.iter().all(|&(src, row)| slices.get(src).is_some_and(|s| row < s.len())) {
+        return Some(Err(invalid("Row position is outside its source batch")));
+    }
+    let out: Vec<T::Native> = rows.iter().map(|&(src, row)| slices[src][row]).collect();
+    let built = arrow_array::PrimitiveArray::<T>::new(arrow_buffer::ScalarBuffer::from(out), None)
+        .with_data_type(data_type.clone());
+    Some(Ok(Arc::new(built)))
+}
+
+/// Fast non-null typed primitive gather avoiding generic `arrow_select::interleave` dispatch
+/// and double-indirection on single-source gathers; falls back to `arrow_select::interleave`.
+pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usize)]) -> Result<ArrayRef> {
+    use arrow_array::types::{
+        Date32Type, Date64Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
+        TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+        TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type,
+    };
+    use arrow_schema::TimeUnit;
+
+    if let Some(&first) = arrays.first() {
+        let ty = first.data_type();
+        let fast = match ty {
+            DataType::Int64 => gather_non_null_primitive::<Int64Type>(arrays, rows, ty),
+            DataType::Int32 => gather_non_null_primitive::<Int32Type>(arrays, rows, ty),
+            DataType::Int16 => gather_non_null_primitive::<Int16Type>(arrays, rows, ty),
+            DataType::Int8 => gather_non_null_primitive::<Int8Type>(arrays, rows, ty),
+            DataType::UInt64 => gather_non_null_primitive::<UInt64Type>(arrays, rows, ty),
+            DataType::UInt32 => gather_non_null_primitive::<UInt32Type>(arrays, rows, ty),
+            DataType::UInt16 => gather_non_null_primitive::<UInt16Type>(arrays, rows, ty),
+            DataType::UInt8 => gather_non_null_primitive::<UInt8Type>(arrays, rows, ty),
+            DataType::Float64 => gather_non_null_primitive::<Float64Type>(arrays, rows, ty),
+            DataType::Float32 => gather_non_null_primitive::<Float32Type>(arrays, rows, ty),
+            DataType::Date32 => gather_non_null_primitive::<Date32Type>(arrays, rows, ty),
+            DataType::Date64 => gather_non_null_primitive::<Date64Type>(arrays, rows, ty),
+            DataType::Timestamp(TimeUnit::Second, _) => gather_non_null_primitive::<TimestampSecondType>(arrays, rows, ty),
+            DataType::Timestamp(TimeUnit::Millisecond, _) => gather_non_null_primitive::<TimestampMillisecondType>(arrays, rows, ty),
+            DataType::Timestamp(TimeUnit::Microsecond, _) => gather_non_null_primitive::<TimestampMicrosecondType>(arrays, rows, ty),
+            DataType::Timestamp(TimeUnit::Nanosecond, _) => gather_non_null_primitive::<TimestampNanosecondType>(arrays, rows, ty),
+            _ => None,
+        };
+        if let Some(result) = fast {
+            return result;
+        }
+    }
+    arrow_select::interleave::interleave(arrays, rows)
+        .map_err(|error| invalid(error))
+
+}
+
+#[cfg(test)]
+mod fast_gather_tests {
+    use super::*;
+
+    #[test]
+    fn interleave_scalars_fast_handles_single_multi_timestamp_and_nullable_fallback() {
+        use arrow_array::{Int64Array, TimestampMicrosecondArray};
+        let a = Int64Array::from(vec![10, 20, 30]);
+        let b = Int64Array::from(vec![100, 200]);
+        let single = interleave_scalars_fast(&[&a], &[(0, 2), (0, 0), (0, 2)]).unwrap();
+        assert_eq!(single.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[30, 10, 30]);
+
+        let multi = interleave_scalars_fast(&[&a, &b], &[(1, 1), (0, 1), (1, 0)]).unwrap();
+        assert_eq!(multi.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[200, 20, 100]);
+
+        let ts = TimestampMicrosecondArray::from(vec![1, 2, 3]).with_timezone("UTC");
+        let ts_out = interleave_scalars_fast(&[&ts], &[(0, 2), (0, 0)]).unwrap();
+        assert_eq!(ts_out.data_type(), ts.data_type());
+        assert_eq!(ts_out.as_any().downcast_ref::<TimestampMicrosecondArray>().unwrap().values().as_ref(), &[3, 1]);
+
+        let with_null = Int64Array::from(vec![Some(5), None, Some(7)]);
+        let null_out = interleave_scalars_fast(&[&with_null], &[(0, 1), (0, 2)]).unwrap();
+        let arr = null_out.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert!(arr.is_null(0));
+        assert_eq!(arr.value(1), 7);
+    }
 }
