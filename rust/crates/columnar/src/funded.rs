@@ -3,8 +3,17 @@ use std::panic::RefUnwindSafe;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, ListArray, MapArray, RecordBatch, RecordBatchOptions,
-    StructArray, UnionArray, make_array,
+    Array, ArrayRef, ArrowPrimitiveType, BinaryArray, BooleanArray, FixedSizeBinaryArray,
+    LargeBinaryArray, LargeStringArray, ListArray, MapArray, PrimitiveArray, RecordBatch,
+    RecordBatchOptions, StringArray, StructArray, UnionArray, make_array,
+    types::{
+        Date32Type, Date64Type, Decimal128Type, Decimal256Type, DurationMicrosecondType,
+        DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type,
+        Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
+        Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType,
+        TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+        TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type,
+    },
 };
 use arrow_buffer::{
     ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer,
@@ -247,6 +256,16 @@ impl FundedAllocation {
             custody,
             charged_bytes,
         })
+    }
+
+    /// Creates one shared [`FundedAllocation`] for transport admission where every wrapped
+    /// [`Buffer`] retains its own backing slice alongside the shared charge and custody,
+    /// avoiding a duplicate `Vec<Buffer>` clone pass.
+    pub(crate) fn adopt_reservation(
+        reservation: Arc<MemoryReservation>,
+        custody: Option<Arc<dyn FundedCustody>>,
+    ) -> Arc<Self> {
+        Self::adopt_group(Vec::new(), reservation, custody)
     }
 
     /// Retain the exact slice independently of which backing the charge owner holds.
@@ -611,19 +630,12 @@ impl FundedColumn {
         reservation: Arc<MemoryReservation>,
         custody: Option<Arc<dyn FundedCustody>>,
     ) -> Result<Self> {
-        let data = array.to_data();
-        let mut retained = Vec::new();
-        visit_data_buffers(&data, &mut |buffer| {
-            if funded_step::buffer_has_backing(buffer.capacity()) {
-                retained.push(buffer.clone());
-            }
-        });
-        if retained.is_empty() {
-            return Ok(Self { array, owners: Arc::from([]) });
+        if !array_has_backing(array.as_ref()) {
+            return Ok(Self { array, owners: empty_owners() });
         }
-        let owner = FundedAllocation::adopt_group(retained, reservation, custody);
-        let wrapped = rewrap_array_data(data, &mut |_| Some(&owner))?;
-        Ok(Self::from_parts(make_array(wrapped), [owner]))
+        let owner = FundedAllocation::adopt_reservation(reservation, custody);
+        let wrapped = rewrap_array_with_owner(&array, &owner)?;
+        Ok(Self::from_parts(wrapped, [owner]))
     }
 
     fn collect_relayout_source_bases(
@@ -884,41 +896,6 @@ impl FundedBatch {
         self.schema_reservation.is_some()
     }
 
-    fn collect_transport_buffers(batch: &RecordBatch) -> (Vec<Buffer>, Vec<(ArrayData, bool)>) {
-        let mut retained = Vec::new();
-        let mut column_datas = Vec::with_capacity(batch.num_columns());
-        for array in batch.columns() {
-            let data = array.to_data();
-            let before = retained.len();
-            visit_data_buffers(&data, &mut |buffer| {
-                if funded_step::buffer_has_backing(buffer.capacity()) {
-                    retained.push(buffer.clone());
-                }
-            });
-            column_datas.push((data, funded_step::transport_has_backing(before, retained.len())));
-        }
-        (retained, column_datas)
-    }
-
-    fn wrap_transport_columns(
-        batch: &RecordBatch,
-        column_datas: Vec<(ArrayData, bool)>,
-        owner: Arc<FundedAllocation>,
-    ) -> Result<Vec<FundedColumn>> {
-        let shared_owners: Arc<[Arc<FundedAllocation>]> = Arc::from([Arc::clone(&owner)]);
-        let empty = empty_owners();
-        let mut columns = Vec::with_capacity(batch.num_columns());
-        for (array, (data, col_has_backing)) in batch.columns().iter().zip(column_datas) {
-            if col_has_backing {
-                let wrapped = rewrap_array_data(data, &mut |_| Some(&owner))?;
-                columns.push(FundedColumn { array: make_array(wrapped), owners: Arc::clone(&shared_owners) });
-            } else {
-                columns.push(FundedColumn { array: Arc::clone(array), owners: Arc::clone(&empty) });
-            }
-        }
-        Ok(columns)
-    }
-
     /// Admits a transport- or FFI-decoded [`RecordBatch`] whose backing bytes were reserved in `reservation`.
     pub fn admit_transport(
         batch: RecordBatch,
@@ -927,17 +904,32 @@ impl FundedBatch {
     ) -> Result<Self> {
         let schema = batch.schema();
         let row_count = batch.num_rows();
-        let (retained, column_datas) = Self::collect_transport_buffers(&batch);
-        if retained.is_empty() {
-            let empty = empty_owners();
+        let mut backed_count = 0usize;
+        let mut col_backed = Vec::with_capacity(batch.num_columns());
+        for array in batch.columns() {
+            let has = array_has_backing(array.as_ref());
+            if has { backed_count += 1; }
+            col_backed.push(has);
+        }
+        let empty = empty_owners();
+        if !funded_step::transport_has_backing(0, backed_count) {
             let columns = batch.columns().iter().map(|array| FundedColumn {
                 array: Arc::clone(array),
                 owners: Arc::clone(&empty),
             }).collect();
             return Self::from_columns(schema, columns, row_count);
         }
-        let owner = FundedAllocation::adopt_group(retained, reservation, custody);
-        let columns = Self::wrap_transport_columns(&batch, column_datas, owner)?;
+        let owner = FundedAllocation::adopt_reservation(reservation, custody);
+        let shared_owners: Arc<[Arc<FundedAllocation>]> = Arc::from([Arc::clone(&owner)]);
+        let mut columns = Vec::with_capacity(batch.num_columns());
+        for (array, has_backing) in batch.columns().iter().zip(col_backed) {
+            if has_backing {
+                let wrapped = rewrap_array_with_owner(array, &owner)?;
+                columns.push(FundedColumn { array: wrapped, owners: Arc::clone(&shared_owners) });
+            } else {
+                columns.push(FundedColumn { array: Arc::clone(array), owners: Arc::clone(&empty) });
+            }
+        }
         Self::from_columns(schema, columns, row_count)
     }
 
@@ -1138,6 +1130,235 @@ fn wrap_buffer<'a>(buffer: &Buffer, owner_for: &mut impl FnMut(&Buffer) -> Optio
     owner_for(buffer).map_or_else(|| buffer.clone(), |owner| FundedAllocation::wrap_slice(owner, buffer))
 }
 
+#[inline]
+fn wrap_slice_if_backed(owner: &Arc<FundedAllocation>, buffer: &Buffer) -> Buffer {
+    if !funded_step::buffer_has_backing(buffer.capacity()) {
+        return buffer.clone();
+    }
+    FundedAllocation::wrap_slice(owner, buffer)
+}
+
+#[inline]
+fn wrap_nulls_with_owner(nulls: Option<&NullBuffer>, owner: &Arc<FundedAllocation>) -> Option<NullBuffer> {
+    nulls.map(|nulls| {
+        let buffer = wrap_slice_if_backed(owner, nulls.buffer());
+        NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len()))
+    })
+}
+
+#[inline]
+fn nulls_have_backing(nulls: Option<&NullBuffer>) -> bool {
+    nulls.is_some_and(|n| funded_step::buffer_has_backing(n.buffer().capacity()))
+}
+
+fn primitive_has_backing<T: ArrowPrimitiveType>(array: &dyn Array) -> bool {
+    let Some(arr) = array.as_any().downcast_ref::<PrimitiveArray<T>>() else {
+        return data_has_nonempty_buffer(&array.to_data());
+    };
+    funded_step::buffer_has_backing(arr.values().inner().capacity()) || nulls_have_backing(arr.nulls())
+}
+
+fn array_has_backing(array: &dyn Array) -> bool {
+    use arrow_schema::{IntervalUnit, TimeUnit};
+    match array.data_type() {
+        DataType::Null => false,
+        DataType::Boolean => array.as_any().downcast_ref::<BooleanArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| funded_step::buffer_has_backing(arr.values().inner().capacity()) || nulls_have_backing(arr.nulls()),
+        ),
+        DataType::Int8 => primitive_has_backing::<Int8Type>(array),
+        DataType::Int16 => primitive_has_backing::<Int16Type>(array),
+        DataType::Int32 => primitive_has_backing::<Int32Type>(array),
+        DataType::Int64 => primitive_has_backing::<Int64Type>(array),
+        DataType::UInt8 => primitive_has_backing::<UInt8Type>(array),
+        DataType::UInt16 => primitive_has_backing::<UInt16Type>(array),
+        DataType::UInt32 => primitive_has_backing::<UInt32Type>(array),
+        DataType::UInt64 => primitive_has_backing::<UInt64Type>(array),
+        DataType::Float16 => primitive_has_backing::<Float16Type>(array),
+        DataType::Float32 => primitive_has_backing::<Float32Type>(array),
+        DataType::Float64 => primitive_has_backing::<Float64Type>(array),
+        DataType::Timestamp(TimeUnit::Second, _) => primitive_has_backing::<TimestampSecondType>(array),
+        DataType::Timestamp(TimeUnit::Millisecond, _) => primitive_has_backing::<TimestampMillisecondType>(array),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => primitive_has_backing::<TimestampMicrosecondType>(array),
+        DataType::Timestamp(TimeUnit::Nanosecond, _) => primitive_has_backing::<TimestampNanosecondType>(array),
+        DataType::Date32 => primitive_has_backing::<Date32Type>(array),
+        DataType::Date64 => primitive_has_backing::<Date64Type>(array),
+        DataType::Time32(TimeUnit::Second) => primitive_has_backing::<Time32SecondType>(array),
+        DataType::Time32(TimeUnit::Millisecond) => primitive_has_backing::<Time32MillisecondType>(array),
+        DataType::Time64(TimeUnit::Microsecond) => primitive_has_backing::<Time64MicrosecondType>(array),
+        DataType::Time64(TimeUnit::Nanosecond) => primitive_has_backing::<Time64NanosecondType>(array),
+        DataType::Duration(TimeUnit::Second) => primitive_has_backing::<DurationSecondType>(array),
+        DataType::Duration(TimeUnit::Millisecond) => primitive_has_backing::<DurationMillisecondType>(array),
+        DataType::Duration(TimeUnit::Microsecond) => primitive_has_backing::<DurationMicrosecondType>(array),
+        DataType::Duration(TimeUnit::Nanosecond) => primitive_has_backing::<DurationNanosecondType>(array),
+        DataType::Decimal128(_, _) => primitive_has_backing::<Decimal128Type>(array),
+        DataType::Decimal256(_, _) => primitive_has_backing::<Decimal256Type>(array),
+        DataType::FixedSizeBinary(_) => array.as_any().downcast_ref::<FixedSizeBinaryArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| funded_step::buffer_has_backing(arr.values().capacity()) || nulls_have_backing(arr.nulls()),
+        ),
+        DataType::Utf8 => array.as_any().downcast_ref::<StringArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| {
+                funded_step::buffer_has_backing(arr.offsets().inner().inner().capacity())
+                    || funded_step::buffer_has_backing(arr.values().capacity())
+                    || nulls_have_backing(arr.nulls())
+            },
+        ),
+        DataType::LargeUtf8 => array.as_any().downcast_ref::<LargeStringArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| {
+                funded_step::buffer_has_backing(arr.offsets().inner().inner().capacity())
+                    || funded_step::buffer_has_backing(arr.values().capacity())
+                    || nulls_have_backing(arr.nulls())
+            },
+        ),
+        DataType::Binary => array.as_any().downcast_ref::<BinaryArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| {
+                funded_step::buffer_has_backing(arr.offsets().inner().inner().capacity())
+                    || funded_step::buffer_has_backing(arr.values().capacity())
+                    || nulls_have_backing(arr.nulls())
+            },
+        ),
+        DataType::LargeBinary => array.as_any().downcast_ref::<LargeBinaryArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| {
+                funded_step::buffer_has_backing(arr.offsets().inner().inner().capacity())
+                    || funded_step::buffer_has_backing(arr.values().capacity())
+                    || nulls_have_backing(arr.nulls())
+            },
+        ),
+        DataType::Struct(_) => array.as_any().downcast_ref::<StructArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| nulls_have_backing(arr.nulls()) || arr.columns().iter().any(|c| array_has_backing(c.as_ref())),
+        ),
+        DataType::Union(_, _) => array.as_any().downcast_ref::<UnionArray>().map_or_else(
+            || data_has_nonempty_buffer(&array.to_data()),
+            |arr| {
+                funded_step::buffer_has_backing(arr.type_ids().inner().capacity())
+                    || arr.offsets().is_some_and(|o| funded_step::buffer_has_backing(o.inner().capacity()))
+                    || matches!(arr.data_type(), DataType::Union(fields, _)
+                        if fields.iter().any(|(tid, _)| array_has_backing(arr.child(tid).as_ref())))
+            },
+        ),
+        DataType::Interval(IntervalUnit::YearMonth | IntervalUnit::DayTime | IntervalUnit::MonthDayNano) | _ => {
+            data_has_nonempty_buffer(&array.to_data())
+        }
+    }
+}
+
+fn rewrap_primitive<T: ArrowPrimitiveType>(
+    array: &ArrayRef,
+    owner: &Arc<FundedAllocation>,
+) -> Result<ArrayRef> {
+    let Some(arr) = array.as_any().downcast_ref::<PrimitiveArray<T>>() else {
+        return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+    };
+    let wrapped_buf = wrap_slice_if_backed(owner, arr.values().inner());
+    let scalar = ScalarBuffer::<T::Native>::new(wrapped_buf, 0, arr.values().len());
+    let nulls = wrap_nulls_with_owner(arr.nulls(), owner);
+    let rebuilt = PrimitiveArray::<T>::new(scalar, nulls).with_data_type(arr.data_type().clone());
+    Ok(Arc::new(rebuilt))
+}
+
+/// Rewraps an Arrow [`ArrayRef`] under one [`FundedAllocation`] owner, using typed O(1)
+/// constructors for primitive, fixed-binary, boolean, struct, and union arrays so warm page
+/// admission avoids `ArrayData::from` + `ArrayDataBuilder::build` O(N) revalidation overhead.
+fn rewrap_array_with_owner(
+    array: &ArrayRef,
+    owner: &Arc<FundedAllocation>,
+) -> Result<ArrayRef> {
+    use arrow_schema::TimeUnit;
+    if !array_has_backing(array.as_ref()) {
+        return Ok(Arc::clone(array));
+    }
+    match array.data_type() {
+        DataType::Null => Ok(Arc::clone(array)),
+        DataType::Boolean => {
+            let Some(arr) = array.as_any().downcast_ref::<BooleanArray>() else {
+                return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+            };
+            let wrapped = wrap_slice_if_backed(owner, arr.values().inner());
+            let values = BooleanBuffer::new(wrapped, arr.values().offset(), arr.values().len());
+            let nulls = wrap_nulls_with_owner(arr.nulls(), owner);
+            Ok(Arc::new(BooleanArray::new(values, nulls)))
+        }
+        DataType::Int8 => rewrap_primitive::<Int8Type>(array, owner),
+        DataType::Int16 => rewrap_primitive::<Int16Type>(array, owner),
+        DataType::Int32 => rewrap_primitive::<Int32Type>(array, owner),
+        DataType::Int64 => rewrap_primitive::<Int64Type>(array, owner),
+        DataType::UInt8 => rewrap_primitive::<UInt8Type>(array, owner),
+        DataType::UInt16 => rewrap_primitive::<UInt16Type>(array, owner),
+        DataType::UInt32 => rewrap_primitive::<UInt32Type>(array, owner),
+        DataType::UInt64 => rewrap_primitive::<UInt64Type>(array, owner),
+        DataType::Float16 => rewrap_primitive::<Float16Type>(array, owner),
+        DataType::Float32 => rewrap_primitive::<Float32Type>(array, owner),
+        DataType::Float64 => rewrap_primitive::<Float64Type>(array, owner),
+        DataType::Timestamp(TimeUnit::Second, _) => rewrap_primitive::<TimestampSecondType>(array, owner),
+        DataType::Timestamp(TimeUnit::Millisecond, _) => rewrap_primitive::<TimestampMillisecondType>(array, owner),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => rewrap_primitive::<TimestampMicrosecondType>(array, owner),
+        DataType::Timestamp(TimeUnit::Nanosecond, _) => rewrap_primitive::<TimestampNanosecondType>(array, owner),
+        DataType::Date32 => rewrap_primitive::<Date32Type>(array, owner),
+        DataType::Date64 => rewrap_primitive::<Date64Type>(array, owner),
+        DataType::Time32(TimeUnit::Second) => rewrap_primitive::<Time32SecondType>(array, owner),
+        DataType::Time32(TimeUnit::Millisecond) => rewrap_primitive::<Time32MillisecondType>(array, owner),
+        DataType::Time64(TimeUnit::Microsecond) => rewrap_primitive::<Time64MicrosecondType>(array, owner),
+        DataType::Time64(TimeUnit::Nanosecond) => rewrap_primitive::<Time64NanosecondType>(array, owner),
+        DataType::Duration(TimeUnit::Second) => rewrap_primitive::<DurationSecondType>(array, owner),
+        DataType::Duration(TimeUnit::Millisecond) => rewrap_primitive::<DurationMillisecondType>(array, owner),
+        DataType::Duration(TimeUnit::Microsecond) => rewrap_primitive::<DurationMicrosecondType>(array, owner),
+        DataType::Duration(TimeUnit::Nanosecond) => rewrap_primitive::<DurationNanosecondType>(array, owner),
+        DataType::Decimal128(_, _) => rewrap_primitive::<Decimal128Type>(array, owner),
+        DataType::Decimal256(_, _) => rewrap_primitive::<Decimal256Type>(array, owner),
+        DataType::FixedSizeBinary(size) => {
+            let Some(arr) = array.as_any().downcast_ref::<FixedSizeBinaryArray>() else {
+                return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+            };
+            let width = usize::try_from(*size).map_err(|_| builder_overflow())?;
+            let byte_offset = arr.offset().checked_mul(width).ok_or_else(builder_overflow)?;
+            let byte_len = arr.len().checked_mul(width).ok_or_else(builder_overflow)?;
+            let raw = if byte_offset == 0 && arr.values().len() == byte_len {
+                arr.values().clone()
+            } else {
+                arr.values().slice_with_length(byte_offset, byte_len)
+            };
+            let wrapped = wrap_slice_if_backed(owner, &raw);
+            let nulls = wrap_nulls_with_owner(arr.nulls(), owner);
+            Ok(Arc::new(FixedSizeBinaryArray::try_new(*size, wrapped, nulls).map_err(super::arrow_error)?))
+        }
+        DataType::Struct(fields) => {
+            let Some(arr) = array.as_any().downcast_ref::<StructArray>() else {
+                return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+            };
+            if arr.columns().is_empty() {
+                return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+            }
+            let children = arr.columns().iter()
+                .map(|child| rewrap_array_with_owner(child, owner))
+                .collect::<Result<Vec<_>>>()?;
+            let nulls = wrap_nulls_with_owner(arr.nulls(), owner);
+            Ok(Arc::new(StructArray::try_new(fields.clone(), children, nulls).map_err(super::arrow_error)?))
+        }
+        DataType::Union(fields, _) => {
+            let Some(arr) = array.as_any().downcast_ref::<UnionArray>() else {
+                return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+            };
+            let type_ids_buf = wrap_slice_if_backed(owner, arr.type_ids().inner());
+            let type_ids = ScalarBuffer::new(type_ids_buf, 0, arr.type_ids().len());
+            let offsets = arr.offsets().map(|o| {
+                let buf = wrap_slice_if_backed(owner, o.inner());
+                ScalarBuffer::new(buf, 0, o.len())
+            });
+            let children = fields.iter()
+                .map(|(tid, _)| rewrap_array_with_owner(arr.child(tid), owner))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Arc::new(UnionArray::try_new(fields.clone(), type_ids, offsets, children).map_err(super::arrow_error)?))
+        }
+        _ => rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array),
+    }
+}
+
 pub(crate) fn rewrap_array_data<'a>(
     data: ArrayData,
     owner_for: &mut impl FnMut(&Buffer) -> Option<&'a Arc<FundedAllocation>>,
@@ -1321,5 +1542,66 @@ mod shared_allocation_tests {
         let columns = [int64s(&Buffer::from_vec(vec![1i64; 4]), 0), int64s(&Buffer::from_vec(vec![2i64; 4]), 0)];
         let each: usize = columns.iter().map(|column| column.get_array_memory_size()).sum();
         assert_eq!(kept_bytes(&columns).unwrap(), each);
+    }
+
+    #[test]
+    fn typed_transport_rewrap_preserves_sliced_primitives_fixed_binary_struct_and_dense_union() {
+        use arrow_array::{Int64Array, TimestampMicrosecondArray};
+        use arrow_schema::{TimeUnit, UnionMode};
+
+        let budget = MemoryBudget::new(1 << 20);
+        let ints = Int64Array::from(vec![Some(10), None, Some(30), Some(40)]).slice(1, 3);
+        let ts = TimestampMicrosecondArray::from(vec![100, 200, 300, 400])
+            .with_timezone("UTC")
+            .slice(1, 3);
+        let iids = FixedSizeBinaryArray::try_from_iter(
+            [[1u8; 16], [2u8; 16], [3u8; 16], [4u8; 16]].into_iter(),
+        ).unwrap().slice(1, 3);
+        let flags = BooleanArray::from(vec![Some(true), Some(false), None, Some(true)]).slice(1, 3);
+        let put_fields = Fields::from(vec![
+            Arc::new(Field::new("id", DataType::Int64, true)),
+            Arc::new(Field::new("flag", DataType::Boolean, true)),
+        ]);
+        let put_struct: ArrayRef = Arc::new(StructArray::try_new(
+            put_fields.clone(),
+            vec![Arc::new(ints.clone()), Arc::new(flags.clone())],
+            None,
+        ).unwrap());
+        let union_fields = UnionFields::try_new(
+            vec![0i8, 1i8],
+            vec![
+                Field::new("put", DataType::Struct(put_fields), false),
+                Field::new("del", DataType::Null, true),
+            ],
+        ).unwrap();
+        let op = UnionArray::try_new(
+            union_fields.clone(),
+            ScalarBuffer::from(vec![0i8, 1, 0]),
+            Some(ScalarBuffer::from(vec![0i32, 0, 2])),
+            vec![put_struct, Arc::new(arrow_array::NullArray::new(1))],
+        ).unwrap();
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("iid", DataType::FixedSizeBinary(16), false),
+            Field::new("ts", DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())), false),
+            Field::new("op", DataType::Union(union_fields, UnionMode::Dense), false),
+        ]));
+        let raw = RecordBatch::try_new(schema, vec![
+            Arc::new(iids.clone()),
+            Arc::new(ts.clone()),
+            Arc::new(op.clone()),
+        ]).unwrap();
+
+        let reservation = budget.reserve(4096).unwrap();
+        let funded = FundedBatch::admit_transport(raw.clone(), reservation, None).unwrap();
+        assert_eq!(funded.retained_bytes(), 4096);
+        assert_eq!(funded.as_record_batch(), &raw);
+
+        // Export one column and drop the batch: reservation stays alive until the column drops.
+        let exported = Arc::clone(funded.as_record_batch().column(2));
+        drop(funded);
+        assert_eq!(budget.used_bytes(), 4096);
+        drop(exported);
+        assert_eq!(budget.used_bytes(), 0);
     }
 }
