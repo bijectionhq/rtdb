@@ -1963,6 +1963,38 @@ fn trie_append_borrows_a_batch_directory_only_after_repeated_prefix_reads() -> R
     Ok(())
 }
 
+#[test]
+fn sparse_block_pages_interleave_only_the_batches_that_contribute_rows() -> Result<()> {
+    use rtdb_storage_encoding::value::Value;
+
+    let memory = MemoryBudget::new(8 << 20);
+    let at = Timestamp(1);
+    let mut table = LiveTable::new(TableRef::new("public", "t"), TrieConfig::default());
+    let events = (0_u8..24).map(|id| StoredEvent {
+        position: None, origin: None, entity_key: None, commit_position: 0,
+        iid: Iid([id; 16]), system_from: at, valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(i64::from(id)))])),
+    }).collect::<Vec<_>>();
+    for pair in events.chunks(2) {
+        let batch = IndexBatch::copy_events(pair, &StructFields::new(), &memory)?;
+        table = table.append(&TableWrite::new(StructFields::new(), Some(batch)), at)?;
+    }
+    let pages = table.block_pages(&memory)?;
+    let sources = pages.sources.as_deref().unwrap();
+    assert_eq!(sources.len(), 12);
+    let mut positions = [(11, 1), (1, 0), (11, 0), (5, 0)];
+    let selected = BlockPages::page_sources(sources, &mut positions)?;
+    assert_eq!(selected.len(), 3);
+    assert_eq!(positions, [(2, 1), (0, 0), (2, 0), (1, 0)]);
+    let actual = pages.copy(&[23, 2, 22, 10])?;
+    let expected = [23, 2, 22, 10].map(|row| events[row].clone());
+    let expected = IndexBatch::copy_events(&expected, &StructFields::new(), &memory)?;
+    assert_eq!(actual.as_record_batch(), expected.arrow());
+    assert!(pages.copy(&[23, 23]).is_err());
+    assert!(pages.copy(&[24]).is_err());
+    Ok(())
+}
+
 pub struct BlockPages<'a> {
     pub(super) table: &'a LiveTable,
     pub(super) sources: Option<Vec<&'a FundedBatch>>,
@@ -1989,15 +2021,33 @@ impl BlockPages<'_> {
         }).collect()
     }
 
+    // Arrow inspects each input column even for a batch contributing no rows. Sort references to the
+    // positions so a sparse leaf names only its contributing batches, in their original batch order.
+    fn page_sources<'a>(sources: &[&'a FundedBatch], positions: &mut [(usize, usize)]) -> Result<Vec<&'a FundedBatch>> {
+        let missing = || invalid("A selected live row has no owning batch");
+        let mut by_source = positions.iter_mut().collect::<Vec<_>>();
+        by_source.sort_unstable_by_key(|position| position.0);
+        let mut selected = Vec::with_capacity(by_source.len());
+        for (slot, group) in by_source.chunk_by_mut(|a, b| a.0 == b.0).enumerate() {
+            let index = group.first().ok_or_else(missing)?.0;
+            selected.push(*sources.get(index).ok_or_else(missing)?);
+            for position in group { position.0 = slot; }
+        }
+        Ok(selected)
+    }
+
     fn copy_from_sources(&self, sources: &[&FundedBatch], rows: &[u32]) -> Result<Option<FundedBatch>> {
-        let bytes = ByteSum::of(rows.len()).times(32).plus(1024).get().ok_or_else(|| invalid("Invalid block row selection size"))?;
+        let sparse = !rows.is_empty() && rows.len() < sources.len();
+        let per_row = if sparse { 32 + std::mem::size_of::<&FundedBatch>() } else { 32 };
+        let bytes = ByteSum::of(rows.len()).times(per_row).plus(1024).get().ok_or_else(|| invalid("Invalid block row selection size"))?;
         let result = self.memory.reserve_owned(bytes).and_then(|_scratch| {
-            let positions = rows.iter().map(|&row| {
+            let mut positions = rows.iter().map(|&row| {
                 let (index, offset) = self.table.relation.last_started(row)
                     .ok_or_else(|| invalid("Live table row has no owning batch"))?;
                 Ok((index, offset as usize))
             }).collect::<Result<Vec<_>>>()?;
-            FundedBatch::interleave_distinct_rows(sources, &positions, &self.memory)
+            let selected = sparse.then(|| Self::page_sources(sources, &mut positions)).transpose()?;
+            FundedBatch::interleave_distinct_rows(selected.as_deref().unwrap_or(sources), &positions, &self.memory)
         });
         match result {
             Ok(batch) => Ok(Some(batch)),
