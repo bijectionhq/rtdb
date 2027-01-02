@@ -248,6 +248,32 @@ mod platform {
         prefix: &'a str,
         caller: &Weak<()>,
     ) -> Result<DirectoryPath<'a>> {
+        // A successful openat2 rejects links in every component. If the last
+        // directory is missing, keep its parent open for the ordinary absence
+        // check. Leave older kernels, links above the root, long paths and all
+        // other errors to the anchored walk below.
+        #[cfg(target_os = "linux")]
+        if !prefix.is_empty() {
+            use rustix::fs::{CWD, ResolveFlags, openat2};
+
+            let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY;
+            let open = |path: &Path| openat2(CWD, path, flags, Mode::empty(), ResolveFlags::NO_SYMLINKS);
+            let mut path = crate::directory_io::object_path(root, prefix);
+            require_read_caller(caller)?;
+            match open(&path) {
+                Ok(file) => return Ok(DirectoryPath::Open(File::from(file))),
+                Err(rustix::io::Errno::NOENT) => {
+                    if let Some((_, name)) = prefix.rsplit_once('/') {
+                        path.pop();
+                        require_read_caller(caller)?;
+                        if let Ok(parent) = open(&path) {
+                            return walk_suffix(File::from(parent), path, name, caller);
+                        }
+                    }
+                }
+                Err(_) => {}
+            }
+        }
         // Darwin refuses links throughout a path in one lookup. A link above
         // the root or a path beyond PATH_MAX still needs the anchored walk.
         #[cfg(target_vendor = "apple")]
@@ -429,6 +455,33 @@ mod platform {
         assert_eq!(hint(FileType::RegularFile), Some(true));
         assert_eq!(hint(FileType::Symlink), Some(false));
         assert_eq!(hint(FileType::Directory), Some(false));
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    #[test]
+    fn long_directory_paths_still_open_and_confirm_absence_by_component() {
+        use std::sync::Arc;
+        use rustix::fs::mkdirat;
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let mut directory = open_root(root, &caller).unwrap();
+        let component = "d".repeat(200);
+        let mut prefix = String::new();
+        while prefix.len() <= libc::PATH_MAX as usize {
+            mkdirat(&directory, component.as_str(), Mode::RWXU).unwrap();
+            directory = File::from(openat(&directory, component.as_str(), OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty()).unwrap());
+            if !prefix.is_empty() { prefix.push('/'); }
+            prefix.push_str(&component);
+        }
+        let found = open_directory(root, &prefix, &caller).unwrap().unwrap();
+        assert_eq!(identity(&found).unwrap(), identity(&directory).unwrap());
+        prefix.push_str("/missing/leaf");
+        assert!(open_directory(root, &prefix, &caller).unwrap().is_none());
+        drop(demand);
+        assert!(matches!(open_directory(root, &prefix, &caller), Err(Error::Closed(_))));
     }
 
     #[cfg(test)]
