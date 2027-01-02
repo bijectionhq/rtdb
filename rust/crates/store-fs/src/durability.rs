@@ -184,10 +184,14 @@ pub(crate) fn sync_entries(directory: &Path, root: &Path, apple_sync: AppleSync)
 fn try_sync_publication_volume(directory: &Path, root: &Path) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
 
-    let root_directory = crate::directory_io::open_for_sync(root).map_err(|error| Error::io(root, error))?;
+    let open = |path: &Path| crate::directory_io::open_for_sync(path).map_err(|error| Error::io(path, error));
+    // A read may be confirming an absent name whose entire directory is
+    // missing. Discover that at the leaf before opening the volume root.
+    let mut leaf = (directory != root).then(|| open(directory)).transpose()?;
+    let root_directory = open(root)?;
     let device = root_directory.metadata().map_err(|error| Error::io(root, error))?.dev();
     for parent in directory.ancestors().take_while(|parent| *parent != root) {
-        let directory = crate::directory_io::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
+        let directory = match leaf.take() { Some(file) => file, None => open(parent)? };
         if directory.metadata().map_err(|error| Error::io(parent, error))?.dev() != device {
             return Ok(false);
         }
@@ -226,6 +230,19 @@ mod tests {
                 Err(rtdb_unit_contract::Error::InvalidKey(_))
             ));
         }
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn full_sync_reports_a_missing_leaf_and_flushes_the_path_after_creation() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let leaf = root.join("first/second");
+        assert!(matches!(super::sync_entries(&leaf, root, AppleSync::Full),
+            Err(rtdb_unit_contract::Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound));
+        std::fs::create_dir_all(&leaf).unwrap();
+        super::sync_entries(&leaf, root, AppleSync::Full).unwrap();
+        super::sync_entries(root, root, AppleSync::Full).unwrap();
     }
 
     #[test]
