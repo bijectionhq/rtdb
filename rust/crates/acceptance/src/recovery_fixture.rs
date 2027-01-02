@@ -207,11 +207,7 @@ impl RecoveryFixture {
         let clock = rtdb_effects::system::monotonic();
         let deadline = clock.now() + within;
         loop {
-            let mut request = Request::new(QueryRequest {
-                database: DATABASE.into(),
-                identity: Some(query_request::Identity::DatabaseId(self.id.as_bytes().to_vec().into())),
-                ..Default::default()
-            });
+            let mut request = Request::new(opening_read(self.id));
             request
                 .metadata_mut()
                 .insert("authorization", authorization.clone());
@@ -233,9 +229,23 @@ impl RecoveryFixture {
     }
 }
 
+// A parked database can answer an ordinary head read without attaching the writer pgwire needs.
+// Asking for a signed cut requires the serving path on this single-member pool.
+fn opening_read(id: Uuid) -> QueryRequest {
+    QueryRequest {
+        database: DATABASE.into(),
+        identity: Some(query_request::Identity::DatabaseId(id.as_bytes().to_vec().into())),
+        signed_cut: Some(Default::default()),
+        ..Default::default()
+    }
+}
+
 fn is_opening_cut(frame: &QueryFrame, id: Uuid) -> bool {
     let Some(Outcome::Page(page)) = &frame.outcome else { return false; };
-    frame.database_id.as_ref() == id.as_bytes() && page.complete && page.cut.as_ref().is_some_and(|wire| {
+    if frame.database_id.as_ref() != id.as_bytes() || !page.complete || page.signed_cut.is_none() {
+        return false;
+    }
+    page.cut.as_ref().is_some_and(|wire| {
         cut_from_wire(wire).is_ok_and(|cut| cut.basis.database_id() == *id.as_bytes())
     })
 }
@@ -246,8 +256,12 @@ fn the_recovery_writer_opens_only_on_a_complete_cut_for_the_requested_database()
 
     let id = Uuid::from_bytes([7; 16]);
     let other = Uuid::from_bytes([8; 16]);
-    let page = |database: Uuid, position, complete| Outcome::Page(ReadPage {
+    let request = opening_read(id);
+    assert!(request.signed_cut.is_some());
+    assert_eq!(request.identity, Some(query_request::Identity::DatabaseId(id.as_bytes().to_vec().into())));
+    let page = |database: Uuid, position, complete, signed: bool| Outcome::Page(ReadPage {
         complete,
+        signed_cut: signed.then(Default::default),
         cut: Some(Cut {
             database_id: database.as_bytes().to_vec().into(),
             position,
@@ -260,13 +274,15 @@ fn the_recovery_writer_opens_only_on_a_complete_cut_for_the_requested_database()
         outcome: Some(Outcome::Refusal(Default::default())),
     };
     assert!(!is_opening_cut(&frame, id));
-    frame.outcome = Some(page(id, None, true));
+    frame.outcome = Some(page(id, None, true, true));
     assert!(!is_opening_cut(&frame, id));
-    frame.outcome = Some(page(id, Some(0), false));
+    frame.outcome = Some(page(id, Some(0), false, true));
     assert!(!is_opening_cut(&frame, id));
-    frame.outcome = Some(page(other, Some(0), true));
+    frame.outcome = Some(page(other, Some(0), true, true));
     assert!(!is_opening_cut(&frame, id));
-    frame.outcome = Some(page(id, Some(0), true));
+    frame.outcome = Some(page(id, Some(0), true, false));
+    assert!(!is_opening_cut(&frame, id));
+    frame.outcome = Some(page(id, Some(0), true, true));
     assert!(is_opening_cut(&frame, id));
     frame.database_id = other.as_bytes().to_vec().into();
     assert!(!is_opening_cut(&frame, id));
