@@ -43,12 +43,23 @@ pub fn absent_type(types: &StructFields<LogicalType>) -> LogicalType {
     LogicalType::absent_contribution(types.values().any(|ty| *ty != LogicalType::Nothing))
 }
 
+/// Preserve the first appearance of each name, joining each type pair only once.
 pub fn merge_column_types(left: &StructFields<LogicalType>, right: &StructFields<LogicalType>) -> StructFields<LogicalType> {
+    if left.len() == right.len() && left.keys().eq(right.keys()) {
+        return left.iter().zip(right.values()).map(|((name, ty), other)| (name.clone(), ty.join(other))).collect();
+    }
     let left_absent = absent_type(left);
     let right_absent = absent_type(right);
-    left.keys().chain(right.keys()).map(|name| {
-        (name.clone(), step::given(left.get(name), &left_absent).join(step::given(right.get(name), &right_absent)))
-    }).collect()
+    let mut joined = StructFields::with_capacity(left.len().saturating_add(right.len()));
+    for (name, ty) in left {
+        joined.insert(name.clone(), ty.join(step::given(right.get(name), &right_absent)));
+    }
+    for (name, ty) in right {
+        if !left.contains_key(name) {
+            joined.insert(name.clone(), left_absent.join(ty));
+        }
+    }
+    joined
 }
 
 /// Joins declared column types into row-derived types; a declaration is not a row, so it adds no absence.
@@ -77,6 +88,27 @@ pub fn add_declarations(
         let merged = step::merge_declaration(into.get(name), ty, LogicalType::join);
         into.insert(name.clone(), merged);
     }
+}
+
+#[test]
+fn merging_columns_keeps_the_first_names_and_leg_order_and_appends_only_new_names() {
+    use rtdb_storage_encoding::logical::ScalarType;
+
+    let first = LogicalType::Scalar(ScalarType::I64);
+    let next = LogicalType::Scalar(ScalarType::Utf8);
+    let left = StructFields::from([("z".into(), first.clone()), ("a".into(), next.clone())]);
+    let right = StructFields::from([("z".into(), next.clone()), ("a".into(), first.clone())]);
+    let both = merge_column_types(&left, &right);
+    assert_eq!(both.keys().map(String::as_str).collect::<Vec<_>>(), ["z", "a"]);
+    assert_eq!(both["z"].legs().into_iter().collect::<Vec<_>>(), [first.clone(), next.clone()]);
+    assert_eq!(both["a"].legs().into_iter().collect::<Vec<_>>(), [next.clone(), first.clone()]);
+
+    let other = StructFields::from([("b".into(), next.clone()), ("z".into(), next.clone())]);
+    let mixed = merge_column_types(&left, &other);
+    assert_eq!(mixed.keys().map(String::as_str).collect::<Vec<_>>(), ["z", "a", "b"]);
+    assert_eq!(mixed["z"].legs().into_iter().collect::<Vec<_>>(), [first, next.clone()]);
+    assert_eq!(mixed["a"], next.clone().maybe());
+    assert_eq!(mixed["b"], next.maybe());
 }
 
 #[test]

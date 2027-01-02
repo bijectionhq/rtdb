@@ -852,7 +852,9 @@ impl Snapshot {
 
     /// A table's column types: the table catalog's joined with each live segment's.
     pub fn column_types(&self, table: &TableRef) -> StructFields<LogicalType> {
-        self.column_types_for(table, self.column_names(table))
+        let catalog = self.visible.table_catalog.metadata(table).map(|stored| &stored.column_types);
+        let live = self.visible.applied_segments(table).chain(self.visible.layers(table).map(|layer| &layer.rows));
+        snapshot_columns(catalog, live.map(|segment| segment.column_types()))
     }
     pub fn column_types_for(&self, table: &TableRef, columns: impl IntoIterator<Item = String>) -> StructFields<LogicalType> {
         let sources: Vec<_> = self.visible.applied_segments(table).chain(self.visible.layers(table).map(|layer| &layer.rows))
@@ -1129,6 +1131,66 @@ impl TransactionBase for Snapshot {
     fn live_batch_hint(&self, table: &TableRef) -> Option<Arc<crate::live::IndexBatch>> {
         self.live().tables().get(table)?.latest_batch().cloned()
     }
+}
+
+/// Fold live segments in visibility order and sort names only once. A column first seen in a later layer inherits the
+/// absence contributed by preceding layers. The catalog alone keeps its stored encodings, while even the first live
+/// segment joins against the missing catalog's bottom type.
+fn snapshot_columns<'a>(
+    catalog: Option<&StructFields<LogicalType>>, mut live: impl Iterator<Item = &'a StructFields<LogicalType>>,
+) -> StructFields<LogicalType> {
+    let (mut columns, mut absent) = if let Some(stored) = catalog {
+        let types: StructFields<_> = stored.iter().map(|(name, ty)| (name.clone(), ty.clone())).collect();
+        (types, absent_type(stored))
+    } else if let Some(first) = live.next() {
+        let types = first.iter().map(|(name, ty)| (name.clone(), ty.unencoded())).collect();
+        (types, absent_type(first))
+    } else {
+        return StructFields::new();
+    };
+    for source in live {
+        let missing = absent_type(source);
+        if columns.len() == source.len() && columns.keys().eq(source.keys()) {
+            for (ty, next) in columns.values_mut().zip(source.values()) { *ty = ty.join(next); }
+        } else {
+            for (name, ty) in columns.iter_mut() {
+                *ty = ty.join(source.get(name).unwrap_or(&missing));
+            }
+            for (name, ty) in source {
+                if !columns.contains_key(name) { columns.insert(name.clone(), absent.join(ty)); }
+            }
+        }
+        absent = absent.join(&missing);
+    }
+    columns.sort_unstable_keys();
+    columns
+}
+
+#[cfg(test)]
+#[test]
+fn snapshot_columns_preserve_stored_encodings_and_join_absence_in_layer_order() {
+    use rtdb_storage_encoding::logical::{RunEndWidth, ScalarType};
+
+    let number = LogicalType::Scalar(ScalarType::I64);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let encoded = number.clone().run_end_encoded(RunEndWidth::I16).unwrap();
+    let stored = StructFields::from([("z".into(), encoded.clone()), ("b".into(), text.clone())]);
+    let catalog = snapshot_columns(Some(&stored), std::iter::empty());
+    assert_eq!(catalog.keys().map(String::as_str).collect::<Vec<_>>(), ["b", "z"]);
+    assert_eq!(catalog["z"], encoded);
+    assert_eq!(snapshot_columns(None, [&stored].into_iter())["z"], number);
+
+    let empty = StructFields::from([("x".into(), LogicalType::Nothing)]);
+    let live = StructFields::from([("z".into(), text.clone()), ("b".into(), number.clone())]);
+    let overlay = StructFields::from([("a".into(), number.clone()), ("z".into(), number.clone())]);
+    let from_empty = snapshot_columns(Some(&empty), [&overlay].into_iter());
+    assert_eq!(from_empty["a"], number);
+    assert_eq!(from_empty["x"], LogicalType::Null);
+    let all = snapshot_columns(Some(&stored), [&live, &overlay].into_iter());
+    assert_eq!(all.keys().map(String::as_str).collect::<Vec<_>>(), ["a", "b", "z"]);
+    assert_eq!(all["a"], number.clone().maybe());
+    assert_eq!(all["b"], text.join(&number).join(&LogicalType::Null));
+    assert_eq!(all["z"].legs().into_iter().collect::<Vec<_>>(), [number, text]);
 }
 
 fn schema_sources_bound<'a>(
