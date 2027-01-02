@@ -8,7 +8,6 @@ use rtdb_unit_contract::{ObjectKey, error::Result};
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod platform {
     use std::{
-        ffi::CString,
         fs::{File, OpenOptions},
         io,
         os::unix::{
@@ -134,7 +133,7 @@ mod platform {
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
         let opened = with_parent(root, key, caller, |directory, (_, name)| {
-            open_at(directory, name, &root.join(key.as_str()), OFlags::NONBLOCK, caller)
+            open_at(directory, name, || root.join(key.as_str()), OFlags::NONBLOCK, caller)
         })?;
         Ok(opened.flatten())
     }
@@ -152,7 +151,7 @@ mod platform {
             let mut path = root.join(prefix);
             let mut open = |key: &ObjectKey, component: &str| -> Result<()> {
                 path.push(component);
-                if let Some(file) = open_at(directory, component, &path, OFlags::NONBLOCK, caller)? {
+                if let Some(file) = open_at(directory, component, || &path, OFlags::NONBLOCK, caller)? {
                     visit(&file, &path, key)?;
                 }
                 path.pop();
@@ -174,7 +173,7 @@ mod platform {
         #[cfg(target_vendor = "apple")]
         {
             require_read_caller(caller)?;
-            match statat(rustix::fs::CWD, root.join(prefix), NO_LINKS) {
+            match statat(rustix::fs::CWD, crate::directory_io::object_path(root, prefix), NO_LINKS) {
                 Ok(stat) if FileType::from_raw_mode(stat.st_mode).is_dir() => {
                     let observed = (stat.st_dev as u64, stat.st_ino);
                     return Ok(crate::settled::is_same_identity(expected, observed));
@@ -240,13 +239,13 @@ mod platform {
         // Darwin refuses links throughout a path in one lookup. A link above
         // the root or a path beyond PATH_MAX still needs the anchored walk.
         #[cfg(target_vendor = "apple")]
-        {
+        if !prefix.is_empty() {
             let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW_ANY;
             let mut parents = prefix.rmatch_indices('/').map(|(end, _)| end);
-            let (mut parent, mut suffix) = (prefix, "");
-            while !parent.is_empty() {
+            let mut suffix = "";
+            let mut path = crate::directory_io::object_path(root, prefix);
+            loop {
                 require_read_caller(caller)?;
-                let path = root.join(parent);
                 match openat(rustix::fs::CWD, &path, flags, Mode::empty()) {
                     Ok(file) => return walk_suffix(File::from(file), path, suffix, caller),
                     Err(rustix::io::Errno::NOENT) => {
@@ -256,16 +255,22 @@ mod platform {
                             let ancestors: Vec<_> = parents.by_ref().collect();
                             let missing = ancestors.partition_point(|&end| {
                                 let (name, _) = prefix.split_at(end);
+                                path.clear();
+                                path.push(root);
+                                path.push(name);
                                 require_read_caller(caller).is_ok()
-                                    && matches!(statat(rustix::fs::CWD, root.join(name), NO_LINKS), Err(rustix::io::Errno::NOENT))
+                                    && matches!(statat(rustix::fs::CWD, &path, NO_LINKS), Err(rustix::io::Errno::NOENT))
                             });
                             ancestors.get(missing).copied()
                         } else {
                             parents.next()
                         };
                         let Some(end) = next else { break };
-                        (parent, suffix) = prefix.split_at(end);
-                        suffix = suffix.trim_start_matches('/');
+                        let (parent, rest) = prefix.split_at(end);
+                        suffix = rest.trim_start_matches('/');
+                        path.clear();
+                        path.push(root);
+                        path.push(parent);
                     }
                     Err(rustix::io::Errno::LOOP | rustix::io::Errno::NAMETOOLONG) => break,
                     Err(error) => return Err(Error::io(path, io::Error::from(error))),
@@ -286,7 +291,7 @@ mod platform {
         while !suffix.is_empty() {
             let (component, remaining) = crate::settled::path_pair(suffix.split_once('/'), (suffix, ""));
             path.push(component);
-            let Some(child) = open_at(&directory, component, &path, OFlags::DIRECTORY, caller)?
+            let Some(child) = open_at(&directory, component, || &path, OFlags::DIRECTORY, caller)?
             else {
                 return Ok(DirectoryPath::Missing {
                     parent: directory,
@@ -299,22 +304,41 @@ mod platform {
         Ok(DirectoryPath::Open(directory))
     }
 
-    fn open_at(
+    fn open_at<P: Into<std::path::PathBuf>>(
         parent: &File,
         component: &str,
-        path: &Path,
+        path: impl FnOnce() -> P,
         flags: OFlags,
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
-        let name =
-            CString::new(component).map_err(|_| Error::InvalidKey(path.display().to_string()))?;
         require_read_caller(caller)?;
         let flags = flags | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-        match openat(parent, name.as_c_str(), flags, Mode::empty()) {
+        // Components come from a validated ObjectKey. Let rustix borrow the
+        // short name and construct the full path only to explain an error.
+        match openat(parent, component, flags, Mode::empty()) {
             Ok(fd) => Ok(Some(File::from(fd))),
             Err(rustix::io::Errno::NOENT) => Ok(None),
-            Err(error) => Err(Error::io(path, io::Error::from(error))),
+            Err(error) => Err(Error::io(path(), io::Error::from(error))),
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_member_open_builds_its_diagnostic_path_only_on_error() {
+        use std::{fs, os::unix::fs::symlink, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        fs::write(root.join("data"), b"x").unwrap();
+        symlink("data", root.join("alias")).unwrap();
+        let directory = File::open(root).unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let unexpected = || -> &'static Path { panic!("no diagnostic needed") };
+        assert!(open_at(&directory, "data", unexpected, OFlags::NONBLOCK, &caller).unwrap().is_some());
+        assert!(open_at(&directory, "missing", unexpected, OFlags::NONBLOCK, &caller).unwrap().is_none());
+        let error = open_at(&directory, "alias", || root.join("alias"), OFlags::NONBLOCK, &caller).unwrap_err();
+        assert!(matches!(error, Error::Io { path, .. } if path == root.join("alias")));
     }
 
     #[cfg(test)]
@@ -405,7 +429,7 @@ mod platform {
         assert!(open_regular(&base.join("alias/store"), &key, &caller).unwrap().is_some());
 
         let result = with_parent(&root, &key, &caller, |directory, (_, name)| {
-            let item = open_at(directory, name, &root.join(key.as_str()), OFlags::NONBLOCK, &caller)?;
+            let item = open_at(directory, name, || root.join(key.as_str()), OFlags::NONBLOCK, &caller)?;
             assert!(item.is_some());
             fs::rename(root.join("log/cell"), root.join("log/old")).unwrap();
             symlink("old", root.join("log/cell")).unwrap();
@@ -460,7 +484,7 @@ mod platform {
         let caller = Arc::downgrade(&demand);
         let result = with_parent(root, &key, &caller, |directory, (prefix, name)| {
             assert_eq!((prefix, name), ("members", "item"));
-            let file = open_at(directory, name, &root.join(key.as_str()), OFlags::NONBLOCK, &caller)?;
+            let file = open_at(directory, name, || root.join(key.as_str()), OFlags::NONBLOCK, &caller)?;
             assert!(file.is_some());
             fs::rename(root.join(prefix), root.join("old")).unwrap();
             fs::create_dir(root.join(prefix)).unwrap();

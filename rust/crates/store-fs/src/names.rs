@@ -58,6 +58,8 @@ pub(crate) struct RootLock {
     counter: File,
     #[cfg(unix)]
     counter_identity: (u64, u64),
+    #[cfg(unix)]
+    counter_path: PathBuf,
     /// Taken inside `cas`, and never held through a sync, so a read does not wait for a writer's.
     names: Mutex<Names>,
     _holder: File,
@@ -106,6 +108,8 @@ impl RootLock {
             root: root.to_owned(), apple_sync, cas: Mutex::new(()), counter,
             #[cfg(unix)]
             counter_identity,
+            #[cfg(unix)]
+            counter_path: root.join(CAS_LOCK),
             names: Mutex::default(), _holder: holder,
         })
     }
@@ -122,6 +126,10 @@ impl RootLock {
             guard.recount()?;
         }
         Ok(guard)
+    }
+
+    pub(crate) fn path(&self, key: &ObjectKey) -> PathBuf {
+        crate::directory_io::object_path(&self.root, key.as_str())
     }
 
     /// The file of the object `key`, for a caller that only reads. `None`: it is absent. It takes the lock only to sync.
@@ -191,7 +199,7 @@ impl RootLock {
     fn counter_matches(&self, count: u64) -> bool {
         use std::os::unix::fs::{FileExt, MetadataExt};
 
-        let Ok(stat) = fs::metadata(self.root.join(CAS_LOCK)) else { return false };
+        let Ok(stat) = fs::metadata(&self.counter_path) else { return false };
         if (stat.dev(), stat.ino()) != self.counter_identity { return false; }
         let Some(length) = bucket_step::counter_bytes(stat.len()) else { return false };
         let mut raw = [0; 8];
@@ -207,7 +215,7 @@ impl RootLock {
 }
 
 fn directory_of(root: &Path, key: &ObjectKey) -> Result<PathBuf> {
-    let mut directory = root.join(key.as_str());
+    let mut directory = crate::directory_io::object_path(root, key.as_str());
     if !directory.pop() { return Err(Error::InvalidKey(key.to_string())); }
     Ok(directory)
 }

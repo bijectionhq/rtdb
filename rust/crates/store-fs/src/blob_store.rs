@@ -141,15 +141,13 @@ impl FsBlobStore {
     async fn observe_tagged<T: Send + 'static>(
         &self, key: &ObjectKey, ctx: &ReadContext, read: impl FnOnce(TaggedFile<'_>) -> Result<T> + Send + 'static,
     ) -> Result<Option<T>> {
-        let root = Arc::clone(&self.root);
         let key = key.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
         let custody = self.custody;
         let lock = Arc::clone(&self.cas_lock);
         self.io.run(ctx, move || {
-            let path = root.join(key.as_str());
-            TaggedFile::open(&lock, custody, &key, &path, &worker)?.map(read).transpose()
+            TaggedFile::open(&lock, custody, &key, &worker)?.map(read).transpose()
         }).await
     }
 }
@@ -568,12 +566,12 @@ fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u
 struct TaggedFile<'a> {
     file: File,
     meta: BlobMeta,
-    path: &'a Path,
+    path: PathBuf,
     worker: &'a Weak<()>,
 }
 
 impl<'a> TaggedFile<'a> {
-    fn open(lock: &RootLock, custody: Custody, key: &ObjectKey, path: &'a Path, worker: &'a Weak<()>) -> Result<Option<Self>> {
+    fn open(lock: &RootLock, custody: Custody, key: &ObjectKey, worker: &'a Weak<()>) -> Result<Option<Self>> {
         // Windows opens the metadata stream by name. Exclude replacement until it belongs to this file.
         #[cfg(windows)]
         let mut guard = lock.lock(custody)?;
@@ -582,13 +580,14 @@ impl<'a> TaggedFile<'a> {
         #[cfg(not(windows))]
         let opened = lock.find(key, worker, custody)?;
         let Some(file) = opened else { return Ok(None) };
-        let meta = object_metadata::read(&file, path, key)?;
+        let path = lock.path(key);
+        let meta = object_metadata::read(&file, &path, key)?;
         require_read_caller(worker)?;
         Ok(Some(Self { file, meta, path, worker }))
     }
 
     fn read(mut self) -> Result<(Bytes, Tag)> {
-        let bytes = read_all_interruptible(&mut self.file, self.path, self.worker, self.meta.size)?;
+        let bytes = read_all_interruptible(&mut self.file, &self.path, self.worker, self.meta.size)?;
         Ok((bytes, self.meta.tag))
     }
 }
@@ -810,7 +809,6 @@ impl BlobStore for FsBlobStore {
         if rtdb_buggify::buggify!("store_fs::delay_read_open") {
             rtdb_effects::yield_now().await;
         }
-        let root = Arc::clone(&self.root);
         let key = key.clone();
         let caller = Arc::new(());
         let worker = Arc::downgrade(&caller);
@@ -818,10 +816,9 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         self.io
             .run(ctx, move || {
-                let path = root.join(key.as_str());
                 let file = lock.find(&key, &worker, custody)?
                     .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-                read_object(file, &path, &key, range)
+                read_object(file, &lock.path(&key), &key, range)
             })
             .await
     }
@@ -832,10 +829,8 @@ impl BlobStore for FsBlobStore {
         let worker = Arc::downgrade(&caller);
         let custody = self.custody;
         let lock = self.cas_lock.clone();
-        let root = Arc::clone(&self.root);
         self.io.run(ctx, move || {
-            let path = root.join(key.as_str());
-            TaggedFile::open(&lock, custody, &key, &path, &worker)?
+            TaggedFile::open(&lock, custody, &key, &worker)?
                 .map(|held| held.meta).ok_or_else(|| Error::MissingObject(key.to_string()))
         }).await
     }

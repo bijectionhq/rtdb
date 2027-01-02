@@ -12,6 +12,15 @@ use rtdb_unit_contract::ObjectKey;
 #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 use crate::settled::{ReadPathStep, inspect_path_step};
 
+/// Join one validated relative name without growing an initial copy of the root.
+pub(crate) fn object_path(root: &Path, name: &str) -> std::path::PathBuf {
+    let capacity = root.as_os_str().len().saturating_add(1).saturating_add(name.len());
+    let mut path = std::path::PathBuf::with_capacity(capacity);
+    path.push(root);
+    path.push(name);
+    path
+}
+
 pub(crate) fn optional_path<T>(path: &Path, result: io::Result<T>) -> Result<Option<T>> {
     crate::bucket::if_present(result).map_err(|error| Error::io(path, error))
 }
