@@ -728,6 +728,7 @@ fn gallop_header_iids(headers: &[EventHeader], target: u128) -> usize {
     lo + 1 + slice.partition_point(|header| u128::from_be_bytes(header.iid.0) < target)
 }
 
+#[allow(clippy::indexing_slicing, reason = "Loop bounds guarantee `i < small_slice.len()` and `j < large_slice.len()`.")]
 fn count_distinct_union(
     a: DistinctIids<'_>,
     b: DistinctIids<'_>,
@@ -737,6 +738,15 @@ fn count_distinct_union(
     let (small_len, large_len) = (small.len(), large.len());
     if small_len == 0 {
         return Ok(large_len);
+    }
+    if let (Some(s_first), Some(s_last), Some(l_first), Some(l_last)) = (
+        small.get_u128(0),
+        small.get_u128(small_len - 1),
+        large.get_u128(0),
+        large.get_u128(large_len - 1),
+    ) && (s_last < l_first || l_last < s_first)
+    {
+        return Ok(small_len + large_len);
     }
     if small_len.saturating_mul(6) < large_len {
         let mut overlap = 0usize;
@@ -775,19 +785,20 @@ fn count_distinct_union(
     }
     let (mut i, mut j, mut count) = (0usize, 0usize, 0usize);
     if let (DistinctIids::Plain(small_slice), DistinctIids::Plain(large_slice)) = (small, large) {
-        while let (Some(left), Some(right)) = (small_slice.get(i), large_slice.get(j)) {
+        let (n, m) = (small_slice.len(), large_slice.len());
+        while i < n && j < m {
             check_cancelled(count)?;
-            match u128::from_be_bytes(*left).cmp(&u128::from_be_bytes(*right)) {
-                std::cmp::Ordering::Less => i += 1,
-                std::cmp::Ordering::Greater => j += 1,
-                std::cmp::Ordering::Equal => {
-                    i += 1;
-                    j += 1;
-                }
+            let mut step = 0usize;
+            while step < 1024 && i < n && j < m {
+                let a = u128::from_be_bytes(small_slice[i]);
+                let b = u128::from_be_bytes(large_slice[j]);
+                i += usize::from(a <= b);
+                j += usize::from(a >= b);
+                step += 1;
             }
-            count += 1;
+            count += step;
         }
-        return Ok(count + (small_len - i) + (large_len - j));
+        return Ok(count + (n - i) + (m - j));
     }
     while let (Some(left), Some(right)) = (small.get_u128(i), large.get_u128(j)) {
         check_cancelled(count)?;
@@ -810,6 +821,7 @@ enum OlderSurvivors {
     Some(PredicateSelection),
 }
 
+#[allow(clippy::indexing_slicing, reason = "Loop bounds guarantee `i < older_slice.len()`, `j < newer_slice.len()`, and `i >> 6 < words.len()`.")]
 fn surviving_older_mask(
     older: DistinctIids<'_>,
     newer: DistinctIids<'_>,
@@ -875,20 +887,23 @@ fn surviving_older_mask(
             }
         }
     } else if let (DistinctIids::Plain(older_slice), DistinctIids::Plain(newer_slice)) = (older, newer) {
-        let (mut i, mut j, mut step) = (0usize, 0usize, 0usize);
-        while let (Some(old_key), Some(new_key)) = (older_slice.get(i), newer_slice.get(j)) {
-            check_cancelled(step)?;
-            step += 1;
-            match u128::from_be_bytes(*old_key).cmp(&u128::from_be_bytes(*new_key)) {
-                std::cmp::Ordering::Less => i += 1,
-                std::cmp::Ordering::Greater => j += 1,
-                std::cmp::Ordering::Equal => {
-                    if let Some(word) = words.get_mut(i >> 6) { *word &= !(1u64 << (i & 63)); }
+        let (n, m) = (older_slice.len(), newer_slice.len());
+        let (mut i, mut j, mut total_steps) = (0usize, 0usize, 0usize);
+        while i < n && j < m {
+            check_cancelled(total_steps)?;
+            let mut step = 0usize;
+            while step < 1024 && i < n && j < m {
+                let a = u128::from_be_bytes(older_slice[i]);
+                let b = u128::from_be_bytes(newer_slice[j]);
+                if a == b {
+                    words[i >> 6] &= !(1u64 << (i & 63));
                     superseded += 1;
-                    i += 1;
-                    j += 1;
                 }
+                i += usize::from(a <= b);
+                j += usize::from(a >= b);
+                step += 1;
             }
+            total_steps += step;
         }
     } else {
         let (mut i, mut j, mut step) = (0usize, 0usize, 0usize);
