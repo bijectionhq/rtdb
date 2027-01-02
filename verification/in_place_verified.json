@@ -152967,11 +152967,11 @@
       }
     },
     "rust/crates/cell": {
-      "revision": "ed6d499341ddedc5a27efab4d3936cb65e7565ee",
+      "revision": "90f6cc6006785070c8a3df7bfe4181046ea148a1",
       "verus": "0.2026.11.20.9da409b",
-      "source": "be181545cfa6b674d6e2271732118bc4086e83c1d037ea2331badf4d664a3004",
-      "interface": "7199046f4487dfb56547bb0a11029b1c87890f30a8150c0e998343a29128450e",
-      "proof_interface": "6866e761772baa673ff88cbfdd4ab20987aa53c5717c1b95f6d62fad15993d67",
+      "source": "9dda0d8f85d454521935bd8482d1f4f371097f7e00540661b8ad1d072bb1ad7e",
+      "interface": "6f689390e167019a859a8d88f8128f2c257b2f683038a4b1b7ac213dac584a08",
+      "proof_interface": "3250623a9b07d4441b5e639295ab4ac99e69a372564a8b6f3c58ce2bdde22043",
       "modules": {
         "admin_step": {
           "body": "bd6846e58a6a7da3710ebf1dea5afa2d718fa80867795cfc0386e4fa27de2328",
@@ -202388,6 +202388,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
@@ -1411976,11 +1411977,11 @@
       }
     },
     "rust/crates/session": {
-      "revision": "ed6d499341ddedc5a27efab4d3936cb65e7565ee",
+      "revision": "90f6cc6006785070c8a3df7bfe4181046ea148a1",
       "verus": "0.2026.11.20.9da409b",
-      "source": "b08e28d7656e82bc356b9eb1aab45a2aaed7dc2ed2c0b8ff988f7a7301e219cc",
-      "interface": "9e9a2f7e3d3bc38c6ab2b7eeba0819a27b909b4e23b913f0ab4e8c9646211c15",
-      "proof_interface": "da54ef7fc12b9a662a212e27b64fdfae1ae6d267be5c43920826eba6bcfea114",
+      "source": "87b18e02dc01f10f48939a3d08b5848abd496bde012e5ba8a48c78a77c6b4751",
+      "interface": "fa2fbd12f45a21e5beecd495edefb84034ba97839b4afacc824ca9c3f91602b3",
+      "proof_interface": "b51204394ac1a263e234017d2c7deefd354f37da166aa627b6538618decd99cd",
       "modules": {
         "admission::admission_step": {
           "body": "0079a4461e8ae8598438ed6b17d907937df0e5bbd0a48503b446bfba9bc0eebe",
@@ -1454974,6 +1454975,7 @@
           "Default",
           "DefineMutationKind",
           "Defined",
+          "DefinitionsIndex",
           "DefinitionsLookup",
           "DefinitionsMap",
           "DefinitionsView",
