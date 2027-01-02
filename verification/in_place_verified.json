@@ -373072,11 +373072,11 @@
       }
     },
     "rust/crates/database": {
-      "revision": "e10c7e210270a1af69e36fc27d5fa55d235ce66b",
+      "revision": "86a19107eb86909c60bba03bf5e965aed5facff9",
       "verus": "0.2026.11.20.9da409b",
-      "source": "2ef0b3a4b90399e726f7b81bac0548c7be99dfd681659dd9552e42b6fa5987f2",
-      "interface": "428e53afc737425c66ab24affcf1b8039e972a841f2a7544c830bcb0c81e353a",
-      "proof_interface": "74e16d9776ecb863b0b1a57be33415c417371e000b3fe4cd709c6f0aefff8b5b",
+      "source": "248daee731af049a3c962fcf3b19a48e7d07f246b0fca8d244d65c6b519d3d9f",
+      "interface": "a285a8f7fbc36a7ba93b68980842c130dfa716ef57b362343ae12a120eaaad6c",
+      "proof_interface": "296c2399ed59ca7f7020e4e361c90b11f9b68e788beed569238e93d2e26fd573",
       "modules": {
         "adapter::adapter_step": {
           "body": "87be3a7c89e53d7d4a5706d026a25f4884bff0a722fb0a9b3dded78c03a4360c",
@@ -406327,6 +406327,7 @@
           "word_at"
         ],
         "rust/crates/sql-syntax": [
+          "ASCII",
           "AccessMode",
           "Add",
           "Additive",
@@ -406513,10 +406514,12 @@
           "JsonArrowText",
           "JsonPath",
           "JsonPathText",
+          "KEYWORDS",
           "Keep",
           "KeyValue",
           "Keyword",
           "KeywordClass",
+          "KeywordIndex",
           "Kind",
           "LBrace",
           "LBracket",
@@ -523976,11 +523979,11 @@
       }
     },
     "rust/crates/embedded": {
-      "revision": "e10c7e210270a1af69e36fc27d5fa55d235ce66b",
+      "revision": "86a19107eb86909c60bba03bf5e965aed5facff9",
       "verus": "0.2026.11.20.9da409b",
-      "source": "e369586b872a30290504d618142a2d499c57ae8ca425e103958ab86de015633c",
-      "interface": "5560d62145946bc86969b884cb47f32446768785a9f5f4cbb062c28078428cc3",
-      "proof_interface": "9e006a484fa214e0a55e9a63bb7a3841101042647d6523447bd09ceda10e69ea",
+      "source": "eb36be8c5eb6fe2c32a09ee190e3828afe74f7e3211c318e2f02f0a6ddfc56fc",
+      "interface": "de3a9fa0ad019a805bc688f297597f32f5a2ecb68b7864a269bd25668906830f",
+      "proof_interface": "fd50f104d4b6528198a1ab9597aa7c84e438598344003dcfc87f4c40edde08ee",
       "modules": {
         "checkpoint_step": {
           "body": "ed51a4dbfa5edd74d5be6a2aeadb332a96a30a616bcd00af90c934af456f6a4d",
@@ -553991,6 +553994,7 @@
           "write_decimal"
         ],
         "rust/crates/sql-syntax": [
+          "ASCII",
           "AccessMode",
           "Add",
           "Additive",
@@ -554177,10 +554181,12 @@
           "JsonArrowText",
           "JsonPath",
           "JsonPathText",
+          "KEYWORDS",
           "Keep",
           "KeyValue",
           "Keyword",
           "KeywordClass",
+          "KeywordIndex",
           "Kind",
           "LBrace",
           "LBracket",
@@ -1656615,11 +1656621,11 @@
       }
     },
     "rust/crates/writer": {
-      "revision": "e10c7e210270a1af69e36fc27d5fa55d235ce66b",
+      "revision": "86a19107eb86909c60bba03bf5e965aed5facff9",
       "verus": "0.2026.11.20.9da409b",
-      "source": "e819d91224807afc045bf8a82c6ea3761130b183bc4521f8ef5fb2a4f72e47ab",
-      "interface": "5bba8c18a58a8d9cf48198149307f9311bb91884e486fe201aaa3c20b5cb9b42",
-      "proof_interface": "611ee457d6432a5a09f8a9c96554c0e0d25a689dd3bc768bbac86b6b94c73d99",
+      "source": "9f5f3e59e37eba6fa722973aef6d7f9c1c9428265cfd391055382340c0fce861",
+      "interface": "cc6c35939017a90a23728a27b6e02e1c74e0a5c2ea2d6358f884f87643bed7ba",
+      "proof_interface": "1d3ab8efd8d5f03d493c0b66ee6177434cfa5cb62369eabe7ca849300d90903f",
       "modules": {
         "acknowledged": {
           "body": "a4cc75bd0b6fca4d7f606a5d318348cbd65399696b31a0482fbec13b6b17af2f",
@@ -1692814,6 +1692820,7 @@
           "write_decimal"
         ],
         "rust/crates/sql-syntax": [
+          "ASCII",
           "AccessMode",
           "Add",
           "Additive",
@@ -1693000,10 +1693007,12 @@
           "JsonArrowText",
           "JsonPath",
           "JsonPathText",
+          "KEYWORDS",
           "Keep",
           "KeyValue",
           "Keyword",
           "KeywordClass",
+          "KeywordIndex",
           "Kind",
           "LBrace",
           "LBracket",
