@@ -302,8 +302,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             let columns = &self.read.scan.columns;
             if partition_step::count_only(self.filter.is_some(), columns.len()) {
-                let charge = self.read.evaluator.memory().reserve(256)?;
-                return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
+                return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, reservation)));
             }
             let nullness = !self.read.scan.nullness.is_empty();
             if let Some(window) = partition_step::direct_puts(run.at, end, run.winners, run.rows.len(), nullness)
@@ -454,8 +453,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let count_only = partition_step::count_only(self.filter.is_some(), self.read.scan.columns.len());
         if count_only {
             let count = self.count_put_pair(left, right)?;
-            let charge = self.read.evaluator.memory().reserve(256)?;
-            return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
+            return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, reservation)));
         }
         if let Some(stored) = self.stored_put_pair(&left, &right, Arc::clone(&reservation))? {
             return Ok(stored);

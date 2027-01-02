@@ -523,14 +523,21 @@ impl IndexBatch {
     /// Rebind the Arrow buffers to this read's grant. Only decoded values, never
     /// a grant or a visibility decision, are shared across queries.
     pub(crate) fn from_page(
-        page: &CachedEventPage, charge: Arc<MemoryReservation>, budget: &Arc<MemoryBudget>,
+        page: &CachedEventPage, mut charge: Arc<MemoryReservation>, budget: &Arc<MemoryBudget>,
         backing: Option<Arc<dyn rtdb_columnar::FundedCustody>>,
     ) -> Result<Arc<Self>> {
         let Some(original) = &page.events else {
             let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, backing)?;
             return Self::from_funded(funded, budget);
         };
-        let header_reservation = budget.reserve(std::mem::size_of::<CachedPageSummary>())?;
+        let summary_bytes = std::mem::size_of::<CachedPageSummary>();
+        let charge_bytes = charge.bytes();
+        let header_reservation = if let Some(lease) = Arc::get_mut(&mut charge) {
+            lease.cover(charge_bytes.saturating_add(summary_bytes))?;
+            Arc::clone(&charge)
+        } else {
+            budget.reserve(summary_bytes)?
+        };
         let summary = match page.summary.get() {
             Some(summary) => Arc::clone(summary),
             None => {
@@ -553,7 +560,7 @@ impl IndexBatch {
             }
         };
         let system_times = headers.system_times();
-        let retained_bytes = rows_step::batch_charge(charge.bytes() as u64, header_reservation.bytes() as u64);
+        let retained_bytes = rows_step::batch_charge(charge_bytes as u64, summary_bytes as u64);
         let storage = Box::new(ArrowPageStorage::Cached {
             batch: Arc::clone(&page.batch),
             events: Arc::clone(original),

@@ -1229,8 +1229,26 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     }
                     Some(ResolvedScanTask::Projected(output)) => {
                         self.read.evaluator.check_cancelled()?;
-                        // Earlier workers may have satisfied part of this task's prefix.
                         let limit = self.output_limit();
+                        if self.count_only && output.columns.is_empty() {
+                            let mut total = output.len;
+                            let reservation = Arc::clone(output.reservation());
+                            while total < limit {
+                                match Box::pin(self.next_resolved_task()).await? {
+                                    None => break,
+                                    Some(ResolvedScanTask::Projected(next_out)) if next_out.columns.is_empty() => {
+                                        self.read.evaluator.check_cancelled()?;
+                                        total = total.saturating_add(next_out.len);
+                                    }
+                                    Some(other) => {
+                                        self.prefetched.push_front(Ok(other));
+                                        break;
+                                    }
+                                }
+                            }
+                            return Ok(Some(ColumnBatch::sharing(Vec::new(), total.min(limit), reservation)));
+                        }
+                        // Earlier workers may have satisfied part of this task's prefix.
                         if output.len > limit {
                             return output.slice(0, limit, self.read.evaluator.memory()).map(Some);
                         }
