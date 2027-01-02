@@ -186,7 +186,7 @@ impl HostedCell {
     }
 
     /// Moves the clock of every keeper on to `micros`, where it does not read more already. It goes on from there.
-    pub fn reach_time(&self, micros: i64) { reach_time(self.keepers(), micros); }
+    pub fn reach_time(&self, micros: i64) { self.keepers().set_time(micros); }
 
     /// Moves the clocks so far that the keepers witness a time less than [`BEFORE`] below `at`, and nothing of `at` itself.
     pub async fn witness_before(&self, at: Timestamp) { self.witness_upper(at.0 - BEFORE).await; }
@@ -260,6 +260,3 @@ impl HostedCell {
         self.park(db_id, &writer).await;
     }
 }
-
-/// Moves the clock of every keeper on to `micros`, where it does not read more already. It goes on from there.
-pub fn reach_time(keepers: &CellKeepers, micros: i64) { keepers.set_time(micros.max(keepers.now())); }

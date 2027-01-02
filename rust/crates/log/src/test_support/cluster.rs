@@ -1,7 +1,7 @@
 //! Passive in-process media for every pool in one cell and storage domain.
 
 use std::{
-    sync::{Arc, Mutex, Weak, atomic::{AtomicI64, Ordering}},
+    sync::{Arc, Mutex, Weak},
     time::Duration,
 };
 
@@ -35,14 +35,11 @@ pub struct MemoryNode {
     pub wall: Arc<dyn WallClock>,
 }
 
-struct KeeperWall {
-    keepers: MemoryKeepers,
-    ahead: AtomicI64,
-}
+struct KeeperWall(MemoryKeepers);
 
 impl WallClock for KeeperWall {
     fn now(&self) -> WallTime {
-        WallTime::from_micros(self.keepers.true_now_us().saturating_add(self.ahead.load(Ordering::SeqCst)))
+        WallTime::from_micros(self.0.true_now_us())
     }
 }
 
@@ -70,7 +67,7 @@ impl MemoryCluster {
             .in_cluster(cluster.clone()).map_err(OpenError::Configuration)?;
         let keys = Arc::new(MemorySegmentKeys::for_scope(domain.clone()));
         keepers.read_keys(keys.copies());
-        let wall = Arc::new(KeeperWall { keepers: keepers.clone(), ahead: AtomicI64::new(0) });
+        let wall = Arc::new(KeeperWall(keepers.clone()));
         Ok(Self {
             keepers, heads: Arc::default(), keys, wall, cluster, domain, config: LogConfig::new(quiet), opened: Arc::default(),
         })
@@ -120,12 +117,9 @@ impl MemoryCluster {
 
     pub fn now(&self) -> i64 { self.wall.now().as_micros() }
 
-    /// Move every keeper and every node using the keeper wall forward together.
-    pub fn set_time(&self, micros: i64) {
-        let by = micros.checked_sub(self.now()).filter(|by| *by >= 0).expect("keeper time never runs backward");
-        let ahead = self.wall.ahead.fetch_add(by, Ordering::SeqCst).saturating_add(by);
-        for keeper in self.keepers() { self.skew(keeper, ahead); }
-    }
+    /// Advance the keeper clocks and the wall shared by their clients to at least `micros`.
+    /// Injecting wall skew instead would leave monotonic time behind and invalidate witnesses.
+    pub fn set_time(&self, micros: i64) { self.keepers.advance_to(micros); }
 
     pub fn keepers(&self) -> Vec<SourceId> {
         self.keepers.members().iter().map(|member| SourceId(member.keeper.0)).collect()

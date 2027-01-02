@@ -504,7 +504,7 @@ impl HostedClock {
 
     /// The keepers' time may lie further on, because their clocks start hours after a test's and go on by themselves.
     fn advance_to(&self, micros: i64) {
-        fixtures::hosted_cell::reach_time(&self.keepers, micros);
+        self.keepers.set_time(micros);
         self.wall.store(micros, Ordering::SeqCst);
     }
 

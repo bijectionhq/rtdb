@@ -293,14 +293,16 @@ mod tests {
         assert_eq!(key(cell.logs().standing(db).await.unwrap()), Some([3; 32]));
     }
 
-    /// The clock of the keepers gives a time from the start, and one that a test sets is not before it.
-    #[tokio::test]
+    /// A time jump advances a live witness by the same amount, even if an earlier target follows.
+    #[tokio::test(start_paused = true)]
     async fn the_time_of_the_keepers_is_the_one_that_a_test_sets() {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let log = cell.observer_log();
-        assert!(log.time_window().await.is_ok());
+        let initial = log.time_window().await.unwrap().upper().0;
         let at = 10 * STARTS_AT;
         cell.logs().set_time(at);
-        assert!(log.time_window().await.unwrap().upper().0 >= at);
+        cell.logs().set_time(STARTS_AT);
+        assert_eq!(cell.keepers().now(), at);
+        assert_eq!(log.time_window().await.unwrap().upper().0 - initial, at - STARTS_AT);
     }
 }
