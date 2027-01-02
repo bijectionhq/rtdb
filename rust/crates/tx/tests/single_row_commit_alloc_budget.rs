@@ -189,8 +189,8 @@ async fn single_row_commit_stays_within_allocation_budgets() {
     eprintln!("  apply:         {aa:6} allocs, {ab:7} B");
     eprintln!("  TOTAL:         {ta:6} allocs, {tb:7} B");
 
-    assert!(ra <= 45 && rb <= 9 * 1024, "read+prefetch regressed: {ra} allocs, {rb} B");
-    assert!(da <= 1_500 && db <= 128 * 1024, "decide regressed: {da} allocs, {db} B");
-    assert!(aa <= 1_750 && ab <= 156 * 1024, "apply regressed: {aa} allocs, {ab} B");
-    assert!(ta <= 3_300 && tb <= 288 * 1024, "total commit regressed: {ta} allocs, {tb} B");
+    assert!(ra <= 24 && rb <= 6 * 1024, "read+prefetch regressed: {ra} allocs, {rb} B");
+    assert!(da <= 128 && db <= 24 * 1024, "decide regressed: {da} allocs, {db} B");
+    assert!(aa <= 144 && ab <= 32 * 1024, "apply regressed: {aa} allocs, {ab} B");
+    assert!(ta <= 264 && tb <= 60 * 1024, "total commit regressed: {ta} allocs, {tb} B");
 }
