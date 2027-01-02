@@ -436,9 +436,9 @@ impl Numbering for BoolGroups {
 
 /// The groups of each key type, chosen when the table is made.
 enum KeyGroups {
-    Integers(Groups<Integers>),
+    Integers(Groups<Integers>, Box<[IntCacheEntry; L1_CACHE_SLOTS]>),
     Bools(BoolGroups),
-    Texts(Groups<Texts>),
+    Texts(Groups<Texts>, Box<[ShortTextCacheEntry; L1_CACHE_SLOTS]>),
     Rows(Groups<Rows>),
 }
 
@@ -535,9 +535,9 @@ impl GroupTable {
     fn of_kinds(kinds: Vec<KeyKind>, memory: &Arc<MemoryBudget>) -> Option<Self> {
         let first = flat_key_tag(*kinds.first()?);
         let groups = match group_table_step::choose_group_layout(kinds.len(), first) {
-            GroupLayoutKind::Integers => KeyGroups::Integers(Groups::new(Integers::default())),
+            GroupLayoutKind::Integers => KeyGroups::Integers(Groups::new(Integers::default()), Box::new([IntCacheEntry::EMPTY; L1_CACHE_SLOTS])),
             GroupLayoutKind::Bools => KeyGroups::Bools(BoolGroups::default()),
-            GroupLayoutKind::Texts => KeyGroups::Texts(Groups::new(Texts::default())),
+            GroupLayoutKind::Texts => KeyGroups::Texts(Groups::new(Texts::default()), Box::new([ShortTextCacheEntry::EMPTY; L1_CACHE_SLOTS])),
             GroupLayoutKind::Rows => KeyGroups::Rows(Groups::new(Rows(
                 kinds.iter().copied().map(KeyStore::new).collect::<Option<_>>()?,
             ))),
@@ -548,9 +548,9 @@ impl GroupTable {
 
     pub(crate) fn len(&self) -> usize {
         match &self.groups {
-            KeyGroups::Integers(groups) => groups.len(),
+            KeyGroups::Integers(groups, _) => groups.len(),
             KeyGroups::Bools(groups) => groups.len(),
-            KeyGroups::Texts(groups) => groups.len(),
+            KeyGroups::Texts(groups, _) => groups.len(),
             KeyGroups::Rows(groups) => groups.len(),
         }
     }
@@ -581,9 +581,9 @@ impl GroupTable {
     pub(crate) fn insert_from_table(&mut self, source: &Self, group: usize) -> Result<usize> {
         let memory = &self.memory;
         match (&mut self.groups, &source.groups) {
-            (KeyGroups::Integers(groups), KeyGroups::Integers(source)) => groups.place(source.key(group), memory),
+            (KeyGroups::Integers(groups, _), KeyGroups::Integers(source, _)) => groups.place(source.key(group), memory),
             (KeyGroups::Bools(groups), KeyGroups::Bools(source)) => groups.place(source.keys[group], memory),
-            (KeyGroups::Texts(groups), KeyGroups::Texts(source)) => groups.place(source.key(group), memory),
+            (KeyGroups::Texts(groups, _), KeyGroups::Texts(source, _)) => groups.place(source.key(group), memory),
             (KeyGroups::Rows(groups), KeyGroups::Rows(source)) => groups.place(source.key(group), memory),
             _ => Err(super::broken("Two tables of one grouping have different key kinds")),
         }
@@ -616,9 +616,9 @@ impl GroupTable {
             |i, source| Self::bind(*self.kinds.get(i)?, KeyColumn::bind_source(source)?),
         )? { return Ok(false); }
         match (&mut self.groups, &*bound) {
-            (KeyGroups::Integers(groups), [column]) => admit_integers_batch(groups, column, rows, memory, work, admit)?,
+            (KeyGroups::Integers(groups, cache), [column]) => admit_integers_batch(groups, cache, column, rows, memory, work, admit)?,
             (KeyGroups::Bools(groups), [column]) => admit_bools_batch(groups, column, rows, memory, work, admit)?,
-            (KeyGroups::Texts(groups), [column]) => admit_texts_batch(groups, column, rows, memory, work, admit)?,
+            (KeyGroups::Texts(groups, cache), [column]) => admit_texts_batch(groups, cache, column, rows, memory, work, admit)?,
             (KeyGroups::Rows(groups), columns) =>
                 admit_rows(groups, rows, |row| Some(RowKey::Batch(columns, row)), memory, work, admit)?,
             _ => return Err(super::broken("A table of one key bound several columns")),
@@ -645,12 +645,12 @@ impl GroupTable {
             Ok(())
         };
         match self.groups {
-            KeyGroups::Integers(groups) => {
+            KeyGroups::Integers(groups, _) => {
                 let (cells, present) = groups.into_cells();
                 emit(KeyStore::Integers { cells, present })?;
             }
             KeyGroups::Bools(groups) => emit(KeyStore::Bools(groups.keys))?,
-            KeyGroups::Texts(groups) => {
+            KeyGroups::Texts(groups, _) => {
                 let (cells, present) = groups.into_cells();
                 emit(KeyStore::Texts { cells, present })?;
             }
@@ -663,19 +663,100 @@ impl GroupTable {
     }
 }
 
+const L1_CACHE_SLOTS: usize = 128;
+const L1_CACHE_MASK: usize = L1_CACHE_SLOTS - 1;
+const SHORT_TEXT_EMPTY: u8 = u8::MAX;
+
+#[derive(Clone, Copy)]
+struct IntCacheEntry {
+    key: i64,
+    group: u32,
+    valid: u8,
+}
+
+impl IntCacheEntry {
+    const EMPTY: Self = Self { key: 0, group: 0, valid: 0 };
+}
+
+#[derive(Clone, Copy)]
+struct ShortTextCacheEntry {
+    word: u64,
+    group: u32,
+    len: u8,
+}
+
+impl ShortTextCacheEntry {
+    const EMPTY: Self = Self { word: 0, group: 0, len: SHORT_TEXT_EMPTY };
+}
+
+#[inline(always)]
+fn pack_short_text(bytes: &[u8]) -> u64 {
+    if let Ok(arr) = <[u8; 8]>::try_from(bytes) {
+        return u64::from_le_bytes(arr);
+    }
+    let mut buf = [0u8; 8];
+    if let Some(dst) = buf.get_mut(..bytes.len()) {
+        dst.copy_from_slice(bytes);
+    }
+    u64::from_le_bytes(buf)
+}
+
+#[inline(always)]
+fn short_text_cache_slot(len: usize, word: u64) -> usize {
+    let mut h = word ^ (len as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    ((h >> 57) as usize) & L1_CACHE_MASK
+}
+
+#[inline(always)]
+fn int_cache_slot(value: i64) -> usize {
+    let mut h = (value as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    h ^= h >> 33;
+    ((h >> 57) as usize) & L1_CACHE_MASK
+}
+
 #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of the batch.")]
 fn admit_integers_batch(
     groups: &mut Groups<Integers>,
+    cache: &mut [IntCacheEntry; L1_CACHE_SLOTS],
     column: &GroupColumn<'_>,
     rows: usize,
     memory: &Arc<MemoryBudget>,
     work: &impl BatchWork,
-    admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+    mut admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
     match column.integer_span() {
         Some((values, None)) => {
             let values = &values[..rows];
-            admit_rows(groups, rows, |row| Some(values[row]), memory, work, admit)
+            for (row, &value) in values.iter().enumerate() {
+                work.check_cancelled_at(row)?;
+                let slot = int_cache_slot(value);
+                let entry = cache[slot];
+                if entry.valid != 0 && entry.key == value {
+                    admit(row, entry.group as usize, false)?;
+                    continue;
+                }
+                match groups.find(Some(value)) {
+                    Ok(group) => {
+                        let number = group.number();
+                        if let Ok(group_u32) = u32::try_from(number) {
+                            cache[slot] = IntCacheEntry { key: value, group: group_u32, valid: 1 };
+                        }
+                        admit(row, number, false)?;
+                    }
+                    Err(free) => {
+                        let next = groups.len();
+                        if admit(row, next, true)? {
+                            groups.insert(free, Some(value), memory)?;
+                            if let Ok(group_u32) = u32::try_from(next) {
+                                cache[slot] = IntCacheEntry { key: value, group: group_u32, valid: 1 };
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(())
         }
         Some((values, Some(nulls))) => {
             let values = &values[..rows];
@@ -708,17 +789,61 @@ fn admit_bools_batch(
     }, memory, work, admit)
 }
 
+#[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of the batch, and Arrow `StringArray` offsets are monotonic within `value_data`.")]
 fn admit_texts_batch(
     groups: &mut Groups<Texts>,
+    cache: &mut [ShortTextCacheEntry; L1_CACHE_SLOTS],
     column: &GroupColumn<'_>,
     rows: usize,
     memory: &Arc<MemoryBudget>,
     work: &impl BatchWork,
-    admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+    mut admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
     match column.run() {
         Some((KeyColumn::Utf8(texts), first)) => match texts.nulls() {
-            None => admit_rows(groups, rows, |row| Some(texts.value(first + row).as_bytes()), memory, work, admit),
+            None => {
+                let offsets = &texts.value_offsets()[first..first + rows + 1];
+                let values = texts.value_data();
+                for row in 0..rows {
+                    work.check_cancelled_at(row)?;
+                    let start = offsets[row] as usize;
+                    let end = offsets[row + 1] as usize;
+                    let key = &values[start..end];
+                    if key.len() <= 8 {
+                        let word = pack_short_text(key);
+                        let slot = short_text_cache_slot(key.len(), word);
+                        let entry = cache[slot];
+                        if entry.len == key.len() as u8 && entry.word == word {
+                            admit(row, entry.group as usize, false)?;
+                            continue;
+                        }
+                        match groups.find(Some(key)) {
+                            Ok(group) => {
+                                let number = group.number();
+                                if let Ok(group_u32) = u32::try_from(number) {
+                                    cache[slot] = ShortTextCacheEntry { word, group: group_u32, len: key.len() as u8 };
+                                }
+                                admit(row, number, false)?;
+                            }
+                            Err(free) => {
+                                let next = groups.len();
+                                if admit(row, next, true)? {
+                                    groups.insert(free, Some(key), memory)?;
+                                    if let Ok(group_u32) = u32::try_from(next) {
+                                        cache[slot] = ShortTextCacheEntry { word, group: group_u32, len: key.len() as u8 };
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        match groups.find(Some(key)) {
+                            Ok(group) => { admit(row, group.number(), false)?; }
+                            Err(free) => if admit(row, groups.len(), true)? { groups.insert(free, Some(key), memory)?; },
+                        }
+                    }
+                }
+                Ok(())
+            }
             Some(nulls) => admit_rows(groups, rows, |row| {
                 let at = first + row;
                 nulls.is_valid(at).then(|| texts.value(at).as_bytes())
@@ -734,9 +859,9 @@ fn admit_texts_batch(
 impl KeyGroups {
     fn retained_bytes(&self) -> usize {
         group_table_step::retained_with_overhead(match self {
-            Self::Integers(groups) => groups.retained_bytes(),
+            Self::Integers(groups, _) => groups.retained_bytes(),
             Self::Bools(groups) => groups.keys.capacity().saturating_mul(size_of::<Option<bool>>()),
-            Self::Texts(groups) => groups.retained_bytes(),
+            Self::Texts(groups, _) => groups.retained_bytes(),
             Self::Rows(groups) => groups.retained_bytes(),
         })
     }
@@ -853,7 +978,7 @@ mod tests {
             let page = batch(&schema, vec![Arc::new(Int64Array::from(values.clone()))], &memory);
             let mut table = GroupTable::try_new(&schema, &memory).unwrap().unwrap();
             assert!(table.try_admit_batch(&page, &[0], &work, |_, _, _| Ok(true)).unwrap());
-            let KeyGroups::Integers(groups) = &table.groups else { panic!() };
+            let KeyGroups::Integers(groups, _) = &table.groups else { panic!() };
             let cells = groups.keys.0.as_ptr();
             let owner = Arc::as_ptr(&table.reservation);
             let _held = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
@@ -1072,5 +1197,90 @@ mod tests {
             .map(|i| fast_text_hash(format!("region-{i}").as_bytes()) & 63)
             .collect();
         assert!(buckets.len() >= 8, "expected distinct hash buckets, got {buckets:?}");
+    }
+
+    #[test]
+    fn short_text_and_integer_l1_caches_preserve_first_seen_order_across_evictions_and_slices() {
+        let memory = MemoryBudget::new(64 << 20);
+        let work = Work(Arc::clone(&memory));
+
+        // Text keys: empty string, NUL byte, <=8B strings (>64 distinct to force L1 evictions), >8B strings, and sliced array.
+        let text_schema = schema(&[LogicalType::Scalar(ScalarType::Utf8)]);
+        let mut all_texts: Vec<String> = vec!["pad0".into(), "pad1".into(), "pad2".into()];
+        let mut expected_keys: Vec<String> = vec![String::new(), "\0".into(), "\0\0".into()];
+        for i in 0..80 {
+            expected_keys.push(format!("r-{i:02}"));
+        }
+        expected_keys.push("longer-than-eight-bytes-key-a".into());
+        expected_keys.push("longer-than-eight-bytes-key-b".into());
+        let mut input_texts = Vec::new();
+        for k in &expected_keys {
+            input_texts.push(k.clone());
+        }
+        // Repeat all keys in reverse order to exercise both cache hits and cache evictions/refills.
+        for k in expected_keys.iter().rev() {
+            input_texts.push(k.clone());
+        }
+        all_texts.extend(input_texts.iter().cloned());
+        let full_array: ArrayRef = Arc::new(StringArray::from(all_texts));
+        let sliced_array: ArrayRef = full_array.slice(3, input_texts.len());
+        let text_batch = batch(&text_schema, vec![sliced_array], &memory);
+
+        let mut table = GroupTable::try_new(&text_schema, &memory).unwrap().unwrap();
+        let mut seen = Vec::new();
+        assert!(table.try_admit_batch(&text_batch, &[0], &work, |_, group, is_new| {
+            seen.push((group, is_new));
+            Ok(true)
+        }).unwrap());
+        assert_eq!(table.len(), expected_keys.len());
+        for (i, &(group, is_new)) in seen[..expected_keys.len()].iter().enumerate() {
+            assert_eq!(group, i);
+            assert!(is_new);
+        }
+        for (offset, &(group, is_new)) in seen[expected_keys.len()..].iter().enumerate() {
+            assert_eq!(group, expected_keys.len() - 1 - offset);
+            assert!(!is_new);
+        }
+
+        // Integer keys: >64 distinct keys + repeats + refused new group.
+        let int_schema = schema(&[LogicalType::Scalar(ScalarType::I64)]);
+        let mut ints: Vec<i64> = (0..96).map(|i| i * 64 - 500).collect();
+        ints.extend((0..96).rev().map(|i| i * 64 - 500));
+        ints.push(999_999); // refused once, then repeated to ensure cache wasn't poisoned
+        ints.push(999_999);
+        let int_array: ArrayRef = Arc::new(Int64Array::from(ints.clone()));
+        let int_batch = batch(&int_schema, vec![int_array], &memory);
+
+        let mut int_table = GroupTable::try_new(&int_schema, &memory).unwrap().unwrap();
+        let mut int_seen = Vec::new();
+        assert!(int_table.try_admit_batch(&int_batch, &[0], &work, |row, group, is_new| {
+            if ints[row] == 999_999 {
+                int_seen.push((group, is_new));
+                return Ok(false);
+            }
+            int_seen.push((group, is_new));
+            Ok(true)
+        }).unwrap());
+        assert_eq!(int_table.len(), 96);
+        for (i, &(group, is_new)) in int_seen[..96].iter().enumerate() {
+            assert_eq!(group, i);
+            assert!(is_new);
+        }
+        for (offset, &(group, is_new)) in int_seen[96..192].iter().enumerate() {
+            assert_eq!(group, 95 - offset);
+            assert!(!is_new);
+        }
+        // Verify suffix-varying 8-byte keys spread cleanly across the L1 cache slots (no suffix collapse).
+        let region_slots: std::collections::BTreeSet<usize> = (0..10)
+            .map(|i| {
+                let s = format!("region-{i}");
+                short_text_cache_slot(s.len(), pack_short_text(s.as_bytes()))
+            })
+            .collect();
+        assert!(region_slots.len() >= 8, "expected >= 8 distinct cache slots for region-0..9, got {region_slots:?}");
+
+        // Both refused rows must report is_new=true and group=96 (not cached as admitted).
+        assert_eq!(int_seen[192], (96, true));
+        assert_eq!(int_seen[193], (96, true));
     }
 }
