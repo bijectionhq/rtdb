@@ -1825,6 +1825,9 @@ pub struct LiveRelation {
     /// Each batch's start row, in batch order. Every trie comparison looks a row up, and a binary search over
     /// contiguous starts costs a fraction of one that indexes the persistent vector at each step.
     starts: Arc<Vec<u32>>,
+    /// Lazily materialized flat mirror of `batches.held` for O(1) random lookup on read-heavy tables
+    /// (e.g. `PointIids::iid`), reset without allocation when `append`/`append_one`/`replacing_batches` mutates.
+    flat: Arc<OnceLock<Box<[(u32, Arc<IndexBatch>)]>>>,
 }
 
 /// The batches of a [`LiveRelation`] with the bytes they retain. Only [`relation::add_group`] edits them.
@@ -1911,7 +1914,13 @@ impl LiveRelation {
 
     pub fn len(&self) -> usize { self.batches.held.len() }
     pub fn is_empty(&self) -> bool { self.batches.held.is_empty() }
-    pub fn get(&self, index: usize) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.get(index) }
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<&(u32, Arc<IndexBatch>)> {
+        if self.batches.held.len() <= 1 {
+            return self.batches.held.get(index);
+        }
+        self.flat.get_or_init(|| self.batches.held.iter().cloned().collect()).get(index)
+    }
     pub fn first(&self) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.front() }
     pub fn last(&self) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.back() }
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(u32, Arc<IndexBatch>)> + Clone + '_ {
@@ -1939,6 +1948,7 @@ impl LiveRelation {
             batches, Arc::make_mut(&mut self.starts), count, writes, batch, pack, packing(), batch_store(),
         );
         self.batches = batches;
+        self.flat = Arc::new(OnceLock::new());
         out
     }
 
@@ -1954,6 +1964,7 @@ impl LiveRelation {
         self.batches = relation::add_group(
             batches, Arc::make_mut(&mut self.starts), &incoming, pack, packing(), batch_store(),
         );
+        self.flat = Arc::new(OnceLock::new());
         Some(end)
     }
 
@@ -1970,6 +1981,7 @@ impl LiveRelation {
         Self {
             batches,
             starts: Arc::clone(&self.starts),
+            flat: Arc::new(OnceLock::new()),
         }
     }
 }
