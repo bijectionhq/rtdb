@@ -12,7 +12,11 @@ use rcgen::{
     BasicConstraints, Certificate, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer,
     KeyPair, KeyUsagePurpose, PKCS_ED25519, SanType,
 };
-use rtdb_adapter_api::{RtdbClient, v1::{QueryRequest, query_request}};
+use rtdb_adapter_api::{
+    RtdbClient,
+    typed::table_versions::cut_from_wire,
+    v1::{QueryFrame, QueryRequest, query_frame::Outcome, query_request},
+};
 use rtdb_identity::{UrnSubjectCodec, test_support::keeper_uris};
 use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
 use tokio::{
@@ -213,7 +217,9 @@ impl RecoveryFixture {
                 .insert("authorization", authorization.clone());
             let error = match client.read(request).await {
                 Ok(response) => match response.into_inner().message().await {
-                    Ok(Some(_)) => return Ok(()),
+                    Ok(Some(frame)) if is_opening_cut(&frame, self.id) => return Ok(()),
+                    Ok(Some(QueryFrame { outcome: Some(Outcome::Refusal(_)), .. })) => "the typed head read was refused".to_owned(),
+                    Ok(Some(_)) => return Err("the typed head read returned an invalid opening cut".to_owned()),
                     Ok(None) => "the typed head read returned no cut".to_owned(),
                     Err(error) => error.to_string(),
                 },
@@ -225,6 +231,45 @@ impl RecoveryFixture {
             sleep(Duration::from_millis(200)).await;
         }
     }
+}
+
+fn is_opening_cut(frame: &QueryFrame, id: Uuid) -> bool {
+    let Some(Outcome::Page(page)) = &frame.outcome else { return false; };
+    frame.database_id.as_ref() == id.as_bytes() && page.complete && page.cut.as_ref().is_some_and(|wire| {
+        cut_from_wire(wire).is_ok_and(|cut| cut.basis.database_id() == *id.as_bytes())
+    })
+}
+
+#[test]
+fn the_recovery_writer_opens_only_on_a_complete_cut_for_the_requested_database() {
+    use rtdb_adapter_api::v1::tables::{Cut, ReadPage};
+
+    let id = Uuid::from_bytes([7; 16]);
+    let other = Uuid::from_bytes([8; 16]);
+    let page = |database: Uuid, position, complete| Outcome::Page(ReadPage {
+        complete,
+        cut: Some(Cut {
+            database_id: database.as_bytes().to_vec().into(),
+            position,
+            time_micros: None,
+        }),
+        ..Default::default()
+    });
+    let mut frame = QueryFrame {
+        database_id: id.as_bytes().to_vec().into(),
+        outcome: Some(Outcome::Refusal(Default::default())),
+    };
+    assert!(!is_opening_cut(&frame, id));
+    frame.outcome = Some(page(id, None, true));
+    assert!(!is_opening_cut(&frame, id));
+    frame.outcome = Some(page(id, Some(0), false));
+    assert!(!is_opening_cut(&frame, id));
+    frame.outcome = Some(page(other, Some(0), true));
+    assert!(!is_opening_cut(&frame, id));
+    frame.outcome = Some(page(id, Some(0), true));
+    assert!(is_opening_cut(&frame, id));
+    frame.database_id = other.as_bytes().to_vec().into();
+    assert!(!is_opening_cut(&frame, id));
 }
 
 type FixtureResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
