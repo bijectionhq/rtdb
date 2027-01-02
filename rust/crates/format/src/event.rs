@@ -365,6 +365,10 @@ pub trait EncodedEvent {
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool;
     /// The put document's `name` cell under the column type `ty`, as `struct_field_cell` takes it of the decoded document.
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>>;
+    #[inline]
+    fn put_cell_at(&self, _index: usize, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
+        self.put_cell(name, ty)
+    }
     /// Where the put document's `name` column is stored, for an event read in place from an encoded page.
     fn put_column(&self, _name: &str) -> Option<PutColumn<'_>> { None }
 }
@@ -386,11 +390,28 @@ impl EncodedEvent for StoredEvent {
         match &self.operation { StoredOperation::Delete(units) => units.encoded(), _ => None }
     }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
-        match &self.operation { StoredOperation::Put(document) => document.keys().all(|name| fields.contains_key(name)), _ => true }
+        match &self.operation {
+            StoredOperation::Put(document) => {
+                if document.len() == fields.len()
+                    && document.keys().zip(fields.keys()).all(|(a, b)| a == b)
+                {
+                    return true;
+                }
+                document.keys().all(|name| fields.contains_key(name))
+            }
+            _ => true,
+        }
     }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         match &self.operation {
             StoredOperation::Put(document) => Ok(std::borrow::Cow::Borrowed(rtdb_columnar::struct_field_cell(document, name, ty))),
+            _ => Err(invalid("Only a put event has document cells")),
+        }
+    }
+    #[inline]
+    fn put_cell_at(&self, index: usize, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
+        match &self.operation {
+            StoredOperation::Put(document) => Ok(std::borrow::Cow::Borrowed(rtdb_columnar::struct_field_cell_at(document, index, name, ty))),
             _ => Err(invalid("Only a put event has document cells")),
         }
     }

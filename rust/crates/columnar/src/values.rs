@@ -198,6 +198,18 @@ pub fn struct_field_cell<'a>(fields: &'a StructFields<Value>, name: &str, logica
     })
 }
 
+/// Same as [`struct_field_cell`], checking `index` in O(1) before hashing `name` when documents
+/// follow the batch schema's field order.
+#[inline]
+pub fn struct_field_cell_at<'a>(fields: &'a StructFields<Value>, index: usize, name: &str, logical: &LogicalType) -> &'a Value {
+    if let Some((key, value)) = fields.get_index(index)
+        && key.as_str() == name
+    {
+        return value;
+    }
+    struct_field_cell(fields, name, logical)
+}
+
 /// Constructs a list whose child layout may express nulls through a dense union.
 pub fn build_list_array(item: Arc<Field>, offsets: ScalarBuffer<i32>, values: &ArrayRef, nulls: Option<NullBuffer>) -> Result<ArrayRef> {
     let length = values_step::list_length_from_offsets(offsets.len()).ok_or_else(layout_error)?;

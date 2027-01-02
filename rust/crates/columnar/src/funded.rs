@@ -1280,6 +1280,34 @@ fn array_has_backing(array: &dyn Array) -> bool {
     }
 }
 
+fn rewrap_binary<O: arrow_array::OffsetSizeTrait>(
+    array: &ArrayRef,
+    owner: &Arc<FundedAllocation>,
+) -> Result<ArrayRef> {
+    let Some(arr) = array.as_any().downcast_ref::<arrow_array::GenericBinaryArray<O>>() else {
+        return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+    };
+    let wrapped_offs = wrap_slice_if_backed(owner, arr.offsets().inner().inner());
+    let offsets = OffsetBuffer::new(ScalarBuffer::<O>::new(wrapped_offs, 0, arr.offsets().len()));
+    let values = wrap_slice_if_backed(owner, arr.values());
+    let nulls = wrap_nulls_with_owner(arr.nulls(), owner);
+    Ok(Arc::new(arrow_array::GenericBinaryArray::<O>::try_new(offsets, values, nulls).map_err(super::arrow_error)?))
+}
+
+fn rewrap_utf8<O: arrow_array::OffsetSizeTrait>(
+    array: &ArrayRef,
+    owner: &Arc<FundedAllocation>,
+) -> Result<ArrayRef> {
+    let Some(arr) = array.as_any().downcast_ref::<arrow_array::GenericStringArray<O>>() else {
+        return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);
+    };
+    let wrapped_offs = wrap_slice_if_backed(owner, arr.offsets().inner().inner());
+    let offsets = OffsetBuffer::new(ScalarBuffer::<O>::new(wrapped_offs, 0, arr.offsets().len()));
+    let values = wrap_slice_if_backed(owner, arr.values());
+    let nulls = wrap_nulls_with_owner(arr.nulls(), owner);
+    Ok(Arc::new(arrow_array::GenericStringArray::<O>::try_new(offsets, values, nulls).map_err(super::arrow_error)?))
+}
+
 fn rewrap_primitive<T: ArrowPrimitiveType>(
     array: &ArrayRef,
     owner: &Arc<FundedAllocation>,
@@ -1343,6 +1371,10 @@ fn rewrap_array_with_owner(
         DataType::Duration(TimeUnit::Nanosecond) => rewrap_primitive::<DurationNanosecondType>(array, owner),
         DataType::Decimal128(_, _) => rewrap_primitive::<Decimal128Type>(array, owner),
         DataType::Decimal256(_, _) => rewrap_primitive::<Decimal256Type>(array, owner),
+        DataType::Binary => rewrap_binary::<i32>(array, owner),
+        DataType::LargeBinary => rewrap_binary::<i64>(array, owner),
+        DataType::Utf8 => rewrap_utf8::<i32>(array, owner),
+        DataType::LargeUtf8 => rewrap_utf8::<i64>(array, owner),
         DataType::FixedSizeBinary(size) => {
             let Some(arr) = array.as_any().downcast_ref::<FixedSizeBinaryArray>() else {
                 return rewrap_array_data(array.to_data(), &mut |_| Some(owner)).map(make_array);

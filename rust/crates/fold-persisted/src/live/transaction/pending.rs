@@ -99,13 +99,28 @@ impl<P: PutDocument> EncodedEvent for PendingEvent<P> {
     }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         match &self.operation {
-            Operation::Put(doc) => doc.as_fields().keys().all(|name| fields.contains_key(name)),
+            Operation::Put(doc) => {
+                let map = doc.as_fields();
+                if map.len() == fields.len()
+                    && map.keys().zip(fields.keys()).all(|(a, b)| a == b)
+                {
+                    return true;
+                }
+                map.keys().all(|name| fields.contains_key(name))
+            }
             _ => true,
         }
     }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         match &self.operation {
             Operation::Put(doc) => Ok(std::borrow::Cow::Borrowed(rtdb_columnar::struct_field_cell(doc.as_fields(), name, ty))),
+            _ => Err(invalid("Only a put event has document cells")),
+        }
+    }
+    #[inline]
+    fn put_cell_at(&self, index: usize, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
+        match &self.operation {
+            Operation::Put(doc) => Ok(std::borrow::Cow::Borrowed(rtdb_columnar::struct_field_cell_at(doc.as_fields(), index, name, ty))),
             _ => Err(invalid("Only a put event has document cells")),
         }
     }
