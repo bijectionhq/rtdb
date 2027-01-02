@@ -376,6 +376,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn drawing_names_match_at_byte_boundaries_in_the_filtered_catalog() {
+        let catalog = FunctionCatalog::shared_builtins();
+        let uuid_only = catalog.filtered(|id| id == Resolved::Scalar(ScalarId::GenRandomUuid));
+        let none = catalog.filtered(|_| false);
+        for text in ["RaNdOm", "rRaNdOm", "é雪RANDOM", "xXéql", "xtq", "rando", "gGen_RanDom_UuiD", "αxTqL", ""] {
+            let contains = |name: &str| text.as_bytes().windows(name.len()).any(|part| part.eq_ignore_ascii_case(name.as_bytes()));
+            assert_eq!(none.may_draw(text), contains("xtql"), "{text}");
+            let uuid_or_xtql = contains("gen_random_uuid") || contains("xtql");
+            assert_eq!(uuid_only.may_draw(text), uuid_or_xtql, "{text}");
+            assert_eq!(catalog.may_draw(text), uuid_or_xtql || contains("random"), "{text}");
+        }
+    }
+
     /// (Unrun.)
     #[test]
     fn the_sign_of_a_half_float_leaves_it_a_half_float() {

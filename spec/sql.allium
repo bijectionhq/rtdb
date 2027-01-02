@@ -588,6 +588,7 @@
 -- No operator evaluates a volatile expression a second time because an attempt failed: an input that runs again holds no volatile expression, or its rows were kept.
 -- A bound of a period (FOR VALID_TIME, FOR SYSTEM_TIME, FOR PORTION OF) calls no volatile function, because each partition and the write evaluate it for themselves.
 -- A write that may draw a value is resolved at a confirmed basis from the start, so a draw that makes it fail or select nothing is final. Only a conflict with another writer resolves the whole statement again, and then nothing of the first resolution remains.
+-- In SQL text, a volatile name visible to the catalog or the marker XTQL anywhere in the statement suffices, ignoring ASCII case.
 -- A read that loses a file before its first page starts again as a whole on the newest root, and draws anew.
 -- A semi join and an anti join ask whether the condition is true for some pair, so a true pair lets the failure of another one go, in whatever order the pairs meet.
 -- A WHERE, an ON, an IS TRUE and the FILTER of an aggregate ask a conjunction only whether it is true. There a conjunct that is false or unknown for a row decides, and a failure counts only where every other conjunct is true. So a condition that is run whole and one that is split into selections fail for the same rows.

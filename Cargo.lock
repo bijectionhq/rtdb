@@ -5751,6 +5751,7 @@ dependencies = [
  "bigdecimal",
  "bijection-effects",
  "libm",
+ "memchr",
  "num-bigint 0.4.8",
  "num-traits",
  "regex",

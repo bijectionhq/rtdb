@@ -624,8 +624,14 @@ impl FunctionCatalog {
     /// Whether a statement of this text may draw a value. No is certain: a call of a volatile function writes its name, and the
     /// text of an inline XTQL query may write it with escapes. Yes may be wrong, as for a string that holds such a name.
     pub fn may_draw(&self, text: &str) -> bool {
-        self.drawing.iter().copied().chain(["xtql"])
-            .any(|name| text.as_bytes().windows(name.len()).any(|part| part.eq_ignore_ascii_case(name.as_bytes())))
+        let text = text.as_bytes();
+        self.drawing.iter().copied().chain(["xtql"]).any(|name| {
+            let name = name.as_bytes();
+            let Some(first) = name.first() else { return true; };
+            // Only the two ASCII cases of the initial byte can begin a match.
+            memchr::memchr2_iter(first.to_ascii_lowercase(), first.to_ascii_uppercase(), text)
+                .any(|at| text.get(at..at + name.len()).is_some_and(|part| part.eq_ignore_ascii_case(name)))
+        })
     }
 
     /// Whether folding may descend into this callable and evaluate its literal operands.

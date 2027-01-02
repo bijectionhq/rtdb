@@ -309,6 +309,7 @@ arrow-select = "=60.3.0"
 arrow-ipc = { version = "=60.3.0", features = ["lz4", "zstd"] }
 parquet = { version = "=60.3.0", default-features = false, features = ["arrow", "zstd"] }
 async-trait = "0.1"
+memchr = "2"
 memmap2 = "=0.9.12"
 async-stream = "=0.3.6"
 http = "1"
