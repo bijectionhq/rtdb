@@ -346,10 +346,10 @@ fn witnesses_change(event: &StoredEvent, position: u64, row: &[u8]) -> bool {
 /// `split_ordered_component_cow` succeeds equals `ordered_component(place) || rest`, so the encoded
 /// place prefix in `key` is already the canonical leading component of `row_key(place, id)`.
 fn change_address_after(key: &[u8], through: u64, since: u64) -> Result<Option<(u64, Vec<u8>)>> {
-    let (place, rest) = rtdb_storage_encoding::index_key::split_ordered_component_cow(key).ok_or_else(invalid_record)?;
+    let (place_len, rest) = rtdb_storage_encoding::index_key::split_ordered_component_len(key).ok_or_else(invalid_record)?;
     let (position_bytes, id) = rest.split_first_chunk::<8>().ok_or_else(invalid_record)?;
     let position = u64::from_be_bytes(*position_bytes);
-    if !rows_step::change_valid(position, through, place.len(), id.len()) {
+    if !rows_step::change_valid(position, through, place_len, id.len()) {
         return Err(invalid_record());
     }
     if !rows_step::in_suffix(position, since) {

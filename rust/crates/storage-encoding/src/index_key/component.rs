@@ -334,6 +334,42 @@ fn split_zero(key: &[u8]) -> Option<(&[u8], u8, &[u8])> {
     Some((before, mark, rest))
 }
 
+/// Validate and skip an escaped component without materializing its bytes,
+/// returning its decoded byte length alongside the remainder of `key`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some((len, rest)) ==> component_of(key@) is Some
+            && len as nat == component_of(key@).unwrap().0.len()
+            && rest@ == component_of(key@).unwrap().1,
+        out is None ==> component_of(key@) is None,
+))]
+#[inline]
+pub fn split_ordered_component_len(key: &[u8]) -> Option<(usize, &[u8])> {
+    let mut left = key;
+    let mut len: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            component_of(key@) is Some <==> component_of(left@) is Some,
+            component_of(key@) is Some ==> component_of(key@).unwrap().1 == component_of(left@).unwrap().1,
+            component_of(key@) is Some ==> len + component_of(left@).unwrap().0.len() == component_of(key@).unwrap().0.len(),
+            len <= key@.len() - left@.len(),
+        decreases left@.len(),
+    ))]
+    loop {
+        let Some((before, mark, rest)) = split_zero(left) else { return None };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            run_read(before@, seq![0u8, mark] + rest@);
+            marked_read(mark, rest@);
+        }
+        len += before.len();
+        if mark == 1 { return Some((len, rest)); }
+        if mark != 0xFF { return None; }
+        len += 1;
+        left = rest;
+    }
+}
+
 /// Validate and skip an escaped component without materializing its bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

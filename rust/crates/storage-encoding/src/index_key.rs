@@ -53,7 +53,7 @@ pub use ordered::{ordered_bytes, ordered_component};
 pub use ordered::ordered_spec;
 #[cfg(verus_keep_ghost)]
 pub use component::{component_is_its_form, component_of, component_read_back};
-pub use component::{skip_ordered_component, split_ordered_component, split_ordered_component_cow};
+pub use component::{skip_ordered_component, split_ordered_component, split_ordered_component_cow, split_ordered_component_len};
 pub use prefix::consumed;
 pub use ranges::{KeyRange, KeyRanges};
 pub use span::{KeySpan, intersection};
@@ -321,6 +321,7 @@ mod tests {
             let mut framed = encoded;
             framed.extend_from_slice(b"tail");
             assert_eq!(skip_ordered_component(&framed), Some(b"tail".as_slice()));
+            assert_eq!(split_ordered_component_len(&framed), Some((input.len(), b"tail".as_slice())));
             assert_eq!(split_ordered_component(&framed), Some((input.clone(), b"tail".as_slice())));
             let (cow, rest) = split_ordered_component_cow(&framed).unwrap();
             assert_eq!(cow.as_ref(), input.as_slice());
@@ -330,6 +331,7 @@ mod tests {
         for bad in [b"".as_slice(), b"\0", b"\0\x02", b"abcdefgh\0", b"abcdefgh\0\xff", b"abcdefgh\0\xff\0\x02"] {
             assert_eq!(split_ordered_component(bad), None);
             assert_eq!(split_ordered_component_cow(bad), None);
+            assert_eq!(split_ordered_component_len(bad), None);
             assert_eq!(skip_ordered_component(bad), None);
         }
     }
