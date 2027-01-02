@@ -101,6 +101,7 @@ struct Node<V> {
     value: V,
     size_bytes: usize,
     reservation: Arc<MemoryReservation>,
+    last_access: u64,
     prev: Option<usize>,
     next: Option<usize>,
 }
@@ -177,11 +178,18 @@ impl<V: Clone> Shard<V> {
         self.link_front(idx);
     }
 
-    fn get(&mut self, key: &DecodedCacheKey) -> Option<(V, Arc<MemoryReservation>)> {
+    fn get(&mut self, key: &DecodedCacheKey, tick: impl FnOnce() -> u64) -> Option<(V, Arc<MemoryReservation>)> {
         let idx = *self.entries.get(key)?;
         self.move_to_front(idx);
         let node = self.node(idx);
+        node.last_access = tick();
         Some((node.value.clone(), Arc::clone(&node.reservation)))
+    }
+
+    fn tail_tick(&self) -> u64 {
+        self.tail
+            .and_then(|idx| self.nodes.get(idx).and_then(|slot| slot.as_ref()))
+            .map_or(0, |node| node.last_access)
     }
 
     fn push_front(
@@ -190,6 +198,7 @@ impl<V: Clone> Shard<V> {
         value: V,
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
+        tick: u64,
     ) {
         let idx = match self.free.pop() {
             Some(slot) => slot,
@@ -209,6 +218,7 @@ impl<V: Clone> Shard<V> {
             value,
             size_bytes,
             reservation,
+            last_access: tick,
             prev: None,
             next: None,
         });
@@ -280,6 +290,8 @@ impl<V: Clone> Shard<V> {
 #[repr(align(128))]
 struct PaddedShard<V> {
     inner: Mutex<Shard<V>>,
+    /// Monotonic access tick of this shard's LRU tail (`0` when the shard is empty).
+    tail_tick: AtomicU64,
     hits: AtomicU64,
     misses: AtomicU64,
 }
@@ -288,6 +300,7 @@ impl<V> Default for PaddedShard<V> {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Shard::default()),
+            tail_tick: AtomicU64::new(0),
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
         }
@@ -302,6 +315,7 @@ pub struct DecodedBatchCache<V: Clone + Send + Sync + 'static> {
     shards: [PaddedShard<V>; DECODED_CACHE_SHARDS],
     memory: Arc<MemoryBudget>,
     max_bytes: usize,
+    access_tick: AtomicU64,
     evict_cursor: AtomicUsize,
     evictions: AtomicU64,
     erasure_invalidations: AtomicU64,
@@ -319,6 +333,7 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
             shards: std::array::from_fn(|_| PaddedShard::default()),
             memory,
             max_bytes: effective_max,
+            access_tick: AtomicU64::new(1),
             evict_cursor: AtomicUsize::new(0),
             evictions: AtomicU64::new(0),
             erasure_invalidations: AtomicU64::new(0),
@@ -376,6 +391,10 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
         &self.shards[decoded_cache_step::shard_slot(idx, DECODED_CACHE_SHARDS)]
     }
 
+    fn next_tick(&self) -> u64 {
+        self.access_tick.fetch_add(1, Ordering::Relaxed).max(1)
+    }
+
     pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(V, Arc<MemoryReservation>)> {
         let shard_idx = key.shard_index();
         if !decoded_cache_step::lookup_enabled(self.max_bytes) {
@@ -383,7 +402,14 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
             return None;
         }
         let shard = self.shard(shard_idx);
-        let candidate = shard.inner.lock().get(key);
+        let candidate = {
+            let mut guard = shard.inner.lock();
+            let hit = guard.get(key, || self.next_tick());
+            if hit.is_some() {
+                shard.tail_tick.store(guard.tail_tick(), Ordering::Relaxed);
+            }
+            hit
+        };
         let hit = candidate.filter(|(value, _)| accepts(value));
         if hit.is_some() {
             shard.hits.fetch_add(1, Ordering::Relaxed);
@@ -416,75 +442,79 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
         }
     }
 
-    /// Fast path: replacement, eviction from the target shard and insertion under one shard lock. Without room there, the
-    /// entry comes back.
+    /// Fast path: replacement and insertion under one shard lock when budget is available.
+    /// When eviction is needed, return the entry so global oldest-tail LRU picks the victim across all shards
+    /// instead of cannibalizing fresh entries that happen to share `shard_idx`.
     fn insert_local(
         &self, shard_idx: usize, key: DecodedCacheKey, value: V, size_bytes: usize,
     ) -> Result<Arc<MemoryReservation>, (DecodedCacheKey, V)> {
-        let mut shard = self.shard(shard_idx).inner.lock();
+        let padded = self.shard(shard_idx);
+        let mut shard = padded.inner.lock();
         if let Some(old) = shard.remove_key(&key) {
+            padded.tail_tick.store(shard.tail_tick(), Ordering::Relaxed);
             self.account_removed(old.size_bytes, 1);
             // Dropped before reserving, so replacing an entry reuses its credit.
             drop(old);
         }
-        let Some(reservation) = self.reserve_evicting(&mut shard, size_bytes) else { return Err((key, value)); };
-        shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
+        let Some(reservation) = self.memory.try_reserve(size_bytes) else { return Err((key, value)); };
+        let tick = self.next_tick();
+        shard.push_front(key, value, size_bytes, Arc::clone(&reservation), tick);
+        padded.tail_tick.store(shard.tail_tick(), Ordering::Relaxed);
         self.account_added(size_bytes);
         Ok(reservation)
     }
 
-    /// Evicts LRU entries of one locked shard until `size_bytes` can be reserved (O(1) per eviction, zero cross-shard lock
-    /// traffic).
-    fn reserve_evicting(&self, shard: &mut Shard<V>, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
-        loop {
-            if let Some(reservation) = self.memory.try_reserve(size_bytes) {
-                return Some(reservation);
-            }
-            let evicted = shard.pop_lru()?;
-            self.account_removed(evicted.size_bytes, 1);
-            self.evictions.fetch_add(1, Ordering::Relaxed);
-            drop(evicted);
-        }
-    }
-
-    /// Cross-shard LRU eviction path: locks only one shard at a time so lock-order deadlocks are impossible.
+    /// Cross-shard global-LRU eviction path: scans atomic tail ticks lock-free, then locks only
+    /// one shard at a time so lock-order deadlocks are impossible.
     fn reserve_across(&self, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
         loop {
             if let Some(reservation) = self.memory.try_reserve(size_bytes) {
                 return Some(reservation);
             }
-            let (reservation, evicted_any) = self.sweep_for(size_bytes);
-            if reservation.is_some() {
-                return reservation;
-            }
-            if !evicted_any {
+            let Some(node) = self.evict_oldest_tail() else {
                 return self.memory.try_reserve(size_bytes);
-            }
+            };
+            drop(node);
         }
     }
 
-    /// Evicts one entry of each shard until `size_bytes` can be reserved, and tells whether any shard had one.
-    fn sweep_for(&self, size_bytes: usize) -> (Option<Arc<MemoryReservation>>, bool) {
-        let mut evicted_any = false;
+    /// Evicts the LRU tail from whichever shard holds the globally oldest access tick.
+    fn evict_oldest_tail(&self) -> Option<Node<V>> {
         let start = self.sweep_start();
+        let mut oldest: Option<(u64, usize)> = None;
         for offset in 0..DECODED_CACHE_SHARDS {
-            let Some(node) = self.evict_from(start, offset) else { continue; };
-            evicted_any = true;
-            drop(node);
-            if let Some(reservation) = self.memory.try_reserve(size_bytes) {
-                return (Some(reservation), true);
+            let idx = decoded_cache_step::sweep_slot(start, offset, DECODED_CACHE_SHARDS);
+            let tick = self.shard(idx).tail_tick.load(Ordering::Relaxed);
+            if tick != 0 && oldest.is_none_or(|(best_tick, _)| tick < best_tick) {
+                oldest = Some((tick, idx));
             }
         }
-        (None, evicted_any)
+        if let Some((_, idx)) = oldest
+            && let Some(node) = self.evict_shard(idx)
+        {
+            return Some(node);
+        }
+        for offset in 0..DECODED_CACHE_SHARDS {
+            let idx = decoded_cache_step::sweep_slot(start, offset, DECODED_CACHE_SHARDS);
+            if let Some(node) = self.evict_shard(idx) {
+                return Some(node);
+            }
+        }
+        None
     }
 
     fn sweep_start(&self) -> usize {
         decoded_cache_step::shard_slot(self.evict_cursor.fetch_add(1, Ordering::Relaxed), DECODED_CACHE_SHARDS)
     }
 
-    fn evict_from(&self, start: usize, offset: usize) -> Option<Node<V>> {
-        let idx = decoded_cache_step::sweep_slot(start, offset, DECODED_CACHE_SHARDS);
-        let node = self.shard(idx).inner.lock().pop_lru()?;
+    fn evict_shard(&self, idx: usize) -> Option<Node<V>> {
+        let padded = self.shard(idx);
+        let node = {
+            let mut guard = padded.inner.lock();
+            let node = guard.pop_lru();
+            padded.tail_tick.store(guard.tail_tick(), Ordering::Relaxed);
+            node
+        }?;
         self.account_removed(node.size_bytes, 1);
         self.evictions.fetch_add(1, Ordering::Relaxed);
         Some(node)
@@ -498,12 +528,15 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
     ) -> Arc<MemoryReservation> {
-        let mut shard = self.shard(shard_idx).inner.lock();
+        let padded = self.shard(shard_idx);
+        let mut shard = padded.inner.lock();
         if let Some(old) = shard.remove_key(&key) {
             self.account_removed(old.size_bytes, 1);
             drop(old);
         }
-        shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
+        let tick = self.next_tick();
+        shard.push_front(key, value, size_bytes, Arc::clone(&reservation), tick);
+        padded.tail_tick.store(shard.tail_tick(), Ordering::Relaxed);
         self.account_added(size_bytes);
         reservation
     }
@@ -523,7 +556,12 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
     pub fn invalidate_unit(&self, unit: &ObjectKey) -> usize {
         let mut purged_entries = 0usize;
         for shard in &self.shards {
-            let removed = shard.inner.lock().remove_unit(unit);
+            let removed = {
+                let mut guard = shard.inner.lock();
+                let removed = guard.remove_unit(unit);
+                shard.tail_tick.store(guard.tail_tick(), Ordering::Relaxed);
+                removed
+            };
             purged_entries = decoded_cache_step::purged_total(purged_entries, self.release(removed));
         }
         if purged_entries > 0 {
@@ -542,38 +580,24 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
         }
         let mut freed = 0usize;
         while !decoded_cache_step::pressure_met(freed, target_bytes) {
-            let (swept, evicted_any) = self.sweep_pressure(freed, target_bytes);
-            freed = swept;
-            if !evicted_any {
-                break;
-            }
-        }
-        freed
-    }
-
-    /// Evicts one entry of each shard until `target_bytes` are free. Returns the bytes freed so far, and whether any shard
-    /// had an entry.
-    fn sweep_pressure(&self, mut freed: usize, target_bytes: usize) -> (usize, bool) {
-        let mut evicted_any = false;
-        let start = self.sweep_start();
-        for offset in 0..DECODED_CACHE_SHARDS {
-            let Some(node) = self.evict_from(start, offset) else { continue; };
-            evicted_any = true;
+            let Some(node) = self.evict_oldest_tail() else { break; };
             let held = Arc::strong_count(&node.reservation) > 1;
             freed = decoded_cache_step::freed_after(freed, node.size_bytes, held);
             drop(node);
-            if decoded_cache_step::pressure_met(freed, target_bytes) {
-                break;
-            }
         }
-        (freed, evicted_any)
+        freed
     }
 
     /// Drops every cached entry across all shards and releases all [`MemoryBudget`] reservations.
     pub fn clear(&self) -> usize {
         let mut cleared = 0usize;
         for shard in &self.shards {
-            let removed = shard.inner.lock().clear();
+            let removed = {
+                let mut guard = shard.inner.lock();
+                let removed = guard.clear();
+                shard.tail_tick.store(0, Ordering::Relaxed);
+                removed
+            };
             cleared = decoded_cache_step::purged_total(cleared, self.release(removed));
         }
         cleared
@@ -872,5 +896,44 @@ mod tests {
         let stats = cache.stats();
         assert_eq!(stats.hits, (threads * iters) as u64);
         assert_eq!(stats.misses, (threads * iters) as u64);
+    }
+
+    #[test]
+    fn eviction_prefers_globally_older_entries_in_other_shards_over_fresh_local_entries() {
+        let budget = MemoryBudget::new(1000);
+        let cache: DecodedBatchCache<Arc<u64>> = DecodedBatchCache::new(1000, Arc::clone(&budget));
+        let u = unit("unit/global-lru");
+
+        // Place a large hot entry (400 B) in shard S.
+        let hot = page_of(u.clone(), 0, 1);
+        let hot_shard = hot.shard_index();
+        assert!(cache.insert(hot.clone(), Arc::new(1), 400));
+
+        // Fill the remaining 600 B with older entries in other shards.
+        let mut stale_other = Vec::new();
+        let mut page = 1usize;
+        while stale_other.len() < 6 {
+            let k = page_of(u.clone(), page, 1);
+            if k.shard_index() != hot_shard {
+                assert!(cache.insert(k.clone(), Arc::new(page as u64), 100));
+                stale_other.push(k);
+            }
+            page += 1;
+        }
+        // Touch `hot` so it is strictly newer than every entry in other shards.
+        assert_eq!(*cache.get(&hot).unwrap(), 1);
+
+        // Find another key hashing to `hot_shard` and insert it (100 B).
+        // Global LRU must evict the oldest stale entry from another shard, NOT `hot`.
+        let mut local_new = page_of(u.clone(), page, 1);
+        while local_new.shard_index() != hot_shard {
+            page += 1;
+            local_new = page_of(u.clone(), page, 1);
+        }
+        assert!(cache.insert(local_new.clone(), Arc::new(999), 100));
+        assert_eq!(*cache.get(&hot).unwrap(), 1, "fresh hot entry in target shard must not be cannibalized");
+        assert_eq!(*cache.get(&local_new).unwrap(), 999);
+        assert!(cache.get(&stale_other[0]).is_none(), "oldest entry across all shards should be evicted first");
+        assert_eq!(cache.resident_bytes(), 1000);
     }
 }
