@@ -51,6 +51,7 @@ pub(super) struct DeliveryCheck {
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
+    MaintenanceCut { horizon: Option<Timestamp>, reply: Reply<Option<watch::Receiver<()>>> },
     UploadDeadline(Reply<u64>),
     RenewUploads { root: JobRoot, planned: rtdb_fold_core::erasure::LedgerMark, reply: Reply<u64> },
     UploadsHeld { expires: u64, reply: Reply<bool> },
@@ -447,6 +448,9 @@ impl WriterControl {
         let WriterDesk { database: db, status, .. } = desk;
         match *self {
             Self::ConfirmRead { end, reply } => { let r = Self::confirm_read(db, end).await; finish(db, status, reply, r); }
+            Self::MaintenanceCut { horizon, reply } => {
+                if !reply.is_closed() { send_reply(reply, Box::pin(desk.maintenance_cut(horizon)).await); }
+            }
             Self::Leased(read) => read.execute(db, status).await,
             Self::CertifyReadIndex { end, scope, reply } => { let r = db.seat_lifecycle().certify_read_index(end, scope).await; finish(db, status, reply, r); }
             Self::PlannedHead { end, reply } => { let r = Self::planned_head(db, end).await; finish(db, status, reply, r); }
@@ -1215,6 +1219,16 @@ impl WriterHandle {
     /// ([`crate::pipeline::WriterCore::raise_floor`]).
     pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_tx::floor::FloorRaise> {
         self.call_control(|reply| WriterControl::RaiseFloor { requested, reply }).await
+    }
+
+    /// Wait for one background cut before scheduling maintenance. Returns whether a cut was
+    /// observed. A receipt request only joins a cut for an already committed, unpublished bound.
+    /// Completion, withdrawal and failure all wake the caller, which must still issue its barrier.
+    pub async fn wait_for_maintenance_cut(&self, horizon: Option<Timestamp>) -> Result<bool> {
+        let current = self.call_control(|reply| WriterControl::MaintenanceCut { horizon, reply }).await?;
+        let Some(mut observed) = current else { return Ok(false); };
+        let _ = observed.changed().await;
+        Ok(true)
     }
 
     pub async fn apply_lineage_masks(&self) -> Result<bool> {

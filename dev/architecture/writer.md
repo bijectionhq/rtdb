@@ -270,6 +270,13 @@ A superseding boundary owns its own completion, and a failed worker leaves the l
 The existing unrooted mark covers later lineage erases through root publication.
 Explicit flush and park run the same preparation inside their ordered barrier.
 
+A scheduled maintenance pass observes a running cut before offering the mask and flush barriers.
+When a receipt deadline is already witnessed at the committed head but missing from the published root, the writer can start a cut of the live rows and let the pass observe it in the same way.
+All observers share one notification for that cut.
+They wake on retirement, handoff, failure or withdrawal and do not consume publication slots.
+The ordered receipt request still checks the committed head and the published root.
+If the cut has already made the bound visible, the pass schedules the remaining rewrite even when that check has nothing left to advance.
+
 ## Write and publication pipeline
 
 One writer decides a database's order.

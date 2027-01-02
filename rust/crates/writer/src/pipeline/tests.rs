@@ -3913,6 +3913,69 @@ async fn a_refused_table_group_resumes_its_logged_cut_without_a_fresh_one() {
 }
 
 #[tokio::test]
+async fn receipt_maintenance_prepares_the_checkpoint_while_new_writes_commit() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.flush_max_age = Duration::from_secs(60);
+    writer.flush_cut = flush::FlushCut::new(
+        &writer.options.limits, writer.options.flush_max_age, Arc::clone(&writer.options.memory),
+    );
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.checkpoint_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    cell.at(1_000_000);
+    pipeline.transact(put(1, 1, "frozen")).await.unwrap();
+    let horizon = pipeline.inspect(|db| db.head().meta.witnessed_lo().unwrap()).await;
+    assert!(!pipeline.wait_for_maintenance_cut(None).await.unwrap());
+    assert!(!pipeline.wait_for_maintenance_cut(Some(Timestamp(i64::MAX))).await.unwrap());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let prepare = pipeline.wait_for_maintenance_cut(Some(horizon));
+        let during = async {
+            gate.wait().await;
+            let through = pipeline.inspect(|db| db.state().cut.as_ref().unwrap().through()).await;
+            let mut observer = std::pin::pin!(pipeline.wait_for_maintenance_cut(None));
+            tokio::select! {
+                biased;
+                early = &mut observer => panic!("a running cut must keep the observer pending: {early:?}"),
+                written = pipeline.transact(put(2, 2, "later")) => { written.unwrap(); }
+            }
+            gate.wait().await;
+            assert!(observer.await.unwrap());
+            through
+        };
+        let (joined, through) = tokio::join!(prepare, during);
+        assert!(joined.unwrap());
+        assert_eq!(pipeline.job_root().await.unwrap().unwrap().through, through);
+        assert!(!pipeline.wait_for_maintenance_cut(Some(horizon)).await.unwrap());
+        assert_eq!(pipeline.advance_receipt_witness(horizon).await.unwrap(), writer::ReceiptWitness::NotDue);
+    }).await.unwrap();
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
+}
+
+#[tokio::test]
+async fn routine_maintenance_observers_wake_when_a_cut_is_withdrawn() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.checkpoint_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    pipeline.transact(put(1, 1, "frozen")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        gate.wait().await;
+        let mut observer = std::pin::pin!(pipeline.wait_for_maintenance_cut(None));
+        tokio::select! {
+            biased;
+            early = &mut observer => panic!("the checkpoint has not finished: {early:?}"),
+            () = pipeline.inspect(|_| ()) => {}
+        }
+        pipeline.shutdown().await.unwrap();
+        assert!(observer.await.unwrap());
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn checkpoint_preparation_allows_writes_and_publishes_only_the_frozen_prefix() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

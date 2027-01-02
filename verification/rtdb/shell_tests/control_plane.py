@@ -3128,6 +3128,8 @@ class ControlPlaneShellTests(ShellCase):
              "&seat.planning, &cancellation).await;", "&seat.planning, &cancellation).await?;"),
             ("the seated pass rechecks the root and tenure before settling", "receipt_pass_step(passed, receipts)", "receipt_pass_step(Ok(false), receipts)"),
             ("the seated pass rechecks the root and tenure before settling",
+             "ReceiptWitness::NotDue if !observed => NextEnd::Ahead(next.0)", "ReceiptWitness::NotDue => NextEnd::Ahead(next.0)"),
+            ("the seated pass rechecks the root and tenure before settling",
              "seat.writer().apply_lineage_masks().await?;\n        seat.writer().flush().await?;", "seat.writer().flush().await?;"),
             ("future horizons rearm above the pacing floor", "Left::Until(crate::maintenance::pacing::pacing_millis(at_micros))", "Left::Until(at_micros / 1_000)"),
             ("the maintenance fire reserves before dispatch and settles its successor",

@@ -2238,6 +2238,24 @@ impl WriterDesk {
         }
     }
 
+    /// Let scheduled maintenance follow one cut without submitting its ordered barriers yet.
+    /// If a receipt horizon is supplied, start a cut only for a bound that is already
+    /// committed and missing from the published root. A wake says nothing about success.
+    async fn maintenance_cut(&mut self, horizon: Option<Timestamp>) -> Result<Option<watch::Receiver<()>>> {
+        if let Some(horizon) = horizon {
+            if self.database.settled_prefix().is_err() { return Ok(None); }
+            let writes = self.database.writes();
+            if !writes.committed_reaches(horizon)? || writes.published_reaches(horizon)? {
+                return Ok(None);
+            }
+            if let Some(slot) = self.cuts.idle() {
+                start_cut_for(&mut self.database, slot, super::flush::Trigger::Park).await;
+                self.status.publish(&self.database);
+            }
+        }
+        Ok(self.cuts.is_active().then(|| self.cuts.waiting.observe()))
+    }
+
     /// Begins a flush cut where none is in flight, and publishes the status that it leaves.
     async fn start_idle_cut(&mut self) {
         let Self { database, status, cuts, .. } = self;
@@ -2872,6 +2890,7 @@ async fn finish_cut(
         matches!(&finished, Ok(Some(_))), finished.is_ok(),
     );
     let now = clock.now();
+    if event != CutEvent::Advance { waiting.observed = None; }
     database.flush_cut.flow.advance(now, used, phase, effects.note_space, finished.is_ok());
     note_cut(database, finished.as_ref().err(), effects, now, used);
     settle_cut_step(database, status, finished, effects, started).await
@@ -3084,9 +3103,10 @@ impl DerivedClass {
 
 const WAITING_CAPACITY: usize = 16;
 
-/// Passive: the bounded slot of derived publications a flush cut in progress holds back.
+/// Derived publications held by a cut and the shared signal for callers observing its completion.
 pub(super) struct Waiting<P = PreparedPublication> {
     line: TurnLine<(DerivedClass, Box<P>, Reply<CatalogDecision>)>,
+    observed: Option<watch::Sender<()>>,
     #[cfg(test)]
     held: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -3095,6 +3115,7 @@ impl<P> Default for Waiting<P> {
     fn default() -> Self {
         Self {
             line: TurnLine::new(),
+            observed: None,
             #[cfg(test)]
             held: Arc::default(),
         }
@@ -3102,6 +3123,12 @@ impl<P> Default for Waiting<P> {
 }
 
 impl Waiting {
+    /// One sender for all observers of this cut. Dropping it wakes even a caller that
+    /// has not yet started polling its receiver. No observer holds a publication slot.
+    fn observe(&mut self) -> watch::Receiver<()> {
+        self.observed.get_or_insert_with(|| watch::Sender::new(())).subscribe()
+    }
+
     fn hold_publication_pages(&mut self, database: &WriterCore) {
         for (_, (_, record, _)) in &mut self.line.entries {
             record.hold_publication_page(database);
@@ -3130,6 +3157,7 @@ impl<P> Waiting<P> {
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
     pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<P>, Reply<CatalogDecision>)> {
+        self.observed = None;
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
         self.line.drain().into_iter().map(|(_, held)| held).collect()

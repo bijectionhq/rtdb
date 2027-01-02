@@ -206,6 +206,9 @@
 -- After awaiting a keeper sample, idle owner time and receipt witness advancement re-verify the active writer epoch and re-read the committed head before deciding or appending.
 -- The Beacon carries the signed round, its authenticated widening policy floor, and the unfolded append groups, deriving the maximum of their per-answer widened lower bounds.
 -- The writer decides idle owner time and receipt witness advancement from a single projected Beacon interval over the verified round and pending unfolded appends rather than a competing second witness call.
+-- Routine maintenance may wait for one in-flight cut before submitting its ordered work. The wait holds no publication slot.
+-- For an already committed receipt bound missing from the newest root it may first start a background flush of live rows.
+-- A completed, failed or withdrawn cut releases those observers. They still submit the ordered check, which alone reports advancement.
 -- Receipt witness advancement returns Advanced only when both the committed head and the published durable root expose a folded witnessed lower bound at or above the requested horizon.
 -- When the committed head already covers the receipt horizon but the newest published root does not, receipt witness advancement flushes and publishes the current root before returning Advanced.
 -- A pre-append idle Beacon superseded by in-flight policy widening rolls back locally without write recovery and maps to no idle advance or receipt witness RetrySoon.

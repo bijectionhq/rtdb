@@ -879,6 +879,7 @@ impl NodeServing {
         seat: &Arc<Seat>,
     ) -> Result<crate::peer::MaintenanceProgress> {
         let cancellation = seat.bind_maintenance()?;
+        cancellation.run_until_cancelled(seat.writer().wait_for_maintenance_cut(None)).await.ok_or_else(not_held)??;
         // Nothing else records an ancestor's erase in a fork that stays awake. Its feeds name the erase from this record on.
         seat.writer().apply_lineage_masks().await?;
         seat.writer().flush().await?;
@@ -910,10 +911,17 @@ impl NodeServing {
             None => None,
             Some(work) => {
                 let next = match work.next_witness {
-                    Some(next) => match seat.advance_receipt_witness(next).await? {
-                        rtdb_writer::writer::ReceiptWitness::NotDue => NextEnd::Ahead(next.0),
-                        rtdb_writer::writer::ReceiptWitness::Advanced(_)
-                        | rtdb_writer::writer::ReceiptWitness::RetrySoon => NextEnd::Reached,
+                    Some(next) => {
+                        let observed = cancellation.run_until_cancelled(seat.writer().wait_for_maintenance_cut(Some(next)))
+                            .await.ok_or_else(not_held)??;
+                        // A cut may have published the bound in the meantime. The ordered
+                        // check then reports NotDue, but the next pass still owes the rewrite.
+                        match seat.advance_receipt_witness(next).await? {
+                            rtdb_writer::writer::ReceiptWitness::NotDue if !observed => NextEnd::Ahead(next.0),
+                            rtdb_writer::writer::ReceiptWitness::NotDue
+                            | rtdb_writer::writer::ReceiptWitness::Advanced(_)
+                            | rtdb_writer::writer::ReceiptWitness::RetrySoon => NextEnd::Reached,
+                        }
                     },
                     None => NextEnd::Never,
                 };
