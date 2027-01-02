@@ -1750,6 +1750,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
         LogicalType::Scalar(ScalarType::Binary) => {
             let mut total = 0usize;
             let mut any_null = false;
+            let mut cells = Vec::with_capacity(rows);
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
                 match cell.as_ref() {
@@ -1760,17 +1761,17 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     Value::Null if allow_null => any_null = true,
                     _ => return Ok(None),
                 }
+                cells.push(cell);
             }
             if !slab_step::admits(slab.len(), Slots::Words(rows.saturating_add(1)), total, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
-                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+                slab.push_bitmap(rows, |i| cells.get(i).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
             slab.align(4);
             let off_start = slab.bytes.len();
             slab.bytes.extend_from_slice(&0i32.to_ne_bytes());
             let mut cur = 0i32;
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
+            for cell in &cells {
                 if let Value::Binary(bytes) = cell.as_ref() {
                     cur += bytes.len() as i32;
                 }
@@ -1778,8 +1779,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
             }
             let offsets = batch_step::slab_span(off_start, slab.bytes.len());
             let data_start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
+            for cell in &cells {
                 if let Value::Binary(bytes) = cell.as_ref() {
                     slab.bytes.extend_from_slice(bytes);
                 }
@@ -1790,6 +1790,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
         LogicalType::Scalar(ScalarType::Utf8) => {
             let mut total = 0usize;
             let mut any_null = false;
+            let mut cells = Vec::with_capacity(rows);
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
                 match cell.as_ref() {
@@ -1800,17 +1801,17 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     Value::Null if allow_null => any_null = true,
                     _ => return Ok(None),
                 }
+                cells.push(cell);
             }
             if !slab_step::admits(slab.len(), Slots::Words(rows.saturating_add(1)), total, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
-                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+                slab.push_bitmap(rows, |i| cells.get(i).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
             slab.align(4);
             let off_start = slab.bytes.len();
             slab.bytes.extend_from_slice(&0i32.to_ne_bytes());
             let mut cur = 0i32;
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
+            for cell in &cells {
                 if let Value::Utf8(s) = cell.as_ref() {
                     cur += s.len() as i32;
                 }
@@ -1818,8 +1819,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
             }
             let offsets = batch_step::slab_span(off_start, slab.bytes.len());
             let data_start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
+            for cell in &cells {
                 if let Value::Utf8(s) = cell.as_ref() {
                     slab.bytes.extend_from_slice(s.as_bytes());
                 }
@@ -1875,68 +1875,94 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
         }
         LogicalType::Scalar(ScalarType::I64) => {
             let mut any_null = false;
-            for doc in documents {
+            let mut values = Vec::with_capacity(rows);
+            let mut valid = Vec::new();
+            for (idx, doc) in documents.iter().enumerate() {
                 match doc.put_cell(name, ty)?.as_ref() {
-                    Value::I64(_) => {}
-                    Value::Null if allow_null => any_null = true,
+                    Value::I64(v) => {
+                        values.push(*v);
+                        if any_null { valid.push(true); }
+                    }
+                    Value::Null if allow_null => {
+                        if !any_null {
+                            valid.reserve(rows);
+                            valid.resize(idx, true);
+                            any_null = true;
+                        }
+                        values.push(0);
+                        valid.push(false);
+                    }
                     _ => return Ok(None),
                 }
             }
             if !slab_step::admits(slab.len(), Slots::Longs(rows), 0, any_null.then_some(rows), budget) { return Ok(None); }
-            let nulls = any_null.then(|| {
-                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
-            });
+            let nulls = any_null.then(|| slab.push_bitmap(rows, |i| valid.get(i).copied().unwrap_or(false)));
             slab.align(8);
             let start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                let v = match cell.as_ref() { Value::I64(v) => *v, Value::Null => 0, _ => return Ok(None) };
+            for v in values {
                 slab.bytes.extend_from_slice(&v.to_ne_bytes());
             }
             Ok(Some(SlabPutColumn::I64 { span: batch_step::slab_span(start, slab.bytes.len()), nulls }))
         }
         LogicalType::Scalar(ScalarType::F64) => {
             let mut any_null = false;
-            for doc in documents {
+            let mut values = Vec::with_capacity(rows);
+            let mut valid = Vec::new();
+            for (idx, doc) in documents.iter().enumerate() {
                 match doc.put_cell(name, ty)?.as_ref() {
-                    Value::F64(_) => {}
-                    Value::Null if allow_null => any_null = true,
+                    Value::F64(v) => {
+                        values.push(*v);
+                        if any_null { valid.push(true); }
+                    }
+                    Value::Null if allow_null => {
+                        if !any_null {
+                            valid.reserve(rows);
+                            valid.resize(idx, true);
+                            any_null = true;
+                        }
+                        values.push(0.0);
+                        valid.push(false);
+                    }
                     _ => return Ok(None),
                 }
             }
             if !slab_step::admits(slab.len(), Slots::Longs(rows), 0, any_null.then_some(rows), budget) { return Ok(None); }
-            let nulls = any_null.then(|| {
-                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
-            });
+            let nulls = any_null.then(|| slab.push_bitmap(rows, |i| valid.get(i).copied().unwrap_or(false)));
             slab.align(8);
             let start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                let v = match cell.as_ref() { Value::F64(v) => *v, Value::Null => 0.0, _ => return Ok(None) };
+            for v in values {
                 slab.bytes.extend_from_slice(&v.to_ne_bytes());
             }
             Ok(Some(SlabPutColumn::F64 { span: batch_step::slab_span(start, slab.bytes.len()), nulls }))
         }
         LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone }) => {
             let mut any_null = false;
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                match cell.as_ref() {
-                    Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. } if tz == timezone => {}
-                    Value::Null if allow_null => any_null = true,
+            let mut values = Vec::with_capacity(rows);
+            let mut valid = Vec::new();
+            for (idx, doc) in documents.iter().enumerate() {
+                match doc.put_cell(name, ty)?.as_ref() {
+                    Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, value, .. } if tz == timezone => {
+                        values.push(*value);
+                        if any_null { valid.push(true); }
+                    }
+                    Value::Null if allow_null => {
+                        if !any_null {
+                            valid.reserve(rows);
+                            valid.resize(idx, true);
+                            any_null = true;
+                        }
+                        values.push(0);
+                        valid.push(false);
+                    }
                     _ => return Ok(None),
                 }
             }
             if !slab_step::admits(slab.len(), Slots::Longs(rows), 0, any_null.then_some(rows), budget) { return Ok(None); }
-            let nulls = any_null.then(|| {
-                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
-            });
+            let nulls = any_null.then(|| slab.push_bitmap(rows, |i| valid.get(i).copied().unwrap_or(false)));
             slab.align(8);
             let start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                let value = match cell.as_ref() { Value::Timestamp { value, .. } => *value, Value::Null => 0, _ => return Ok(None) };
-                slab.bytes.extend_from_slice(&value.to_ne_bytes());
+            for v in values {
+                slab.bytes.extend_from_slice(&v.to_ne_bytes());
             }
             Ok(Some(SlabPutColumn::Timestamp {
                 span: batch_step::slab_span(start, slab.bytes.len()),

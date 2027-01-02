@@ -15,8 +15,16 @@ pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<
     let mut hll = Hll::default();
     let reader = ColumnPresence::new(field)?;
     if !reader.is_bottom() {
-        for row in 0..array.len() {
-            if let Some(hash) = cell_hash(&reader, field, array, row, seed)? { hll.insert_hash(hash); }
+        if reader.uses_parent_validity() && let Some(hasher) = rtdb_columnar::ColumnHasher::try_open(field, array, 0) {
+            for row in 0..array.len() {
+                if let Some(canonical) = hasher.hash_present(row)? {
+                    hll.insert_hash(seed.hll_hash(canonical));
+                }
+            }
+        } else {
+            for row in 0..array.len() {
+                if let Some(hash) = cell_hash(&reader, field, array, row, seed)? { hll.insert_hash(hash); }
+            }
         }
     }
     Ok(hll.into_bytes())
@@ -161,9 +169,17 @@ fn fold_puts(
         let reader = ColumnPresence::new(field)?;
         if reader.is_bottom() { continue; }
         let (last, hll) = sketches.get_mut(field.name()).ok_or_else(|| invalid("A put field has no sketch"))?;
-        for row in rows.clone().filter(|&row| hll_step::is_put(op.type_id(row), *put_id)) {
-            let hash = cell_hash(&reader, field, put.column(index).as_ref(), op.value_offset(row), seed)?;
-            if let Some(hash) = hll_step::added_hash(hash, index, *last) { hll.insert_hash(hash); }
+        let col = put.column(index).as_ref();
+        if reader.uses_parent_validity() && let Some(hasher) = rtdb_columnar::ColumnHasher::try_open(field, col, 0) {
+            for row in rows.clone().filter(|&row| hll_step::is_put(op.type_id(row), *put_id)) {
+                let hash = hasher.hash_present(op.value_offset(row))?.map(|canonical| seed.hll_hash(canonical));
+                if let Some(hash) = hll_step::added_hash(hash, index, *last) { hll.insert_hash(hash); }
+            }
+        } else {
+            for row in rows.clone().filter(|&row| hll_step::is_put(op.type_id(row), *put_id)) {
+                let hash = cell_hash(&reader, field, col, op.value_offset(row), seed)?;
+                if let Some(hash) = hll_step::added_hash(hash, index, *last) { hll.insert_hash(hash); }
+            }
         }
     }
     Ok(())

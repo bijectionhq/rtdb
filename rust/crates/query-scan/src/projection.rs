@@ -13,7 +13,7 @@ use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch, LiveTable, LocatedRows};
 use rtdb_plan::Field;
-use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, StoredVector, materialize_cells, nested_layout, times};
+use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, StoredVector, materialize_borrowed_uniform, materialize_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_storage_encoding::time::{EventOp, EventPosition};
@@ -83,7 +83,7 @@ impl PutSource<'_> {
 
 enum PutCells<'a> {
     Span(PutSource<'a>, Range<usize>),
-    Picks { sources: Vec<PutSource<'a>>, cells: Arc<Vec<(usize, usize)>> },
+    Picks { sources: Vec<PutSource<'a>>, cells: Arc<Vec<(usize, usize)>>, cells_verified: bool },
 }
 
 /// Gathers the scan's columns for rows that name their batch by its place in `sources`, in the order given.
@@ -274,7 +274,7 @@ fn resolve_locations<'a>(
     if projection_step::lend_span(span.len(), picks.len(), len).ok_or_else(no_batch)? {
         return Ok(PutCells::Span(sources.pop().ok_or_else(no_batch)?, span));
     }
-    Ok(PutCells::Picks { sources, cells: Arc::new(picks) })
+    Ok(PutCells::Picks { sources, cells: Arc::new(picks), cells_verified: true })
 }
 
 fn gather_columns(len: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
@@ -350,7 +350,8 @@ fn live_cells<'a>(
     if sources.len() == 1 && let Some((0, span)) = rtdb_columnar::picks::run_of(order.positions()) {
         return Ok(PutCells::Span(sources.pop().ok_or_else(no_batch)?, span));
     }
-    Ok(PutCells::Picks { sources, cells: Arc::clone(order.positions()) })
+    // LivePutOrder::put_order validated every `(source, offset)` against its leg/batch length.
+    Ok(PutCells::Picks { sources, cells: Arc::clone(order.positions()), cells_verified: true })
 }
 
 fn pick_scratch(batches: usize, winners: usize) -> Result<usize> {
@@ -426,11 +427,11 @@ fn stored(cells: &mut PutCells<'_>, name: &str, memory: &Arc<MemoryBudget>) -> R
             let PutSource::Arrow(leg) = source else { return Err(no_batch()) };
             lend_rows(leg, rows, name, memory)
         }
-        PutCells::Picks { sources, cells } => {
-            match gather_picks(sources, cells, name, memory) {
+        PutCells::Picks { sources, cells, cells_verified } => {
+            match gather_picks(sources, cells, cells_verified, name, memory) {
                 Err(error) if error.is_memory_exhausted() && sources.iter().any(|s| matches!(s, PutSource::Compact(_))) => {
                     for source in &mut *sources { source.use_reserved_view()?; }
-                    gather_picks(sources, cells, name, memory)
+                    gather_picks(sources, cells, cells_verified, name, memory)
                 }
                 result => result,
             }
@@ -514,10 +515,46 @@ fn compact_picks(
     compact_vector(field, logical, values, memory).map(owned_column).map(Some)
 }
 
+/// Fast path when every put source is an Arrow leg with a uniform column layout (or all absent):
+/// borrows `&dyn Array` directly without cloning per-source `Arc`s or `LogicalType`s, and validates
+/// `(source, row)` bounds at most once across all projected columns of the batch.
+fn try_gather_borrowed_arrow_picks(
+    sources: &[PutSource<'_>], cells: &[(usize, usize)], cells_verified: &mut bool, name: &str,
+) -> Result<Option<Column>> {
+    let Some(PutSource::Arrow(first_leg)) = sources.first() else { return Ok(None); };
+    let first_child = first_leg.child(name);
+    let Some((first_array, first_field, first_logical)) = first_child else {
+        let all_absent = sources.iter().skip(1).all(|source| matches!(source, PutSource::Arrow(leg) if leg.child(name).is_none()));
+        return Ok(all_absent.then(|| absent_column(cells.len(), name).0));
+    };
+    let mut arrays: Vec<&dyn Array> = Vec::with_capacity(sources.len());
+    arrays.push(first_array.as_ref());
+    let mut all_same_len = first_array.len() == first_leg.put.len();
+    for source in sources.iter().skip(1) {
+        let PutSource::Arrow(leg) = source else { return Ok(None); };
+        let Some((array, field, logical)) = leg.child(name) else { return Ok(None); };
+        if (!Arc::ptr_eq(field, first_field) && field != first_field) || logical != first_logical {
+            return Ok(None);
+        }
+        all_same_len &= array.len() == leg.put.len();
+        arrays.push(array.as_ref());
+    }
+    if !*cells_verified && all_same_len {
+        let verified = cells.iter().all(|&(src, row)| sources.get(src).is_some_and(|s| row < s.len()));
+        if verified {
+            *cells_verified = true;
+        }
+    }
+    materialize_borrowed_uniform(&arrays, first_field, first_logical, cells, *cells_verified && all_same_len)
+}
+
 fn gather_picks(
-    sources: &mut [PutSource<'_>], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>,
+    sources: &mut [PutSource<'_>], cells: &Arc<Vec<(usize, usize)>>, cells_verified: &mut bool, name: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     if let Some(column) = compact_picks(sources, cells, name, memory)? { return Ok(column); }
+    if let Some(column) = try_gather_borrowed_arrow_picks(sources, cells, cells_verified, name)? {
+        return Ok((column, None));
+    }
     let mut children = Vec::with_capacity(sources.len());
     for source in sources.iter() {
         children.push(match source {
@@ -939,7 +976,7 @@ mod tests {
     #[test]
     fn a_projection_absent_from_every_page_is_an_arrow_null_array() {
         let memory = MemoryBudget::new(1 << 20);
-        let mut cells = PutCells::Picks { sources: Vec::new(), cells: Arc::new(vec![(0, 0), (0, 1)]) };
+        let mut cells = PutCells::Picks { sources: Vec::new(), cells: Arc::new(vec![(0, 0), (0, 1)]), cells_verified: false };
         let (column, charge) = stored(&mut cells, "missing", &memory).unwrap();
         assert!(charge.is_none());
         assert!(matches!(&column, Column::Arrow { array, .. } if array.data_type() == &DataType::Null && array.len() == 2));

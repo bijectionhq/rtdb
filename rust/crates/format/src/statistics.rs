@@ -55,6 +55,7 @@ impl Mask {
     }
 
     /// Whether the mask keeps `row`, a row of its span.
+    #[inline(always)]
     fn keeps(&self, row: usize) -> bool {
         match self {
             Self::Selected { offset, rows } => rows.value(statistics_step::relative_row(row, *offset)),
@@ -99,6 +100,7 @@ struct Statistics {
 
 pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet};
 
+#[inline(always)]
 fn byte_cell<'a>(cells: &Cells<'a>, row: usize) -> Result<Option<&'a [u8]>> { Ok(cells.get(row)?.and_then(Raw::as_bytes)) }
 
 enum Flavour {

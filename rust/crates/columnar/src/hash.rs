@@ -435,6 +435,84 @@ pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Res
     VectorHash { seed, hash_bytes: xxhash32 }.of(&Hashed::cell(field, array, row))
 }
 
+/// Pre-bound flat scalar column hasher for HLL / statistics loops, avoiding per-row field metadata
+/// lookup, `Any` downcasting, and `VectorHash` stack traversal while matching [`hash_cell`] bit-for-bit.
+pub enum ColumnHasher<'a> {
+    I64 { values: &'a [i64], nulls: Option<&'a arrow_buffer::NullBuffer>, seed: u32 },
+    I32 { values: &'a [i32], nulls: Option<&'a arrow_buffer::NullBuffer>, seed: u32 },
+    Utf8 { offsets: &'a [i32], values: &'a [u8], nulls: Option<&'a arrow_buffer::NullBuffer>, seed: u32 },
+    Binary { offsets: &'a [i32], values: &'a [u8], nulls: Option<&'a arrow_buffer::NullBuffer>, seed: u32 },
+    FixedSizeBinary { values: &'a [u8], width: usize, len: usize, nulls: Option<&'a arrow_buffer::NullBuffer>, seed: u32 },
+}
+
+impl<'a> ColumnHasher<'a> {
+    /// Opens a fast hasher when `field` and `array` agree on a plain non-extension scalar layout.
+    pub fn try_open(field: &Field, array: &'a dyn Array, seed: u32) -> Option<Self> {
+        if !field.metadata().is_empty() || field.data_type() != array.data_type() {
+            return None;
+        }
+        let nulls = array.nulls().filter(|n| n.null_count() > 0);
+        match field.data_type() {
+            DataType::Int64 => {
+                let arr = array.as_any().downcast_ref::<arrow_array::Int64Array>()?;
+                Some(Self::I64 { values: arr.values().as_ref(), nulls, seed })
+            }
+            DataType::Int32 => {
+                let arr = array.as_any().downcast_ref::<arrow_array::Int32Array>()?;
+                Some(Self::I32 { values: arr.values().as_ref(), nulls, seed })
+            }
+            DataType::Utf8 => {
+                let arr = array.as_any().downcast_ref::<arrow_array::StringArray>()?;
+                Some(Self::Utf8 { offsets: arr.value_offsets(), values: arr.value_data(), nulls, seed })
+            }
+            DataType::Binary => {
+                let arr = array.as_any().downcast_ref::<arrow_array::BinaryArray>()?;
+                Some(Self::Binary { offsets: arr.value_offsets(), values: arr.value_data(), nulls, seed })
+            }
+            DataType::FixedSizeBinary(width) if *width >= 0 => {
+                let arr = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>()?;
+                let w = *width as usize;
+                let data = arr.value_data();
+                if data.len() < arr.len().saturating_mul(w) {
+                    return None;
+                }
+                Some(Self::FixedSizeBinary { values: data, width: w, len: arr.len(), nulls, seed })
+            }
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    pub fn hash_present(&self, row: usize) -> Result<Option<i32>> {
+        match *self {
+            Self::I64 { values, nulls, seed } => {
+                let &v = values.get(row).ok_or_else(layout_error)?;
+                if nulls.is_some_and(|n| n.is_null(row)) { return Ok(None); }
+                Ok(Some(hash_double(v as f64, seed, xxhash32)))
+            }
+            Self::I32 { values, nulls, seed } => {
+                let &v = values.get(row).ok_or_else(layout_error)?;
+                if nulls.is_some_and(|n| n.is_null(row)) { return Ok(None); }
+                Ok(Some(hash_double(f64::from(v), seed, xxhash32)))
+            }
+            Self::Utf8 { offsets, values, nulls, seed }
+            | Self::Binary { offsets, values, nulls, seed } => {
+                let (&s, &e) = offsets.get(row).zip(offsets.get(row + 1)).ok_or_else(layout_error)?;
+                if nulls.is_some_and(|n| n.is_null(row)) { return Ok(None); }
+                let slice = values.get(s as usize..e as usize).ok_or_else(layout_error)?;
+                Ok(Some(xxhash32(slice, seed) as i32))
+            }
+            Self::FixedSizeBinary { values, width, len, nulls, seed } => {
+                if row >= len { return Err(layout_error()); }
+                if nulls.is_some_and(|n| n.is_null(row)) { return Ok(None); }
+                let start = row * width;
+                let slice = values.get(start..start + width).ok_or_else(layout_error)?;
+                Ok(Some(xxhash32(slice, seed) as i32))
+            }
+        }
+    }
+}
+
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
 fn layout_error() -> Anomaly { Anomaly::from_code(crate::errors::HASH_ARRAY_LAYOUT, "Hash cell index, field, and array must agree") }
 fn decimal_width() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width") }
@@ -444,6 +522,48 @@ fn decimal_width() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_WIDTH,
 mod tests {
     use super::*;
     use arrow_array::{Float64Array, UInt64Array};
+
+    #[test]
+    fn column_hasher_matches_hash_cell_across_flat_types() {
+        use arrow_array::{BinaryArray, FixedSizeBinaryArray, Int32Array, Int64Array, StringArray};
+
+        let i64_f = Field::new("i", DataType::Int64, true);
+        let i64_a = Int64Array::from(vec![Some(0), Some(-1), Some(42), None, Some(i64::MAX)]);
+        let h = ColumnHasher::try_open(&i64_f, &i64_a, 0).unwrap();
+        for row in 0..i64_a.len() {
+            let expected = (!i64_a.is_null(row)).then(|| hash_cell(&i64_f, &i64_a, row, 0).unwrap());
+            assert_eq!(h.hash_present(row).unwrap(), expected);
+        }
+
+        let i32_f = Field::new("j", DataType::Int32, false);
+        let i32_a = Int32Array::from(vec![-100, 0, 777]);
+        let h = ColumnHasher::try_open(&i32_f, &i32_a, 0).unwrap();
+        for row in 0..i32_a.len() {
+            assert_eq!(h.hash_present(row).unwrap(), Some(hash_cell(&i32_f, &i32_a, row, 0).unwrap()));
+        }
+
+        let s_f = Field::new("s", DataType::Utf8, true);
+        let s_a = StringArray::from(vec![Some(""), Some("region-0"), None, Some("longer-text-value")]);
+        let h = ColumnHasher::try_open(&s_f, &s_a, 0).unwrap();
+        for row in 0..s_a.len() {
+            let expected = (!s_a.is_null(row)).then(|| hash_cell(&s_f, &s_a, row, 0).unwrap());
+            assert_eq!(h.hash_present(row).unwrap(), expected);
+        }
+
+        let b_f = Field::new("b", DataType::Binary, false);
+        let b_a = BinaryArray::from_vec(vec![b"", b"abc", b"0123456789abcdef"]);
+        let h = ColumnHasher::try_open(&b_f, &b_a, 0).unwrap();
+        for row in 0..b_a.len() {
+            assert_eq!(h.hash_present(row).unwrap(), Some(hash_cell(&b_f, &b_a, row, 0).unwrap()));
+        }
+
+        let fsb_f = Field::new("id", DataType::FixedSizeBinary(4), false);
+        let fsb_a = FixedSizeBinaryArray::try_from_iter([[1, 2, 3, 4], [5, 6, 7, 8]].iter()).unwrap();
+        let h = ColumnHasher::try_open(&fsb_f, &fsb_a, 0).unwrap();
+        for row in 0..fsb_a.len() {
+            assert_eq!(h.hash_present(row).unwrap(), Some(hash_cell(&fsb_f, &fsb_a, row, 0).unwrap()));
+        }
+    }
 
     #[test]
     fn xxhash32_keeps_its_vectors_at_every_length_of_stripes_and_tail() {

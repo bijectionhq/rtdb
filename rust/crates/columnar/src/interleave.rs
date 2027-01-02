@@ -10,16 +10,39 @@ use crate::{cell_ranges::{CellRange, CellRanges}, union_legs::LegPicks};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interleave_step;
 
+#[inline]
+fn maybe_contiguous(cells: &[(usize, usize)]) -> bool {
+    let Some(&(first_src, first_row)) = cells.first() else { return false };
+    let Some(&(last_src, last_row)) = cells.last() else { return false };
+    first_src == last_src && first_row.checked_add(cells.len() - 1) == Some(last_row)
+}
+
 /// Interleaves cells of arrays sharing one layout; a dense union gathers each leg's children in bulk, where Arrow's
 /// generic path would extend the union one cell at a time.
 pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<ArrayRef> {
-    if let Some(slice) = picked_slice(arrays, cells, |_, end, len| interleave_step::slice_fits(end, len)) {
+    if maybe_contiguous(cells)
+        && let Some(slice) = picked_slice(arrays, cells, |_, end, len| interleave_step::slice_fits(end, len))
+    {
         return Ok(slice);
     }
     match arrays.first().map(|array| array.data_type()) {
         Some(DataType::Union(fields, arrow_schema::UnionMode::Dense)) =>
             interleave_union(fields, arrays, cells.iter().copied(), cells.len(), Padding::Null, interleave),
         _ => interleave_scalars_fast(arrays, cells),
+    }
+}
+
+/// Same as [`interleave`] when the caller has already verified every `(source, row)` in `cells` lies within `arrays[source]`.
+pub fn interleave_trusted(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<ArrayRef> {
+    if maybe_contiguous(cells)
+        && let Some(slice) = picked_slice(arrays, cells, |_, end, len| interleave_step::slice_fits(end, len))
+    {
+        return Ok(slice);
+    }
+    match arrays.first().map(|array| array.data_type()) {
+        Some(DataType::Union(fields, arrow_schema::UnionMode::Dense)) =>
+            interleave_union(fields, arrays, cells.iter().copied(), cells.len(), Padding::Null, interleave_trusted),
+        _ => interleave_scalars_trusted(arrays, cells),
     }
 }
 

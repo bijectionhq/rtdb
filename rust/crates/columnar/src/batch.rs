@@ -1449,15 +1449,39 @@ fn interleave_or_fallback(arrays: &[&dyn Array], cells: &[(usize, usize)], data_
     }
 }
 
+/// Materializes a uniform column from borrowed Arrow arrays without cloning per-source `Arc`s.
+/// When `trusted` is true, the caller guarantees every `(source, row)` in `cells` lies within `arrays[source]`.
+pub fn materialize_borrowed_uniform(
+    arrays: &[&dyn Array],
+    field: &Arc<ArrowField>,
+    logical: Option<&LogicalType>,
+    cells: &[(usize, usize)],
+    trusted: bool,
+) -> Result<Option<Column>> {
+    if !flat(field.data_type()) && !arrays.iter().all(|array| can_interleave_layout(*array, false)) {
+        return Ok(None);
+    }
+    let result = if trusted {
+        crate::interleave_trusted(arrays, cells)
+    } else {
+        crate::interleave(arrays, cells)
+    };
+    let interleaved = match result {
+        Ok(array) => Some(array),
+        Err(error) => if flat(field.data_type()) { return Err(error); } else { None },
+    };
+    Ok(interleaved.map(|array| Column::Arrow {
+        array,
+        field: Arc::clone(field),
+        logical: logical.cloned(),
+    }))
+}
+
 fn try_interleave_uniform(
     children: &[Option<StoredVector>], cells: &[(usize, usize)], field: &Arc<ArrowField>, logical: &Option<LogicalType>,
 ) -> Result<Option<Column>> {
     let arrays: Vec<&dyn Array> = children.iter().flatten().map(|(array, ..)| array.as_ref()).collect();
-    if !flat(field.data_type()) && !arrays.iter().all(|array| can_interleave_layout(*array, false)) {
-        return Ok(None);
-    }
-    Ok(interleave_or_fallback(&arrays, cells, field.data_type())?
-        .map(|array| Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }))
+    materialize_borrowed_uniform(&arrays, field, logical.as_ref(), cells, false)
 }
 
 fn all_null_column(len: usize, name: &str) -> Column {

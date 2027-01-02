@@ -104,8 +104,8 @@ pub use run_ends::RunEnds;
 pub use run_slice::{run_end_within, run_ends_within, runs_of_rows};
 pub use union_places::UnionPlaces;
 pub use iid::{IidView, build_iids, iid_data_type};
-pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};
-pub use hash::{decimal_double, hash_cell, hash_value, hash_value_murmur3, xxhash32};
+pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave, interleave_trusted};
+pub use hash::{ColumnHasher, decimal_double, hash_cell, hash_value, hash_value_murmur3, xxhash32};
 pub use builders::{
     FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBuilder,
     FundedBufferBuilder, FundedColumnBuilder, FundedDate32Builder, FundedDate64Builder,
@@ -192,7 +192,7 @@ pub use batch::{
     StoredVector, UnnestRows, UnnestRun, arrow_cell_is_null, conform_column, copyable, distinct_charges,
     expanded_column, expansion_source, flat_copy_bytes, fragment_column, gather_cells,
     gather_column_cells, gather_column_rows_iter, gather_join_probe, gather_list_pages,
-    gather_nullable_column, gather_nullable_column_iter, materialize_cells, ordinal_column, ordinal_column_by,
+    gather_nullable_column, gather_nullable_column_iter, materialize_borrowed_uniform, materialize_cells, ordinal_column, ordinal_column_by,
     owned_projection_bytes, pack_evaluated_column, pack_scalar_values, pack_utf8_cells, pack_utf8_values,
     plain_scalar, projection_page_bytes, readable_list_type, relayout_output, relayout_spatial_probe_output,
     retain_list_spans, scalar_result_type, stable_encoded_result_layout, stable_read_layout, take_arrow_rows,
