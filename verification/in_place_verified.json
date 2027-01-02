@@ -152930,11 +152930,11 @@
       }
     },
     "rust/crates/cell": {
-      "revision": "5be4e95a652ebf2aed80ae13a300a0dfb1fa844c",
+      "revision": "63ba62725ab14c1e211c0eac47e4c779826c3911",
       "verus": "0.2026.11.20.9da409b",
-      "source": "128ac464ee154d46dec0981e28f405ba660f6def59818cfa53d7fab96cd5db95",
-      "interface": "bf12cfc562f5aaf01f2df04ef31ecd3dbb9e5eb990e028152695e8a77b416a3c",
-      "proof_interface": "bc8b88f9ea8c106a3eef2d9089aa2c68cfcdfbdf770093c181bc2b85d89a0295",
+      "source": "d085e7de77831688ec0846cf60aefe349318efe40327a40167e7f448880b0859",
+      "interface": "4a4a1cad9b9820b61378b948fae75ab5cb1120786070456efb0d9b53c0a0e1e9",
+      "proof_interface": "834e1ff2353640c518c09ebf9af147c5b89ac01e6bb52d88fc2daea0a2da7556",
       "modules": {
         "admin_step": {
           "body": "bd6846e58a6a7da3710ebf1dea5afa2d718fa80867795cfc0386e4fa27de2328",
@@ -175224,6 +175224,7 @@
           "require_every_row",
           "require_extension",
           "require_limits",
+          "require_limits_with_tables",
           "require_open",
           "require_read_owner",
           "require_single_log_meta",
@@ -1411680,11 +1411681,11 @@
       }
     },
     "rust/crates/session": {
-      "revision": "5be4e95a652ebf2aed80ae13a300a0dfb1fa844c",
+      "revision": "63ba62725ab14c1e211c0eac47e4c779826c3911",
       "verus": "0.2026.11.20.9da409b",
-      "source": "58380167d4b7d3bce9f3aeb02ffe4e30276c004b7f78521c15f7572547c7499e",
-      "interface": "7dec58df9f7e72997962c172a62b6b5122b9d596a1ec6e4fd30404c1c5ac42a8",
-      "proof_interface": "ef15881a2523ed3f8c0f5edfa4a645975a44841775ef73712a0918eecf0f0b11",
+      "source": "ef2dc341056264fcffb34ed5560b2d940a42b2ec9db305d5f2fff9b8bb4056ae",
+      "interface": "241f60719370dbfbc22940d3e57fc2e44f010195936411639147046ec246ddf2",
+      "proof_interface": "52b6542b7288e4d0775402a3f8f5ecdbf78c754467e490b4100b94300f086c5e",
       "modules": {
         "admission::admission_step": {
           "body": "0079a4461e8ae8598438ed6b17d907937df0e5bbd0a48503b446bfba9bc0eebe",
@@ -1427298,6 +1427299,7 @@
           "require_every_row",
           "require_extension",
           "require_limits",
+          "require_limits_with_tables",
           "require_open",
           "require_read_owner",
           "require_single_log_meta",
