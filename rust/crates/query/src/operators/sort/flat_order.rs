@@ -346,7 +346,167 @@ enum Destination { Rows, Scratch }
 /// Every pass stably reorders input ordinals using the same two buffers.
 /// If a byte partition exceeds its skew bound the caller starts a comparison sort from input order.
 #[allow(clippy::indexing_slicing, reason = "All keys cover the block. Each pass permutes only its own slice of ordinals.")]
+/// Compact `u32` radix sort for dense non-null word keys (`len <= u32::MAX`): halves ordinal
+/// working-set bandwidth, computes all active byte histograms in one sequential pass over `words`,
+/// and streams pass 0 directly from `words` without reading an identity index array.
+#[allow(clippy::indexing_slicing, reason = "Every `words` slice has length `len <= u32::MAX`, `order.len() == scratch.len() == len`, and byte buckets are in `0..256`.")]
+fn radix_order_dense_u32(
+    keys: &[FlatKey<'_>],
+    len: usize,
+    check: impl Fn() -> Result<()> + Copy,
+) -> Result<Vec<usize>> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    let mut order = vec![0u32; len];
+    let mut scratch = vec![0u32; len];
+    let mut identity = true;
+
+    for key in keys.iter().rev() {
+        let FlatCells::Dense(words) = &key.cells else { continue; };
+        let first_word = words[0];
+        let mut varying = 0u64;
+        let mut min = u64::MAX;
+        let mut max = 0u64;
+        for chunk in words.chunks(1024) {
+            check()?;
+            for &word in chunk {
+                min = min.min(word);
+                max = max.max(word);
+                varying |= word ^ first_word;
+            }
+        }
+        let (base, digits) = radix_digits(varying, min, max);
+        let mut shifts = [0u64; 8];
+        let mut shift_count = 0usize;
+        for shift in (0u64..64).step_by(8) {
+            if flat_order_step::needs_pass(digits, shift, false) {
+                shifts[shift_count] = shift;
+                shift_count += 1;
+            }
+        }
+        if shift_count == 0 {
+            continue;
+        }
+        let flip = if key.key.descending { 0xFFusize } else { 0usize };
+
+        // Compute histograms for all active passes in a single sequential streaming scan of `words`.
+        let mut hists = [[0u32; 256]; 8];
+        match shift_count {
+            1 => {
+                let s0 = shifts[0];
+                for chunk in words.chunks(1024) {
+                    check()?;
+                    for &word in chunk {
+                        let rank = word.wrapping_sub(base);
+                        hists[0][(((rank >> s0) as usize) & 0xFF) ^ flip] += 1;
+                    }
+                }
+            }
+            2 => {
+                let (s0, s1) = (shifts[0], shifts[1]);
+                for chunk in words.chunks(1024) {
+                    check()?;
+                    for &word in chunk {
+                        let rank = word.wrapping_sub(base);
+                        hists[0][(((rank >> s0) as usize) & 0xFF) ^ flip] += 1;
+                        hists[1][(((rank >> s1) as usize) & 0xFF) ^ flip] += 1;
+                    }
+                }
+            }
+            3 => {
+                let (s0, s1, s2) = (shifts[0], shifts[1], shifts[2]);
+                for chunk in words.chunks(1024) {
+                    check()?;
+                    for &word in chunk {
+                        let rank = word.wrapping_sub(base);
+                        hists[0][(((rank >> s0) as usize) & 0xFF) ^ flip] += 1;
+                        hists[1][(((rank >> s1) as usize) & 0xFF) ^ flip] += 1;
+                        hists[2][(((rank >> s2) as usize) & 0xFF) ^ flip] += 1;
+                    }
+                }
+            }
+            4 => {
+                let (s0, s1, s2, s3) = (shifts[0], shifts[1], shifts[2], shifts[3]);
+                for chunk in words.chunks(1024) {
+                    check()?;
+                    for &word in chunk {
+                        let rank = word.wrapping_sub(base);
+                        hists[0][(((rank >> s0) as usize) & 0xFF) ^ flip] += 1;
+                        hists[1][(((rank >> s1) as usize) & 0xFF) ^ flip] += 1;
+                        hists[2][(((rank >> s2) as usize) & 0xFF) ^ flip] += 1;
+                        hists[3][(((rank >> s3) as usize) & 0xFF) ^ flip] += 1;
+                    }
+                }
+            }
+            _ => {
+                for chunk in words.chunks(1024) {
+                    check()?;
+                    for &word in chunk {
+                        let rank = word.wrapping_sub(base);
+                        for p in 0..shift_count {
+                            let s = shifts[p];
+                            hists[p][(((rank >> s) as usize) & 0xFF) ^ flip] += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        for p in 0..shift_count {
+            let mut start = 0u32;
+            for slot in &mut hists[p] {
+                let count = *slot;
+                *slot = start;
+                start += count;
+            }
+        }
+
+        for p in 0..shift_count {
+            let shift = shifts[p];
+            let offsets = &mut hists[p];
+            if identity {
+                let mut row_base = 0u32;
+                for chunk in words.chunks(1024) {
+                    check()?;
+                    for (i, &word) in chunk.iter().enumerate() {
+                        let b = (((word.wrapping_sub(base) >> shift) as usize) & 0xFF) ^ flip;
+                        let dest = offsets[b] as usize;
+                        scratch[dest] = row_base + i as u32;
+                        offsets[b] = (dest + 1) as u32;
+                    }
+                    row_base += chunk.len() as u32;
+                }
+                std::mem::swap(&mut order, &mut scratch);
+                identity = false;
+            } else {
+                for chunk in order.chunks(1024) {
+                    check()?;
+                    for &row in chunk {
+                        let b = (((words[row as usize].wrapping_sub(base) >> shift) as usize) & 0xFF) ^ flip;
+                        let dest = offsets[b] as usize;
+                        scratch[dest] = row;
+                        offsets[b] = (dest + 1) as u32;
+                    }
+                }
+                std::mem::swap(&mut order, &mut scratch);
+            }
+        }
+    }
+
+    if identity {
+        Ok((0..len).collect())
+    } else {
+        Ok(order.into_iter().map(|row| row as usize).collect())
+    }
+}
+
 fn radix_order(keys: &[FlatKey<'_>], len: usize, check: impl Fn() -> Result<()> + Copy) -> Result<Option<Vec<usize>>> {
+    if u32::try_from(len).is_ok()
+        && keys.iter().all(|key| matches!(&key.cells, FlatCells::Dense(words) if words.len() == len))
+    {
+        return radix_order_dense_u32(keys, len, check).map(Some);
+    }
     let mut order: Vec<_> = (0..len).collect();
     let mut scratch = vec![0; len];
     let pass = |key: &FlatKey<'_>, rows: &mut [usize], scratch: &mut [usize]| -> Result<Option<Destination>> {
