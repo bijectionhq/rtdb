@@ -1,7 +1,7 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
 use super::{BatchInput, BatchShape};
-use rtdb_columnar::gather::{GatherCustody, gather_column_rows, gather_rows, retain_join_spans};
+use rtdb_columnar::gather::{GatherCustody, SingleBatchRows, gather_column_rows, gather_rows, retain_join_spans};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::{Arc, OnceLock}, sync::atomic::{AtomicU8, Ordering}};
 
@@ -1526,10 +1526,62 @@ struct AlignedMatches {
     probe: Range<usize>,
 }
 
+enum BuildMatches {
+    Single(JoinPositions<u32>),
+    Multi(JoinPositions<(usize, usize)>),
+}
+
+impl BuildMatches {
+    fn new(page: usize, offset: usize) -> Self {
+        if page == 0 && u32::try_from(offset).is_ok() {
+            Self::Single(JoinPositions::new())
+        } else {
+            Self::Multi(JoinPositions::new())
+        }
+    }
+
+    #[inline(always)]
+    fn len(&self) -> usize {
+        match self {
+            Self::Single(build) => build.rows.len(),
+            Self::Multi(build) => build.rows.len(),
+        }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
+        match self {
+            Self::Single(build) => {
+                if position.0 == 0 && let Ok(off) = u32::try_from(position.1) {
+                    build.push(off, memory)
+                } else {
+                    self.promote_and_push(position, memory)
+                }
+            }
+            Self::Multi(build) => build.push(position, memory),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn promote_and_push(&mut self, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
+        let Self::Single(single) = self else { return Ok(()); };
+        let mut multi = JoinPositions::new();
+        for &off in &single.rows {
+            multi.push((0, off as usize), memory)?;
+        }
+        multi.push(position, memory)?;
+        *self = Self::Multi(multi);
+        Ok(())
+    }
+}
+
 impl AlignedMatches {
     fn indexed(&self, work: &dyn BatchWork) -> Result<IndexedMatches> {
         let mut indexed = IndexedMatches {
-            build: JoinPositions::new(), probe: ProbeRuns::new(), last: self.probe.start,
+            build: BuildMatches::new(self.page, self.build.start),
+            probe: ProbeRuns::new(),
+            last: self.probe.start,
         };
         for (row, offset) in self.probe.clone().zip(self.build.clone()) {
             work.check_cancelled_at(row)?;
@@ -1551,7 +1603,7 @@ impl AlignedMatches {
 
 /// Keep the final probe run open until a different probe row matches or the batch ends.
 struct IndexedMatches {
-    build: JoinPositions<(usize, usize)>,
+    build: BuildMatches,
     probe: ProbeRuns,
     last: usize,
 }
@@ -1560,7 +1612,7 @@ impl IndexedMatches {
     #[inline(always)]
     fn push(&mut self, row: usize, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
         if row != self.last {
-            self.probe.end_row(self.last, self.build.rows.len(), memory)?;
+            self.probe.end_row(self.last, self.build.len(), memory)?;
             self.last = row;
         }
         self.build.push(position, memory)
@@ -1627,10 +1679,22 @@ impl InnerMatches {
             }
             Self::Indexed(indexed) => indexed,
         };
-        runs.end_row(last, build.rows.len(), memory)?;
-        gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
-            gather_column_rows(pages, &build.rows, position, memory)
-        })
+        let count = build.len();
+        runs.end_row(last, count, memory)?;
+        match build {
+            BuildMatches::Single(build) => {
+                let page0 = pages.first().ok_or_else(|| super::broken("A join match has no build page"))?;
+                let validated = SingleBatchRows::new(page0, &build.rows)?;
+                gather_matches_with(widths, swapped, work, count, Some((probe, runs)), |position| {
+                    validated.gather_column(position, memory)
+                })
+            }
+            BuildMatches::Multi(build) => {
+                gather_matches_with(widths, swapped, work, count, Some((probe, runs)), |position| {
+                    gather_column_rows(pages, &build.rows, position, memory)
+                })
+            }
+        }
     }
 }
 

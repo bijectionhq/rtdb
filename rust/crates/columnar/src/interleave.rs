@@ -839,10 +839,12 @@ fn compact_selection_keeps_sliced_run_end_values_encoded() {
 }
 
 
+#[allow(clippy::indexing_slicing, reason = "Caller validated every `(src, row)` is strictly in bounds when `checked` is true.")]
 fn gather_non_null_primitive<T: arrow_array::ArrowPrimitiveType>(
     arrays: &[&dyn Array],
     rows: &[(usize, usize)],
     data_type: &DataType,
+    checked: bool,
 ) -> Option<Result<ArrayRef>> {
     if arrays.len() == 1 {
         let array = arrays[0];
@@ -850,7 +852,7 @@ fn gather_non_null_primitive<T: arrow_array::ArrowPrimitiveType>(
             return None;
         }
         let slice = array.as_any().downcast_ref::<arrow_array::PrimitiveArray<T>>()?.values().as_ref();
-        if !rows.iter().all(|&(src, row)| src == 0 && row < slice.len()) {
+        if !checked && !rows.iter().all(|&(src, row)| src == 0 && row < slice.len()) {
             return Some(Err(invalid("Row position is outside its source batch")));
         }
         let out: Vec<T::Native> = rows.iter().map(|&(_, row)| slice[row]).collect();
@@ -866,7 +868,7 @@ fn gather_non_null_primitive<T: arrow_array::ArrowPrimitiveType>(
         let arr = array.as_any().downcast_ref::<arrow_array::PrimitiveArray<T>>()?;
         slices.push(arr.values().as_ref());
     }
-    if !rows.iter().all(|&(src, row)| slices.get(src).is_some_and(|s| row < s.len())) {
+    if !checked && !rows.iter().all(|&(src, row)| slices.get(src).is_some_and(|s| row < s.len())) {
         return Some(Err(invalid("Row position is outside its source batch")));
     }
     let out: Vec<T::Native> = rows.iter().map(|&(src, row)| slices[src][row]).collect();
@@ -875,9 +877,8 @@ fn gather_non_null_primitive<T: arrow_array::ArrowPrimitiveType>(
     Some(Ok(Arc::new(built)))
 }
 
-/// Fast non-null typed primitive gather avoiding generic `arrow_select::interleave` dispatch
-/// and double-indirection on single-source gathers; falls back to `arrow_select::interleave`.
-pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usize)]) -> Result<ArrayRef> {
+#[allow(clippy::indexing_slicing, reason = "Caller validated every `(src, row)` is strictly in bounds when `checked` is true.")]
+fn interleave_scalars_inner(arrays: &[&dyn Array], rows: &[(usize, usize)], checked: bool) -> Result<ArrayRef> {
     use arrow_array::types::{
         Date32Type, Date64Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
         TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
@@ -893,7 +894,7 @@ pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usi
             && first.len() <= u32::MAX as usize
         {
             let len = first.len();
-            if !rows.iter().all(|&(src, row)| src == 0 && row < len) {
+            if !checked && !rows.iter().all(|&(src, row)| src == 0 && row < len) {
                 return Err(invalid("Row position is outside its source batch"));
             }
             let indices = arrow_array::UInt32Array::from(
@@ -902,22 +903,22 @@ pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usi
             return arrow_select::take::take(first, &indices, None).map_err(invalid);
         }
         let fast = match ty {
-            DataType::Int64 => gather_non_null_primitive::<Int64Type>(arrays, rows, ty),
-            DataType::Int32 => gather_non_null_primitive::<Int32Type>(arrays, rows, ty),
-            DataType::Int16 => gather_non_null_primitive::<Int16Type>(arrays, rows, ty),
-            DataType::Int8 => gather_non_null_primitive::<Int8Type>(arrays, rows, ty),
-            DataType::UInt64 => gather_non_null_primitive::<UInt64Type>(arrays, rows, ty),
-            DataType::UInt32 => gather_non_null_primitive::<UInt32Type>(arrays, rows, ty),
-            DataType::UInt16 => gather_non_null_primitive::<UInt16Type>(arrays, rows, ty),
-            DataType::UInt8 => gather_non_null_primitive::<UInt8Type>(arrays, rows, ty),
-            DataType::Float64 => gather_non_null_primitive::<Float64Type>(arrays, rows, ty),
-            DataType::Float32 => gather_non_null_primitive::<Float32Type>(arrays, rows, ty),
-            DataType::Date32 => gather_non_null_primitive::<Date32Type>(arrays, rows, ty),
-            DataType::Date64 => gather_non_null_primitive::<Date64Type>(arrays, rows, ty),
-            DataType::Timestamp(TimeUnit::Second, _) => gather_non_null_primitive::<TimestampSecondType>(arrays, rows, ty),
-            DataType::Timestamp(TimeUnit::Millisecond, _) => gather_non_null_primitive::<TimestampMillisecondType>(arrays, rows, ty),
-            DataType::Timestamp(TimeUnit::Microsecond, _) => gather_non_null_primitive::<TimestampMicrosecondType>(arrays, rows, ty),
-            DataType::Timestamp(TimeUnit::Nanosecond, _) => gather_non_null_primitive::<TimestampNanosecondType>(arrays, rows, ty),
+            DataType::Int64 => gather_non_null_primitive::<Int64Type>(arrays, rows, ty, checked),
+            DataType::Int32 => gather_non_null_primitive::<Int32Type>(arrays, rows, ty, checked),
+            DataType::Int16 => gather_non_null_primitive::<Int16Type>(arrays, rows, ty, checked),
+            DataType::Int8 => gather_non_null_primitive::<Int8Type>(arrays, rows, ty, checked),
+            DataType::UInt64 => gather_non_null_primitive::<UInt64Type>(arrays, rows, ty, checked),
+            DataType::UInt32 => gather_non_null_primitive::<UInt32Type>(arrays, rows, ty, checked),
+            DataType::UInt16 => gather_non_null_primitive::<UInt16Type>(arrays, rows, ty, checked),
+            DataType::UInt8 => gather_non_null_primitive::<UInt8Type>(arrays, rows, ty, checked),
+            DataType::Float64 => gather_non_null_primitive::<Float64Type>(arrays, rows, ty, checked),
+            DataType::Float32 => gather_non_null_primitive::<Float32Type>(arrays, rows, ty, checked),
+            DataType::Date32 => gather_non_null_primitive::<Date32Type>(arrays, rows, ty, checked),
+            DataType::Date64 => gather_non_null_primitive::<Date64Type>(arrays, rows, ty, checked),
+            DataType::Timestamp(TimeUnit::Second, _) => gather_non_null_primitive::<TimestampSecondType>(arrays, rows, ty, checked),
+            DataType::Timestamp(TimeUnit::Millisecond, _) => gather_non_null_primitive::<TimestampMillisecondType>(arrays, rows, ty, checked),
+            DataType::Timestamp(TimeUnit::Microsecond, _) => gather_non_null_primitive::<TimestampMicrosecondType>(arrays, rows, ty, checked),
+            DataType::Timestamp(TimeUnit::Nanosecond, _) => gather_non_null_primitive::<TimestampNanosecondType>(arrays, rows, ty, checked),
             _ => None,
         };
         if let Some(result) = fast {
@@ -926,7 +927,17 @@ pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usi
     }
     arrow_select::interleave::interleave(arrays, rows)
         .map_err(|error| invalid(error))
+}
 
+/// Fast non-null typed primitive and UTF-8 gather avoiding generic `arrow_select::interleave` dispatch
+/// and double-indirection on single-source gathers; falls back to `arrow_select::interleave`.
+pub(crate) fn interleave_scalars_fast(arrays: &[&dyn Array], rows: &[(usize, usize)]) -> Result<ArrayRef> {
+    interleave_scalars_inner(arrays, rows, false)
+}
+
+/// Same as [`interleave_scalars_fast`] when the caller has already verified every `(source, row)` is in bounds.
+pub(crate) fn interleave_scalars_trusted(arrays: &[&dyn Array], rows: &[(usize, usize)]) -> Result<ArrayRef> {
+    interleave_scalars_inner(arrays, rows, true)
 }
 
 #[cfg(test)]
