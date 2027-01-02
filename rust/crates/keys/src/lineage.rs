@@ -92,8 +92,9 @@ struct LineageIdKeys {
     place: LineageKeyMaterial,
 }
 
-const IID_CACHE_SLOTS: usize = 256;
-const IID_CACHE_MAX_BYTES: usize = 128;
+const IID_CACHE_SLOTS: usize = 1024;
+const IID_CACHE_MAX_BYTES: usize = 160;
+const CHANGE_PLACE_TAG: u8 = 0xFE;
 const PLACE_CACHE_SLOTS: usize = 64;
 const PLACE_CACHE_MAX_BYTES: usize = 96;
 
@@ -155,6 +156,59 @@ fn fnv_mix(mut h: u64, bytes: &[u8]) -> u64 {
 }
 
 impl LineageIdKeys {
+    fn cached_iid(&self, table: &TableRef, tag: u8, payload: &[u8], compute: impl FnOnce() -> Iid) -> Iid {
+        let sb = table.schema.as_bytes();
+        let tb = table.table.as_bytes();
+        let st = sb.len().saturating_add(tb.len());
+        let total = st.saturating_add(payload.len());
+        if total > IID_CACHE_MAX_BYTES {
+            return compute();
+        }
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        h = fnv_mix(h, &self.key_id);
+        h = fnv_mix(h, &[tag, sb.len() as u8, tb.len() as u8]);
+        h = fnv_mix(h, sb);
+        h = fnv_mix(h, tb);
+        h = fnv_mix(h, payload);
+        let idx = (h as usize) & (IID_CACHE_SLOTS - 1);
+        std::thread_local! {
+            static IID_CACHE: std::cell::RefCell<Box<[IidCacheSlot]>> =
+                std::cell::RefCell::new(vec![IidCacheSlot::EMPTY; IID_CACHE_SLOTS].into_boxed_slice());
+        }
+        IID_CACHE.with(|cache| {
+            let mut slots = cache.borrow_mut();
+            let slot = &mut slots[idx];
+            if slot.valid
+                && slot.key_id == self.key_id
+                && slot.tag == tag
+                && usize::from(slot.schema_len) == sb.len()
+                && usize::from(slot.table_len) == tb.len()
+                && usize::from(slot.payload_len) == payload.len()
+                && &slot.buf[..sb.len()] == sb
+                && &slot.buf[sb.len()..st] == tb
+                && &slot.buf[st..total] == payload
+            {
+                return slot.iid;
+            }
+            let iid = compute();
+            slot.key_id = self.key_id;
+            slot.schema_len = sb.len() as u8;
+            slot.table_len = tb.len() as u8;
+            slot.payload_len = payload.len() as u8;
+            slot.tag = tag;
+            slot.valid = true;
+            slot.buf[..sb.len()].copy_from_slice(sb);
+            slot.buf[sb.len()..st].copy_from_slice(tb);
+            slot.buf[st..total].copy_from_slice(payload);
+            slot.iid = iid;
+            iid
+        })
+    }
+
+    fn change_place(&self, table: &TableRef, place: &[u8]) -> Iid {
+        self.cached_iid(table, CHANGE_PLACE_TAG, place, || self.iid.change_place(table, place))
+    }
+
     fn place_prefix_bytes(&self, group: &str, tag: u8, payload: &[u8]) -> [u8; 4] {
         let gb = group.as_bytes();
         let total = gb.len().saturating_add(payload.len());
@@ -218,52 +272,7 @@ impl LineageKeyMaterial {
 impl LineageKeying for LineageIdKeys {
     /// HMAC-SHA256 of the IID domain, schema, table and typed handle, truncated to sixteen bytes.
     fn table_iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
-        let sb = table.schema.as_bytes();
-        let tb = table.table.as_bytes();
-        let st = sb.len().saturating_add(tb.len());
-        let total = st.saturating_add(payload.len());
-        if total > IID_CACHE_MAX_BYTES {
-            return self.iid.iid(table, tag, payload);
-        }
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        h = fnv_mix(h, &self.key_id);
-        h = fnv_mix(h, &[tag, sb.len() as u8, tb.len() as u8]);
-        h = fnv_mix(h, sb);
-        h = fnv_mix(h, tb);
-        h = fnv_mix(h, payload);
-        let idx = (h as usize) & (IID_CACHE_SLOTS - 1);
-        std::thread_local! {
-            static IID_CACHE: std::cell::RefCell<[IidCacheSlot; IID_CACHE_SLOTS]> =
-                const { std::cell::RefCell::new([IidCacheSlot::EMPTY; IID_CACHE_SLOTS]) };
-        }
-        IID_CACHE.with(|cache| {
-            let mut slots = cache.borrow_mut();
-            let slot = &mut slots[idx];
-            if slot.valid
-                && slot.key_id == self.key_id
-                && slot.tag == tag
-                && usize::from(slot.schema_len) == sb.len()
-                && usize::from(slot.table_len) == tb.len()
-                && usize::from(slot.payload_len) == payload.len()
-                && &slot.buf[..sb.len()] == sb
-                && &slot.buf[sb.len()..st] == tb
-                && &slot.buf[st..total] == payload
-            {
-                return slot.iid;
-            }
-            let iid = self.iid.iid(table, tag, payload);
-            slot.key_id = self.key_id;
-            slot.schema_len = sb.len() as u8;
-            slot.table_len = tb.len() as u8;
-            slot.payload_len = payload.len() as u8;
-            slot.tag = tag;
-            slot.valid = true;
-            slot.buf[..sb.len()].copy_from_slice(sb);
-            slot.buf[sb.len()..st].copy_from_slice(tb);
-            slot.buf[st..total].copy_from_slice(payload);
-            slot.iid = iid;
-            iid
-        })
+        self.cached_iid(table, tag, payload, || self.iid.iid(table, tag, payload))
     }
 
     fn place_prefix(&self, group: &str, locality: &EntityId) -> [u8; 4] {
@@ -355,9 +364,12 @@ impl LineageKeys {
         )
     }
 
-    pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 { self.0.ids.iid.row_coordinate(table, key) }
+    pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 {
+        let iid = self.binary_iid(table, key);
+        u32::from_be_bytes([iid.0[0], iid.0[1], iid.0[2], iid.0[3]])
+    }
 
-    pub fn change_place(&self, table: &TableRef, place: &[u8]) -> Iid { self.0.ids.iid.change_place(table, place) }
+    pub fn change_place(&self, table: &TableRef, place: &[u8]) -> Iid { self.0.ids.change_place(table, place) }
 
     pub fn change_range(&self, table: &TableRef, start: &[u8], end: &[u8]) -> [u8; 32] {
         self.0.ids.iid.change_range(table, start, end)

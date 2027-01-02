@@ -512,6 +512,18 @@ impl<'a> EventRef<'a> {
         self.header
     }
 
+    /// Whether `PageEvent::keep_key` would apply to this put row and whether it would drop any cell beside `_id`.
+    /// Returns `None` when the row is not a put with a stored `_id` column, `Some(false)` when all other columns
+    /// are already null/absent, and `Some(true)` when at least one non-`_id` column is still valid.
+    pub fn keep_key_would_change(&self) -> Option<bool> {
+        let put = self.put?;
+        put.stored("_id")?;
+        let more = put.array.fields().iter().enumerate().any(|(index, field)| {
+            field.name() != "_id" && put.array.column(index).is_valid(put.offset)
+        });
+        Some(more)
+    }
+
     /// Borrows a named column cell (`field`, `array`, `row_offset`) from a put document, if present.
     pub fn put_column(&self, name: &str) -> Option<(&'a arrow_schema::FieldRef, &'a dyn Array, usize)> {
         let (field, array, row) = self.shared_put_column(name)?;

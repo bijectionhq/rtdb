@@ -388,18 +388,12 @@ impl<'a> Candidate<'a> {
     }
 
     /// Sets `definition` of `table` at the arm's cut, above the head's history floor, as staging the record folds it.
-    /// The caller can still consult the predecessor while counting newly declared groups.
-    fn fold_definition(&mut self, table: &TableRef, definition: &BranchTable) -> Result<Cow<'a, DbHead>> {
-        let advanced;
-        let base = if candidate_step::needs_meta_advance(self.meta.head() == self.cut) {
-            advanced = self.meta.advance(self.cut)?;
-            &advanced
-        } else {
-            self.meta.as_ref()
-        };
+    fn fold_definition(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
         let floor = self.view.head.catalog().fold().read_floor();
-        let next = base.define(table.clone(), definition.clone(), floor)?;
-        Ok(std::mem::replace(&mut self.meta, Cow::Owned(next)))
+        if candidate_step::needs_meta_advance(self.meta.head() == self.cut) {
+            self.meta.to_mut().advance_in_place(self.cut)?;
+        }
+        self.meta.to_mut().define_in_place(table.clone(), definition.clone(), floor)
     }
 
     fn record_definition(&mut self, table: &TableRef, definition: BranchTable) {
@@ -1384,8 +1378,13 @@ impl<'a> Candidate<'a> {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
         if self.apply_declaration(table, &mut definition, change, cut)? { return Ok(()); }
-        let previous = self.fold_definition(table, &definition)?;
-        self.count_declared_groups(table, previous.table(table), &definition)?;
+        let previous = (!definition.grouped_constraints.is_empty())
+            .then(|| self.meta.table(table).cloned())
+            .flatten();
+        self.fold_definition(table, &definition)?;
+        if !definition.grouped_constraints.is_empty() {
+            self.count_declared_groups(table, previous.as_ref(), &definition)?;
+        }
         self.recount_declared_indexes(table, &definition)?;
         self.record_definition(table, definition);
         Ok(())

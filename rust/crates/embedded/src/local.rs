@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::checkpoint::{Image, ImageBound};
 use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
-use crate::engine::{AnswerBodies, Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, ReadQueries, basis_ahead, inline, invalid};
+use crate::engine::{AnswerBodies, Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, RawDecision, ReadOptions, ReadQueries, basis_ahead, inline, invalid};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
 
@@ -452,6 +452,33 @@ impl Local {
     }
 
     fn control_inner(&mut self, entry: Entry, guard_after: bool) -> io::Result<Result<(), Anomaly>> {
+        if !self.log.records_bytes() && matches!(entry, Entry::Witness(_)) {
+            let decision = Decision::new(self.log.tip(), entry.kind(), self.db.cut().basis.version(), &[])
+                .ok_or_else(corrupt)?;
+            let expected = decision.next();
+            self.log.append(decision).map_err(io::Error::other)?;
+            match fold_step::publication(self.barrier(expected)) {
+                Publication::Install => {
+                    if let Err(error) = entry.apply(&mut self.db) {
+                        self.stopped = true;
+                        return Ok(Err(error));
+                    }
+                    self.image = None;
+                }
+                Publication::Reject(reason) => {
+                    self.stopped = true;
+                    return Err(io::Error::other(SubmitError::Refused(reason)));
+                }
+                Publication::Stop(cause) => {
+                    self.stopped = true;
+                    return Err(io::Error::other(Self::stopped_error(cause)));
+                }
+            }
+            if guard_after {
+                let _guard = self.guard()?;
+            }
+            return Ok(Ok(()));
+        }
         let mut next = self.db.clone();
         if let Err(error) = entry.apply(&mut next) { return Ok(Err(error)); }
         self.publish(entry, next, true, None).map_err(io::Error::other)?;
@@ -534,6 +561,9 @@ impl Local {
     fn decide(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<WitnessedSubmission, SubmitError> {
+        if !self.log.records_bytes() {
+            return self.decide_volatile(request, principal, scope, now);
+        }
         let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
         let (outcome, held) = match prepared {
             Prepared::Answer(evidence) => (evidence, None),
@@ -549,6 +579,43 @@ impl Local {
             }
         };
         Ok(WitnessedSubmission { outcome: Ok(outcome), held })
+    }
+
+    fn decide_volatile(
+        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<WitnessedSubmission, SubmitError> {
+        let raw = inline(self.db.route_write(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
+        match raw {
+            RawDecision::Answer(evidence) => Ok(WitnessedSubmission { outcome: Ok(evidence), held: None }),
+            RawDecision::Prepared(prepared) => {
+                let digest = prepared.record().digest_encoded(self.db.commit_prefix(prepared.cut()))
+                    .map_err(SubmitError::Rejected)?;
+                let decision = Decision::new(self.log.tip(), DecisionKind::Submit, prepared.cut().basis.version(), &[])
+                    .ok_or_else(|| SubmitError::Storage(corrupt()))?;
+                let expected = decision.next();
+                self.log.append(decision).map_err(SubmitError::Refused)?;
+                let evidence = match fold_step::publication(self.barrier(expected)) {
+                    Publication::Install => match self.db.install_prepared_in_place(prepared, digest) {
+                        Ok(evidence) => evidence,
+                        Err(error) => {
+                            self.stopped = true;
+                            return Err(SubmitError::Rejected(error));
+                        }
+                    },
+                    Publication::Reject(reason) => {
+                        self.stopped = true;
+                        return Err(SubmitError::Refused(reason));
+                    }
+                    Publication::Stop(cause) => {
+                        self.stopped = true;
+                        return Err(Self::stopped_error(cause));
+                    }
+                };
+                self.image = None;
+                self.declared = fold_step::activation_due(self.declared, self.db.redefined());
+                Ok(WitnessedSubmission { outcome: Ok(evidence), held: Some(expected) })
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

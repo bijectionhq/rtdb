@@ -129,7 +129,7 @@ use {
 use crate::branch_table::BranchTable;
 pub(crate) use definition::{Carried, Defined};
 pub use limits::HeadLimits;
-pub(crate) use limits::require_limits;
+pub(crate) use limits::{require_limits, require_limits_with_tables};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
 /// leaf. Internal to this module; no signature exposes it.

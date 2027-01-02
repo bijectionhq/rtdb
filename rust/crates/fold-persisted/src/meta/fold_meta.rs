@@ -18,7 +18,7 @@ use crate::branch_table::{BranchTable, CountRange, GroupedCount, IndexDefinition
 use super::key_bounds;
 use crate::history::{
     Absence, Addresses, DbHead, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
-    RestoreCoverage, Retention, TableSchema, HeadLimits, require_limits,
+    RestoreCoverage, Retention, TableSchema, HeadLimits, require_limits, require_limits_with_tables,
 };
 use crate::named_cut::goes_on;
 use crate::census::LiveRows;
@@ -285,6 +285,18 @@ impl DbHead {
         self.census_fold().check_advance_at(cut.system_time, census_moment)
     }
 
+    /// Advances the head and the census visibility timeline to `cut` in place.
+    /// On error, leaves `self` unchanged.
+    pub fn advance_in_place(&mut self, cut: Cut) -> Result<()> {
+        let census_moment = self.census_fold().moment_time().max(cut.system_time);
+        self.check_advance(cut)?;
+        self.census_fold_mut().advance_at(cut.system_time, census_moment)?;
+        let index = self.index_mut();
+        index.cut = cut;
+        index.decided_through.decide(cut.basis.version());
+        Ok(())
+    }
+
     pub fn advance(&self, cut: Cut) -> Result<Self> {
         let census_moment = self.census_fold().moment_time().max(cut.system_time);
         self.advance_at(cut, census_moment)
@@ -320,9 +332,18 @@ impl DbHead {
     /// A refusal leaves `self` as it was, including a full map's `Busy`.
     pub fn define(&self, table: TableRef, definition: BranchTable, floor: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().fold_table_definition(table, definition, floor)?;
-        next.require_limits()?;
+        next.define_in_place(table, definition, floor)?;
         Ok(next)
+    }
+
+    /// Folds a definition of `table` in place at the head above `floor`.
+    /// On error, leaves `self` unchanged.
+    pub fn define_in_place(&mut self, table: TableRef, definition: BranchTable, floor: Timestamp) -> Result<()> {
+        let added = !self.index.definitions.tables.contains_key(&table);
+        let tables_after = self.index.definitions.tables.len().saturating_add(usize::from(added));
+        require_limits_with_tables(&self.index.limits, tables_after, &self.index.retention)?;
+        self.index_mut().fold_table_definition(table, definition, floor)?;
+        Ok(())
     }
 
     /// Folds one entry's table definitions.

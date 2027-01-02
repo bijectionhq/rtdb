@@ -30,11 +30,15 @@ impl Default for HeadLimits {
 /// Refuses once a register holds more than its cap allows (G20): every fold of a control record checks it
 /// after the record's effect, so a refusal leaves the previous head standing.
 pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
+    require_limits_with_tables(limits, definitions.tables.len(), retention)
+}
+
+pub(crate) fn require_limits_with_tables(limits: &HeadLimits, tables: usize, retention: &Retention) -> Result<()> {
     use rtdb_history::history_pin::{PinClass, PinOccupancy, class_refusal};
     use rtdb_storage_encoding::budget::count_admits;
 
     let map = match fold_meta_step::map_limit(
-        definitions.tables.len(), limits.tables, retention.scoped.len(), limits.scoped_holds,
+        tables, limits.tables, retention.scoped.len(), limits.scoped_holds,
     ) {
         MapLimit::Tables => "tables",
         MapLimit::ScopedHolds => "scoped-holds",

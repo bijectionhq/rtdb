@@ -1019,14 +1019,20 @@ impl LiveTable {
         let unit_cols = unit_mask_columns(erased, &self.table);
         let has_closed = erased.has_closed_units();
         if batch.is_compact() {
-            let unit_col = unit_cols.first().and_then(|c| batch.compact_col_index(c));
-            if table_erased.is_none() && !is_receipts {
-                if !has_closed || unit_col.is_none() || batch.compact_list_spans_empty() {
-                    return Ok(false);
-                }
+            let unit_col = if has_closed && !batch.compact_list_spans_empty() {
+                unit_cols.first().and_then(|c| batch.compact_col_index(c))
+            } else {
+                None
+            };
+            if table_erased.is_none() && !is_receipts && unit_col.is_none() {
+                return Ok(false);
             }
             let receipt_key_col = is_receipts
                 .then(|| batch.compact_col_index(rtdb_fold_core::temporal::time_map::RECEIPT_KEY))
+                .flatten();
+            let already_only_id = batch.put_types().len() == 1 && batch.put_types().contains_key("_id");
+            let id_col = (put == ErasedPut::Keyed && !is_receipts && table_erased.is_some())
+                .then(|| batch.compact_col_index("_id"))
                 .flatten();
             for (row, &header) in batch.headers().iter().enumerate() {
                 if header.op == EventOp::Erase {
@@ -1035,13 +1041,27 @@ impl LiveTable {
                     }
                     continue;
                 }
-                if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
-                    if let Some(te) = table_erased {
-                        let version = header.version();
-                        if te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some() {
-                            return Ok(true);
-                        }
+                let version = header.version();
+                let slot = table_erased.and_then(|te| {
+                    te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal())
+                });
+                if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put)
+                    && slot.is_some()
+                    && let Some(col) = id_col
+                    && matches!(
+                        batch.compact_cell_at(row, col),
+                        Some(
+                            crate::live::CompactCellRef::Binary(_)
+                                | crate::live::CompactCellRef::Utf8(_)
+                                | crate::live::CompactCellRef::I64(_)
+                                | crate::live::CompactCellRef::FixedSizeBinary(_)
+                        )
+                    )
+                {
+                    if !already_only_id {
+                        return Ok(true);
                     }
+                    continue;
                 }
                 if is_receipts {
                     let expected = crate::live::rows::compact_receipt_horizon_at(batch, row, receipt_key_col)?;
@@ -1049,8 +1069,11 @@ impl LiveTable {
                         return Ok(true);
                     }
                 }
+                if slot.is_none() && unit_col.is_none() {
+                    continue;
+                }
                 let mask = masked_row(
-                    compact_event_mask_indexed(erased, table_erased, is_receipts, has_closed, unit_col, batch, row, header),
+                    crate::erasure::compact_event_mask_with_slot(erased, slot, is_receipts, has_closed, unit_col, batch, row, header),
                     false,
                     false,
                 );
@@ -1078,15 +1101,19 @@ impl LiveTable {
                 }
                 continue;
             }
-            if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
-                if let Some(te) = table_erased {
-                    let version = header.version();
-                    if te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some() {
-                        return Ok(true);
-                    }
-                }
-            }
             let event = view.borrow_event(row)?;
+            if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put)
+                && table_erased.is_some_and(|te| {
+                    let version = header.version();
+                    te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
+                })
+                && let Some(would_change) = event.keep_key_would_change()
+            {
+                if would_change {
+                    return Ok(true);
+                }
+                continue;
+            }
             if is_receipts {
                 let expected = crate::live::rows::receipt_horizon(&event)?;
                 if event.retry_horizon() != expected {

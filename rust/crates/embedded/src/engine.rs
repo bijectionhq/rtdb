@@ -147,7 +147,7 @@ pub(crate) enum Decision {
     Append { next: Box<Engine>, bytes: Vec<u8>, evidence: Evidence, prepared: Box<rtdb_tx::transact::PreparedAppend> },
 }
 
-enum RawDecision {
+pub(crate) enum RawDecision {
     Answer(Evidence),
     Prepared(rtdb_tx::transact::PreparedAppend),
 }
@@ -231,6 +231,16 @@ impl Engine {
         }
     }
 
+    pub(crate) fn install_prepared_in_place(
+        &mut self, prepared: rtdb_tx::transact::PreparedAppend, digest: Digest,
+    ) -> Result<Evidence> {
+        let receipt = self.state.adopt_owned(prepared)?;
+        let evidence = receipt.adapter.ok_or_else(invalid)?;
+        self.install_digest(digest);
+        self.record_effects(&evidence)?;
+        Ok(evidence)
+    }
+
     pub(crate) fn decide(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Evidence> {
@@ -238,11 +248,7 @@ impl Engine {
             RawDecision::Answer(evidence) => Ok(evidence),
             RawDecision::Prepared(prepared) => {
                 let digest = prepared.record().digest_encoded(self.commit_prefix(prepared.cut()))?;
-                let receipt = self.state.adopt_owned(prepared)?;
-                let evidence = receipt.adapter.ok_or_else(invalid)?;
-                self.install_digest(digest);
-                self.record_effects(&evidence)?;
-                Ok(evidence)
+                self.install_prepared_in_place(prepared, digest)
             }
         }
     }
@@ -263,7 +269,7 @@ impl Engine {
         }
     }
 
-    async fn route_write(
+    pub(crate) async fn route_write(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<RawDecision> {
         let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
@@ -374,7 +380,7 @@ impl Engine {
         Ok(())
     }
 
-    fn commit_prefix(&self, cut: TimedCut) -> Sha256 {
+    pub(crate) fn commit_prefix(&self, cut: TimedCut) -> Sha256 {
         let prior = self.commits.get_max().map_or([0; 32], |(_, (_, digest))| *digest);
         Sha256::new().chain_update(prior).chain_update(cut.basis.database_id())
             .chain_update(cut.basis.position().to_be_bytes()).chain_update(cut.system_time.0.to_be_bytes())

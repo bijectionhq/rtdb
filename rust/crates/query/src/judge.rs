@@ -533,14 +533,15 @@ impl BatchIdentity<'_> {
 }
 
 fn resolve_put(put: &PutRow, time: Timestamp, position: Version, valid: ValidTime) -> Row {
-    let columns = put.columns.iter().map(|(name, term)| {
+    let mut columns = BTreeMap::new();
+    for (name, term) in &put.columns {
         let value = match term {
             Term::Value(value) => value.clone(),
             Term::CommitTime { plus_micros } => Value::Timestamp(Instant::CommitTime { plus_micros: *plus_micros }.at_commit(time)),
             Term::CommitPosition => Value::Int64(i64::try_from(position.0).unwrap_or(i64::MAX)),
         };
-        (name.clone(), value)
-    }).collect();
+        columns.insert(name.clone(), value);
+    }
     Row {
         key: put.key.clone(),
         units: put.units.clone(),

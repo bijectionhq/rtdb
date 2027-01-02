@@ -321,6 +321,23 @@ pub(crate) fn compact_event_mask_indexed(
     let slot = table_erased.and_then(|erased| {
         erased.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal())
     });
+    compact_event_mask_with_slot(masks, slot, is_receipts, has_closed_units, unit_col, batch, row, header)
+}
+
+/// Inner zero-allocation compact mask check when `table_erased.slot(...)` has already been probed.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compact_event_mask_with_slot(
+    masks: &LineageErasures,
+    slot: Option<rtdb_fold_core::erasure::Slot>,
+    is_receipts: bool,
+    has_closed_units: bool,
+    unit_col: Option<usize>,
+    batch: &crate::live::IndexBatch,
+    row: usize,
+    header: EventHeader,
+) -> EventMask {
+    let version = header.version();
     let closed = match read_op::attachments(header.op, slot.is_some(), unit_col.is_some(), has_closed_units) {
         read_op::Attachments::Columns => {
             if let Some(col) = unit_col
