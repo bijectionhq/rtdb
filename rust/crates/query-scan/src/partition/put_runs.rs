@@ -657,15 +657,15 @@ impl<'a> DistinctIids<'a> {
         }
     }
 
-    #[inline]
-    fn get(self, index: usize) -> Option<[u8; 16]> {
+    #[inline(always)]
+    fn get_u128(self, index: usize) -> Option<u128> {
         match self {
-            Self::Plain(iids) => iids.get(index).copied(),
-            Self::Headers(headers) => headers.get(index).map(|header| header.iid.0),
+            Self::Plain(iids) => iids.get(index).map(|iid| u128::from_be_bytes(*iid)),
+            Self::Headers(headers) => headers.get(index).map(|header| u128::from_be_bytes(header.iid.0)),
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn slice_from(self, start: usize) -> Self {
         match self {
             Self::Plain(iids) => Self::Plain(iids.get(start..).unwrap_or(&[])),
@@ -673,13 +673,61 @@ impl<'a> DistinctIids<'a> {
         }
     }
 
-    #[inline]
-    fn partition_point(self, target: &[u8; 16]) -> usize {
+    #[inline(always)]
+    fn gallop_partition_point(self, target: u128) -> usize {
         match self {
-            Self::Plain(iids) => iids.partition_point(|iid| iid < target),
-            Self::Headers(headers) => headers.partition_point(|header| &header.iid.0 < target),
+            Self::Plain(iids) => gallop_plain_iids(iids, target),
+            Self::Headers(headers) => gallop_header_iids(headers, target),
         }
     }
+}
+
+#[inline(always)]
+fn gallop_plain_iids(iids: &[[u8; 16]], target: u128) -> usize {
+    let Some(first) = iids.first() else { return 0 };
+    if u128::from_be_bytes(*first) >= target {
+        return 0;
+    }
+    let len = iids.len();
+    let mut lo = 0usize;
+    let mut step = 1usize;
+    while let Some(hi) = lo.checked_add(step).filter(|&idx| idx < len) {
+        let Some(val) = iids.get(hi) else { break };
+        if u128::from_be_bytes(*val) < target {
+            lo = hi;
+            step = step.saturating_mul(2);
+        } else {
+            let end = hi + 1;
+            let slice = iids.get(lo + 1..end).unwrap_or(&[]);
+            return lo + 1 + slice.partition_point(|iid| u128::from_be_bytes(*iid) < target);
+        }
+    }
+    let slice = iids.get(lo + 1..).unwrap_or(&[]);
+    lo + 1 + slice.partition_point(|iid| u128::from_be_bytes(*iid) < target)
+}
+
+#[inline(always)]
+fn gallop_header_iids(headers: &[EventHeader], target: u128) -> usize {
+    let Some(first) = headers.first() else { return 0 };
+    if u128::from_be_bytes(first.iid.0) >= target {
+        return 0;
+    }
+    let len = headers.len();
+    let mut lo = 0usize;
+    let mut step = 1usize;
+    while let Some(hi) = lo.checked_add(step).filter(|&idx| idx < len) {
+        let Some(val) = headers.get(hi) else { break };
+        if u128::from_be_bytes(val.iid.0) < target {
+            lo = hi;
+            step = step.saturating_mul(2);
+        } else {
+            let end = hi + 1;
+            let slice = headers.get(lo + 1..end).unwrap_or(&[]);
+            return lo + 1 + slice.partition_point(|header| u128::from_be_bytes(header.iid.0) < target);
+        }
+    }
+    let slice = headers.get(lo + 1..).unwrap_or(&[]);
+    lo + 1 + slice.partition_point(|header| u128::from_be_bytes(header.iid.0) < target)
 }
 
 fn count_distinct_union(
@@ -694,11 +742,28 @@ fn count_distinct_union(
     }
     if small_len.saturating_mul(6) < large_len {
         let mut overlap = 0usize;
+        if let (DistinctIids::Plain(small_slice), DistinctIids::Plain(mut large_slice)) = (small, large) {
+            for (i, key_bytes) in small_slice.iter().enumerate() {
+                check_cancelled(i)?;
+                let key = u128::from_be_bytes(*key_bytes);
+                let offset = gallop_plain_iids(large_slice, key);
+                if large_slice.get(offset).is_some_and(|v| u128::from_be_bytes(*v) == key) {
+                    overlap += 1;
+                    large_slice = large_slice.get(offset + 1..).unwrap_or(&[]);
+                } else {
+                    large_slice = large_slice.get(offset..).unwrap_or(&[]);
+                }
+                if large_slice.is_empty() {
+                    break;
+                }
+            }
+            return Ok(small_len + large_len - overlap);
+        }
         for i in 0..small_len {
             check_cancelled(i)?;
-            let Some(key) = small.get(i) else { break };
-            let offset = large.partition_point(&key);
-            if large.get(offset) == Some(key) {
+            let Some(key) = small.get_u128(i) else { break };
+            let offset = large.gallop_partition_point(key);
+            if large.get_u128(offset) == Some(key) {
                 overlap += 1;
                 large = large.slice_from(offset + 1);
             } else {
@@ -711,7 +776,22 @@ fn count_distinct_union(
         return Ok(small_len + large_len - overlap);
     }
     let (mut i, mut j, mut count) = (0usize, 0usize, 0usize);
-    while let (Some(left), Some(right)) = (small.get(i), large.get(j)) {
+    if let (DistinctIids::Plain(small_slice), DistinctIids::Plain(large_slice)) = (small, large) {
+        while let (Some(left), Some(right)) = (small_slice.get(i), large_slice.get(j)) {
+            check_cancelled(count)?;
+            match u128::from_be_bytes(*left).cmp(&u128::from_be_bytes(*right)) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+            }
+            count += 1;
+        }
+        return Ok(count + (small_len - i) + (large_len - j));
+    }
+    while let (Some(left), Some(right)) = (small.get_u128(i), large.get_u128(j)) {
         check_cancelled(count)?;
         match left.cmp(&right) {
             std::cmp::Ordering::Less => i += 1,
@@ -745,10 +825,10 @@ fn surviving_older_mask(
     if newer_len == 0 {
         return Ok(OlderSurvivors::All);
     }
-    let (Some(old_first), Some(old_last)) = (older.get(0), older.get(older_len - 1)) else {
+    let (Some(old_first), Some(old_last)) = (older.get_u128(0), older.get_u128(older_len - 1)) else {
         return Ok(OlderSurvivors::None);
     };
-    let (Some(new_first), Some(new_last)) = (newer.get(0), newer.get(newer_len - 1)) else {
+    let (Some(new_first), Some(new_last)) = (newer.get_u128(0), newer.get_u128(newer_len - 1)) else {
         return Ok(OlderSurvivors::All);
     };
     if new_last < old_first || new_first > old_last {
@@ -760,26 +840,62 @@ fn surviving_older_mask(
     let mut superseded = 0usize;
     if newer_len.saturating_mul(6) < older_len {
         let mut base = 0usize;
-        for i in 0..newer_len {
-            check_cancelled(i)?;
-            let Some(key) = newer.get(i) else { break };
-            let tail = older.slice_from(base);
-            let offset = tail.partition_point(&key);
-            let pos = base + offset;
-            if older.get(pos) == Some(key) {
-                bits.set_bit(pos, false);
-                superseded += 1;
-                base = pos + 1;
-            } else {
-                base = pos;
+        if let (DistinctIids::Plain(older_slice), DistinctIids::Plain(newer_slice)) = (older, newer) {
+            for (i, key_bytes) in newer_slice.iter().enumerate() {
+                check_cancelled(i)?;
+                let key = u128::from_be_bytes(*key_bytes);
+                let tail = older_slice.get(base..).unwrap_or(&[]);
+                let offset = gallop_plain_iids(tail, key);
+                let pos = base + offset;
+                if older_slice.get(pos).is_some_and(|v| u128::from_be_bytes(*v) == key) {
+                    bits.set_bit(pos, false);
+                    superseded += 1;
+                    base = pos + 1;
+                } else {
+                    base = pos;
+                }
+                if base >= older_len {
+                    break;
+                }
             }
-            if base >= older_len {
-                break;
+        } else {
+            for i in 0..newer_len {
+                check_cancelled(i)?;
+                let Some(key) = newer.get_u128(i) else { break };
+                let tail = older.slice_from(base);
+                let offset = tail.gallop_partition_point(key);
+                let pos = base + offset;
+                if older.get_u128(pos) == Some(key) {
+                    bits.set_bit(pos, false);
+                    superseded += 1;
+                    base = pos + 1;
+                } else {
+                    base = pos;
+                }
+                if base >= older_len {
+                    break;
+                }
+            }
+        }
+    } else if let (DistinctIids::Plain(older_slice), DistinctIids::Plain(newer_slice)) = (older, newer) {
+        let (mut i, mut j, mut step) = (0usize, 0usize, 0usize);
+        while let (Some(old_key), Some(new_key)) = (older_slice.get(i), newer_slice.get(j)) {
+            check_cancelled(step)?;
+            step += 1;
+            match u128::from_be_bytes(*old_key).cmp(&u128::from_be_bytes(*new_key)) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    bits.set_bit(i, false);
+                    superseded += 1;
+                    i += 1;
+                    j += 1;
+                }
             }
         }
     } else {
         let (mut i, mut j, mut step) = (0usize, 0usize, 0usize);
-        while let (Some(old_key), Some(new_key)) = (older.get(i), newer.get(j)) {
+        while let (Some(old_key), Some(new_key)) = (older.get_u128(i), newer.get_u128(j)) {
             check_cancelled(step)?;
             step += 1;
             match old_key.cmp(&new_key) {
@@ -888,5 +1004,40 @@ mod count_distinct_tests {
         check_case(&large, &small_overlap);
         check_case(&large, &small_disjoint);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn surviving_older_mask_gallop_and_merge_match_set_difference() {
+        let memory = MemoryBudget::new(1 << 20);
+        let older_vals: Vec<u128> = (0..500u128).map(|i| i * 3 + 10).collect();
+        let older_plain: Vec<[u8; 16]> = older_vals.iter().copied().map(iid_bytes).collect();
+        let older_headers: Vec<EventHeader> = older_vals.iter().copied().map(header).collect();
+
+        for newer_vals in [
+            vec![],
+            vec![1, 2, 3],
+            vec![10, 40, 100, 101, 499 * 3 + 10, 9999],
+            (0..200u128).map(|i| i * 6 + 10).collect::<Vec<_>>(),
+            older_vals.clone(),
+        ] {
+            let newer_plain: Vec<[u8; 16]> = newer_vals.iter().copied().map(iid_bytes).collect();
+            let newer_headers: Vec<EventHeader> = newer_vals.iter().copied().map(header).collect();
+            let newer_set: BTreeSet<u128> = newer_vals.iter().copied().collect();
+            let expected: Vec<bool> = older_vals.iter().map(|v| !newer_set.contains(v)).collect();
+
+            for (o, n) in [
+                (DistinctIids::Plain(&older_plain), DistinctIids::Plain(&newer_plain)),
+                (DistinctIids::Headers(&older_headers), DistinctIids::Plain(&newer_plain)),
+                (DistinctIids::Plain(&older_plain), DistinctIids::Headers(&newer_headers)),
+            ] {
+                let got = surviving_older_mask(o, n, &memory, |_| Ok(())).unwrap();
+                let bits: Vec<bool> = match got {
+                    OlderSurvivors::All => vec![true; older_vals.len()],
+                    OlderSurvivors::None => vec![false; older_vals.len()],
+                    OlderSurvivors::Some(sel) => (0..older_vals.len()).map(|i| sel.contains(i)).collect(),
+                };
+                assert_eq!(bits, expected);
+            }
+        }
     }
 }
