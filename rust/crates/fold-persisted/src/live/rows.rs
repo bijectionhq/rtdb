@@ -1076,7 +1076,7 @@ impl IndexBatch {
                 return Self::write_events(events, &prev.put_types, copy, retry_horizons, Some(prev), shared_time, budget);
             }
         }
-        let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
+        let _schema_scratch = budget.reserve_owned(schema_charge(events, declared)?)?;
         if !captured && Self::puts_match_declared(events, declared) {
             let fields = Arc::new(declared.clone());
             if let Some(compact) = Self::try_build_compact_fresh(events, &fields, retry_horizons, budget)? {

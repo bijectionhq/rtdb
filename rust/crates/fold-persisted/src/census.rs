@@ -399,6 +399,50 @@ pub fn measure_event_batch_put(
     Ok(RowSize { key_bytes, value_bytes: total, index_bytes })
 }
 
+fn compact_cell_size(cell: crate::live::CompactCellRef<'_>) -> Result<Option<u64>> {
+    use crate::live::CompactCellRef;
+    Ok(match cell {
+        CompactCellRef::Null => None,
+        CompactCellRef::Bool(_) => Some(byte_scalar_size()),
+        CompactCellRef::I64(_) | CompactCellRef::U64(_) | CompactCellRef::F64(_) => Some(long_scalar_size(0)?),
+        CompactCellRef::Timestamp { timezone, .. } => {
+            Some(long_scalar_size(timezone.map_or(0, str::len))?)
+        }
+        CompactCellRef::Binary(b) | CompactCellRef::FixedSizeBinary(b) => Some(bytes_value_size(b.len())?),
+        CompactCellRef::Utf8(s) => Some(bytes_value_size(s.len())?),
+        CompactCellRef::BinaryList(list) | CompactCellRef::BinarySet(list) => {
+            Some(binary_list_bytes(list.iter().map(|b| Some(b.len())))?)
+        }
+    })
+}
+
+fn compact_index_cells<'a>(
+    columns: impl Iterator<Item = &'a str>,
+    batch: &crate::live::IndexBatch,
+    row: usize,
+    ordered: bool,
+) -> Result<(u64, bool)> {
+    let (mut weight, mut present, mut asked) = (0, 0, 0);
+    for column in columns {
+        asked += 1;
+        let size = batch
+            .compact_col_index(column)
+            .and_then(|col| batch.compact_cell_at(row, col))
+            .map(compact_cell_size)
+            .transpose()?
+            .flatten();
+        match size {
+            Some(bytes) => {
+                weight = census_step::weight_with(weight, bytes).ok_or_else(unmeasurable)?;
+                present += 1;
+            }
+            None if ordered => break,
+            None => {}
+        }
+    }
+    Ok((weight, census_step::enters_index(ordered, present, asked)))
+}
+
 /// Measures a put row directly from a compact [`crate::live::IndexBatch`] without materializing Arrow
 /// or allocating a `StructFields<Value>` map. Produces the exact same [`RowSize`] as [`measure`].
 pub fn measure_compact_batch_put(
@@ -407,8 +451,6 @@ pub fn measure_compact_batch_put(
     table: &TableRef,
     definition: Option<&crate::branch_table::BranchTable>,
 ) -> Result<RowSize> {
-    use crate::live::CompactCellRef;
-
     let key_bytes = if let Some(key) = batch.compact_binary_id(row) {
         census_step::key_weight(key.len() as u64)
     } else {
@@ -416,12 +458,16 @@ pub fn measure_compact_batch_put(
         return Ok(measure(table, definition, cells)?.1);
     };
 
-    let has_indexes = definition.is_some_and(|d| census_step::has_indexes(d.indexes.len(), d.side_indexes.len()));
-    let index_bytes = if !has_indexes {
-        0
-    } else {
-        let cells = batch.compact_read_put_document(row).ok_or_else(unmeasurable)??;
-        index_bytes(table, definition, &cells, key_bytes)?
+    let index_bytes = match definition {
+        Some(definition) if census_step::has_indexes(definition.indexes.len(), definition.side_indexes.len()) => {
+            let with = |total: u64, (weight, entered): (u64, bool)|
+                census_step::entries_with(total, weight, key_bytes, entered).ok_or_else(unmeasurable);
+            let ordered = definition.indexes.values()
+                .try_fold(0, |total, index| with(total, compact_index_cells(index.columns(), batch, row, true)?))?;
+            definition.side_indexes.values()
+                .try_fold(ordered, |total, side| with(total, compact_index_cells(side.columns.iter().map(String::as_str), batch, row, false)?))?
+        }
+        _ => 0,
     };
 
     let mut total = empty_document_bytes();
@@ -432,20 +478,7 @@ pub fn measure_compact_batch_put(
             continue;
         }
         let cell = batch.compact_cell_at(row, col).ok_or_else(unmeasurable)?;
-        let cell_size = match cell {
-            CompactCellRef::Null => None,
-            CompactCellRef::Bool(_) => Some(byte_scalar_size()),
-            CompactCellRef::I64(_) | CompactCellRef::U64(_) | CompactCellRef::F64(_) => Some(long_scalar_size(0)?),
-            CompactCellRef::Timestamp { timezone, .. } => {
-                Some(long_scalar_size(timezone.map_or(0, str::len))?)
-            }
-            CompactCellRef::Binary(b) | CompactCellRef::FixedSizeBinary(b) => Some(bytes_value_size(b.len())?),
-            CompactCellRef::Utf8(s) => Some(bytes_value_size(s.len())?),
-            CompactCellRef::BinaryList(list) | CompactCellRef::BinarySet(list) => {
-                Some(binary_list_bytes(list.iter().map(|b| Some(b.len())))?)
-            }
-        };
-        if let Some(size) = cell_size {
+        if let Some(size) = compact_cell_size(cell)? {
             total = add_field_bytes(total, name.len(), size)?;
         }
     }

@@ -562,10 +562,15 @@ pub const SUBMIT_BATCH: SubmitEnvelope = SubmitEnvelope {
 /// Physical storage addresses in this batch.
 pub fn row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<(TableName, Vec<u8>)> {
     let mut rows = BTreeSet::new();
-    for op in ops {
-        add_rows(op, &mut |table, key| { rows.insert((table.clone(), key.to_vec())); });
-    }
+    visit_row_addresses(ops, |table, key| { rows.insert((table.clone(), key.to_vec())); });
     rows
+}
+
+/// Visits each physical storage address named by `ops` without allocating a set.
+pub fn visit_row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>, mut visit: impl FnMut(&TableName, &[u8])) {
+    for op in ops {
+        add_rows(op, &mut visit);
+    }
 }
 
 /// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).

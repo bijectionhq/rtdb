@@ -23,7 +23,41 @@ pub fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
 
 /// Reads only what a record keeps whole of `submit`: its database, retry key, and window.
 fn committed(submit: &Submit, parts: &Commitments) -> Digest {
-    let (database_id, retry_key) = step::identity_fields(&submit.database_id, submit.retry_key.as_bytes());
+    // Fast stack encoding matching `proto::SubmitCommitments` wire bytes identically
+    // when `within` is absent and `retry_key` fits in a 1-byte varint length (<= 127 B).
+    let retry = submit.retry_key.as_bytes();
+    if submit.within.is_none() && retry.len() <= 127 {
+        let mut buf = [0u8; 2 + 32 + 2 + 127 + 2 + 32 + 2 + 32];
+        let mut pos = 0usize;
+        // field 1: optional bytes database_id (tag = 1 << 3 | 2 = 0x0a)
+        buf[pos] = 0x0a;
+        buf[pos + 1] = submit.database_id.len() as u8;
+        pos += 2;
+        buf[pos..pos + submit.database_id.len()].copy_from_slice(&submit.database_id);
+        pos += submit.database_id.len();
+        // field 2: optional bytes retry_key (tag = 2 << 3 | 2 = 0x12)
+        buf[pos] = 0x12;
+        buf[pos + 1] = retry.len() as u8;
+        pos += 2;
+        buf[pos..pos + retry.len()].copy_from_slice(retry);
+        pos += retry.len();
+        // field 5: optional bytes premises (tag = 5 << 3 | 2 = 0x2a)
+        if let Some(premises) = parts.premises {
+            buf[pos] = 0x2a;
+            buf[pos + 1] = premises.len() as u8;
+            pos += 2;
+            buf[pos..pos + premises.len()].copy_from_slice(&premises);
+            pos += premises.len();
+        }
+        // field 6: optional bytes primary (tag = 6 << 3 | 2 = 0x32)
+        buf[pos] = 0x32;
+        buf[pos + 1] = parts.primary.len() as u8;
+        pos += 2;
+        buf[pos..pos + parts.primary.len()].copy_from_slice(&parts.primary);
+        pos += parts.primary.len();
+        return Sha256::new_with_prefix(b"rtdb.data.v2/submit\0").chain_update(&buf[..pos]).finalize().into();
+    }
+    let (database_id, retry_key) = step::identity_fields(&submit.database_id, retry);
     let (premises, primary) = step::part_fields(parts.premises, parts.primary);
     let message = proto::SubmitCommitments {
         database_id,
@@ -104,5 +138,43 @@ fn bind_submit_premises(
         Some(incarnation) => Sha256::new_with_prefix(b"rtdb.data.v1/incarnation\0")
             .chain_update(base).chain_update(incarnation.bytes()).finalize().into(),
         None => base,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_domain::retry_identity::RetryIdentity;
+
+    fn prost_committed(submit: &Submit, parts: &Commitments) -> Digest {
+        let (database_id, retry_key) = step::identity_fields(&submit.database_id, submit.retry_key.as_bytes());
+        let (premises, primary) = step::part_fields(parts.premises, parts.primary);
+        let message = proto::SubmitCommitments {
+            database_id,
+            retry_key,
+            within: submit.within.map(typed::history_window),
+            premises,
+            primary,
+        };
+        Sha256::new_with_prefix(b"rtdb.data.v2/submit\0")
+            .chain_update(message.encode_to_vec())
+            .finalize()
+            .into()
+    }
+
+    #[test]
+    fn stack_committed_matches_prost_with_and_without_premises() {
+        let base_submit = Submit {
+            blinding: None,
+            database_id: [0x42; 32],
+            retry_key: RetryIdentity::perpetual([0x11; 16]).unwrap(),
+            guards: Vec::new(),
+            within: None,
+            ops: Vec::new(),
+        };
+        let without_premises = Commitments { premises: None, primary: [0xaa; 32] };
+        assert_eq!(committed(&base_submit, &without_premises), prost_committed(&base_submit, &without_premises));
+        let with_premises = Commitments { premises: Some([0xbb; 32]), primary: [0xcc; 32] };
+        assert_eq!(committed(&base_submit, &with_premises), prost_committed(&base_submit, &with_premises));
     }
 }

@@ -219,9 +219,25 @@ impl Part {
         if publication_step::refuses_home_only(scope == PartCell::HOME, ops.iter().any(|op| is_home_only(op))) {
             return Err(PartError::CellMismatch);
         }
-        for (table, key) in rtdb_submit::submit::row_addresses(ops) {
-            let table = table.table_ref();
-            check_address(snapshot, scope, &table, class(&table), &key)?;
+        let mut last_table: Option<(rtdb_schema::model::TableName, TableRef)> = None;
+        let mut err: Option<PartError> = None;
+        rtdb_submit::submit::visit_row_addresses(ops, |table, key| {
+            if err.is_some() {
+                return;
+            }
+            let table_ref = match &mut last_table {
+                Some((prev, cached)) if prev == table => cached,
+                slot => {
+                    let (_, cached) = slot.insert((table.clone(), table.table_ref()));
+                    cached
+                }
+            };
+            if let Err(failure) = check_address(snapshot, scope, table_ref, class(table_ref), key) {
+                err = Some(failure);
+            }
+        });
+        if let Some(failure) = err {
+            return Err(failure);
         }
         Ok(())
     }

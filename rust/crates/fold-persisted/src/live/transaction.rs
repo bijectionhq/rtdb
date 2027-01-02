@@ -74,7 +74,7 @@ pub struct TransactionBuffer<S, P = StructFields<Value>> {
     pub(crate) base: S,
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
-    reservation: Option<Arc<MemoryReservation>>,
+    reservation: Option<MemoryReservation>,
     tables: BTreeMap<TableRef, PendingTable<P>>,
     /// The index edits of the transaction by table and name, in the order of its statements.
     index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
@@ -146,10 +146,10 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
     }
 
     fn charge(&mut self, bytes: usize) -> Result<()> {
-        if let Some(res) = self.reservation.as_mut().and_then(Arc::get_mut) {
+        if let Some(res) = self.reservation.as_mut() {
             res.extend(bytes)
         } else {
-            self.reservation = Some(self.budget.reserve(bytes)?);
+            self.reservation = Some(self.budget.reserve_owned(bytes)?);
             Ok(())
         }
     }

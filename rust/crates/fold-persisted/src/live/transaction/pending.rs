@@ -305,7 +305,7 @@ impl<P: PutDocument> PendingTable<P> {
 
     fn reserve_assembly(
         events: &[PendingEvent<P>], batches: &[PendingBatch], budget: &Arc<MemoryBudget>,
-    ) -> Result<(usize, Arc<MemoryReservation>)> {
+    ) -> Result<(usize, MemoryReservation)> {
         let size_error = || invalid("Write batch size overflow");
         let event_count = batches.iter().try_fold(events.len(), |count, page| {
             pending_step::total(count, page.batch.len()).ok_or_else(size_error)
@@ -321,7 +321,7 @@ impl<P: PutDocument> PendingTable<P> {
                 scratch = scratch.with(ByteSum::of(ty.retained_bytes()?).plus(name.len()).times(4));
             }
         }
-        Ok((event_count, budget.reserve(scratch.get().ok_or_else(size_error)?)?))
+        Ok((event_count, budget.reserve_owned(scratch.get().ok_or_else(size_error)?)?))
     }
 
     fn fields_for(&self, pieces: &[Piece]) -> Result<Option<StructFields<LogicalType>>> {

@@ -107,9 +107,16 @@ fn add_submission_reads(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementOf<'_>,
     submit: &adapter::Submit, time: Timestamp, keys: &mut BTreeSet<ReadKey>,
 ) {
+    let mut last_table: Option<(TableName, TableRef)> = None;
     submit.visit_rows(|table, key| {
-        let table = table.table_ref();
-        keys.insert(typed_row(lineage_keys, &class(&table), &table, key, time));
+        let table_ref = match &mut last_table {
+            Some((prev, cached)) if prev == table => cached,
+            slot => {
+                let (_, cached) = slot.insert((table.clone(), table.table_ref()));
+                cached
+            }
+        };
+        keys.insert(typed_row(lineage_keys, &class(table_ref), table_ref, key, time));
     });
     let marker = erased_units::marker_table_ref();
     submit.visit_put_units(|unit| {
@@ -193,20 +200,30 @@ impl GuardSeek {
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
 pub(super) fn sought_keys<'p>(predicate: &'p Predicate, visibility: Option<&ScopeTagColumn>) -> impl Iterator<Item = ReadKey> + 'p {
     let name = &predicate.table;
+    let table_ref = name.table_ref();
     let (one, expiry) = match GuardSeek::of(predicate, visibility) {
         GuardSeek::Units(unit) => (Some(key_range(Index::Units.of(name), index::digest_entries(&unit))), None),
-        GuardSeek::Places if predicate.every_place() => (Some(range(name.table_ref(), index::whole_range())), None),
+        GuardSeek::Places if predicate.every_place() => (Some(range(table_ref.clone(), index::whole_range())), None),
         GuardSeek::Places => (None, None),
         GuardSeek::Expires(from, to) => (None, Some((from, to))),
     };
     let named = one.is_none().then_some(predicate);
+    let expires_table = (named.is_some() && expiry.is_some() && (!predicate.partition_in.is_empty() || !predicate.partition_prefixes.is_empty()))
+        .then(|| Index::Expires.of(name));
+    let places_table = (named.is_some() && expiry.is_none() && !predicate.partition_prefixes.is_empty())
+        .then(|| Index::Places.of(name));
+    let listed_expires = expires_table.clone();
     let listed = named.into_iter().flat_map(|predicate| &predicate.partition_in).map(move |place| match expiry {
-        Some((from, to)) => key_range(Index::Expires.of(name), index::expiring_at(place, from, Some(to))),
-        None => range(name.table_ref(), rtdb_query::sections::index_seek::place_rows(place)),
+        Some((from, to)) => key_range(listed_expires.clone().unwrap_or_else(|| Index::Expires.of(name)), index::expiring_at(place, from, Some(to))),
+        None => range(table_ref.clone(), rtdb_query::sections::index_seek::place_rows(place)),
     });
     let families = named.into_iter().flat_map(|predicate| &predicate.partition_prefixes).map(move |family| {
-        let target = if expiry.is_some() { Index::Expires } else { Index::Places };
-        key_range(target.of(name), index::prefix_entries(family))
+        let target_ref = if expiry.is_some() {
+            expires_table.clone().unwrap_or_else(|| Index::Expires.of(name))
+        } else {
+            places_table.clone().unwrap_or_else(|| Index::Places.of(name))
+        };
+        key_range(target_ref, index::prefix_entries(family))
     });
     one.into_iter().chain(listed).chain(families)
 }
@@ -824,6 +841,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
 impl rtdb_query::erase::ErasedUnits for ViewPredecessor<'_, '_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
+        if let Some(&closed) = self.erased.get(unit) {
+            return Ok(closed);
+        }
         read_pieces::closed(&self.erased, &self.not_known, &unit.to_vec(), || self.awaits(), super::super::db_writer::need_reads)
     }
 }
@@ -988,10 +1008,15 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn unread_cells(&self, table: &TableName, key: &[u8]) -> Option<&BTreeSet<String>> {
+        if self.unread_cells.is_empty() { return None; }
         self.unread_cells.get(&(table.clone(), key.to_vec()))
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
+        if self.expiry_versions.is_empty() {
+            self.lacks(Piece::ExpiryEntries, table);
+            return Err(Refusal::EvidenceUnavailable);
+        }
         read_pieces::piece(&self.expiry_versions, &(table.clone(), key.to_vec()), || self.lacks(Piece::ExpiryEntries, table)).copied()
     }
 
@@ -1030,10 +1055,12 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn unnamed_versions(&self, table: &TableName, key: &[u8]) -> usize {
+        if self.unnamed_versions.is_empty() { return 0; }
         read_pieces::counted(&self.unnamed_versions, &(table.clone(), key.to_vec()))
     }
 
     fn row_ends(&self, table: &TableName, key: &[u8]) -> std::result::Result<rtdb_submit::submit::RowEnds, Refusal> {
+        if self.row_ends.is_empty() { return Err(Refusal::EvidenceUnavailable); }
         self.row_ends.get(&(table.clone(), key.to_vec())).cloned().ok_or(Refusal::EvidenceUnavailable)
     }
 

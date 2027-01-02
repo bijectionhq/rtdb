@@ -1976,7 +1976,7 @@ impl BlockPages<'_> {
 
     fn copy_from_sources(&self, sources: &[&FundedBatch], rows: &[u32]) -> Result<Option<FundedBatch>> {
         let bytes = ByteSum::of(rows.len()).times(32).plus(1024).get().ok_or_else(|| invalid("Invalid block row selection size"))?;
-        let result = self.memory.reserve(bytes).and_then(|_scratch| {
+        let result = self.memory.reserve_owned(bytes).and_then(|_scratch| {
             let positions = rows.iter().map(|&row| {
                 let (index, offset) = self.table.relation.last_started(row)
                     .ok_or_else(|| invalid("Live table row has no owning batch"))?;
@@ -1998,7 +1998,7 @@ impl BlockPages<'_> {
         for (name, ty) in self.table.column_types.iter() {
             bound = bound.plus(document_type_bytes(name, ty, None)?);
         }
-        let _scratch = self.memory.reserve(bound.get().ok_or_else(|| invalid("Page row allocation overflow"))?)?;
+        let _scratch = self.memory.reserve_owned(bound.get().ok_or_else(|| invalid("Page row allocation overflow"))?)?;
         let events = rows.iter().map(|&row| {
             let (chunk, offset) = self.table.locate_row(row)?;
             let batch = self.table.chunk(chunk)?;
@@ -2055,7 +2055,7 @@ impl BlockPages<'_> {
         if rows.is_empty() { return Ok(None); }
         let bound = ByteSum::of(rows.len()).times(96).plus(4096).get()
             .ok_or_else(|| invalid("Invalid block row selection size"))?;
-        let _selection = self.memory.reserve(bound)?;
+        let _selection = self.memory.reserve_owned(bound)?;
         let mut selected = BTreeMap::<usize, Vec<usize>>::new();
         let mut positions = Vec::with_capacity(rows.len());
         for &row in rows {
