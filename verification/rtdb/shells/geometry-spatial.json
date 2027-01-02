@@ -5,8 +5,16 @@
         "datum/geometry/src/packed_edges.rs"
       ],
       "require": {
-        "packed boxes reserve for every edge and use the frame for seam detection": "work\\.allocate\\(tree_step::edge_box_bytes\\(edges\\.len\\(\\)\\)\\)\\?;\\s*let boxes: Vec<_> = edges\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(p, q\\)\\| crate::arcs::edge_bounds\\(frame, \\*p, \\*q\\)\\)\\s*\\.collect\\(\\);\\s*let tree = PackedBoxes::new\\(&boxes, work\\)\\?;\\s*let past_seam = crate::boxes::edges_past_seam\\(frame\\.is_geographic\\(\\), &boxes\\);",
-        "edge queries charge each hit before collection and each distinct edge after deduplication": "let queries = crate::boxes::turns_beyond\\(geographic, self\\.past_seam, bbox\\);\\s*let mut found = Vec::new\\(\\);\\s*for query in queries \\{\\s*let mut count = 0;\\s*self\\.tree\\.search\\(\\s*&query,\\s*&mut \\|_\\| \\{\\s*count = tree_step::plus\\(count, 1\\);\\s*false\\s*\\},\\s*work,\\s*\\)\\?;\\s*work\\.allocate\\(tree_step::candidate_index_bytes\\(count\\)\\)\\?;\\s*found\\.reserve\\(count\\);\\s*self\\.tree\\.search\\(\\s*&query,\\s*&mut \\|i\\| \\{\\s*found\\.push\\(i\\);\\s*false\\s*\\},\\s*work,\\s*\\)\\?;\\s*\\}\\s*found\\.sort_unstable\\(\\);\\s*found\\.dedup\\(\\);\\s*work\\.allocate\\(tree_step::edge_result_bytes\\(found\\.len\\(\\)\\)\\)\\?;\\s*Ok\\(found\\.into_iter\\(\\)\\.map\\(\\|i\\| self\\.edges\\[i\\]\\)\\.collect\\(\\)\\)"
+        "packed boxes reserve for every edge and use the frame for seam detection": "work\\.allocate\\(tree_step::edge_box_bytes\\(edges\\.len\\(\\)\\)\\)\\?;\\s*let boxes: Vec<_> = edges\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(p, q\\)\\| crate::arcs::edge_bounds\\(frame, \\*p, \\*q\\)\\)\\s*\\.collect\\(\\);\\s*let tree = PackedBoxes::new\\(&boxes, work\\)\\?;\\s*let geographic = frame\\.is_geographic\\(\\);\\s*let past_seam = crate::boxes::edges_past_seam\\(geographic, &boxes\\);",
+        "edge queries collect tree candidates and charge each distinct edge after deduplication": "let queries = crate::boxes::turns_beyond\\(self\\.geographic, self\\.past_seam, bbox\\);\\s*let mut found = Vec::new\\(\\);\\s*for query in queries \\{\\s*self\\.tree\\.candidates\\(&query, &mut found, \\|i\\| i, work\\)\\?;\\s*\\}\\s*found\\.sort_unstable\\(\\);\\s*found\\.dedup\\(\\);\\s*work\\.allocate\\(tree_step::edge_result_bytes\\(found\\.len\\(\\)\\)\\)\\?;\\s*Ok\\(found\\.into_iter\\(\\)\\.map\\(move \\|i\\| self\\.edges\\[i\\]\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "datum/geometry/src/spatial_tree.rs"
+      ],
+      "require": {
+        "tree candidate queries charge each hit before reserving and collecting": "pub\\(crate\\) fn candidates\\([\\s\\S]*?count = tree_step::plus\\(count, 1\\);\\s*\\}, work\\)\\?;\\s*work\\.allocate\\(tree_step::candidate_index_bytes\\(count\\)\\)\\?;\\s*found\\.reserve\\(count\\);"
       }
     },
     {
@@ -15,7 +23,7 @@
       ],
       "require": {
         "arc frames use the measured normal, dot sign and rounded angle": "let zero_normal = length == 0\\.0;\\s*let omega = if zero_normal \\{ 0\\.0 \\} else \\{ libm::atan2\\(length, along\\) \\};\\s*match arc_step::frame_plan\\(zero_normal, along >= 0\\.0, omega == 0\\.0\\) \\{\\s*arc_step::ArcFrame::Antipodal => return Err\\(crate::invalid\\(\\s*\"An edge joins antipodal vertices, which fix no unique arc\",\\s*\\)\\),\\s*arc_step::ArcFrame::Point => return Ok\\(\\(a, \\[0\\.0; 3\\], 0\\.0\\)\\),\\s*arc_step::ArcFrame::Tangent => \\{\\}",
-        "piece endpoints preserve the original positions": "match measurement_step::piece_end\\(t <= 0\\.0, piece\\.0 == piece\\.1, t >= 1\\.0\\) \\{\\s*PieceEnd::Start => return piece\\.0,\\s*PieceEnd::Finish => return piece\\.1,\\s*PieceEnd::Interior => \\{\\}"
+        "piece endpoints preserve the original positions": "let point = piece\\.0 == piece\\.1;[\\s\\S]*?move \\|t\\| match measurement_step::piece_end\\(t <= 0\\.0, point, t >= 1\\.0\\) \\{\\s*PieceEnd::Start => piece\\.0,\\s*PieceEnd::Finish => piece\\.1,\\s*PieceEnd::Interior =>"
       }
     },
     {
@@ -24,7 +32,7 @@
       ],
       "require": {
         "a split measures the candidate against the two source endpoints under scoped work": "^fn distance\\(point: Pos, a: Pos, b: Pos, work: &mut GeometryWork\\) -> Result<f64, GeometryRefusal> \\{\\s*work\\.scoped\\(\\|work\\| \\{\\s*crate::predicates::segments_distance\\(\\s*&GeometrySpace::wgs84_xy\\(\\),\\s*\\[point, point\\],\\s*\\[a, b\\],\\s*work,\\s*\\)\\s*\\}\\)\\s*\\}",
-        "the first excess score sets the shared cutoff applied to the original runs": "interior\\.sort_by\\(\\|a, b\\| b\\.total_cmp\\(a\\)\\);\\s*let above = significant_count\\(&interior, tolerance_m\\);\\s*let tolerance_m = match admission_step::tolerance_rank\\(above, slots\\) \\{\\s*Some\\(rank\\) => \\*interior\\.get\\(rank\\)\\.ok_or_else\\(\\|\\| \\{\\s*crate::invalid\\(\"Invalid trajectory simplification allowance or tolerance\"\\)\\s*\\}\\)\\?,\\s*None => tolerance_m,\\s*\\};\\s*let kept = retained_runs\\(&values, tolerance_m\\);\\s*Ok\\(Simplification \\{ tolerance_m, kept \\}\\)\\s*\\}"
+        "the first excess score sets the shared cutoff applied to the original runs": "interior\\.sort_unstable_by\\(\\|a, b\\| b\\.total_cmp\\(a\\)\\);\\s*let above = significant_count\\(&interior, tolerance_m\\);\\s*let tolerance_m = match admission_step::tolerance_rank\\(above, slots\\) \\{\\s*Some\\(rank\\) => \\*interior\\.get\\(rank\\)\\.ok_or_else\\(\\|\\| \\{\\s*crate::invalid\\(\"Invalid trajectory simplification allowance or tolerance\"\\)\\s*\\}\\)\\?,\\s*None => tolerance_m,\\s*\\};\\s*let kept = retained_runs\\(&values, tolerance_m\\);\\s*Ok\\(Simplification \\{ tolerance_m, kept \\}\\)\\s*\\}"
       }
     },
     {
@@ -33,8 +41,8 @@
       ],
       "require": {
         "retained rational bytes use both integer bit lengths": "^pub\\(crate\\) fn bytes\\(value: &Rational\\) -> usize \\{\\s*step::retained\\(step::combined_bits\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\) as usize\\)\\s*\\}",
-        "arithmetic reserves the widest operand before evaluating the calculation": "^pub\\(crate\\) fn arithmetic<T>\\(\\s*work: &mut GeometryWork,\\s*values: &\\[&Rational\\],\\s*calculate: impl FnOnce\\(\\) -> T,\\s*\\) -> Result<T, GeometryRefusal> \\{\\s*let bits = values\\s*\\.iter\\(\\)\\s*\\.map\\(\\|value\\| step::precision\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\)\\)\\s*\\.fold\\(1, step::precision\\) as usize;\\s*let words = step::words\\(bits\\);\\s*work\\.scoped\\(\\|work\\| \\{\\s*work\\.charge\\(step::work_units\\(words\\)\\)\\?;\\s*work\\.allocate\\(step::scratch\\(words\\)\\)\\?;\\s*Ok\\(calculate\\(\\)\\)\\s*\\}\\)\\s*\\}",
-        "conversion reserves the original coordinate words and rejects any nonfinite rational": "^pub\\(crate\\) fn binary64<const N: usize>\\(\\s*raw: \\[f64; N\\],\\s*work: &mut GeometryWork,\\s*\\) -> Result<\\[Rational; N\\], GeometryRefusal> \\{\\s*work\\.charge\\(N\\)\\?;\\s*work\\.allocate\\(step::vector_bytes\\(&raw\\.map\\(f64::to_bits\\)\\)\\)\\?;\\s*raw\\.iter\\(\\)\\s*\\.map\\(\\|value\\| Rational::from_float\\(\\*value\\)\\)\\s*\\.collect::<Option<Vec<_>>>\\(\\)\\s*\\.and_then\\(\\|values\\| values\\.try_into\\(\\)\\.ok\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| crate::invalid\\(\"A coordinate must be finite\"\\)\\)\\s*\\}"
+        "arithmetic reserves the widest operand before evaluating the calculation": "^pub\\(crate\\) fn arithmetic<T>\\(\\s*work: &mut GeometryWork,\\s*values: &\\[&Rational\\],\\s*calculate: impl FnOnce\\(\\) -> T,\\s*\\) -> Result<T, GeometryRefusal> \\{\\s*charged\\(work, words\\(values\\.iter\\(\\)\\.copied\\(\\)\\), calculate\\)\\s*\\}[\\s\\S]*?fn words<'a>\\(values: impl Iterator<Item = &'a Rational>\\) -> usize \\{\\s*let bits = values\\s*\\.map\\(\\|value\\| step::precision\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\)\\)\\s*\\.fold\\(1, step::precision\\) as usize;\\s*step::words\\(bits\\)\\s*\\}\\s*fn charged<T>\\(\\s*work: &mut GeometryWork,\\s*words: usize,\\s*calculate: impl FnOnce\\(\\) -> T,\\s*\\) -> Result<T, GeometryRefusal> \\{\\s*work\\.scoped\\(\\|work\\| \\{\\s*work\\.charge\\(step::work_units\\(words\\)\\)\\?;\\s*work\\.allocate\\(step::scratch\\(words\\)\\)\\?;\\s*Ok\\(calculate\\(\\)\\)\\s*\\}\\)\\s*\\}",
+        "conversion reserves the original coordinate words and rejects any nonfinite rational": "^pub\\(crate\\) fn binary64<const N: usize>\\(\\s*raw: \\[f64; N\\],\\s*work: &mut GeometryWork,\\s*\\) -> Result<\\[Rational; N\\], GeometryRefusal> \\{\\s*work\\.charge\\(N\\)\\?;\\s*work\\.allocate\\(step::vector_bytes\\(&raw\\.map\\(f64::to_bits\\)\\)\\)\\?;\\s*if raw\\.iter\\(\\)\\.any\\(\\|value\\| !value\\.is_finite\\(\\)\\) \\{\\s*return Err\\(crate::invalid\\(\"A coordinate must be finite\"\\)\\);\\s*\\}"
       }
     },
     {
@@ -42,9 +50,9 @@
         "datum/geometry/src/predicates/evaluation.rs"
       ],
       "require": {
-        "native spatial operands use their exact box flags and the declared preparation": "let \\(left_box, right_box\\) = exact_boxes\\(operation, first, operands\\.get\\(1\\)\\);\\s*let left = admit_operand\\(first, space, left_box, operation\\.preparation\\(\\), work\\)\\?;\\s*let right = match operands\\.get\\(1\\) \\{\\s*Some\\(value\\) => admit_operand\\(\\s*value,\\s*space,\\s*right_box,\\s*operation\\.preparation\\(\\),\\s*work,\\s*\\)\\?,\\s*None => AdmittedOperand::Absent,\\s*\\};\\s*evaluate\\(operation, space, left\\.borrow\\(\\), right\\.borrow\\(\\), work\\)",
+        "native spatial operands use their exact box flags and the declared preparation": "let \\(left_box, right_box\\) = exact_boxes\\(operation, first, operands\\.get\\(1\\)\\);\\s*let left = admit_input\\(first, space, left_box, operation\\.preparation\\(\\), work\\)\\?;\\s*let right = match operands\\.get\\(1\\) \\{\\s*Some\\(value\\) => admit_input\\(\\s*value,\\s*space,\\s*right_box,\\s*operation\\.preparation\\(\\),\\s*work,\\s*\\)\\?,\\s*None => AdmittedOperand::Absent,\\s*\\};\\s*evaluate\\(operation, space, left\\.borrow\\(\\), right\\.borrow\\(\\), work\\)",
         "native spatial arity is checked against the selected operator": "^fn require_arity\\(operation: SpatialOperation, count: usize\\) -> Result<\\(\\), crate::GeometryRefusal> \\{\\s*if !step::arity\\(count, operation\\.arity\\(\\)\\) \\{\\s*return Err\\(crate::invalid\\(\"Native operation has an invalid number of operands\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
-        "native spatial arity is checked before null propagation": "^pub fn evaluate_values\\(\\s*operation: SpatialOperation,\\s*space: &GeometrySpace,\\s*operands: &\\[crate::Gv\\],\\s*work: &mut crate::GeometryWork,\\s*\\) -> Result<SpatialResult, crate::GeometryRefusal> \\{\\s*require_arity\\(operation, operands\\.len\\(\\)\\)\\?;\\s*work\\.charge\\(1\\)\\?;\\s*if operands"
+        "native spatial arity is checked before null propagation": "^pub fn evaluate_values\\(\\s*operation: SpatialOperation,\\s*space: &GeometrySpace,\\s*operands: &\\[crate::Gv\\],\\s*work: &mut crate::GeometryWork,\\s*\\) -> Result<SpatialResult, crate::GeometryRefusal> \\{\\s*evaluate_inputs\\(operation, space, operands, work\\)\\s*\\}\\s*fn evaluate_inputs<'a, V>\\([\\s\\S]*?require_arity\\(operation, operands\\.len\\(\\)\\)\\?;\\s*work\\.charge\\(1\\)\\?;\\s*if operands"
       }
     },
     {
@@ -114,11 +122,11 @@
       "require": {
         "geodesic fractions preserve the two endpoints and the invalid fraction refusal": "match segment_distance_step::geodesic_place\\(fraction, a == b\\) \\{\\s*None => Err\\(crate::invalid\\(\"Geodesic fraction must be in \\[0, 1\\]\"\\)\\),\\s*Some\\(Place::Start\\) => Ok\\(a\\),\\s*Some\\(Place::End\\) => Ok\\(b\\),\\s*Some\\(Place::Within\\) => inside_geodesic\\(a, b, fraction\\),\\s*\\}",
         "the inverse line is checked for antipodes before advancing by the chosen fraction": "let line = crate::geodesy::inverse\\(a\\[1\\], a\\[0\\], b\\[1\\], b\\[0\\]\\);\\s*if segment_distance_step::is_antipodal\\(line\\.s12, super::MAX_POINT_DISTANCE_METRES - 1e-3\\) \\{\\s*return Err\\(crate::invalid\\(\\s*\"Antipodal endpoints have no unique geodesic\",\\s*\\)\\);\\s*\\}\\s*let point = crate::geodesy::direct\\(a\\[1\\], a\\[0\\], line\\.azi1, fraction \\* line\\.s12\\);\\s*Ok\\(\\[point\\.lon2, point\\.lat2\\]\\)",
-        "only an interior arc fraction is interpolated in endpoint order": "match segment_distance_step::place_on\\(fraction\\) \\{\\s*Place::Start => a,\\s*Place::End => b,\\s*Place::Within => arcs::position\\(arcs::interpolate\\(\\s*arcs::direction\\(a\\),\\s*arcs::direction\\(b\\),\\s*fraction,\\s*\\)\\),\\s*\\}",
-        "each distance probe charges before measuring the selected point": "work\\.charge\\(GEODESIC_WORK\\)\\?;\\s*Ok\\(point_distance\\(p, arc_position\\(a, b, fraction\\)\\)\\)",
+        "only an interior arc fraction is interpolated in endpoint order": "pub\\(crate\\) fn arc_position\\(a: Pos, b: Pos, fraction: f64\\) -> Pos \\{\\s*sample_arc\\(a, b, fraction, \\|t\\| arcs::interpolate\\(arcs::direction\\(a\\), arcs::direction\\(b\\), t\\)\\)\\s*\\}\\s*fn sample_arc\\(a: Pos, b: Pos, fraction: f64, interior: impl FnOnce\\(f64\\) -> arcs::Vector\\) -> Pos \\{\\s*match segment_distance_step::place_on\\(fraction\\) \\{\\s*Place::Start => a,\\s*Place::End => b,\\s*Place::Within => arcs::position\\(interior\\(fraction\\)\\),\\s*\\}\\s*\\}",
+        "each distance probe charges before measuring the selected point": "work\\.charge\\(GEODESIC_WORK\\)\\?;\\s*Ok\\(point_distance\\(p, sample_arc\\(a, b, fraction, &interior\\)\\)\\)",
         "the next probe uses the measured width and both cached distances in cut order": "let left = segment_distance_step::left_to_search\\(lo, hi, length\\);\\s*match segment_distance_step::refine\\(\\(lo, c, d, hi\\), \\(fc, fd\\), left, RESOLUTION_METRES\\) \\{\\s*Refinement::Resolved => break,",
-        "a new lower probe reuses the saved upper measurement": "Refinement::MeasureLower \\{ interval, kept \\} => \\{\\s*\\(lo, hi\\) = interval;\\s*\\(d, fd\\) = kept;\\s*c = segment_distance_step::lower_probe\\(lo, hi, RATIO\\);\\s*fc = distance_at\\(p, ends, c, work\\)\\?;\\s*found = found\\.min\\(fc\\);\\s*\\}",
-        "a new upper probe reuses the saved lower measurement": "Refinement::MeasureUpper \\{ interval, kept \\} => \\{\\s*\\(lo, hi\\) = interval;\\s*\\(c, fc\\) = kept;\\s*d = segment_distance_step::upper_probe\\(lo, hi, RATIO\\);\\s*fd = distance_at\\(p, ends, d, work\\)\\?;\\s*found = found\\.min\\(fd\\);\\s*\\}"
+        "a new lower probe reuses the saved upper measurement": "Refinement::MeasureLower \\{ interval, kept \\} => \\{\\s*\\(lo, hi\\) = interval;\\s*\\(d, fd\\) = kept;\\s*c = segment_distance_step::lower_probe\\(lo, hi, RATIO\\);\\s*fc = measure\\(c\\)\\?;\\s*found = found\\.min\\(fc\\);\\s*\\}",
+        "a new upper probe reuses the saved lower measurement": "Refinement::MeasureUpper \\{ interval, kept \\} => \\{\\s*\\(lo, hi\\) = interval;\\s*\\(c, fc\\) = kept;\\s*d = segment_distance_step::upper_probe\\(lo, hi, RATIO\\);\\s*fd = measure\\(d\\)\\?;\\s*found = found\\.min\\(fd\\);\\s*\\}"
       }
     },
     {
