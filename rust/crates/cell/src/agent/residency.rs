@@ -245,6 +245,7 @@ pub struct NodeServing {
     residency: Arc<Residency>,
     /// This node's pool reads: the databases it follows to serve reads of databases it does not write.
     reads: Arc<crate::pool_reads::PoolReads>,
+    names: super::admitted_names::AdmittedNames,
     admission: Admission,
     cover_failures: AtomicU64,
     job_delay: Duration,
@@ -268,6 +269,7 @@ impl NodeServing {
         Self {
             residency: Arc::clone(acts.residency()),
             me, monotonic, acts, seats, presence, standing, databases, jobs, asked_passes, attachments, control, reads,
+            names: Default::default(),
             admission,
             cover_failures: AtomicU64::new(0),
             job_delay: options.job_every,
@@ -365,6 +367,33 @@ impl NodeServing {
     pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Option<InUse>> {
         let Some(entered) = self.residency.holdings.lock().enter(db_id, matches!(kind, WakeKind::Erasure)) else { return Ok(None) };
         Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))
+    }
+
+    /// The writer that `name` opened here before, in use, while this node still holds it and the caller may reach it. `None`
+    /// says nothing about the name: the caller then asks the registers, which also word a refusal.
+    pub(super) fn writer_named(
+        &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        capability: Option<&rtdb_trust::session::DatabaseSession>,
+    ) -> Option<(DatabaseId, InUse)> {
+        let known = self.names.get(name, capability.is_some())?;
+        if !self.reads.readmits(known.db_id, &known.access, known.birth_key.as_deref(), user, capability) { return None; }
+        let hold = self.use_holding_for(known.db_id, WakeKind::Demand).ok()??;
+        Weak::ptr_eq(&known.seat, &hold.attachment).then_some((known.db_id, hold))
+    }
+
+    /// Keeps what the registers said of `name` before `hold` was taken. A birth key that can not be read keeps nothing.
+    pub(super) async fn keep_name(
+        &self, name: &str, access: rtdb_history::attachment::access::AttachmentAccess, by_capability: bool, hold: &InUse,
+    ) {
+        let birth_key = if by_capability {
+            let Ok(birth_key) = self.reads.feed_key(hold.db_id).await else { return };
+            Some(birth_key)
+        } else {
+            None
+        };
+        self.names.keep(name, super::admitted_names::AdmittedName {
+            db_id: hold.db_id, access, birth_key, seat: hold.attachment.clone(),
+        });
     }
 
     /// This node's pool reads of databases it may not write.

@@ -1,5 +1,6 @@
 //! Wires the serving node to the cell lifecycle. The log decides who may write a database, and its standing who has the seat.
 
+mod admitted_names;
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod agent_step;

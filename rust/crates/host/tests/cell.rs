@@ -3435,6 +3435,49 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     node.kill().await;
 }
 
+/// A name that opened a writer is opened again without the registers only while that writer stands here. Whatever takes the name
+/// from its database ends the writer first, so the kept name then opens nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_name_opens_its_writer_only_while_the_writer_stands() {
+    use rtdb_cell::agent::residency::WakeKind;
+    use rtdb_domain::tenant::{AccountIncarnation, TenantMember};
+    use rtdb_history::attachment::access::AttachmentAccess;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let other = cell.start_node_in(OTHER_POOL).await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    let db_id = rtdb_storage_encoding::coord::DatabaseId::from(db.0);
+    let mover = node.agent().mover();
+    let user = Some(TenantMember::Local { subject: "alice", incarnation: AccountIncarnation::from_bytes([1; 16]) });
+    let open = async |name: &str, db_id, access: AttachmentAccess| {
+        let (_, hold) = node.agent().residency().wake(db_id, WakeKind::Demand).await.unwrap();
+        mover.keep_name(name, access, false, &hold.expect("the wake seats the writer here")).await;
+    };
+
+    assert!(mover.named_writer("orders", user, None).is_none(), "nothing opened the name yet");
+    open("orders", db_id, AttachmentAccess::Closed).await;
+    assert!(mover.named_writer("orders", user, None).is_none(), "a caller without access is left to the registers");
+    open("orders", db_id, AttachmentAccess::Open).await;
+    assert_eq!(mover.named_writer("orders", user, None).expect("the writer stands").0, db_id);
+    assert!(mover.named_writer("other", user, None).is_none(), "another name opened nothing");
+
+    node.park(db).await.unwrap();
+    assert!(mover.named_writer("orders", user, None).is_none(), "the parked writer left");
+    open("orders", db_id, AttachmentAccess::Open).await;
+    assert!(mover.named_writer("orders", user, None).is_some());
+    node.drop_db(db, "orders").await.unwrap();
+    assert!(mover.named_writer("orders", user, None).is_none(), "the drop ended the writer before it freed the name");
+
+    let moved = cell.create("moved", &node).await.unwrap();
+    open("moved", moved.0.into(), AttachmentAccess::Open).await;
+    assert!(mover.named_writer("moved", user, None).is_some());
+    cell.move_to(moved, "moved", &other).await.unwrap();
+    assert!(mover.named_writer("moved", user, None).is_none(), "the move ended the writer before it passed the name on");
+    node.kill().await;
+    other.kill().await;
+}
+
 /// Asks as `node` until the other pool's membership is published, which a new pool does within its first ticks.
 async fn arm_from(node: &Node, asker: Db, due: rtdb_cell::maintenance::database_dues::DatabaseDue) -> rtdb_value::error::Result<rtdb_store::register::Pool> {
     let cell = rtdb_store::register::Cell::new(support::CELL);

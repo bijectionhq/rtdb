@@ -95,6 +95,19 @@ impl PoolReads {
         Ok((db_id, access))
     }
 
+    /// The rule of [`Self::admit`] for a database whose name, access and birth key were read before and still stand.
+    pub(crate) fn readmits(
+        &self, db_id: DatabaseId, access: &AttachmentAccess, birth_key: Option<&[u8]>,
+        user: Option<rtdb_domain::tenant::TenantMember<'_>>, capability: Option<&rtdb_trust::session::DatabaseSession>,
+    ) -> bool {
+        let covered = match (capability, birth_key) {
+            (Some(capability), Some(birth_key)) => Some(self.covers(capability, db_id, birth_key)),
+            (Some(_), None) => Some(false),
+            (None, _) => None,
+        };
+        access.admits(user) && step::not_held_back(covered)
+    }
+
     /// Whether `capability` is one of this pool and reaches `db_id`, born with `birth_key`.
     fn covers(&self, capability: &rtdb_trust::session::DatabaseSession, db_id: DatabaseId, birth_key: &[u8]) -> bool {
         step::opens(capability.pool().as_str() == self.pool.as_str(), reaches(capability.coverage(), db_id, birth_key))

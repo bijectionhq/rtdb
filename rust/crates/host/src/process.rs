@@ -649,6 +649,13 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
     ) -> Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         let agent = self.agent()?;
         use rtdb_adapter_services::data::adapter::{WriterPurpose, WriterTarget};
+        if purpose != WriterPurpose::Erasure
+            && let Some((db_id, AdapterWriter::Local { catalog, hold })) =
+                agent.mover().named_writer(name, principal.tenant_member(), principal.role_session())
+        {
+            let qos_lease = self.qos.admit_request(db_id)?;
+            return Ok(WriterTarget::Local { catalog, hold: Box::new((hold, qos_lease)) });
+        }
         let reads = agent.residency().reads();
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         let qos_lease = self.qos.admit_request(db_id)?;
@@ -672,7 +679,12 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
             WriterPurpose::Speculative => None,
         };
         Ok(match agent.mover().adapter_writer(db_id, origin, wake).await? {
-            AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new((hold, qos_lease)) },
+            AdapterWriter::Local { catalog, hold } => {
+                if purpose != WriterPurpose::Erasure {
+                    agent.mover().keep_name(name, access, principal.role_session().is_some(), &hold).await;
+                }
+                WriterTarget::Local { catalog, hold: Box::new((hold, qos_lease)) }
+            }
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
     }

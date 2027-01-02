@@ -213,6 +213,22 @@ impl Mover {
         }
     }
 
+    /// [`Self::adapter_writer`] for a name that opened the writer here before, without a read of the registers.
+    pub fn named_writer(
+        &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        capability: Option<&rtdb_trust::session::DatabaseSession>,
+    ) -> Option<(DatabaseId, AdapterWriter)> {
+        let (db_id, hold) = self.residency.writer_named(name, user, capability)?;
+        Some((db_id, local_writer(db_id, hold)))
+    }
+
+    /// Keeps what the registers said of `name` for [`Self::named_writer`], once `hold` has the writer that it opened.
+    pub async fn keep_name(
+        &self, name: &str, access: rtdb_history::attachment::access::AttachmentAccess, by_capability: bool, hold: &InUse,
+    ) {
+        self.residency.keep_name(name, access, by_capability, hold).await;
+    }
+
     async fn open_peer(&self, candidate: &WriterPeer, client: ClientStream, budget: &DispatchBudget) -> Result<AdapterWriter> {
         let stream = self.dialer.open_writer_adapter(candidate, client.proof, client.remote, budget).await?;
         Ok(AdapterWriter::Peer(stream))
