@@ -152929,11 +152929,11 @@
       }
     },
     "rust/crates/cell": {
-      "revision": "4f7d877cd3019b58b2f7e11cc81c0c160b98a54f",
+      "revision": "5be4e95a652ebf2aed80ae13a300a0dfb1fa844c",
       "verus": "0.2026.11.20.9da409b",
-      "source": "af84673f23bdabd9c1cd3e12f29a8706cc80c2793122b3c38a910cbb50b282d6",
-      "interface": "20c6d05500055711699dbc49b0fd2097dc0b8bb303d50dbb05457091337925a0",
-      "proof_interface": "fb4ad3edd0f33a42a9e73a83d0cf40ab2eeab87639fb8c4ebfc0973bbe62b232",
+      "source": "128ac464ee154d46dec0981e28f405ba660f6def59818cfa53d7fab96cd5db95",
+      "interface": "bf12cfc562f5aaf01f2df04ef31ecd3dbb9e5eb990e028152695e8a77b416a3c",
+      "proof_interface": "bc8b88f9ea8c106a3eef2d9089aa2c68cfcdfbdf770093c181bc2b85d89a0295",
       "modules": {
         "admin_step": {
           "body": "bd6846e58a6a7da3710ebf1dea5afa2d718fa80867795cfc0386e4fa27de2328",
@@ -181979,7 +181979,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -182129,6 +182131,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -182142,6 +182145,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -1411667,11 +1411671,11 @@
       }
     },
     "rust/crates/session": {
-      "revision": "4f7d877cd3019b58b2f7e11cc81c0c160b98a54f",
+      "revision": "5be4e95a652ebf2aed80ae13a300a0dfb1fa844c",
       "verus": "0.2026.11.20.9da409b",
-      "source": "f837aca5e119415f607cc0577e986828cdd2139f9cdf9b75686eeb743164ebc5",
-      "interface": "387571a22a5674ca5684e27f65db3954e3a7d41e3c45161d3a12540eb7c89d4f",
-      "proof_interface": "d689387b512070ddc12e4f46c417e9106296cee0199f5e7620ff1c6cea097661",
+      "source": "58380167d4b7d3bce9f3aeb02ffe4e30276c004b7f78521c15f7572547c7499e",
+      "interface": "7dec58df9f7e72997962c172a62b6b5122b9d596a1ec6e4fd30404c1c5ac42a8",
+      "proof_interface": "ef15881a2523ed3f8c0f5edfa4a645975a44841775ef73712a0918eecf0f0b11",
       "modules": {
         "admission::admission_step": {
           "body": "0079a4461e8ae8598438ed6b17d907937df0e5bbd0a48503b446bfba9bc0eebe",
@@ -1434000,7 +1434004,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -1434150,6 +1434156,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -1434163,6 +1434170,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
