@@ -152932,11 +152932,11 @@
       }
     },
     "rust/crates/cell": {
-      "revision": "63ba62725ab14c1e211c0eac47e4c779826c3911",
+      "revision": "96592552409a55b8fb862b7fa836840d9868c7a8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "d085e7de77831688ec0846cf60aefe349318efe40327a40167e7f448880b0859",
-      "interface": "4a4a1cad9b9820b61378b948fae75ab5cb1120786070456efb0d9b53c0a0e1e9",
-      "proof_interface": "834e1ff2353640c518c09ebf9af147c5b89ac01e6bb52d88fc2daea0a2da7556",
+      "source": "789e8f5ae0184a8e4f49d48acd36ae3a8ddb942e32094e80acb68d0756d778f7",
+      "interface": "230a3516985f2c56fabc9082c6b9599c7bc9ba2237f1a91eab8cd79b5d0e8339",
+      "proof_interface": "6fc8f6926e53a4c6cdd07e296865769fd8c6a15f61bbc2fa1c2f228ecce2845c",
       "modules": {
         "admin_step": {
           "body": "bd6846e58a6a7da3710ebf1dea5afa2d718fa80867795cfc0386e4fa27de2328",
@@ -182409,6 +182409,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
@@ -205931,6 +205932,8 @@
           "Definite",
           "Definitions",
           "Delete",
+          "DeliveryAnswer",
+          "DeliveryCheck",
           "Departure",
           "Derived",
           "DerivedClass",
@@ -1411699,11 +1411702,11 @@
       }
     },
     "rust/crates/session": {
-      "revision": "63ba62725ab14c1e211c0eac47e4c779826c3911",
+      "revision": "96592552409a55b8fb862b7fa836840d9868c7a8",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ef2dc341056264fcffb34ed5560b2d940a42b2ec9db305d5f2fff9b8bb4056ae",
-      "interface": "241f60719370dbfbc22940d3e57fc2e44f010195936411639147046ec246ddf2",
-      "proof_interface": "52b6542b7288e4d0775402a3f8f5ecdbf78c754467e490b4100b94300f086c5e",
+      "source": "23f304aeb2a938627c8aa09d40a9659add07b27a44af5b6ccd575617fe73512b",
+      "interface": "6542c5cd250ca28673a2fbae9d20136d1ebc0396d655dfe19b27efa893839e13",
+      "proof_interface": "db40668f3e56a320ccebc6b2df438f39601276fc73bddbcdc58bea7cfb1732c1",
       "modules": {
         "admission::admission_step": {
           "body": "0079a4461e8ae8598438ed6b17d907937df0e5bbd0a48503b446bfba9bc0eebe",
@@ -1434457,6 +1434460,7 @@
           "frame_header_bytes",
           "frame_page_count",
           "frame_stored_length",
+          "hash_bytes",
           "header",
           "header_bytes",
           "heads",
@@ -1458568,6 +1458572,8 @@
           "Definite",
           "Definitions",
           "Delete",
+          "DeliveryAnswer",
+          "DeliveryCheck",
           "Departure",
           "Derived",
           "DerivedClass",
