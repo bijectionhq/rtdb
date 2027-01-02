@@ -205,7 +205,11 @@ impl CellLogs {
         let hold = log.open_writer(id).await.map_err(MutationError::anomaly)?;
         let mut core = self.storage.over_log(log).writer_core(db_id).await?;
         let opened = core.seat_lifecycle().open_writer_with_grant(hold, grant).await?;
-        self.record_writer(node, &prior, &opened).await?;
+        // Opening can advance retained history. As in Seats::record_seat, carry that change
+        // forward only if the facts that allowed this writer to open still stand.
+        let current = self.standing(db_id).await?;
+        if !current.value.seats_as(&prior.value) { return Err(StorageRefusal::Changed.anomaly()); }
+        self.record_writer(node, &current, &opened).await?;
         Ok(WriterHandle::new(core))
     }
 

@@ -1034,6 +1034,8 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
 
     let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
     let failed_over = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(raised.writer(id, 2).await)), Arc::clone(&cell.memory)));
+    let standing = raised.logs().standing(id).await.unwrap();
+    assert_eq!(standing.value.seat().map(|seat| seat.key), Some([2; 32]));
     let recorded = fixtures::lineage::erase_serve_cutoff(t_e);
     cell.witness_before(recorded).await;
     failed_over.placed().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
