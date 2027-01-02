@@ -110,10 +110,14 @@ impl RootLock {
     /// The file of the object `key`, for a caller that only reads. `None`: it is absent. It takes the lock only to sync.
     pub(crate) fn find(&self, key: &ObjectKey, caller: &Weak<()>, custody: Custody) -> Result<Option<File>> {
         if custody == Custody::Durable {
-            // Seen before the count is compared. So whatever is seen was announced before, and a count that stands covers it.
-            let file = member_directory::open_regular(&self.root, key, caller)?;
-            if self.is_durable(&directory_of(&self.root, key)?) {
-                return Ok(file);
+            // A directory we have never synced needs the locked observation anyway.
+            // Recheck the count after opening, so it covers the name we actually saw.
+            let directory = directory_of(&self.root, key)?;
+            if self.names.lock().directories.contains(&directory) {
+                let file = member_directory::open_regular(&self.root, key, caller)?;
+                if self.is_durable(&directory) { return Ok(file); }
+            } else {
+                crate::directory_io::require_read_caller(caller)?;
             }
         }
         self.lock(custody)?.find(key, caller, Step::Before)

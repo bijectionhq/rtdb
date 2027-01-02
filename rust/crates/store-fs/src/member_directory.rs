@@ -26,6 +26,10 @@ mod platform {
         settled::{directory_read, regular_hint},
     };
 
+    // Darwin AT_SYMLINK_NOFOLLOW_ANY from <sys/fcntl.h>.
+    #[cfg(target_vendor = "apple")]
+    const NO_LINKS: AtFlags = AtFlags::from_bits_retain(0x0800);
+
     pub(crate) struct Directory {
         stream: Dir,
         identity: (u64, u64),
@@ -160,6 +164,22 @@ mod platform {
     }
 
     fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> Result<bool> {
+        // One lookup can prove a match. An ancestor of the configured root may
+        // itself be a link, so let the anchored lookup decide those paths.
+        #[cfg(target_vendor = "apple")]
+        {
+            require_read_caller(caller)?;
+            match statat(rustix::fs::CWD, root.join(prefix), NO_LINKS) {
+                Ok(stat) if FileType::from_raw_mode(stat.st_mode).is_dir() => {
+                    let observed = (stat.st_dev as u64, stat.st_ino);
+                    return Ok(crate::settled::is_same_identity(expected, observed));
+                }
+                Ok(_) => return Ok(false),
+                Err(rustix::io::Errno::LOOP | rustix::io::Errno::NAMETOOLONG) => {}
+                Err(rustix::io::Errno::NOENT) => return Ok(false),
+                Err(error) => return Err(Error::io(root.join(prefix), io::Error::from(error))),
+            }
+        }
         let Some(current) = open_directory(root, prefix, caller)? else { return Ok(false); };
         require_read_caller(caller)?;
         let observed = identity(&current).map_err(|error| Error::io(root.join(prefix), error))?;
@@ -213,9 +233,52 @@ mod platform {
         prefix: &'a str,
         caller: &Weak<()>,
     ) -> Result<DirectoryPath<'a>> {
-        let mut directory = open_root(root, caller)?;
-        let mut path = root.to_path_buf();
-        let mut suffix = prefix;
+        // Darwin refuses links throughout a path in one lookup. A link above
+        // the root or a path beyond PATH_MAX still needs the anchored walk.
+        #[cfg(target_vendor = "apple")]
+        {
+            let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW_ANY;
+            let mut parents = prefix.rmatch_indices('/').map(|(end, _)| end);
+            let (mut parent, mut suffix) = (prefix, "");
+            while !parent.is_empty() {
+                require_read_caller(caller)?;
+                let path = root.join(parent);
+                match openat(rustix::fs::CWD, &path, flags, Mode::empty()) {
+                    Ok(file) => return walk_suffix(File::from(file), path, suffix, caller),
+                    Err(rustix::io::Errno::NOENT) => {
+                        // Try the immediate parents first. If several components
+                        // are missing, bisect the rest to bound the number of probes.
+                        let next = if suffix.contains('/') {
+                            let ancestors: Vec<_> = parents.by_ref().collect();
+                            let missing = ancestors.partition_point(|&end| {
+                                let (name, _) = prefix.split_at(end);
+                                require_read_caller(caller).is_ok()
+                                    && matches!(statat(rustix::fs::CWD, root.join(name), NO_LINKS), Err(rustix::io::Errno::NOENT))
+                            });
+                            ancestors.get(missing).copied()
+                        } else {
+                            parents.next()
+                        };
+                        let Some(end) = next else { break };
+                        (parent, suffix) = prefix.split_at(end);
+                        suffix = suffix.trim_start_matches('/');
+                    }
+                    Err(rustix::io::Errno::LOOP | rustix::io::Errno::NAMETOOLONG) => break,
+                    Err(error) => return Err(Error::io(path, io::Error::from(error))),
+                }
+            }
+        }
+        walk_suffix(open_root(root, caller)?, root.to_path_buf(), prefix, caller)
+    }
+
+    /// Check the first missing name relative to a held parent, even if a
+    /// previous lookup of the whole path reported its absence.
+    fn walk_suffix<'a>(
+        mut directory: File,
+        mut path: std::path::PathBuf,
+        mut suffix: &'a str,
+        caller: &Weak<()>,
+    ) -> Result<DirectoryPath<'a>> {
         while !suffix.is_empty() {
             let (component, remaining) = crate::settled::path_pair(suffix.split_once('/'), (suffix, ""));
             path.push(component);
@@ -322,6 +385,36 @@ mod platform {
 
     #[cfg(test)]
     #[test]
+    fn a_nested_member_stays_bound_to_the_same_path_without_links_below_the_root() {
+        use std::{fs, os::unix::fs::symlink, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let base = disk.path().canonicalize().unwrap();
+        let root = base.join("real/store");
+        let key = ObjectKey::new("log/cell/pool/member").unwrap();
+        fs::create_dir_all(root.join("log/cell/pool")).unwrap();
+        fs::write(root.join(key.as_str()), b"original").unwrap();
+        symlink("real", base.join("alias")).unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        assert!(open_regular(&root, &key, &caller).unwrap().is_some());
+        assert!(open_regular(&base.join("alias/store"), &key, &caller).unwrap().is_some());
+
+        let result = with_parent(&root, &key, &caller, |directory, (_, name)| {
+            let item = open_at(directory, name, &root.join(key.as_str()), OFlags::NONBLOCK, &caller)?;
+            assert!(item.is_some());
+            fs::rename(root.join("log/cell"), root.join("log/old")).unwrap();
+            symlink("old", root.join("log/cell")).unwrap();
+            Ok(item)
+        });
+        assert!(result.is_err());
+        assert!(open_regular(&root, &key, &caller).is_err());
+        let absent = ObjectKey::new("log/cell/pool/missing/table").unwrap();
+        assert!(open_regular(&root, &absent, &caller).is_err());
+    }
+
+    #[cfg(test)]
+    #[test]
     fn sibling_opens_stay_on_the_original_directory_and_refuse_a_change_of_identity() {
         use std::{fs, sync::Arc};
 
@@ -384,6 +477,10 @@ mod platform {
         let demand = Arc::new(());
         let caller = Arc::downgrade(&demand);
         let prefix = "registers/members/pool";
+        let deep = "registers/members/pool/data/records/part/table/key";
+        let missing = walk_directory(root, deep, &caller).unwrap();
+        assert!(matches!(&missing, DirectoryPath::Missing { suffix: "pool/data/records/part/table/key", .. }));
+        assert!(missing.confirm(root, deep, &caller).unwrap().is_none());
         let first = walk_directory(root, prefix, &caller).unwrap();
         let second = walk_directory(root, prefix, &caller).unwrap();
         assert!(matches!(first, DirectoryPath::Missing { .. }));
