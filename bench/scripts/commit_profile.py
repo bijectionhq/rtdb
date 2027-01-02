@@ -5,8 +5,9 @@ import math
 import statistics
 import sys
 import time
+from contextlib import ExitStack
 
-from temporal_compare import WriteTable, connect, scale
+from temporal_compare import WriteTable, connect, scale_on
 
 
 def summarize(samples_ns):
@@ -77,18 +78,28 @@ def main():
     if args.rounds < 1 or args.samples < 1 or not 1 <= min(args.clients) <= max(args.clients) <= args.writes:
         parser.error("require positive rounds and samples, and 1 <= clients <= writes")
     tables = {name: WriteTable() for name in args.env} if args.fixed_table else {}
-    for number, name in runs(args.env, args.rounds):
-        def target():
-            return tables.get(name) or WriteTable()
+    # A client close can reach the server after the next case's login. Keep
+    # one cohort per server, growing it only as far as the largest case.
+    clients = {name: [] for name in args.env}
+    with ExitStack() as stack:
+        for number, name in runs(args.env, args.rounds):
+            def target():
+                return tables.get(name) or WriteTable()
 
-        concurrency = [scale(name, n, args.writes, target(), phases) for n in args.clients]
-        with connect(name) as conn:
+            connections = clients[name]
+            concurrency = []
+            for n in args.clients:
+                while len(connections) < n:
+                    connections.append(stack.enter_context(connect(name)))
+                concurrency.append(scale_on(connections[:n], args.writes, target(), phases))
+
+            conn = connections[0]
             batches = [measure(conn, rows, args.samples, None, target(), phases) for rows in (1, 8, 32)]
             delays = [measure(conn, 1, args.samples, ms, target(), phases) for ms in (0, 10, 30)]
-        report = dict(round=number, server=name, concurrency=concurrency, batches=batches, delays=delays)
-        if args.fixed_table:
-            report.update(table=tables[name].name, visible_rows=tables[name].next_key)
-        print(json.dumps(report), flush=True)
+            report = dict(round=number, server=name, concurrency=concurrency, batches=batches, delays=delays)
+            if args.fixed_table:
+                report.update(table=tables[name].name, visible_rows=tables[name].next_key)
+            print(json.dumps(report), flush=True)
 
 
 if __name__ == "__main__":

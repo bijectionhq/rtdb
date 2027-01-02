@@ -3891,31 +3891,34 @@ async fn run_profile(running: &Running, args: &[&str], timeout: Duration) {
     assert!(status.success(), "profile client exited with {status}");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "fixed-table pgwire profile with Python and psycopg"]
-async fn profile_fixed_table() {
-    fixed_table_profile(ServerConfig::default(), "4", "192", &["1", "2", "4", "8", "16", "32"]).await;
+fn fixed_table_config(clients: usize) -> ServerConfig {
+    // InsecureLocalRoot uses the shared admission policy. One actor can use
+    // total - total / 4 slots. Size the fixture for exactly this many clients.
+    ServerConfig { maximum_connections: clients + clients / 3, ..ServerConfig::default() }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "fixed-table pgwire profile with the connection limit raised to 64"]
+#[ignore = "fixed-table pgwire profile with Python and psycopg"]
+async fn profile_fixed_table() {
+    fixed_table_profile(fixed_table_config(32), "4", "192", &["1", "2", "4", "8", "16", "32"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire profile through 64 clients"]
 async fn profile_fixed_table_64() {
-    let config = ServerConfig { maximum_connections: 64, ..ServerConfig::default() };
-    fixed_table_profile(config, "4", "192", &["1", "2", "4", "8", "16", "32", "64"]).await;
+    fixed_table_profile(fixed_table_config(64), "4", "192", &["1", "2", "4", "8", "16", "32", "64"]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "sustained fixed-table pgwire profile in ascending and descending client order"]
 async fn profile_fixed_table_sustained() {
-    let config = ServerConfig { maximum_connections: 64, ..ServerConfig::default() };
-    fixed_table_profile(config, "1", "1024", &["8", "16", "32", "64", "64", "32", "16", "8"]).await;
+    fixed_table_profile(fixed_table_config(64), "1", "1024", &["8", "16", "32", "64", "64", "32", "16", "8"]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "fixed-table pgwire saturation profile through 256 clients"]
 async fn profile_fixed_table_saturation() {
-    let config = ServerConfig { maximum_connections: 256, ..ServerConfig::default() };
-    fixed_table_profile(config, "1", "1024", &["64", "128", "256", "256", "128", "64"]).await;
+    fixed_table_profile(fixed_table_config(256), "1", "1024", &["64", "128", "256", "256", "128", "64"]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3949,7 +3952,7 @@ async fn profile_fixed_table_hot_key() {
 }
 
 async fn qualify_fixed_table(workload: &str) {
-    let config = ServerConfig { maximum_connections: 256, ..ServerConfig::default() };
+    let config = fixed_table_config(256);
     let args = ["writer_qualification.py", "LOOPBACK", "--fixed-table", workload];
     run_fixed_table(config, &args, Duration::from_secs(2 * 60 * 60)).await;
 }

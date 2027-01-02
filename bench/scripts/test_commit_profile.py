@@ -52,6 +52,7 @@ class CommitProfileTests(unittest.TestCase):
     def test_fixed_table_covers_uneven_workers_batches_and_delays_across_rounds(self):
         keys = []
         checks = []
+        opened = []
 
         def execute(sql):
             if sql == "SELECT 1":
@@ -64,6 +65,7 @@ class CommitProfileTests(unittest.TestCase):
 
         def connect(_):
             conn = MagicMock()
+            opened.append(conn)
             conn.__enter__.return_value.execute.side_effect = execute
             return conn
 
@@ -71,10 +73,13 @@ class CommitProfileTests(unittest.TestCase):
                 "--writes", "3", "--samples", "1", "--clients", "1", "2"]
         with (patch("sys.argv", args), patch("sys.stdout", new_callable=io.StringIO) as out,
               patch("temporal_compare.table", return_value="docs") as table,
-              patch("temporal_compare.connect", connect), patch("commit_profile.connect", connect),
+              patch("commit_profile.connect", connect),
               patch("commit_profile.time.sleep") as sleep):
             main()
         table.assert_called_once()
+        self.assertEqual(len(opened), 2)
+        for conn in opened:
+            conn.__exit__.assert_called_once()
         self.assertEqual(sorted(keys), list(range(-1, 100)))
         self.assertEqual(checks, [3, 6, 7, 15, 47, 48, 49, 50, 53, 56, 57, 65, 97, 98, 99, 100])
         self.assertEqual(sleep.call_args_list, [call(0.01), call(0.03)] * 2)
@@ -102,7 +107,7 @@ class CommitProfileTests(unittest.TestCase):
         conn.execute.side_effect = execute
         with (patch("sys.argv", args), patch("sys.stdout", new_callable=io.StringIO) as out,
               patch("sys.stdin", io.StringIO(replies)), patch("commit_profile.time.sleep"),
-              patch("temporal_compare.connect", return_value=conn), patch("commit_profile.connect", return_value=conn)):
+              patch("commit_profile.connect", return_value=conn)):
             main()
         *markers, line = out.getvalue().splitlines()
         self.assertEqual(markers, ["begin-case", "end-case"] * 7)

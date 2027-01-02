@@ -100,36 +100,42 @@ class WriteTable:
 
 
 def scale(env, clients, writes, target, phases=None):
-    name = target.name
     with ExitStack() as stack:
         connections = [stack.enter_context(connect(env)) for _ in range(clients)]
-        base = target.begin(connections[0])
-        barrier = threading.Barrier(clients, timeout=30)
+        return scale_on(connections, writes, target, phases)
 
-        def worker(index):
-            conn = connections[index]
-            samples = []
-            barrier.wait()
-            start = time.perf_counter_ns()
-            for key in range(base + index, base + writes, clients):
-                before = time.perf_counter_ns()
-                conn.execute(f"INSERT INTO {name} (_id,v) VALUES ({key},1)")
-                samples.append((time.perf_counter_ns() - before) / 1e6)
-            return start, time.perf_counter_ns(), samples
 
-        if phases:
-            phases("begin-case")
-        with ThreadPoolExecutor(clients) as pool:
-            batches = list(pool.map(worker, range(clients)))
-        diagnostics = phases("end-case") if phases else None
-        elapsed = max(b[1] for b in batches) - min(b[0] for b in batches)
-        latencies = sorted(ms for _, _, batch in batches for ms in batch)
-        target.check(connections[0], writes)
-        report = dict(clients=clients, writes=writes, commits_per_sec=writes * 1e9 / elapsed,
-                      **{f"p{p}_ms": latencies[math.ceil(writes * p / 100) - 1] for p in (50, 95, 99)})
-        if phases:
-            report["phases"] = diagnostics
-        return report
+def scale_on(connections, writes, target, phases=None):
+    """Run one checked case on exactly the supplied open connections."""
+    name = target.name
+    clients = len(connections)
+    base = target.begin(connections[0])
+    barrier = threading.Barrier(clients, timeout=30)
+
+    def worker(index):
+        conn = connections[index]
+        samples = []
+        barrier.wait()
+        start = time.perf_counter_ns()
+        for key in range(base + index, base + writes, clients):
+            before = time.perf_counter_ns()
+            conn.execute(f"INSERT INTO {name} (_id,v) VALUES ({key},1)")
+            samples.append((time.perf_counter_ns() - before) / 1e6)
+        return start, time.perf_counter_ns(), samples
+
+    if phases:
+        phases("begin-case")
+    with ThreadPoolExecutor(clients) as pool:
+        batches = list(pool.map(worker, range(clients)))
+    diagnostics = phases("end-case") if phases else None
+    elapsed = max(b[1] for b in batches) - min(b[0] for b in batches)
+    latencies = sorted(ms for _, _, batch in batches for ms in batch)
+    target.check(connections[0], writes)
+    report = dict(clients=clients, writes=writes, commits_per_sec=writes * 1e9 / elapsed,
+                  **{f"p{p}_ms": latencies[math.ceil(writes * p / 100) - 1] for p in (50, 95, 99)})
+    if phases:
+        report["phases"] = diagnostics
+    return report
 
 
 def main():
