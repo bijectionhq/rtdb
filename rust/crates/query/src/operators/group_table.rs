@@ -703,10 +703,8 @@ fn pack_short_text(bytes: &[u8]) -> u64 {
 
 #[inline(always)]
 fn short_text_cache_slot(len: usize, word: u64) -> usize {
-    let mut h = word ^ (len as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    h ^= h >> 33;
-    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    ((h >> 57) as usize) & L1_CACHE_MASK
+    let mixed = (word ^ (word >> 33) ^ (len as u64)).wrapping_mul(0xff51_afd7_ed55_8ccd);
+    ((mixed >> 57) as usize) & L1_CACHE_MASK
 }
 
 #[inline(always)]
@@ -804,43 +802,50 @@ fn admit_texts_batch(
             None => {
                 let offsets = &texts.value_offsets()[first..first + rows + 1];
                 let values = texts.value_data();
-                for row in 0..rows {
-                    work.check_cancelled_at(row)?;
-                    let start = offsets[row] as usize;
-                    let end = offsets[row + 1] as usize;
-                    let key = &values[start..end];
-                    if key.len() <= 8 {
-                        let word = pack_short_text(key);
-                        let slot = short_text_cache_slot(key.len(), word);
-                        let entry = cache[slot];
-                        if entry.len == key.len() as u8 && entry.word == word {
-                            admit(row, entry.group as usize, false)?;
-                            continue;
-                        }
-                        match groups.find(Some(key)) {
-                            Ok(group) => {
-                                let number = group.number();
-                                if let Ok(group_u32) = u32::try_from(number) {
-                                    cache[slot] = ShortTextCacheEntry { word, group: group_u32, len: key.len() as u8 };
-                                }
-                                admit(row, number, false)?;
+                let mut start = offsets[0] as usize;
+                let mut chunk_start = 0usize;
+                while chunk_start < rows {
+                    work.check_cancelled()?;
+                    let chunk_end = (chunk_start + 1024).min(rows);
+                    for row in chunk_start..chunk_end {
+                        let end = offsets[row + 1] as usize;
+                        let key = &values[start..end];
+                        start = end;
+                        let key_len = key.len();
+                        if key_len <= 8 {
+                            let word = pack_short_text(key);
+                            let slot = short_text_cache_slot(key_len, word);
+                            let entry = cache[slot];
+                            if entry.len == key_len as u8 && entry.word == word {
+                                admit(row, entry.group as usize, false)?;
+                                continue;
                             }
-                            Err(free) => {
-                                let next = groups.len();
-                                if admit(row, next, true)? {
-                                    groups.insert(free, Some(key), memory)?;
-                                    if let Ok(group_u32) = u32::try_from(next) {
-                                        cache[slot] = ShortTextCacheEntry { word, group: group_u32, len: key.len() as u8 };
+                            match groups.find(Some(key)) {
+                                Ok(group) => {
+                                    let number = group.number();
+                                    if let Ok(group_u32) = u32::try_from(number) {
+                                        cache[slot] = ShortTextCacheEntry { word, group: group_u32, len: key_len as u8 };
+                                    }
+                                    admit(row, number, false)?;
+                                }
+                                Err(free) => {
+                                    let next = groups.len();
+                                    if admit(row, next, true)? {
+                                        groups.insert(free, Some(key), memory)?;
+                                        if let Ok(group_u32) = u32::try_from(next) {
+                                            cache[slot] = ShortTextCacheEntry { word, group: group_u32, len: key_len as u8 };
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        match groups.find(Some(key)) {
-                            Ok(group) => { admit(row, group.number(), false)?; }
-                            Err(free) => if admit(row, groups.len(), true)? { groups.insert(free, Some(key), memory)?; },
+                        } else {
+                            match groups.find(Some(key)) {
+                                Ok(group) => { admit(row, group.number(), false)?; }
+                                Err(free) => if admit(row, groups.len(), true)? { groups.insert(free, Some(key), memory)?; },
+                            }
                         }
                     }
+                    chunk_start = chunk_end;
                 }
                 Ok(())
             }
