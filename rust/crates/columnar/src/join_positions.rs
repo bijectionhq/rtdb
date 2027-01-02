@@ -15,19 +15,28 @@ impl<T> JoinPositions<T> {
         Self { rows: Vec::new(), reservation: None }
     }
 
+    #[inline]
     pub fn push(&mut self, row: T, memory: &Arc<MemoryBudget>) -> Result<()> {
         self.push_with_limit(row, usize::MAX, memory)
     }
 
+    #[inline]
     fn push_with_limit(&mut self, row: T, limit: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         match join_growth::admission(self.rows.len(), self.rows.capacity(), limit) {
-            Push::Full => return Err(size_error()),
-            Push::Grow => {
-                let (capacity, _replacement) = grow(&mut self.reservation, self.rows.capacity(), limit, size_of::<T>(), memory)?;
-                self.rows.try_reserve_exact(capacity - self.rows.len()).map_err(|_| size_error())?;
+            Push::Append => {
+                self.rows.push(row);
+                Ok(())
             }
-            Push::Append => {}
+            Push::Grow => self.grow_and_push(row, limit, memory),
+            Push::Full => Err(size_error()),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow_and_push(&mut self, row: T, limit: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let (capacity, _replacement) = grow(&mut self.reservation, self.rows.capacity(), limit, size_of::<T>(), memory)?;
+        self.rows.try_reserve_exact(capacity - self.rows.len()).map_err(|_| size_error())?;
         self.rows.push(row);
         Ok(())
     }
@@ -84,14 +93,22 @@ impl ProbeRuns {
     pub fn new() -> Self { Self { rows: ProbeRows::new(), reservation: None } }
 
     /// Ends the output rows of the probe row `row` at `end`. Probe rows come in their order.
+    #[inline]
     pub fn end_row(&mut self, row: usize, end: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         let Some(count) = self.rows.end_row(row, end) else { return Ok(()) };
         if let Some(current) = self.rows.full_capacity() {
-            let (capacity, _replacement) =
-                grow(&mut self.reservation, current, usize::MAX, ProbeRows::RUN_BYTES, memory)?;
-            self.rows.reserve_to(capacity);
+            self.grow_runs(current, memory)?;
         }
         if self.rows.push(row, count) { Ok(()) } else { Err(size_error()) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow_runs(&mut self, current: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let (capacity, _replacement) =
+            grow(&mut self.reservation, current, usize::MAX, ProbeRows::RUN_BYTES, memory)?;
+        self.rows.reserve_to(capacity);
+        Ok(())
     }
 
     pub fn input_row(&self, output_row: usize) -> usize { self.rows.input_row(output_row) }
