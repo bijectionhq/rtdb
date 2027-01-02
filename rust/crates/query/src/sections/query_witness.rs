@@ -94,8 +94,8 @@ impl Serialize for ProjectedColumns<'_> {
 /// Borrows a [`Row`] while omitting null columns during serialization, matching an owned null-stripped [`Row`] bit-for-bit without cloning.
 #[derive(Serialize)]
 struct ProjectedRow<'a> {
-    id: &'a Vec<u8>,
     place: &'a Vec<u8>,
+    id: &'a Vec<u8>,
     units: &'a BTreeSet<Vec<u8>>,
     valid: rtdb_schema::model::ValidTime,
     expires: Option<i64>,
@@ -106,7 +106,7 @@ impl<'a> ProjectedRow<'a> {
     #[inline]
     fn new(row: &'a Row) -> Self {
         let Row { key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id }, units, valid, expires, columns } = row;
-        Self { id, place, units, valid: *valid, expires: *expires, columns: ProjectedColumns(columns) }
+        Self { place, id, units, valid: *valid, expires: *expires, columns: ProjectedColumns(columns) }
     }
 }
 
