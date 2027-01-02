@@ -147,7 +147,7 @@ impl BuildPositions {
         vectorized_join_step::position_width(explicit, size_of::<(u32, u32)>())
     }
 
-    #[inline]
+    #[inline(always)]
     #[allow(clippy::indexing_slicing, reason = "The index records every ordinal before entering it into a slot.")]
     fn position(&self, ordinal: usize) -> (usize, usize) {
         match self {
@@ -269,6 +269,7 @@ impl FlatJoinIndex {
         Ok(Some(index))
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`bind_join_key` returns an integer span with at least `batch.len` values.")]
     fn populate(&mut self, batches: &[ColumnBatch], rows: usize, work: &dyn BatchWork) -> Result<Option<BuildLinks>> {
         if matches!(self.firsts, FirstRows::Consecutive { .. }) && !matches!(self.positions, BuildPositions::Explicit(_)) {
             return Ok(Some(BuildLinks::Unique));
@@ -278,6 +279,67 @@ impl FlatJoinIndex {
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
             let Some(mut sources) = SourceReaders::for_keys(batch, &[self.key], KeyColumn::Nulls, work.memory()) else { return Ok(None) };
             let Some(column) = bind_join_key(batch, self.key, self.kind, &mut sources, work)? else { return Ok(None) };
+            if let Some((keys, None)) = column.integer_span() {
+                if let BuildPositions::Explicit(entries) = &mut self.positions {
+                    let page_u32 = page as u32;
+                    entries.extend((0..batch.len).map(|row| (page_u32, row as u32)));
+                }
+                let keys = &keys[..batch.len];
+                match &mut self.firsts {
+                    FirstRows::Consecutive { .. } => {
+                        for _ in 0..batch.len {
+                            work.check_cancelled_at(ordinal)?;
+                            ordinal += 1;
+                        }
+                    }
+                    FirstRows::Dense { base, firsts } => {
+                        let base = *base;
+                        for &value in keys {
+                            work.check_cancelled_at(ordinal)?;
+                            let slot = direct_offset(value, base).and_then(|at| firsts.get_mut(at))
+                                .ok_or_else(|| super::broken("A build key is outside its measured span"))?;
+                            let first = match *slot {
+                                Some(existing) => existing.number(),
+                                None => {
+                                    let place = Place::new(ordinal).ok_or_else(super::errors::join_size_error)?;
+                                    *slot = Some(place);
+                                    ordinal
+                                }
+                            };
+                            if duplicates.is_none() && first != ordinal {
+                                let Some(links) = DuplicateRuns::start(work, rows, ordinal)? else { return Ok(None) };
+                                duplicates = Some(links);
+                            }
+                            if let Some(links) = &mut duplicates { append_row(&mut links.runs, Some(first), ordinal)?; }
+                            ordinal += 1;
+                        }
+                    }
+                    FirstRows::Words(slots) => {
+                        for &value in keys {
+                            work.check_cancelled_at(ordinal)?;
+                            let word = value as u64;
+                            let first = match Self::find_hashed_word(slots, word) {
+                                Ok(existing) => existing.number(),
+                                Err(vacancy) => {
+                                    let place = Place::new(ordinal).ok_or_else(super::errors::join_size_error)?;
+                                    if !slots.store(vacancy, WordKey { word, first: place }) {
+                                        return Err(super::broken("The slot of a new build key is taken"));
+                                    }
+                                    ordinal
+                                }
+                            };
+                            if duplicates.is_none() && first != ordinal {
+                                let Some(links) = DuplicateRuns::start(work, rows, ordinal)? else { return Ok(None) };
+                                duplicates = Some(links);
+                            }
+                            if let Some(links) = &mut duplicates { append_row(&mut links.runs, Some(first), ordinal)?; }
+                            ordinal += 1;
+                        }
+                    }
+                    FirstRows::Bytes(_) => return Err(super::broken("A byte index received an integer key")),
+                }
+                continue;
+            }
             for row in 0..batch.len {
                 work.check_cancelled_at(ordinal)?;
                 if let BuildPositions::Explicit(entries) = &mut self.positions {
@@ -339,7 +401,7 @@ impl FlatJoinIndex {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn find_hashed_word(slots: &SlotTable<WordKey>, word: u64) -> std::result::Result<Place, Vacancy> {
         slots.find(slot_hash(word_hash(word)), |key| vectorized_join_step::word_matches(key.word, word)).map(|key| key.first)
     }
@@ -415,7 +477,7 @@ impl<'a> BoundProbe<'a> {
     }
 
     /// The build rows with a word key, or `None` when there are none.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn find_word(self, word: u64) -> Option<EqualRows<'a>> {
         let first = match &self.index.firsts {
             FirstRows::Consecutive { base, len } => {
@@ -441,6 +503,145 @@ impl<'a> BoundProbe<'a> {
                 Some(EqualRows { index: self.index, first: self.index.find_bytes(self.batches, bytes).ok()? }),
         }
     }
+
+    /// Visits `(probe_row, build_position)` for a contiguous range of non-null integer probe keys when
+    /// the build index has unique word keys. Returns `Ok(false)` when build keys are repeated or non-word.
+    pub(crate) fn probe_unique_words_range(
+        self,
+        keys: &[i64],
+        range: std::ops::Range<usize>,
+        work: &dyn BatchWork,
+        emit: impl FnMut(usize, (usize, usize)) -> Result<()>,
+    ) -> Result<bool> {
+        if !matches!(self.index.links, BuildLinks::Unique) {
+            return Ok(false);
+        }
+        match &self.index.firsts {
+            FirstRows::Consecutive { base, len } => {
+                let (base, len) = (*base, *len);
+                visit_unique_positions(keys, range, &self.index.positions, work, move |value| {
+                    let at = direct_offset(value, base)?;
+                    (at < len).then_some(at)
+                }, emit)?;
+                Ok(true)
+            }
+            FirstRows::Dense { base, firsts } => {
+                let base = *base;
+                let firsts = firsts.as_slice();
+                visit_unique_positions(keys, range, &self.index.positions, work, move |value| {
+                    firsts.get(direct_offset(value, base)?)?.as_ref().map(|p| p.number())
+                }, emit)?;
+                Ok(true)
+            }
+            FirstRows::Words(slots) => {
+                visit_unique_positions(keys, range, &self.index.positions, work, move |value| {
+                    FlatJoinIndex::find_hashed_word(slots, value as u64).ok().map(|p| p.number())
+                }, emit)?;
+                Ok(true)
+            }
+            FirstRows::Bytes(_) => Ok(false),
+        }
+    }
+
+    /// Counts matches for a contiguous range of non-null integer probe keys when the build index has
+    /// unique word keys. Returns `Ok(None)` when build keys are repeated or non-word.
+    #[allow(clippy::indexing_slicing, reason = "Caller passes a `range` within `keys`.")]
+    pub(crate) fn probe_unique_words_count(
+        self,
+        keys: &[i64],
+        range: std::ops::Range<usize>,
+        work: &dyn BatchWork,
+    ) -> Result<Option<usize>> {
+        if !matches!(self.index.links, BuildLinks::Unique) {
+            return Ok(None);
+        }
+        let slice = &keys[range.clone()];
+        let base_row = range.start;
+        let count = match &self.index.firsts {
+            FirstRows::Consecutive { base, len } => {
+                let (base, len) = (*base, *len);
+                let mut total = 0usize;
+                for (offset, &value) in slice.iter().enumerate() {
+                    work.check_cancelled_at(base_row + offset)?;
+                    if direct_offset(value, base).is_some_and(|at| at < len) {
+                        total += 1;
+                    }
+                }
+                total
+            }
+            FirstRows::Dense { base, firsts } => {
+                let base = *base;
+                let firsts = firsts.as_slice();
+                let mut total = 0usize;
+                for (offset, &value) in slice.iter().enumerate() {
+                    work.check_cancelled_at(base_row + offset)?;
+                    if direct_offset(value, base).and_then(|at| firsts.get(at)).is_some_and(Option::is_some) {
+                        total += 1;
+                    }
+                }
+                total
+            }
+            FirstRows::Words(slots) => {
+                let mut total = 0usize;
+                for (offset, &value) in slice.iter().enumerate() {
+                    work.check_cancelled_at(base_row + offset)?;
+                    if FlatJoinIndex::find_hashed_word(slots, value as u64).is_ok() {
+                        total += 1;
+                    }
+                }
+                total
+            }
+            FirstRows::Bytes(_) => return Ok(None),
+        };
+        Ok(Some(count))
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::indexing_slicing, reason = "Caller passes a `range` within `keys` and every ordinal is in `positions`.")]
+fn visit_unique_positions(
+    keys: &[i64],
+    range: std::ops::Range<usize>,
+    positions: &BuildPositions,
+    work: &dyn BatchWork,
+    lookup: impl Fn(i64) -> Option<usize>,
+    mut emit: impl FnMut(usize, (usize, usize)) -> Result<()>,
+) -> Result<()> {
+    let slice = &keys[range.clone()];
+    let base_row = range.start;
+    match positions {
+        BuildPositions::Page(page) => {
+            let page = *page;
+            for (offset, &value) in slice.iter().enumerate() {
+                let row = base_row + offset;
+                work.check_cancelled_at(row)?;
+                if let Some(ordinal) = lookup(value) {
+                    emit(row, (page, ordinal))?;
+                }
+            }
+        }
+        BuildPositions::Blocks { shift, mask } => {
+            let (shift, mask) = (*shift, *mask);
+            for (offset, &value) in slice.iter().enumerate() {
+                let row = base_row + offset;
+                work.check_cancelled_at(row)?;
+                if let Some(ordinal) = lookup(value) {
+                    emit(row, (ordinal >> shift, ordinal & mask))?;
+                }
+            }
+        }
+        BuildPositions::Explicit(rows) => {
+            for (offset, &value) in slice.iter().enumerate() {
+                let row = base_row + offset;
+                work.check_cancelled_at(row)?;
+                if let Some(ordinal) = lookup(value) {
+                    let (page, at) = rows[ordinal];
+                    emit(row, (page as usize, at as usize))?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The build rows of one key.
@@ -469,5 +670,88 @@ impl<'a> EqualRows<'a> {
         };
         std::iter::successors(Some(self.first.number()), move |&row| links?.after(row))
             .map(move |row| (row, index.positions.position(row)))
+    }
+}
+
+#[cfg(test)]
+mod specialized_word_tests {
+    use std::sync::Arc;
+    use arrow_array::{ArrayRef, Int64Array};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_columnar::Column;
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    use super::*;
+
+    struct Work(Arc<MemoryBudget>);
+    impl BatchWork for Work {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
+
+    fn i64_batch(values: &[i64], memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let logical = LogicalType::Scalar(ScalarType::I64);
+        let array: ArrayRef = Arc::new(Int64Array::from(values.to_vec()));
+        let col = Column::Arrow {
+            array,
+            field: Arc::new(rtdb_columnar::to_field("k", &logical).unwrap()),
+            logical: Some(logical),
+        };
+        ColumnBatch::settled(vec![col], values.len(), memory.reserve(4096).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn unique_word_probe_matches_general_lookup_for_consecutive_dense_words_and_explicit_positions() {
+        let memory = MemoryBudget::new(64 << 20);
+        let work = Work(Arc::clone(&memory));
+
+        // 1. Consecutive across Blocks (power-of-two pages of len 4)
+        let b_consec = vec![i64_batch(&[10, 11, 12, 13], &memory), i64_batch(&[14, 15, 16, 17], &memory)];
+        // 2. Dense across Explicit (non-power-of-two page sizes 3 + 2)
+        let b_dense = vec![i64_batch(&[20, 25, 22], &memory), i64_batch(&[24, 21], &memory)];
+        // 3. Words (huge span forcing hashed SlotTable) on single Page
+        let b_words = vec![i64_batch(&[1_000_000_000, -5_000_000_000, 42, 999_999], &memory)];
+        // 4. Duplicate build keys (must return Ok(false) / Ok(None))
+        let b_dup = vec![i64_batch(&[7, 8, 7, 9], &memory)];
+
+        let probe_keys = vec![10, 17, 13, 99, 25, 21, 20, -5_000_000_000, 42, 7, 8];
+        let probe = i64_batch(&probe_keys, &memory);
+
+        for (batches, expect_unique) in [
+            (&b_consec, true),
+            (&b_dense, true),
+            (&b_words, true),
+            (&b_dup, false),
+        ] {
+            let total_rows: usize = batches.iter().map(|b| b.len).sum();
+            let index = FlatJoinIndex::try_build(batches, 0, total_rows, &work).unwrap().unwrap();
+            let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, &memory).unwrap();
+            let bound = index.bind(batches, &probe, 0, &mut sources, &work).unwrap().unwrap();
+            let (keys, nulls) = bound.column().integer_span().unwrap();
+            assert!(nulls.is_none());
+
+            let mut expected = Vec::new();
+            for row in 0..probe.len {
+                if let Some(eq) = bound.find_word(keys[row] as u64) {
+                    for (_, pos) in eq.rows() {
+                        expected.push((row, pos));
+                    }
+                }
+            }
+
+            let mut fast = Vec::new();
+            let handled = bound.probe_unique_words_range(keys, 0..probe.len, &work, |row, pos| {
+                fast.push((row, pos));
+                Ok(())
+            }).unwrap();
+            let fast_count = bound.probe_unique_words_count(keys, 0..probe.len, &work).unwrap();
+            assert_eq!(handled, expect_unique);
+            if expect_unique {
+                assert_eq!(fast, expected);
+                assert_eq!(fast_count, Some(expected.len()));
+            } else {
+                assert!(fast.is_empty());
+                assert_eq!(fast_count, None);
+            }
+        }
     }
 }

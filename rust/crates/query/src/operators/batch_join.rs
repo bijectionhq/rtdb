@@ -809,6 +809,8 @@ impl Spec {
             let unmatched = table.unmatched.as_ref().map(|(flags, _)| flags.as_slice());
             #[allow(clippy::indexing_slicing, reason = "`bind` admits a key column only with a value for each probe row.")]
             let joined = match bound.column().integer_span() {
+                Some((keys, None)) if self.kind == JoinKind::Inner =>
+                    self.probe_flat_inner_words(bound, probe, keys).map(Some),
                 Some((keys, None)) => self.probe_flat(bound, unmatched, probe, |row| bound.find_word(keys[row] as u64)),
                 Some((keys, Some(nulls))) => self.probe_flat(bound, unmatched, probe, |row| {
                     if nulls.present(row) { bound.find_word(keys[row] as u64) } else { None }
@@ -1294,6 +1296,48 @@ impl Spec {
         Ok(vec![ColumnBatch::settled(Vec::new(), total, self.work.memory().reserve(256)?)?])
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`bind` admits a key column only with a value for each probe row.")]
+    fn probe_flat_inner_words<'a>(
+        &self, bound: BoundProbe<'a>, probe: &ColumnBatch, keys: &[i64],
+    ) -> Result<Vec<ColumnBatch>> {
+        if bound.all_null() { return Ok(Vec::new()); }
+        if self.count_only {
+            let counts = self.probe_ranges(probe.len, |range, work| {
+                if let Some(total) = bound.probe_unique_words_count(keys, range.clone(), work)? {
+                    return Ok(total);
+                }
+                let mut total = 0usize;
+                for row in range {
+                    work.check_cancelled_at(row)?;
+                    if let Some(found) = bound.find_word(keys[row] as u64) {
+                        total = sum_of(total, found.count()).ok_or_else(size_error)?;
+                    }
+                }
+                Ok(total)
+            })?;
+            let total = counts.into_iter().try_fold(0, sum_of).ok_or_else(size_error)?;
+            if total == 0 { return Ok(Vec::new()); }
+            return Ok(vec![ColumnBatch::settled(Vec::new(), total, self.work.memory().reserve(256)?)?]);
+        }
+        let (widths, swapped) = (self.widths, self.swapped);
+        let outputs = self.probe_ranges(probe.len, |range, work| {
+            let mut matches = InnerMatches::new(false);
+            let handled = bound.probe_unique_words_range(keys, range.clone(), work, |row, position| {
+                matches.push(row, position, work)
+            })?;
+            if !handled {
+                for row in range {
+                    work.check_cancelled_at(row)?;
+                    if let Some(found) = bound.find_word(keys[row] as u64) {
+                        for (_, position) in found.rows() { matches.push(row, position, work)?; }
+                    }
+                }
+            }
+            matches.emit_inner_matches(bound.pages(), probe, widths, swapped, work)
+        })?;
+        Ok(outputs.into_iter().flatten().collect())
+    }
+
     fn probe_flat_inner<'a>(
         &self, bound: BoundProbe<'a>, probe: &ColumnBatch, find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
     ) -> Result<Vec<ColumnBatch>> {
@@ -1478,6 +1522,7 @@ struct IndexedMatches {
 }
 
 impl IndexedMatches {
+    #[inline(always)]
     fn push(&mut self, row: usize, position: (usize, usize), memory: &Arc<MemoryBudget>) -> Result<()> {
         if row != self.last {
             self.probe.end_row(self.last, self.build.rows.len(), memory)?;
@@ -1509,6 +1554,7 @@ impl InnerMatches {
         Ok(())
     }
 
+    #[inline(always)]
     fn push(&mut self, row: usize, (page, offset): (usize, usize), work: &dyn BatchWork) -> Result<()> {
         match self {
             Self::Count(count) => *count = sum_of(*count, 1).ok_or_else(size_error)?,
