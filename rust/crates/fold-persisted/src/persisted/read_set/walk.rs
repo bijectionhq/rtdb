@@ -9,7 +9,7 @@
 
 use crate::header_range::typed_key;
 use super::{live_runs::{Charged, LiveKey, LiveRuns}, nomination::{NominationPage, arranged}, waiting::{Ends, Named, Waiting, may_give}};
-use rtdb_format::key_bound::{WalkStep, precedes, walk_step};
+use rtdb_format::key_bound::{WalkStep, precedes, settles, walk_step};
 use rtdb_value::lex_native;
 use std::{cmp::Ordering, collections::BTreeSet};
 
@@ -997,20 +997,25 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                     Some(next) => next,
                     None => break,
                 };
-                let key = typed_key(self.tag, payload);
-                if !may_give(self.reverse, key.as_slice(), following(self.pages.as_slice(), self.read), None, None) { break; }
+                if !settles(self.reverse, payload, following(self.pages.as_slice(), self.read), None) { break; }
                 let new = !self.resolved.contains(&iid);
-                let charged = match took(state, if new { Some(key.len()) } else { None }) {
+                let charged = match took(state, if new { Some(payload.len().saturating_add(1)) } else { None }) {
                     Ok(charged) => charged,
                     Err(refusal) => return Err(refusal),
                 };
+                let key = if new { Some(typed_key(self.tag, payload)) } else { None };
                 #[cfg(verus_keep_ghost)]
                 proof_decl! {
                     let ghost before = *self;
-                    let ghost named: Named = (key, iid);
+                    let ghost named: Named = match key {
+                        Some(ref k) => (*k, iid),
+                        None => (Vec::new(), iid),
+                    };
                     let ghost some = taken@;
                 }
-                set_aside(&mut taken, (key, iid), new, &charged);
+                if let Some(key) = key {
+                    set_aside(&mut taken, (key, iid), true, &charged);
+                }
                 self.live.advance(run, charged);
                 #[cfg(verus_keep_ghost)]
                 proof! {
