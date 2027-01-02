@@ -26,7 +26,7 @@ use super::BatchShape;
 use super::group_table_step::{self, FlatKeyTag, GroupLayoutKind, SlotStoreOutcome};
 use super::invalid;
 use super::reduction::without_nullability;
-use super::slot_table::{SlotTable, Vacancy, bytes_hash, joined_hash, slot_hash, word_hash};
+use super::slot_table::{SlotTable, Vacancy, joined_hash, slot_hash, word_hash};
 use super::errors::agg_size_error;
 
 /// The keys of the groups by group number, and how a slot stands for one. A key here is never NULL.
@@ -80,23 +80,62 @@ impl Default for Texts {
     fn default() -> Self { Self { bytes: Vec::new(), offsets: vec![0] } }
 }
 
+#[inline(always)]
+fn fast_text_hash(bytes: &[u8]) -> u32 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let mut h = (bytes.len() as u64).wrapping_mul(K) ^ 0x9e37_79b9_7f4a_7c15;
+    let mut chunks = bytes.chunks_exact(8);
+    for chunk in &mut chunks {
+        if let Ok(arr) = <[u8; 8]>::try_from(chunk) {
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(arr)).wrapping_mul(K);
+        }
+    }
+    let rem = chunks.remainder();
+    if !rem.is_empty() {
+        let mut tail = 0u64;
+        for (shift, &byte) in rem.iter().enumerate() {
+            tail |= (byte as u64) << (shift * 8);
+        }
+        h = (h.rotate_left(5) ^ tail).wrapping_mul(K);
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h ^= h >> 33;
+    slot_hash(h)
+}
+
+#[inline(always)]
+fn fast_bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    if let (Ok(x), Ok(y)) = (<[u8; 8]>::try_from(a), <[u8; 8]>::try_from(b)) {
+        return u64::from_ne_bytes(x) == u64::from_ne_bytes(y);
+    }
+    if a.len() <= 16 {
+        return a.iter().zip(b).all(|(x, y)| x == y);
+    }
+    a == b
+}
+
 #[allow(clippy::indexing_slicing, reason = "Every group number is below the number of pushed keys.")]
 impl Keys for Texts {
     type Key<'k> = &'k [u8];
     type Cell = HashedPlace;
-    #[inline]
-    fn hash(key: &[u8]) -> u32 { slot_hash(bytes_hash(key)) }
-    #[inline]
+    #[inline(always)]
+    fn hash(key: &[u8]) -> u32 { fast_text_hash(key) }
+    #[inline(always)]
     fn cell(hash: u32, place: Place) -> HashedPlace { HashedPlace { hash, place } }
-    #[inline]
+    #[inline(always)]
     fn group(cell: HashedPlace) -> Place { cell.place }
-    #[inline]
+    #[inline(always)]
     fn is(&self, cell: HashedPlace, hash: u32, key: &[u8]) -> bool {
-        group_table_step::hashed_key_matches(cell.hash, hash, self.key(cell.place.number()) == key)
+        cell.hash == hash
+            && group_table_step::hashed_key_matches(cell.hash, hash, fast_bytes_eq(self.key(cell.place.number()), key))
     }
-    #[inline]
+    #[inline(always)]
     fn hash_of(&self, cell: HashedPlace) -> u32 { cell.hash }
-    #[inline]
+    #[inline(always)]
     fn key(&self, group: usize) -> &[u8] { &self.bytes[self.offsets[group] as usize..self.offsets[group + 1] as usize] }
     fn push(&mut self, key: Option<&[u8]>) -> Result<()> {
         let text = key.unwrap_or(&[]);
@@ -339,7 +378,7 @@ impl<K: Keys> Numbering for Groups<K> {
 
     fn len(&self) -> usize { self.numbers.len() }
 
-    #[inline]
+    #[inline(always)]
     fn find(&self, key: Option<K::Key<'_>>) -> std::result::Result<Place, Option<Vacancy>> {
         let Some(key) = key else { return self.numbers.null().and_then(Place::new).ok_or(None) };
         let hash = K::hash(key);
@@ -1004,5 +1043,34 @@ mod tests {
         table.try_admit_batch(&page, &[0], &work, |row, group, new| { met.push((group, new)); Ok(row != 1 && row != 3) }).unwrap();
         assert_eq!(met, [(0, true), (1, true), (0, false), (1, true), (1, true)]);
         assert_eq!(table.len(), 2);
+    }
+
+    #[test]
+    fn text_groups_preserve_distinct_lengths_and_growth() {
+        let memory = MemoryBudget::new(1 << 20);
+        let mut groups = Groups::new(Texts::default());
+        let samples: Vec<String> = (0..120).map(|i| match i % 5 {
+            0 => String::new(),
+            1 => format!("k{i}"),
+            2 => format!("region-{}", i % 10),
+            3 => format!("medium-key-{i:04}"),
+            _ => format!("long-partition-group-key-payload-{i:06}"),
+        }).collect();
+        let mut first_seen = std::collections::HashMap::new();
+        for s in &samples {
+            let id = groups.place(Some(s.as_bytes()), &memory).unwrap();
+            let expected = *first_seen.entry(s.clone()).or_insert(id);
+            assert_eq!(id, expected);
+        }
+        let null_id = groups.place(None, &memory).unwrap();
+        assert_eq!(groups.place(None, &memory).unwrap(), null_id);
+        for (k, &id) in &first_seen {
+            assert_eq!(groups.find(Some(k.as_bytes())).ok().map(Place::number), Some(id));
+        }
+        // Suffix-differing 8-byte keys must avalanche into distinct low slot bits.
+        let buckets: std::collections::BTreeSet<u32> = (0..10)
+            .map(|i| fast_text_hash(format!("region-{i}").as_bytes()) & 63)
+            .collect();
+        assert!(buckets.len() >= 8, "expected distinct hash buckets, got {buckets:?}");
     }
 }
