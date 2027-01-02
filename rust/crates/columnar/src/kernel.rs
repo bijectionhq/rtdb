@@ -242,6 +242,28 @@ fn padded_take_bound(bound: usize, rows: usize) -> Result<usize> {
     mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
 }
 
+/// Arrow's one-row buffer size, without constructing a slice for a scalar. A null still
+/// occupies its physical slot (including any bytes between its offsets). Arrow drops
+/// the validity bitmap from a one-row slice precisely when that row is valid.
+fn selected_row_bytes(array: &dyn Array, row: usize) -> Result<usize> {
+    use arrow_array::types::{BinaryType, LargeBinaryType, LargeUtf8Type, Utf8Type};
+
+    let bytes = match array.data_type() {
+        DataType::Null => return Ok(0),
+        DataType::Boolean => 1,
+        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| builder_overflow())?,
+        DataType::Utf8 => sum_bound(2 * size_of::<i32>(), crate::parts::bytes::<Utf8Type>(array, row)?.len())?,
+        DataType::Binary => sum_bound(2 * size_of::<i32>(), crate::parts::bytes::<BinaryType>(array, row)?.len())?,
+        DataType::LargeUtf8 => sum_bound(2 * size_of::<i64>(), crate::parts::long_bytes::<LargeUtf8Type>(array, row)?.len())?,
+        DataType::LargeBinary => sum_bound(2 * size_of::<i64>(), crate::parts::long_bytes::<LargeBinaryType>(array, row)?.len())?,
+        ty => match ty.primitive_width() {
+            Some(width) => width,
+            None => return array.slice(row, 1).to_data().get_slice_memory_size().map_err(super::arrow_error),
+        },
+    };
+    sum_bound(bytes, usize::from(array.is_null(row)))
+}
+
 fn add_take_row(
     array: &dyn Array, dense_union: Option<&UnionArray>, row: usize, bound: usize, overhead: usize,
 ) -> Result<usize> {
@@ -255,8 +277,7 @@ fn add_take_row(
         }
         None => (array, row, 0),
     };
-    let slice = target.slice(row, 1).to_data();
-    let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
+    let bytes = selected_row_bytes(target, row)?;
     sum_bound(sum_bound(bound, sum_bound(bytes, union_bytes)?)?, overhead)
 }
 
@@ -537,7 +558,7 @@ fn interleave_row_bytes(arrays: &[&dyn Array], source: usize, row: usize) -> Res
     if !kernel_step::row_held(row, array.len()) {
         return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
     }
-    array.slice(row, 1).to_data().get_slice_memory_size().map_err(super::arrow_error)
+    selected_row_bytes(*array, row)
 }
 
 
@@ -687,11 +708,7 @@ fn scalar_run_take_bound<R: RunEndIndexType>(array: &RunArray<R>, indices: &[u32
     for &index in indices {
         let physical = physical_take_index(array, index as usize)?;
         if kernel_step::starts_run(previous, physical) {
-            let bytes = values
-                .slice(physical, 1)
-                .to_data()
-                .get_slice_memory_size()
-                .map_err(super::arrow_error)?;
+            let bytes = selected_row_bytes(values.as_ref(), physical)?;
             bound = sum_bound(bound, sum_bound(bytes, run_overhead)?)?;
             previous = Some(physical);
         }
@@ -729,6 +746,37 @@ fn mul_bound(left: usize, right: usize) -> Result<usize> {
 mod tests {
     use super::*;
     use arrow_array::Int32Array;
+
+    #[test]
+    fn selected_row_charges_match_arrow_even_under_nulls_and_at_sliced_offsets() {
+        use arrow_array::{BinaryArray, Decimal128Array, FixedSizeBinaryArray, LargeBinaryArray, LargeStringArray, NullArray, StringArray, StringViewArray};
+        use arrow_buffer::{NullBuffer, OffsetBuffer};
+
+        let nulls = || Some(NullBuffer::from(vec![false, true, false, true]));
+        let payload = || Buffer::from_slice_ref(b"zabhidden");
+        let offsets = || OffsetBuffer::from_lengths([1, 2, 6, 0]);
+        let wide = || OffsetBuffer::from_lengths([1, 2, 6, 0]);
+        let inputs: Vec<ArrayRef> = vec![
+            Arc::new(NullArray::new(4)),
+            Arc::new(BooleanArray::from(vec![None, Some(true), None, Some(false)])),
+            Arc::new(Int32Array::new(vec![1, 2, 3, 4].into(), nulls())),
+            Arc::new(Decimal128Array::new(vec![1, 2, 3, 4].into(), nulls())),
+            Arc::new(FixedSizeBinaryArray::new(2, Buffer::from_slice_ref(b"01234567"), nulls())),
+            Arc::new(StringArray::new(offsets(), payload(), nulls())),
+            Arc::new(BinaryArray::new(offsets(), payload(), nulls())),
+            Arc::new(LargeStringArray::new(wide(), payload(), nulls())),
+            Arc::new(LargeBinaryArray::new(wide(), payload(), nulls())),
+            Arc::new(StringViewArray::from(vec![None, Some("a string stored out of line"), None, Some("")])),
+        ];
+        for input in inputs {
+            for array in [input.slice(1, 3), input] {
+                for row in 0..array.len() {
+                    let expected = array.slice(row, 1).to_data().get_slice_memory_size().unwrap();
+                    assert_eq!(selected_row_bytes(array.as_ref(), row).unwrap(), expected, "{:?} row {row}", array.data_type());
+                }
+            }
+        }
+    }
 
     #[test]
     fn sorted_positions_are_distinct_exactly_when_they_strictly_rise() {
