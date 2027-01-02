@@ -91,13 +91,17 @@ impl CastPlan {
     pub fn reads_names(&self) -> bool { self.target.names_object() }
 
     /// Whether a transaction must guard the catalog for this conversion. A stable cast to a
-    /// date, time or timestamp can read the session zone, but never resolves or formats a name.
-    /// Keep the conservative claim for other stable casts, including object names in either direction.
+    /// date, time or timestamp can read the session zone, as can formatting a timestamp.
+    /// A cast to text with any other source may need to format a table or function name.
     pub fn requires_catalog_claim(&self) -> bool {
         match self.volatility {
             Volatility::Immutable => false,
-            Volatility::Stable => !matches!(required_type(&self.result_type),
-                LogicalType::Scalar(ty) if crate::types::is_temporal_scalar(ty) || matches!(ty, ScalarType::Time { .. })),
+            Volatility::Stable => match required_type(&self.result_type) {
+                LogicalType::Scalar(ScalarType::Utf8) => !matches!(required_type(&self.source),
+                    LogicalType::Scalar(ScalarType::Timestamp { .. })),
+                LogicalType::Scalar(ty) => !crate::types::is_temporal_scalar(ty) && !matches!(ty, ScalarType::Time { .. }),
+                _ => true,
+            },
             Volatility::Volatile => true,
         }
     }

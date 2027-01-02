@@ -159,13 +159,18 @@ impl ReadRequirement {
     }
 
     fn call(dispatch: &rtdb_plan::ComputeDispatch) -> Self {
+        use rtdb_lang::Volatility;
         use rtdb_plan::ScalarId;
-        match dispatch.scalar_id() {
-            ScalarId::SearchScore => Self::SearchScore,
-            // DML uses the fixed statement clock for its default valid time.
-            ScalarId::CurrentTimestamp => Self::ScanKeys,
-            _ if dispatch.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
-            _ => Self::ScanKeys,
+        match (dispatch.scalar_id(), dispatch.volatility()) {
+            (ScalarId::SearchScore, _) => Self::SearchScore,
+            (_, Volatility::Immutable) => Self::ScanKeys,
+            // These stable functions read the statement instant or zone. Their arguments
+            // contribute their own requirements as the expression visitor descends.
+            (ScalarId::CurrentTimestamp | ScalarId::CurrentDate | ScalarId::CurrentTime | ScalarId::CurrentTimezone
+                | ScalarId::LocalDate | ScalarId::LocalTime | ScalarId::LocalTimestamp | ScalarId::DateTrunc
+                | ScalarId::Extract | ScalarId::SqlSecond | ScalarId::SqlEpoch | ScalarId::Age | ScalarId::RangeBins,
+                Volatility::Stable) => Self::ScanKeys,
+            _ => Self::Catalog,
         }
     }
 
@@ -430,13 +435,23 @@ mod tests {
         let bound = Expr::cast(day, instant.clone())?;
         assert!(matches!(&bound, Expr::Cast { plan, .. } if plan.volatility() == rtdb_lang::Volatility::Stable));
         let name = Expr::cast(Expr::Literal(Value::RegClass(1)), CastTarget::SqlText)?;
+        let timestamp = Expr::Literal(Value::instant(0, TimeUnit::Microsecond, "UTC"));
+        let truncate = |expr| Expr::call(ScalarId::DateTrunc, vec![Expr::Literal(Value::Utf8("day".into())), expr]);
         for (expr, tracks_catalog, scored) in [
             (bound, false, false),
             (Expr::cast(text(), CastTarget::RegClass)?, true, false),
             (Expr::cast(text(), CastTarget::RegProc)?, true, false),
             (Expr::cast(Expr::Literal(Value::RegProc(1)), CastTarget::SqlText)?, true, false),
-            (Expr::cast(name, instant)?, true, false),
+            (truncate(Expr::cast(name, instant)?)?, true, false),
+            (truncate(timestamp.clone())?, false, false),
+            (Expr::cast(timestamp, CastTarget::SqlText)?, false, false),
             (Expr::call(ScalarId::CurrentTimestamp, vec![])?, false, false),
+            (Expr::call(ScalarId::CurrentDate, vec![])?, false, false),
+            (Expr::call(ScalarId::CurrentTime, vec![])?, false, false),
+            (Expr::call(ScalarId::CurrentTimezone, vec![])?, false, false),
+            (Expr::call(ScalarId::LocalDate, vec![])?, false, false),
+            (Expr::call(ScalarId::LocalTime, vec![])?, false, false),
+            (Expr::call(ScalarId::LocalTimestamp, vec![])?, false, false),
             (Expr::call(ScalarId::CurrentUser, vec![])?, true, false),
             (Expr::call(ScalarId::Random, vec![])?, true, false),
             (Expr::call(ScalarId::SearchScore, vec![text(), text()])?, true, true),
