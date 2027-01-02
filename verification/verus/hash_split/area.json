@@ -55,17 +55,26 @@
     "last_part_excluded": {
       "defect": "Exclude the highest partition selected by the mask.",
       "mutate": [{"file": "rust/crates/query/src/operators/hash_split.rs", "find": "ensures bits & sub(1u32 << width, 1) < 1u32 << width,", "replace": "ensures bits & sub(1u32 << width, 1) < sub(1u32 << width, 1),"}],
-      "expect": [{"file": "rust/crates/query/src/operators/hash_split.rs", "function": "a_part_is_below", "category": "`bit_vector` assertion not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/operators/hash_split.rs", "function": "a_part_is_below", "category": "`bit_vector` assertion not satisfied"},
+        {"file": "rust/crates/query/src/operators/hash_split.rs", "function": "part", "category": "postcondition not satisfied"}
+      ]
     },
     "last_turn_excluded": {
       "defect": "Exclude the last turn encoded by the fine partition.",
       "mutate": [{"file": "rust/crates/query/src/operators/hash_split.rs", "find": "(bits & sub(1u32 << fine, 1)) >> coarse < 1u32 << sub(fine, coarse),", "replace": "(bits & sub(1u32 << fine, 1)) >> coarse < sub(1u32 << sub(fine, coarse), 1),"}],
-      "expect": [{"file": "rust/crates/query/src/operators/hash_split.rs", "function": "a_part_splits", "category": "`bit_vector` assertion not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/operators/hash_split.rs", "function": "a_part_splits", "category": "`bit_vector` assertion not satisfied"},
+        {"file": "rust/crates/query/src/operators/hash_split.rs", "function": "every_probe_row_has_a_turn", "category": "assertion failed"}
+      ]
     },
     "probe_uses_build_bound": {
       "defect": "Bound the packed probe partition by the build partition count.",
       "mutate": [{"file": "rust/crates/query/src/operators/hash_split.rs", "find": "ensures turn << coarse | part < 1u32 << fine,", "replace": "ensures turn << coarse | part < 1u32 << coarse,"}],
-      "expect": [{"file": "rust/crates/query/src/operators/hash_split.rs", "function": "a_pair_is_a_part", "category": "`bit_vector` assertion not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/operators/hash_split.rs", "function": "a_pair_is_a_part", "category": "`bit_vector` assertion not satisfied"},
+        {"file": "rust/crates/query/src/operators/hash_split.rs", "function": "probe_part", "category": "postcondition not satisfied"}
+      ]
     },
     "low_bits_name_turn": {
       "defect": "Read the turn from the bits reserved for the build partition.",

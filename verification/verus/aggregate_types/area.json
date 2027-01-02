@@ -62,17 +62,23 @@
     "empty_map_lookup": {
       "defect": "Consult the text index even when it is empty.",
       "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "None if populated => by_text(),\n        None => None,", "replace": "None => by_text(),"}],
-      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "replacement", "category": "precondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "replacement", "category": "Call to non-static function fails to satisfy `callee.requires(args)`"},
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "replacement", "category": "postcondition not satisfied"}
+      ]
     },
     "catalog_before_bare": {
       "defect": "Consult the catalog before honoring a bare binding.",
       "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "    if let Some(answer) = bare { return answer; }\n    match catalog() {", "replace": "    let entry = catalog();\n    if let Some(answer) = bare { return answer; }\n    match entry {"}],
-      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "name_binding", "category": "precondition not satisfied"}]
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "name_binding", "category": "Call to non-static function fails to satisfy `callee.requires(args)`"}]
     },
     "session_for_missing_column": {
       "defect": "Resolve every missing column as the session user.",
       "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "None => missing(),", "replace": "None => session(),"}],
-      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "column_step", "category": "precondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "column_step", "category": "Call to non-static function fails to satisfy `callee.requires(args)`"},
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "column_step", "category": "postcondition not satisfied"}
+      ]
     },
     "any_negates_mark": {
       "defect": "Negate the mark for ANY as well as ALL.",
@@ -112,12 +118,18 @@
     "searched_case_compares": {
       "defect": "Use the operand comparison for a searched CASE.",
       "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if simple { comparison(candidate) } else { truth(candidate) }", "replace": "comparison(candidate)"}],
-      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_guard_step", "category": "precondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_guard_step", "category": "Call to non-static function fails to satisfy `callee.requires(args)`"},
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_guard_step", "category": "postcondition not satisfied"}
+      ]
     },
     "else_forces_scalar": {
       "defect": "Bind every written ELSE with scalar demand.",
       "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "Some(value) => bind(value, demand),", "replace": "Some(value) => bind(value, EffectDemand::Scalar),"}],
-      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_else_step", "category": "precondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_else_step", "category": "Call to non-static function fails to satisfy `callee.requires(args)`"},
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_else_step", "category": "postcondition not satisfied"}
+      ]
     },
     "coalesce_stops_on_unknown": {
       "defect": "Close COALESCE at an argument whose value is unknown.",
@@ -167,7 +179,10 @@
     "explicit_default_unit": {
       "defect": "Mark an omitted unit as explicit after a catalog miss.",
       "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "None => bind(unit, false),", "replace": "None => bind(unit, true),"}],
-      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "scalar_binding_step", "category": "precondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "scalar_binding_step", "category": "Call to non-static function fails to satisfy `callee.requires(args)`"},
+        {"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "scalar_binding_step", "category": "postcondition not satisfied"}
+      ]
     },
     "ignore_written_unit": {
       "defect": "Use the default scalar for every written length unit.",
@@ -242,7 +257,10 @@
     "unselected_operand_calls_converter": {
       "defect": "The converter runs even when its precondition is only guaranteed for a selected operand.",
       "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if widen { convert(operand) } else { Ok(operand) }","replace":"convert(operand)"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"widen_operand_step","category":"precondition not satisfied"}]
+      "expect": [
+        {"file":"rust/crates/sql/src/expression/expression_step.rs","function":"widen_operand_step","category":"Call to non-static function fails to satisfy `callee.requires(args)`"},
+        {"file":"rust/crates/sql/src/expression/expression_step.rs","function":"widen_operand_step","category":"postcondition not satisfied"}
+      ]
     },
     "real_leg_erases_signed_membership": {
       "defect": "A REAL leg clears an earlier signed integer leg.",
