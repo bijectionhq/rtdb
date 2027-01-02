@@ -343,6 +343,13 @@ impl ActiveRows {
             Self::Absent => Ok(rtdb_fold_persisted::live::BatchHeaders::Slice(&[])),
         }
     }
+    fn first_header(&self) -> Option<EventHeader> {
+        match self {
+            Self::Live { rows, .. } => rows.headers().first().copied(),
+            Self::File(batch) => batch.first_header(),
+            Self::Absent => None,
+        }
+    }
     fn last_header(&self) -> Option<EventHeader> {
         match self {
             Self::Live { rows, .. } => rows.headers().last().copied(),
@@ -376,6 +383,7 @@ impl ActiveRows {
         }
     }
     fn header(&self, index: usize) -> Result<EventHeader> {
+        if index == 0 && let Some(first) = self.first_header() { return Ok(first); }
         match self { Self::Live { rows, .. } => rows.headers().get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
     }
 
@@ -387,6 +395,7 @@ impl ActiveRows {
 
     /// The first row from `start` on whose IID is not `before`.
     fn seek_iid(&self, start: usize, before: impl Fn(Iid) -> bool) -> Result<usize> {
+        if start == 0 && let Some(first) = self.first_header() && !before(first.iid) { return Ok(0); }
         let reader = self.header_reader()?;
         cut::try_partition_places(start, reader.len(), |row| reader.iid(row).map(&before))
     }
