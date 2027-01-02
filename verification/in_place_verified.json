@@ -136241,11 +136241,11 @@
       }
     },
     "rust/crates/catalog": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ed025c87fc347b014c6ba589bdc61fd4e45ce788a15853739d263815fa77a00f",
-      "interface": "9e9946665f6ab9be726d9b606d493e6bb904efe41b48b431251b7ebf1d797a3a",
-      "proof_interface": "3c072656b1b2d30d7f993b6e6a03af71ac4251bb9dce7fd42c7f9053f5ff8037",
+      "source": "5d3abc9cdfc32e474b883284d3f3e657fdbbc57e59a161f3920a9d36af955d43",
+      "interface": "2a1381bbf11664e5d5a9a3460684d198ba1b7ce116cce61daae9071386da9083",
+      "proof_interface": "d8535ef206a66138e649d037f960647e76e83ac91a21d804f9f037da0471ee71",
       "modules": {
         "account": {
           "body": "1dcf1c40b4c5ad7e3a2ee18d87698e97b08898800bbf45837e87ca72d524a768",
@@ -146112,7 +146112,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -146260,6 +146262,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -146273,6 +146276,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -208498,11 +208502,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/cell-custody": {
-      "revision": "63dc96578e53abc13337ba686a28fd1d6fb4f27a",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "705d1fbb22c9c0516d45833848558d39056f924f44efa6bcc65a9fa79502c396",
-      "interface": "a2c4af211acbbb839c2cec963ddc88baa2fd63bfe8c587bfe9d80678fc55b958",
-      "proof_interface": "68c3e3db6b0d1fdc02b6db7f7e62f8d5585f869dab601151fc3cab6115d4b874",
+      "source": "53c4b2c7e8e76f5d76190ef541db5043d26db1d568cefda496a077910015e19b",
+      "interface": "add2730a86fa1709c7418b703c0b69cd99d26a875fc6e73826147bf0f8d9504f",
+      "proof_interface": "63f8fad69263a2e256db0fd44b2cbe84203501958dcce5f466005278b150d7ba",
       "modules": {
         "pools::ended_nodes::ended_nodes_step": {
           "body": "a3c848f3a8baa83cfe49e033cad7b92c0a621ef77839d7e30daf38d4a2fde24a",
@@ -215443,7 +215447,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -215591,6 +215597,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -215604,6 +215611,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -512728,11 +512736,11 @@
       }
     },
     "rust/crates/dr-recovery": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "2d905a8caf071a9d237e51935aeb7889f89f0b386db210c88e3cef0c5839f04d",
-      "interface": "b648b2c88f1bf8370a9e75e1568ea8808a698d5e6e2582d175253815255e68e6",
-      "proof_interface": "f62dfd7a1e89bfaece9c9685add2e2ec9efb202edb63e91b59f4a7ede2cb3866",
+      "source": "040bf47e591c3119c07ffce3d5244cb2323d59ff2d075a4439327449539196e9",
+      "interface": "3d76785b603e878355d0dc8c0fe9c69f0d0f73e438d81b7327959899116aef04",
+      "proof_interface": "9c8dd56efe1f9378c235fb9b507fbda27e466c24da6ef808bd9200327c2c8830",
       "modules": {
         "family_head::erase_seal_step": {
           "body": "2eaee602617744fc629a4be02ed14102c8f300fc72056ad55864c58a8f858739",
@@ -517526,7 +517534,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -517676,6 +517686,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -517689,6 +517700,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -611896,11 +611908,11 @@
       }
     },
     "rust/crates/erase-ledger": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5943e584d1cca05e88d99266e897c9cc27443706501604d1a25a5210cbad0105",
-      "interface": "f368aae05392af9dd3fb1b51e286e173b6eff8df1466e6ba169e0bf63af8815b",
-      "proof_interface": "483810cabafa0a642871a8e3157b08bf0e57f18af940859545ac1d1528062dc0",
+      "source": "469116651bc032c03550c02230bb6385d3c082887b1b25b4c487f5689ee423cc",
+      "interface": "4a6e8b6d568c32a0b83b9045f005189d0cb2638605510c2e8e49c3ad214a3634",
+      "proof_interface": "5dca446dab289d67ebd55e4898c4979e39daf800a5a6f78e2c2e83d261b20cd2",
       "modules": {
         "carried::answer": {
           "body": "127eb7c0a6ef7166bc7f2c99fd0e6d6e6bd904fc9292228f9d3cfc4aac966dd9",
@@ -622761,7 +622773,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -622911,6 +622925,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -622924,6 +622939,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -780190,11 +780206,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "c08c745cf938240aeca7d1fcfef6b0a77f75096b",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "3bf2d91143310223f2169ce903b5147f82578e749f9a478ed1f71bdb8872cfbd",
-      "interface": "8af6b384ce3c92effcc18c5799001284ee912d40d5adcc65f637ac0a6e61e820",
-      "proof_interface": "26ccf28eed111956fcf5e9a88763e025872dae5b254f7998a6b6236d9092447c",
+      "source": "b64f0891bdfda10986161f455b5bbebb7e20a35a3ea21878be3a0d9cd84c5a8d",
+      "interface": "ef8ac3f67716d382dcab00295366eda34941a52c558c3a6d0e6b232bff9e74fa",
+      "proof_interface": "3f386dba0b66975598314df03b3b35304f18f78caf354ab273b4e8468e94d184",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -1016393,11 +1016409,11 @@
       }
     },
     "rust/crates/keys": {
-      "revision": "c08c745cf938240aeca7d1fcfef6b0a77f75096b",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5341053e677e729a38d094653868491645ecb193ad4dc05bdb0cd6390a58cb7e",
-      "interface": "b4180d4ff620245a8ff4a112428a659f82f69447fd5b0292bb7d6b3149ee4249",
-      "proof_interface": "7bb2405937dd74c06f4040ec9ef5c072240cad02cfdc358e62766d057593822d",
+      "source": "8de4412abc7ddff7e43a8efc575f3e27e0547eead50e9ff862f4a4a0d444f3ea",
+      "interface": "aba58b3f4b83a4575a11a1aafb54880e12cbf29872e8e33af5002d2053400e24",
+      "proof_interface": "b6e0e439fca4e9a4bca02d25ed0332819beb26154d0636e7c5500d071ee06592",
       "modules": {
         "bucket::end_runs": {
           "body": "354547c5cfe28802be8395d8f920314cce8ad2b8fc0f5d6eca361a4fdb4ea0d4",
@@ -1023591,11 +1023607,11 @@
       }
     },
     "rust/crates/keys-fs": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0f079fda64e9c4d6e3fc31bb169c23db4e0fbda1d0cb6439f75ac06ebed768bd",
-      "interface": "a250d2dbca130a6f7fdd31c7357e825456515ab0cdad212cd67c2d12065f98a6",
-      "proof_interface": "450be5dc89f4cc9dd6797472b46eb791af831165ec07a2be846c480f6e5a5a03",
+      "source": "cde2d741fc71f8b72e41ee6481e4db6e62c54d252bde236723ad620073eb75e0",
+      "interface": "ade9e0323162b4a93623506a2854caabaad80fa58c9e205241c9475641e4fe32",
+      "proof_interface": "584e0711f6c43ae19bcb5c8bc17a9785fa0c785e5004b13fefa5d11d7efc65f9",
       "modules": {
         "file_step": {
           "body": "b1e44ac681bc2c09e2d8068cee0466f798f1a67af32fa25432f9ccc0950bd74c",
@@ -1025888,7 +1025904,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -1026039,6 +1026057,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -1026052,6 +1026071,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -1315849,11 +1315869,11 @@
       }
     },
     "rust/crates/reclaim-ledger": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "8a7c3ffb1685edc8397ab0b250eee576e615e8e4e2d34102b1e836e19813e9c2",
-      "interface": "cb15292539e221c7aeabf2fb966703688429b03f2758374999345174704be433",
-      "proof_interface": "eda4c9a2e8fe191f227e77197855cf019216058cf5534c8b4141865f81a71114",
+      "source": "32440d819db522764e8226adb4c7a8a01498ececf5db577c9b10c4f92a751a12",
+      "interface": "95b328898031401983d92cd3b3ebf6274a2bd801a1fcc20f8b5f2f008a7a1638",
+      "proof_interface": "5be667189f4f44a4d1121eba079347a401252de80ed6a068c8b381cc7a553f18",
       "modules": {
         "collection::basis": {
           "body": "4c1b255b68d24feee0f0f4a10b9ebd091ad8e8e18158b25a885f00312ae40bab",
@@ -1326541,7 +1326561,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -1326689,6 +1326711,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -1326702,6 +1326725,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -1506939,11 +1506963,11 @@
       }
     },
     "rust/crates/store-fs": {
-      "revision": "f5eb563e813bc0b702ff088f02c6d2b3d308e9c0",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "eb3eeea8d1b086217b5b54b18740b1d3a915c27b6c5982302dd5ae01ba3797dd",
-      "interface": "ade2eefe08433d008aa94873c8849bf94a99c139fccf28a7db97cc0c1d647f83",
-      "proof_interface": "c65238031be35e2a521477caad3f8e3742947ce38b085665a997866c22c1dbab",
+      "source": "53f527d829fe1b4a510e108db425dd8cffe7a0ae1b7fb37db3c88bdec5703d89",
+      "interface": "9ef2e50a1d47cdba0e4273f0cc88c3d157b63b31664491ec0b7ad3e5473756d1",
+      "proof_interface": "41f942cde6e935623b7e9ac2381662577e15931e9a963fa9140bcd2bb33cc462",
       "modules": {
         "bucket_step": {
           "body": "24690ea45225db0c1e34713682f8e7ef5c2e006505cd9377e96f2419d501a067",
@@ -1534325,11 +1534349,11 @@
       }
     },
     "rust/crates/token-issuer": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "3517058512753503c9dd98f04be96cdfac475758ccf518dd490c4b401f048239",
-      "interface": "1b274c26a00b873a1534d09d0887b6e965536a600bb673c7b9a43e4ae0d40a68",
-      "proof_interface": "8b051e926ab6e03fbf20447e0dcd8a8e6de5d1d5a496cf4e48298cbb0f6ebbd1",
+      "source": "b1eed513ca5560565a809acb37e235f6b69070e2cbb81120bb5b60a1aaae4dc5",
+      "interface": "1cede71957bbcaeb1f7790fc179ca1eb5b69544405e309b48e56040b3870ed7b",
+      "proof_interface": "46d205ebcf15f1cdea236e827ccc7850654323df537a3d788651ec57394906bd",
       "modules": {
         "tokens_step": {
           "body": "7c088a82e1ab394c34821abb51cf4a1e8c4114db28328748fd869cca7dca45c2",
@@ -1537541,7 +1537565,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -1537689,6 +1537715,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -1537702,6 +1537729,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
@@ -1636314,11 +1636342,11 @@
       }
     },
     "rust/crates/unit-store": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "37c714eec14d6ac8cbc1466c825bcb6f86c03ea7",
       "verus": "0.2026.11.20.9da409b",
-      "source": "b448f0e1df05018b9101f162ab4671ebdad806f664e2d3c7726a276a4e87552c",
-      "interface": "82bf39c32db8a88cc25ade9c7e4c0f721c5242c3f12e6d2eac810e186f67eccb",
-      "proof_interface": "9c80ff7d747285d25ce00b0063f18e78ac2fd6277533be472044d021ba6e410b",
+      "source": "330c0d2f6536408ec32d9c674d697530021e08e0246b39476c0fae9bc5b96a2e",
+      "interface": "9949067a24a08fb607b9f3f03bcf1ac4461f7f7d359d685db9da05a37db6efb3",
+      "proof_interface": "dd3f08426339ec3b7ebc7161ee061525c83ed6dc22be8610ba19dea7e4e63ef6",
       "modules": {
         "allocation_step": {
           "body": "67a577f63e73c5e4590ac69a85b21ba9f61342ca163f0004538bc96b9c8cf77c",
@@ -1645560,7 +1645588,9 @@
           "HomeMedium",
           "HomeRefusal",
           "HomeRefusalClass",
+          "IID_CACHE_MAX_BYTES",
           "Iid",
+          "IidCacheSlot",
           "ImageError",
           "InStep",
           "IncorrectKind",
@@ -1645708,6 +1645738,7 @@
           "Own",
           "Owned",
           "PAGE_BITS",
+          "PLACE_CACHE_MAX_BYTES",
           "PUNCTURES",
           "PageKey",
           "PageLayout",
@@ -1645721,6 +1645752,7 @@
           "Path",
           "Pin",
           "Place",
+          "PlaceCacheSlot",
           "PlacementClass",
           "Plan",
           "PoolKeys",
