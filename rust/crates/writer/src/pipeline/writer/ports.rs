@@ -33,6 +33,21 @@ use crate::{
 };
 use rtdb_writer_index::publication::directory::StagedPart;
 
+type DeliveryAnswer = (
+    Arc<DbHead>,
+    Option<Timestamp>,
+    Arc<dyn RtdbLog>,
+    Arc<rtdb_fold_core::erasure::LineageErasures>,
+    Option<Option<u64>>,
+    Vec<(uuid::Uuid, Option<Option<u64>>)>,
+);
+
+pub(super) struct DeliveryCheck {
+    pub(super) held: rtdb_storage_encoding::coord::Cut,
+    pub(super) restore: Option<Version>,
+    pub(super) reply: Reply<DeliveryAnswer>,
+}
+
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
@@ -58,17 +73,7 @@ pub(super) enum WriterControl {
     },
     ReplayedHead(Reply<(Version, HeadState)>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
-    EraseInflight {
-        held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-        reply: Reply<(
-            Arc<DbHead>,
-            Option<Timestamp>,
-            Arc<dyn RtdbLog>,
-            Arc<rtdb_fold_core::erasure::LineageErasures>,
-            Option<Option<u64>>,
-            Vec<(uuid::Uuid, Option<Option<u64>>)>,
-        )>,
-    },
+    EraseInflight(DeliveryCheck),
     TimeSource(Reply<Arc<dyn RtdbLog>>),
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<CommittedPacket>>),
@@ -371,15 +376,7 @@ impl WriterControl {
 
     async fn exec_erase_inflight(
         db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(
-        Arc<DbHead>,
-        Option<Timestamp>,
-        Arc<dyn RtdbLog>,
-        Arc<rtdb_fold_core::erasure::LineageErasures>,
-        Option<Option<u64>>,
-        Vec<(uuid::Uuid, Option<Option<u64>>)>,
-    )> {
-        db.refresh_for_delivery().await?;
+    ) -> Result<DeliveryAnswer> {
         let head = db.durable_transactions()?.head();
         db.erasure_reader.require_reading()?;
         let own = head.erases_since(held, restore)?;
@@ -415,17 +412,59 @@ impl WriterControl {
         None
     }
 
+    /// Take only the checks already queued before the refresh. Stop at
+    /// the first other command and leave it at normal input priority.
+    fn delivery_peers(&self, desk: &mut WriterDesk) -> Vec<DeliveryCheck> {
+        const MAX_CHECKS: usize = 64;
+        let mut peers = Vec::new();
+        if !matches!(self, Self::EraseInflight(_)) { return peers; }
+        let available = desk.input.len().min(MAX_CHECKS - 1);
+        for _ in 0..available {
+            if desk.front.is_some() || desk.barrier.is_some() || desk.pending.is_some() || !desk.controls.is_empty()
+                || duty_step::is_due(desk.database.row_expiry_delay().map(|delay| delay.as_nanos()))
+            {
+                break;
+            }
+            let Ok(item) = desk.input.try_recv() else { break };
+            if let Submission::Control(control) = item {
+                if let Self::EraseInflight(check) = *control {
+                    peers.push(check);
+                    continue;
+                }
+                desk.front = Some(Submission::Control(control));
+            } else {
+                desk.front = Some(item);
+            }
+            break;
+        }
+        peers
+    }
+
     /// Dispatch the read and delivery checks directly. Only the remaining
     /// controls need the larger frame for the other groups.
-    pub(super) async fn execute(self: Box<Self>, db: &mut WriterCore, status: &Observations) {
+    pub(super) async fn execute(self: Box<Self>, desk: &mut WriterDesk) {
+        let peers = self.delivery_peers(desk);
+        let WriterDesk { database: db, status, .. } = desk;
         match *self {
             Self::ConfirmRead { end, reply } => { let r = Self::confirm_read(db, end).await; finish(db, status, reply, r); }
             Self::Leased(read) => read.execute(db, status).await,
             Self::CertifyReadIndex { end, scope, reply } => { let r = db.seat_lifecycle().certify_read_index(end, scope).await; finish(db, status, reply, r); }
             Self::PlannedHead { end, reply } => { let r = Self::planned_head(db, end).await; finish(db, status, reply, r); }
-            Self::EraseInflight { held, restore, reply } => {
-                let result = Self::exec_erase_inflight(db, held, restore).await;
-                finish(db, status, reply, result);
+            Self::EraseInflight(first) => {
+                let fresh = db.refresh_for_delivery().await;
+                let mut checks = std::iter::once(first).chain(peers).peekable();
+                while let Some(mut check) = checks.next() {
+                    let result = match &fresh {
+                        Ok(()) => Self::exec_erase_inflight(db, check.held, check.restore).await,
+                        Err(error) => Err(error.clone()),
+                    };
+                    status.publish(db);
+                    while let Some(next) = checks.next_if(|n| n.held == check.held && n.restore == check.restore) {
+                        send_reply(check.reply, result.clone());
+                        check = next;
+                    }
+                    send_reply(check.reply, result);
+                }
             }
             Self::AdapterWriter(reply) => {
                 let result = db.writes().adapter_writer().await;
@@ -1005,15 +1044,8 @@ impl WriterHandle {
 
     pub async fn erase_inflight(
         &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(
-        Arc<DbHead>,
-        Option<Timestamp>,
-        Arc<dyn RtdbLog>,
-        Arc<rtdb_fold_core::erasure::LineageErasures>,
-        Option<Option<u64>>,
-        Vec<(uuid::Uuid, Option<Option<u64>>)>,
-    )> {
-        self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
+    ) -> Result<DeliveryAnswer> {
+        self.call_control(|reply| WriterControl::EraseInflight(DeliveryCheck { held, restore, reply })).await
     }
 
     /// Captures the log's verified clock; the keeper round runs on the caller's task.

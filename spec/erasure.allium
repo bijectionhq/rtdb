@@ -637,6 +637,9 @@ rule FamilyReadAdmitsCommittedErase {
 -- Each hop checks the witness and credential fence against the elapsed request interval and forwards the original witness.
 -- A missing round, an ambiguous witness or an expired credential refuses the routed read.
 -- Every held query delivery carries the basis it was captured under.
+-- Up to 64 consecutive delivery checks already waiting when the writer starts a refresh may share it.
+-- A failed refresh refuses the whole group. Only identical cuts and restore markers may share a verdict.
+-- Each caller still checks its own family, retirement and time bounds before releasing rows.
 -- The writer derives the suffix from the refreshed fold above the captured head, including when the row cut is older.
 -- Each missed exact admission requires the ledger entry at that version with the same system time.
 -- An absent entry, mismatched time or missing recorded mask deadline refuses even after a successful prefix.

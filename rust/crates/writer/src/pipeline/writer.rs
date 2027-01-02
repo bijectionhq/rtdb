@@ -1868,6 +1868,9 @@ struct WriterDesk {
     /// What an earlier turn took from its queue and did not run.
     pending: Option<Control>,
     barrier: Option<Submission>,
+    /// An input inspected while grouping reads. Unlike an admitted barrier
+    /// it still competes with controls and upkeep at normal input priority.
+    front: Option<Submission>,
     /// What the turn that was heard is about.
     submission: Option<Submission>,
     upkeep: Option<Upkeep>,
@@ -1945,6 +1948,7 @@ impl WriterDesk {
             database, status, input, controls,
             pending: None,
             barrier: None,
+            front: None,
             submission: None,
             upkeep: None,
             dues: Dues::default(),
@@ -2006,7 +2010,7 @@ impl WriterDesk {
         match self.prepare_dispatch(submission).await? {
             Submission::Write(work) if work.batchable() => self.run_burst(work).await,
             Submission::Write(work) => self.run_serial(work).await,
-            Submission::Control(control) => Box::pin(control.execute(&mut self.database, &self.status)).await,
+            Submission::Control(control) => Box::pin(control.execute(self)).await,
             Submission::AfterCut(control) => Box::pin(control.execute(&mut self.database, &self.status)).await,
             other => {
                 let submission = self.dispatch_barrier(other).await?;
@@ -2344,15 +2348,15 @@ impl WriterDesk {
 
     /// Whether a burst ran on the next submission. One that cannot join a burst waits as the barrier.
     async fn interleave_write(&mut self) -> bool {
-        let Self { database, status, input, controls, barrier, pending, revocations, .. } = self;
-        match input.try_recv() {
-            Ok(Submission::Write(work)) if work.batchable() => {
+        let Self { database, status, input, controls, barrier, pending, revocations, front, .. } = self;
+        match front.take().or_else(|| input.try_recv().ok()) {
+            Some(Submission::Write(work)) if work.batchable() => {
                 Box::pin(burst(database, status, input, barrier,
                     controls, pending, revocations, work, submission::Turn::BeforePublication)).await;
                 return true;
             }
-            Ok(other) => *barrier = Some(other),
-            Err(mpsc::error::TryRecvError::Empty | mpsc::error::TryRecvError::Disconnected) => {}
+            Some(other) => *barrier = Some(other),
+            None => {}
         }
         false
     }
@@ -2393,7 +2397,7 @@ async fn publish_now(
 
 impl Sources<Turns, WriterNews> for WriterDesk {
     fn sources(&mut self, _: &Turns) -> Vec<(WriterSource, BoxFuture<'_, WriterNews>)> {
-        let Self { database, input, controls, revocations, cuts, seed_turn, dues, .. } = self;
+        let Self { database, input, controls, revocations, cuts, seed_turn, dues, front, .. } = self;
         let database = &*database;
         let clock = database.monotonic();
         let mut sources: Vec<(WriterSource, BoxFuture<'_, WriterNews>)> = vec![
@@ -2402,8 +2406,10 @@ impl Sources<Turns, WriterNews> for WriterDesk {
                 WriterNews::Submission(Submission::RevocationPoll(epoch, observation))
             }.boxed()),
             (WriterSource::SeedTurn, wake_at(&clock, *seed_turn, Upkeep::Duty(Duty::Page(PageUpkeep::SeedTurn)))),
-            (WriterSource::Input, heard_from(input, WriterNews::Submission)),
-            (WriterSource::Controls, heard_from(controls, WriterNews::Control)),
+            (WriterSource::Input, heard_input(front, input).boxed()),
+            (WriterSource::Controls, async move {
+                controls.recv().await.map_or(WriterNews::Closed, WriterNews::Control)
+            }.boxed()),
         ];
         if let Some(cut) = &mut cuts.upload {
             sources.push((WriterSource::Cut, async move { WriterNews::Upkeep(Upkeep::Cut(cut.ready().await)) }.boxed()));
@@ -2413,9 +2419,10 @@ impl Sources<Turns, WriterNews> for WriterDesk {
     }
 }
 
-/// The next message of a queue, or that nobody can send to it any more.
-fn heard_from<T: Send>(queue: &mut mpsc::Receiver<T>, news: fn(T) -> WriterNews) -> BoxFuture<'_, WriterNews> {
-    async move { queue.recv().await.map_or(WriterNews::Closed, news) }.boxed()
+/// Take the inspected input only when the writer polls this source.
+async fn heard_input(front: &mut Option<Submission>, input: &mut mpsc::Receiver<Submission>) -> WriterNews {
+    if let Some(item) = front.take() { return WriterNews::Submission(item); }
+    input.recv().await.map_or(WriterNews::Closed, WriterNews::Submission)
 }
 
 fn wake_at(clock: &Arc<dyn bijection_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {

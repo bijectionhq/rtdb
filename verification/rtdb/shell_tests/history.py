@@ -3935,12 +3935,12 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
-            "db.refresh_for_delivery().await?;", ("db.refresh().await?;", "db.refresh_current().await?;", ""),
+            "let fresh = db.refresh_for_delivery().await;", ("let fresh = Ok(());", "let fresh = db.refresh_current().await;"),
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
-            "erasure.recorded_deadline(position, admitted).await?",
-            ("current.deadline(admitted)", "erasure.recorded_deadline(position + 1, admitted).await?"),
+            "erasure.recorded_deadline(position, admitted).await",
+            ("current.deadline(admitted)", "erasure.recorded_deadline(position + 1, admitted).await"),
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
@@ -3952,7 +3952,21 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the actor resolves each missed erase at its recorded in-flight bound",
-            "Self::exec_erase_inflight(db, held, restore).await", ("Self::exec_erase_inflight(db, held, None).await",),
+            "Self::exec_erase_inflight(db, check.held, check.restore).await",
+            ("Self::exec_erase_inflight(db, check.held, None).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "n.held == check.held && n.restore == check.restore",
+            ("n.held == check.held", "n.restore == check.restore", "true"),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "Err(error) => Err(error.clone()),", ("Err(_) => Self::exec_erase_inflight(db, check.held, check.restore).await,",),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor takes a bounded run of consecutive delivery checks before refreshing",
+            "let available = desk.input.len().min(MAX_CHECKS - 1);", ("let available = usize::MAX;",),
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",

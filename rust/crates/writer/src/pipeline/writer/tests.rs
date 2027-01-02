@@ -2190,6 +2190,107 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
 }
 
 #[tokio::test]
+async fn delivery_checks_share_a_refresh_but_judge_each_cut_and_restore_in_order() {
+    use crate::test_support::{Cell, DATABASE};
+    use tokio::sync::oneshot::error::TryRecvError;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let head = database.durable_transactions().unwrap().head();
+    let at = head.meta.head().basis;
+    let restore = head.meta.last_restore_marker();
+    let wrong = Some(Version(at.position() + 1));
+    let (send, input) = mpsc::channel(128);
+    let (stop, controls) = mpsc::channel(1);
+    let (status, _status, _snapshot) = Observations::channel(&database);
+    let mut desk = WriterDesk::of(Writer { database, status, input, controls });
+
+    let enqueue = |held, restore| {
+        let (reply, receive) = oneshot::channel();
+        let request = ports::WriterControl::EraseInflight(ports::DeliveryCheck { held, restore, reply });
+        assert!(send.try_send(Submission::Control(Box::new(request))).is_ok());
+        receive
+    };
+    let mut first = enqueue(at, restore);
+    let mut second = enqueue(at, restore);
+    let mut other = enqueue(at, wrong);
+    let ahead = rtdb_storage_encoding::coord::Cut::new(at.database_id(), at.position() + 1);
+    let mut future = enqueue(ahead, restore);
+    let (time, mut clock) = oneshot::channel();
+    assert!(send.try_send(Submission::Control(Box::new(ports::WriterControl::TimeSource(time)))).is_ok());
+    let mut last = enqueue(at, restore);
+
+    let next = desk.input.try_recv().unwrap();
+    desk.dispatch(next).await;
+    for answer in [&mut first, &mut second] {
+        let (meta, deadline, _, _, _, _) = answer.try_recv().unwrap().unwrap();
+        assert_eq!(meta.head().basis, at);
+        assert!(deadline.is_none());
+    }
+    assert_eq!(other.try_recv().unwrap().err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    assert!(future.try_recv().unwrap().is_err());
+    assert!(matches!(clock.try_recv(), Err(TryRecvError::Empty)));
+    assert!(matches!(last.try_recv(), Err(TryRecvError::Empty)));
+
+    assert!(matches!(desk.plan().await, WriterEvent::Planned(_)));
+    drop(heard_input(&mut desk.front, &mut desk.input));
+    assert!(desk.front.is_some());
+    let WriterNews::Submission(next) = heard_input(&mut desk.front, &mut desk.input).await else { panic!("expected input") };
+    desk.dispatch(next).await;
+    assert!(clock.try_recv().unwrap().is_ok());
+    assert!(matches!(last.try_recv(), Err(TryRecvError::Empty)));
+
+    let next = desk.input.try_recv().unwrap();
+    let mut later = enqueue(at, restore);
+    let leaving = desk.database.write_state.leave.ask();
+    assert!(stop.try_send(Control::Shutdown(leaving, oneshot::channel().0)).is_ok());
+    desk.dispatch(next).await;
+    assert!(last.try_recv().unwrap().is_ok());
+    assert!(matches!(later.try_recv(), Err(TryRecvError::Empty)));
+    assert_eq!(desk.input.len(), 1);
+}
+
+#[tokio::test]
+async fn delivery_checks_bound_the_batch_and_fail_closed_when_the_refresh_fails() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::seat::Health;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    let head = database.durable_transactions().unwrap().head();
+    let held = head.meta.head().basis;
+    let restore = head.meta.last_restore_marker();
+    database.seat.phase.fail(|_| Health::Unavailable(None));
+    let (send, input) = mpsc::channel(65);
+    let (_stop, controls) = mpsc::channel(1);
+    let (status, _status, _snapshot) = Observations::channel(&database);
+    let mut desk = WriterDesk::of(Writer { database, status, input, controls });
+
+    let mut answers = Vec::new();
+    for i in 0..65 {
+        let (reply, receive) = oneshot::channel();
+        let restore = if i % 2 == 0 { restore } else { Some(Version(held.position() + 1)) };
+        let request = ports::WriterControl::EraseInflight(ports::DeliveryCheck { held, restore, reply });
+        assert!(send.try_send(Submission::Control(Box::new(request))).is_ok());
+        if i != 0 { answers.push(receive); }
+    }
+
+    let first = desk.input.try_recv().unwrap();
+    desk.dispatch(first).await;
+    assert_eq!(desk.input.len(), 1);
+    let mut last = answers.pop().unwrap();
+    for mut answer in answers {
+        assert!(matches!(answer.try_recv(), Ok(Err(error)) if error.code.name == "rtdb/no-writer"));
+    }
+    assert!(matches!(last.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    let next = desk.input.try_recv().unwrap();
+    desk.dispatch(next).await;
+    assert!(matches!(last.try_recv(), Ok(Err(error)) if error.code.name == "rtdb/no-writer"));
+}
+
+#[tokio::test]
 async fn a_writer_on_the_opening_executor_stops_with_its_owner() {
     use crate::test_support::{Cell, DATABASE};
 
