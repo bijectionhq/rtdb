@@ -45,18 +45,50 @@ impl RowNumberLimit {
 
 type NumericKey = (bool, u64);
 
-fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatch) -> Option<NumericKeyReader<'a>> {
-    let column = batch.columns.get(order.position)?;
-    let flat = match column {
-        Column::Arrow { array, field, logical } => {
-            let inferred = logical.is_none().then(|| rtdb_columnar::from_field(field).ok()).flatten();
-            ScalarColumn::bind(array.as_ref(), field, logical.as_ref().or(inferred.as_ref()))
-        }
-        _ => None,
-    };
-    Some(NumericKeyReader { order, column, flat })
+enum FastNumericColumn<'a> {
+    I64(&'a [i64]),
+    F64(&'a [f64]),
+    General(Option<ScalarColumn<'a>>),
 }
 
+fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatch) -> Option<NumericKeyReader<'a>> {
+    let column = batch.columns.get(order.position)?;
+    let desc_mask = if order.descending { u64::MAX } else { 0 };
+    let fast = match column {
+        Column::Arrow { array, field, logical } => {
+            let inferred = logical.is_none().then(|| rtdb_columnar::from_field(field).ok()).flatten();
+            let effective = logical.as_ref().or(inferred.as_ref());
+            let direct = if array.null_count() == 0 && array.len() >= batch.len {
+                if !order.float
+                    && matches!(
+                        effective,
+                        Some(rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))
+                    )
+                    && let Some(ints) = array.as_any().downcast_ref::<arrow_array::Int64Array>()
+                {
+                    Some(FastNumericColumn::I64(ints.values().as_ref()))
+                } else if order.float
+                    && matches!(
+                        effective,
+                        Some(rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::F64))
+                    )
+                    && let Some(floats) = array.as_any().downcast_ref::<arrow_array::Float64Array>()
+                {
+                    Some(FastNumericColumn::F64(floats.values().as_ref()))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            direct.unwrap_or_else(|| FastNumericColumn::General(ScalarColumn::bind(array.as_ref(), field, effective)))
+        }
+        _ => FastNumericColumn::General(None),
+    };
+    Some(NumericKeyReader { order, column, fast, desc_mask })
+}
+
+#[inline(always)]
 fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
     let word = match value {
         ScalarKey::Null => None,
@@ -73,19 +105,41 @@ fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> 
 struct NumericKeyReader<'a> {
     order: WindowNumericOrderColumn,
     column: &'a Column,
-    flat: Option<ScalarColumn<'a>>,
+    fast: FastNumericColumn<'a>,
+    desc_mask: u64,
 }
 
 impl NumericKeyReader<'_> {
+    #[inline(always)]
+    fn is_direct(&self) -> bool {
+        matches!(self.fast, FastNumericColumn::I64(_) | FastNumericColumn::F64(_))
+    }
+
+    #[inline(always)]
+    #[allow(clippy::indexing_slicing, reason = "Direct slices are bound only when `array.len() >= batch.len`.")]
     fn key(&self, row: usize) -> Option<NumericKey> {
-        let value = match self.flat {
-            Some(flat) => flat.read(row),
-            None => self.column.arrow_cell(row).and_then(ScalarKey::read)?,
-        };
-        encode_numeric_key(self.order, value)
+        match self.fast {
+            FastNumericColumn::I64(values) => {
+                let word = rtdb_storage_encoding::signed_word::signed_order(values[row]) ^ self.desc_mask;
+                Some((self.order.nulls_first, word))
+            }
+            FastNumericColumn::F64(values) => {
+                let normalized = rtdb_storage_encoding::order::TotalF64::new(values[row]);
+                let word = rtdb_value::float_order::f64_key(normalized.get()) ^ self.desc_mask;
+                Some((self.order.nulls_first, word))
+            }
+            FastNumericColumn::General(flat) => {
+                let value = match flat {
+                    Some(flat) => flat.read(row),
+                    None => self.column.arrow_cell(row).and_then(ScalarKey::read)?,
+                };
+                encode_numeric_key(self.order, value)
+            }
+        }
     }
 }
 
+#[inline(always)]
 fn row_key<const N: usize>(readers: &[Option<NumericKeyReader<'_>>; N], row: usize) -> Option<[NumericKey; N]> {
     let mut keys = [(false, 0); N];
     for (key, reader) in keys.iter_mut().zip(readers) {
@@ -163,8 +217,19 @@ impl TopKWindow {
                 .ok_or_else(|| invalid(super::super::errors::WINDOW_COUNT, "Window row number overflow"))?;
             let batch = Arc::new(batch);
             let readers = order.map(|column| bind_numeric_batch(column, &batch));
+            let all_direct = N > 1 && readers.iter().all(|r| r.as_ref().is_some_and(NumericKeyReader::is_direct));
             let mut progress = Some(next);
             partitions.identify(&batch, self.shape, &self.context, |row, group, first| {
+                if all_direct && !first && progress.is_some()
+                    && let Some(heap) = groups.get(group)
+                    && !top_k_step::has_room(heap.len(), self.limit.count)
+                    && let Some(worst) = heap.peek()
+                    && let Some(first_reader) = readers.first().and_then(Option::as_ref)
+                    && let Some(first_key) = first_reader.key(row)
+                    && first_key > worst.order.0[0]
+                {
+                    return Ok(());
+                }
                 let Some(order) = top_k_step::candidate_order(&mut progress, seen, row, || row_key(&readers, row)) else {
                     return Ok(());
                 };
