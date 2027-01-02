@@ -229,6 +229,9 @@ impl ScanKeys {
     }
 }
 
+/// Maximum discrete integer keys expanded from a closed range predicate on a strictly integer column.
+const MAX_EXPANDED_INTEGER_RANGE: i128 = 128;
+
 /// A scan can combine several tests on the same column into one conjunction.
 /// Any one complete bound covers the answers. Keep all tests on the scan.
 fn selected_ids(
@@ -247,7 +250,7 @@ fn selected_ids(
         if ids.iter().all(|id| single_identity(id, &column.data_type)) { return Some(ids); }
         Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
     };
-    scan.predicates.iter().find_map(|predicate| {
+    let exact = scan.predicates.iter().find_map(|predicate| {
         if !matches!(predicate, Expr::Binary { op: And, .. }) { return candidates(predicate); }
         let mut bounds = boolean_terms(predicate, And).filter_map(&candidates);
         let mut best = bounds.next()?;
@@ -259,7 +262,116 @@ fn selected_ids(
             if keys.len() < best.len() { best = keys; }
         }
         Some(best)
+    });
+    let range = selected_integer_range(scan, column, parameters);
+    match (exact, range) {
+        (Some(a), Some(b)) => Some(if b.len() < a.len() { b } else { a }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn integer_column_bounds(data_type: &rtdb_storage_encoding::logical::LogicalType) -> Option<(i128, i128)> {
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    let inner = match data_type {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    let LogicalType::Scalar(scalar) = inner else { return None; };
+    Some(match scalar {
+        ScalarType::I8 => (i128::from(i8::MIN), i128::from(i8::MAX)),
+        ScalarType::I16 => (i128::from(i16::MIN), i128::from(i16::MAX)),
+        ScalarType::I32 => (i128::from(i32::MIN), i128::from(i32::MAX)),
+        ScalarType::I64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
+        _ => return None,
     })
+}
+
+fn integer_bound_value(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<i128> {
+    match expr {
+        Expr::Literal(Value::I8(v)) => Some(i128::from(*v)),
+        Expr::Literal(Value::I16(v)) => Some(i128::from(*v)),
+        Expr::Literal(Value::I32(v)) => Some(i128::from(*v)),
+        Expr::Literal(Value::I64(v)) => Some(i128::from(*v)),
+        Expr::Parameter { index, .. } => match parameters.id(*index, false)? {
+            EntityId::Integer(v) => Some(i128::from(v)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Expands a small closed integer range (`<= 128` discrete integers) on a strictly integer column
+/// into explicit point keys so range predicates like `_id >= 4567 AND _id < 4667` route via PointRead.
+fn selected_integer_range(
+    scan: &Scan,
+    column: &crate::Field,
+    parameters: &(impl IdentityParameters + ?Sized),
+) -> Option<Vec<EntityId>> {
+    use crate::BinaryOp::{And, Eq, Gt, GtEq, Lt, LtEq};
+    let (mut lo, mut hi) = integer_column_bounds(&column.data_type)?;
+    let (mut has_lo, mut has_hi) = (false, false);
+    for predicate in &scan.predicates {
+        for term in boolean_terms(predicate, And) {
+            if term.is_volatile() || !crate::decides(term) {
+                return None;
+            }
+            match term {
+                Expr::Binary { op, left, right } if matches!(op, Eq | Lt | LtEq | Gt | GtEq) => {
+                    let (cmp, bound) = if left.direct_column_id() == Some(column.id) {
+                        (*op, integer_bound_value(right, parameters))
+                    } else if right.direct_column_id() == Some(column.id) {
+                        let flipped = match op {
+                            Lt => Gt,
+                            LtEq => GtEq,
+                            Gt => Lt,
+                            GtEq => LtEq,
+                            Eq => Eq,
+                            _ => unreachable!(),
+                        };
+                        (flipped, integer_bound_value(left, parameters))
+                    } else {
+                        continue;
+                    };
+                    let Some(k) = bound else { continue; };
+                    match cmp {
+                        GtEq => { lo = lo.max(k); has_lo = true; }
+                        Gt => { lo = lo.max(k.saturating_add(1)); has_lo = true; }
+                        LtEq => { hi = hi.min(k); has_hi = true; }
+                        Lt => { hi = hi.min(k.saturating_sub(1)); has_hi = true; }
+                        Eq => { lo = lo.max(k); hi = hi.min(k); has_lo = true; has_hi = true; }
+                        _ => {}
+                    }
+                }
+                Expr::Between { operand, low, high, symmetric, .. }
+                    if operand.direct_column_id() == Some(column.id) =>
+                {
+                    let (Some(a), Some(b)) = (
+                        integer_bound_value(low, parameters),
+                        integer_bound_value(high, parameters),
+                    ) else { continue; };
+                    let (low_val, high_val) = if *symmetric && a > b { (b, a) } else { (a, b) };
+                    lo = lo.max(low_val);
+                    hi = hi.min(high_val);
+                    has_lo = true;
+                    has_hi = true;
+                }
+                _ => {}
+            }
+        }
+    }
+    if !has_lo && !has_hi {
+        return None;
+    }
+    if lo > hi {
+        return Some(Vec::new());
+    }
+    let count = hi.checked_sub(lo)?.checked_add(1)?;
+    if count > MAX_EXPANDED_INTEGER_RANGE {
+        return None;
+    }
+    Some((lo..=hi).map(|value| EntityId::Integer(value as i64)).collect())
 }
 
 fn append_points(
@@ -966,6 +1078,122 @@ mod tests {
         assert_eq!(
             TableKeys::for_scan(&scan, &[ids][..], &rows),
             TableKeys::Places(places)
+        );
+    }
+
+    #[test]
+    fn small_closed_integer_id_ranges_expand_to_point_keys_only_for_strictly_integer_columns() {
+        use crate::BinaryOp::{And, Gt, GtEq, Lt, LtEq};
+
+        let table_ref = TableRef::new("public", "accounts");
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
+        let rows = RowIids::new(
+            keys.table(&table_ref),
+            rtdb_storage_encoding::id::PlacementClass::Home,
+        );
+        let table = crate::TableBinding::new(
+            QualifiedTable { database: "db".into(), table: table_ref },
+            None,
+            Default::default(),
+        );
+        let mk_field = |data_type: LogicalType| Field {
+            id: ColumnId(0),
+            name: "_id".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type,
+        };
+        let mk_scan = |data_type: LogicalType, predicates: Vec<Expr>| Scan {
+            table: table.clone(),
+            columns: vec![mk_field(data_type)],
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            access: crate::ScanAccess::default(),
+            predicates,
+            nullness: Default::default(),
+            includes_expired: false,
+        };
+        let i64_ty = LogicalType::Scalar(ScalarType::I64);
+        let col = mk_field(i64_ty.clone()).expression();
+        let expected_100: BTreeSet<Iid> = (4567..4667).map(|v| rows.iid(&EntityId::Integer(v))).collect();
+
+        // Single AND conjunction: _id >= 4567 AND _id < 4667
+        let single_and = Expr::binary(
+            And,
+            Expr::binary(GtEq, col.clone(), Expr::Literal(Value::I64(4567))),
+            Expr::binary(Lt, col.clone(), Expr::Literal(Value::I64(4667))),
+        );
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(i64_ty.clone(), vec![single_and]), &[] as &[Value], &rows).into_iids(),
+            Some(expected_100.clone()),
+        );
+
+        // Split across multiple scan predicates with flipped operands: 4567 <= _id, 4667 > _id
+        let split_flipped = vec![
+            Expr::binary(LtEq, Expr::Literal(Value::I64(4567)), col.clone()),
+            Expr::binary(Gt, Expr::Literal(Value::I64(4667)), col.clone()),
+        ];
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(i64_ty.clone().maybe(), split_flipped), &[] as &[Value], &rows).into_iids(),
+            Some(expected_100),
+        );
+
+        // BETWEEN and BETWEEN SYMMETRIC
+        let between = Expr::Between {
+            operand: Box::new(col.clone()),
+            low: Box::new(Expr::Literal(Value::I64(10))),
+            high: Box::new(Expr::Literal(Value::I64(12))),
+            symmetric: false,
+            order: rtdb_storage_encoding::order::PredicateOrder::Shared,
+        };
+        let expected_3: BTreeSet<Iid> = (10..=12).map(|v| rows.iid(&EntityId::Integer(v))).collect();
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(i64_ty.clone(), vec![between]), &[] as &[Value], &rows).into_iids(),
+            Some(expected_3.clone()),
+        );
+        let between_sym = Expr::Between {
+            operand: Box::new(col.clone()),
+            low: Box::new(Expr::Literal(Value::I64(12))),
+            high: Box::new(Expr::Literal(Value::I64(10))),
+            symmetric: true,
+            order: rtdb_storage_encoding::order::PredicateOrder::Shared,
+        };
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(i64_ty.clone(), vec![between_sym]), &[] as &[Value], &rows).into_iids(),
+            Some(expected_3),
+        );
+
+        // Empty range (_id >= 500 AND _id < 500) -> empty IID set
+        let empty = vec![
+            Expr::binary(GtEq, col.clone(), Expr::Literal(Value::I64(500))),
+            Expr::binary(Lt, col.clone(), Expr::Literal(Value::I64(500))),
+        ];
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(i64_ty.clone(), empty), &[] as &[Value], &rows).into_iids(),
+            Some(BTreeSet::new()),
+        );
+
+        // Range wider than MAX_EXPANDED_INTEGER_RANGE (129 values) stays unbounded
+        let wide = vec![
+            Expr::binary(GtEq, col.clone(), Expr::Literal(Value::I64(0))),
+            Expr::binary(LtEq, col.clone(), Expr::Literal(Value::I64(128))),
+        ];
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(i64_ty.clone(), wide), &[] as &[Value], &rows).into_iids(),
+            None,
+        );
+
+        // Mixed-type Union(I64, F64) must NOT expand (would drop fractional keys)
+        let mixed = LogicalType::from_legs([LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F64)]);
+        let small = vec![
+            Expr::binary(GtEq, col.clone(), Expr::Literal(Value::I64(1))),
+            Expr::binary(LtEq, col, Expr::Literal(Value::I64(3))),
+        ];
+        assert_eq!(
+            TableKeys::for_scan(&mk_scan(mixed, small), &[] as &[Value], &rows).into_iids(),
+            None,
         );
     }
 }
