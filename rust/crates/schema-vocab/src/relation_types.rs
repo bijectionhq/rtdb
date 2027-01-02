@@ -50,13 +50,16 @@ pub fn merge_column_types(left: &StructFields<LogicalType>, right: &StructFields
     }
     let left_absent = absent_type(left);
     let right_absent = absent_type(right);
-    let mut joined = StructFields::with_capacity(left.len().saturating_add(right.len()));
+    let shared = left.keys().filter(|name| right.contains_key(*name)).count();
+    let mut joined = StructFields::with_capacity(left.len().saturating_add(right.len() - shared));
     for (name, ty) in left {
         joined.insert(name.clone(), ty.join(step::given(right.get(name), &right_absent)));
     }
-    for (name, ty) in right {
-        if !left.contains_key(name) {
-            joined.insert(name.clone(), left_absent.join(ty));
+    if shared < right.len() {
+        for (name, ty) in right {
+            if shared == 0 || !left.contains_key(name) {
+                joined.insert(name.clone(), left_absent.join(ty));
+            }
         }
     }
     joined
@@ -109,6 +112,24 @@ fn merging_columns_keeps_the_first_names_and_leg_order_and_appends_only_new_name
     assert_eq!(mixed["z"].legs().into_iter().collect::<Vec<_>>(), [first, next.clone()]);
     assert_eq!(mixed["a"], next.clone().maybe());
     assert_eq!(mixed["b"], next.maybe());
+}
+
+#[test]
+fn merging_disjoint_columns_only_adds_nullability_for_sides_with_rows() {
+    use rtdb_storage_encoding::logical::ScalarType;
+
+    let number = LogicalType::Scalar(ScalarType::I64);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let left = StructFields::from([("z".into(), number.clone())]);
+    let right = StructFields::from([("a".into(), text.clone()), ("b".into(), LogicalType::Nothing)]);
+    let joined = merge_column_types(&left, &right);
+    assert_eq!(joined.keys().map(String::as_str).collect::<Vec<_>>(), ["z", "a", "b"]);
+    assert_eq!(joined["z"], number.clone().maybe());
+    assert_eq!(joined["a"], text.maybe());
+    assert_eq!(joined["b"], LogicalType::Null);
+    let empty = StructFields::from([("b".into(), LogicalType::Nothing)]);
+    assert_eq!(merge_column_types(&left, &empty)["z"], number);
+    assert_eq!(merge_column_types(&empty, &left)["z"], number);
 }
 
 #[test]

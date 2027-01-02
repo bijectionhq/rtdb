@@ -1139,14 +1139,20 @@ impl TransactionBase for Snapshot {
 fn snapshot_columns<'a>(
     catalog: Option<&StructFields<LogicalType>>, mut live: impl Iterator<Item = &'a StructFields<LogicalType>>,
 ) -> StructFields<LogicalType> {
-    let (mut columns, mut absent) = if let Some(stored) = catalog {
-        let types: StructFields<_> = stored.iter().map(|(name, ty)| (name.clone(), ty.clone())).collect();
-        (types, absent_type(stored))
-    } else if let Some(first) = live.next() {
-        let types = first.iter().map(|(name, ty)| (name.clone(), ty.unencoded())).collect();
-        (types, absent_type(first))
-    } else {
-        return StructFields::new();
+    let (mut columns, mut absent) = match (catalog, live.next()) {
+        (None, None) => return StructFields::new(),
+        (Some(stored), None) => {
+            let types = stored.iter().map(|(name, ty)| (name.clone(), ty.clone())).collect();
+            (types, absent_type(stored))
+        }
+        (None, Some(first)) => {
+            let types = first.iter().map(|(name, ty)| (name.clone(), ty.unencoded())).collect();
+            (types, absent_type(first))
+        }
+        (Some(stored), Some(first)) => {
+            let types = merge_column_types(stored, first);
+            (types, absent_type(stored).join(&absent_type(first)))
+        }
     };
     for source in live {
         let missing = absent_type(source);
@@ -1186,6 +1192,10 @@ fn snapshot_columns_preserve_stored_encodings_and_join_absence_in_layer_order() 
     let from_empty = snapshot_columns(Some(&empty), [&overlay].into_iter());
     assert_eq!(from_empty["a"], number);
     assert_eq!(from_empty["x"], LogicalType::Null);
+    let empty_live = snapshot_columns(Some(&empty), [&empty, &overlay].into_iter());
+    assert_eq!(empty_live["a"], number);
+    let from_both = snapshot_columns(Some(&empty), [&live, &overlay].into_iter());
+    assert_eq!(from_both["a"], number.clone().maybe());
     let all = snapshot_columns(Some(&stored), [&live, &overlay].into_iter());
     assert_eq!(all.keys().map(String::as_str).collect::<Vec<_>>(), ["a", "b", "z"]);
     assert_eq!(all["a"], number.clone().maybe());
