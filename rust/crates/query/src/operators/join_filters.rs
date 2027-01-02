@@ -482,6 +482,64 @@ impl PushdownBuilder {
 
     pub fn needs_rows(&self) -> bool { self.keys.iter().any(Key::needs_rows) }
 
+    #[allow(clippy::indexing_slicing, reason = "Direct slice is bounded to `batch.len` after checking `array.len() >= batch.len`.")]
+    pub fn insert_arrow_batch(&mut self, schema: &Schema, batch: &ColumnBatch, work: &dyn BatchWork) -> Result<()> {
+        let memory = work.memory();
+        for key in &mut self.keys {
+            if !key.needs_rows() { continue; }
+            let Expr::Column { id, .. } = &key.expression else {
+                return Err(invalid(super::errors::PUSHDOWN_KEY, "Arrow join filter requires a column key"));
+            };
+            let column = schema.position(*id).and_then(|position| batch.columns.get(position))
+                .ok_or_else(|| invalid(super::errors::PUSHDOWN_KEY, "Build key column is outside its batch"))?;
+            let seed = key.filter.bloom.as_ref().map(|bloom| bloom.seed);
+            if let Column::Arrow { array, field, logical } = column
+                && array.null_count() == 0
+                && array.len() >= batch.len
+                && !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
+                && matches!(
+                    logical.as_ref().map(nonnull),
+                    None | Some(LogicalType::Scalar(ScalarType::I64))
+                )
+                && let Some(ints) = array.as_any().downcast_ref::<arrow_array::Int64Array>()
+            {
+                let values = &ints.values()[..batch.len];
+                if let Some(seed) = seed {
+                    for (row, &value) in values.iter().enumerate() {
+                        work.check_cancelled_at(row)?;
+                        if !key.needs_rows() { break; }
+                        let scalar = ScalarKey::Signed(value);
+                        let direct = BloomKey {
+                            hashes: scalar.bloom_hashes(seed),
+                            scalar: Some(scalar),
+                            retain_iid_limit: false,
+                        };
+                        Self::add_direct(key, direct, seed, memory)?;
+                    }
+                } else {
+                    for (row, &value) in values.iter().enumerate() {
+                        work.check_cancelled_at(row)?;
+                        if !key.needs_rows() { break; }
+                        Self::retain_candidates(key, Some(ScalarKey::Signed(value)), false, memory)?;
+                    }
+                }
+                continue;
+            }
+            for row in 0..batch.len {
+                work.check_cancelled_at(row)?;
+                if !key.needs_rows() { break; }
+                if let Some(seed) = seed && let Some(direct) = direct_bloom_hashes(column, row, seed) {
+                    Self::add_direct(key, direct, seed, memory)?;
+                } else if seed.is_none() && let Some(scalar) = column.arrow_cell(row).and_then(ScalarKey::read) {
+                    Self::retain_candidates(key, Some(scalar), false, memory)?;
+                } else {
+                    Self::add_indirect(key, column, row, seed, memory)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn insert_arrow(&mut self, schema: &Schema, batch: &ColumnBatch, row: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         for key in &mut self.keys {
             if !key.needs_rows() { continue; }

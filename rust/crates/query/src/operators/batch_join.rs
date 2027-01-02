@@ -580,10 +580,7 @@ impl Spec {
         if moves {
             for batch in &table.batches {
                 if !filters.needs_rows() { break; }
-                for row in 0..batch.len {
-                    self.work.check_cancelled_at(row)?;
-                    filters.insert_arrow(&layout.left.schema, batch, row, memory)?;
-                }
+                filters.insert_arrow_batch(&layout.left.schema, batch, self.work.as_ref())?;
             }
         }
         Pushdowns::merge(probe.pushdowns.as_ref(), filters.finish(memory)?, memory)

@@ -351,7 +351,7 @@ fn radix_order(keys: &[FlatKey<'_>], len: usize, check: impl Fn() -> Result<()> 
     let mut scratch = vec![0; len];
     let pass = |key: &FlatKey<'_>, rows: &mut [usize], scratch: &mut [usize]| -> Result<Option<Destination>> {
         match &key.cells {
-            FlatCells::Dense(words) => radix_key(words, key.key, rows, scratch, check).map(Some),
+            FlatCells::Dense(words) => radix_key_dense(words, key.key, rows, scratch, check).map(Some),
             FlatCells::Words(words) => radix_key(words, key.key, rows, scratch, check).map(Some),
             FlatCells::Bytes(cells) => {
                 if cells.len() != len { return Err(super::super::broken("A radix sort key has the wrong row count")); }
@@ -438,6 +438,114 @@ fn visit_words<Word: Copy>(
         }
     }
     Ok(())
+}
+
+
+/// Direct-indexed, branchless-descending radix sort for non-null `u64` sort keys.
+#[allow(clippy::indexing_slicing, reason = "Caller guarantees every row in `order` is below `words.len()`, `order.len() == scratch.len()`, and every byte bucket is in `0..256`.")]
+fn radix_key_dense<'a>(
+    words: &[u64],
+    key: SortKey,
+    mut order: &'a mut [usize],
+    mut scratch: &'a mut [usize],
+    check: impl Fn() -> Result<()>,
+) -> Result<Destination> {
+    if order.is_empty() {
+        return Ok(Destination::Rows);
+    }
+    let full = order.len() == words.len();
+    let first_word = if full { words[0] } else { words[order[0]] };
+    let mut varying = 0u64;
+    let mut min = u64::MAX;
+    let mut max = 0u64;
+    if full {
+        for chunk in words.chunks(1024) {
+            check()?;
+            for &word in chunk {
+                min = min.min(word);
+                max = max.max(word);
+                varying |= word ^ first_word;
+            }
+        }
+    } else {
+        for chunk in order.chunks(1024) {
+            check()?;
+            for &row in chunk {
+                let word = words[row];
+                min = min.min(word);
+                max = max.max(word);
+                varying |= word ^ first_word;
+            }
+        }
+    }
+    let (base, digits) = radix_digits(varying, min, max);
+    let mut shifts = (0..64).step_by(8).filter(move |&shift| flat_order_step::needs_pass(digits, shift, false));
+    let Some(mut shift) = shifts.next() else { return Ok(Destination::Rows) };
+    let flip = if key.descending { 0xFFusize } else { 0usize };
+
+    let mut offsets = [0usize; 256];
+    if full {
+        for chunk in words.chunks(1024) {
+            check()?;
+            for &word in chunk {
+                let b = (((word.wrapping_sub(base) >> shift) as usize) & 0xFF) ^ flip;
+                offsets[b] += 1;
+            }
+        }
+    } else {
+        for chunk in order.chunks(1024) {
+            check()?;
+            for &row in chunk {
+                let word = words[row];
+                let b = (((word.wrapping_sub(base) >> shift) as usize) & 0xFF) ^ flip;
+                offsets[b] += 1;
+            }
+        }
+    }
+
+    let mut flipped = false;
+    loop {
+        let next = shifts.next();
+        let mut start = 0usize;
+        for slot in &mut offsets {
+            let count = *slot;
+            *slot = start;
+            start += count;
+        }
+        if let Some(next_shift) = next {
+            let mut counts = [0usize; 256];
+            for chunk in order.chunks(1024) {
+                check()?;
+                for &row in chunk {
+                    let rank = words[row].wrapping_sub(base);
+                    let b_next = (((rank >> next_shift) as usize) & 0xFF) ^ flip;
+                    counts[b_next] += 1;
+                    let b = (((rank >> shift) as usize) & 0xFF) ^ flip;
+                    let dest = offsets[b];
+                    scratch[dest] = row;
+                    offsets[b] = dest + 1;
+                }
+            }
+            std::mem::swap(&mut order, &mut scratch);
+            flipped = !flipped;
+            shift = next_shift;
+            offsets = counts;
+        } else {
+            for chunk in order.chunks(1024) {
+                check()?;
+                for &row in chunk {
+                    let rank = words[row].wrapping_sub(base);
+                    let b = (((rank >> shift) as usize) & 0xFF) ^ flip;
+                    let dest = offsets[b];
+                    scratch[dest] = row;
+                    offsets[b] = dest + 1;
+                }
+            }
+            flipped = !flipped;
+            break;
+        }
+    }
+    Ok(if flipped { Destination::Scratch } else { Destination::Rows })
 }
 
 fn radix_key<'a, Word: Copy + Into<Option<u64>>>(
