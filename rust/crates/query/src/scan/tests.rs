@@ -242,7 +242,7 @@ fn absorbed_fixture_snapshot(state: &PartitionState) -> Snapshot {
     Snapshot::new(Arc::clone(value.trie_catalog()), Arc::new(catalog), Arc::clone(value.live()), value.snapshot().lineage_keys().clone())
 }
 
-fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (PartitionState, TableRef, Vec<StoredEvent>) {
+pub(super) fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (PartitionState, TableRef, Vec<StoredEvent>) {
     let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
@@ -941,6 +941,24 @@ async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: 
         }
         assert_eq!(memory.used_bytes(), cursor_open);
 
+        let decode_peak = 68128usize;
+        if decode_peak > metadata_charge + file_extent {
+            // Cold Arrow metadata decoding transiently reserves `full_allocation_bound()` before settling to `metadata_charge`.
+            let headroom = candidate_extent + selected_extent + decode_peak - 1;
+            let pressure = memory.reserve(memory.limit_bytes() - cursor_open - headroom).unwrap();
+            let error = cursor.next_page().await.err().unwrap();
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+            let partition = cursor.front_partition().unwrap();
+            assert!(partition.file_count() == 0);
+            assert!(partition.file_descriptor_bytes().is_none());
+            assert!(!partition.has_task_plan());
+            assert!(partition.loaded_pages() == 0);
+            assert_eq!(storage.retained_bytes(), 0, "a failed plan retains no decoded metadata");
+            assert_eq!(memory.used_bytes(), cursor_open + pressure.bytes());
+            drop((cursor, pressure));
+            assert_eq!(memory.used_bytes(), before_cursor);
+            return;
+        }
         let headroom = candidate_extent + selected_extent + metadata_charge + file_extent - 1;
         let pressure = memory.reserve(memory.limit_bytes() - cursor_open - headroom).unwrap();
         let retained = cursor_open + pressure.bytes() + candidate_extent + selected_extent + metadata_charge;
@@ -1215,7 +1233,7 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
     let small_pool = Arc::new(BufferPool::new(store, 128 << 10, rtdb_effects::system::monotonic()));
     assert_eq!(visit_trie_iids(&context, Arc::clone(&small_pool), &trie, 2, &mut visit).await.unwrap(), None);
     assert_eq!(visit_trie_iids(&context, small_pool, &trie, 3, &mut visit).await.unwrap_err().code.name,
-        "rtdb.storage/memory-limit");
+        "rtdb/memory-budget-exceeded");
 
     assert_eq!(visit_trie_iids(&context, Arc::clone(&storage), &trie, 3, &mut visit).await.unwrap(), Some(3));
     let mut reader = PageReader::new(&storage, key.clone());
@@ -1223,7 +1241,7 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
     let layout = Arc::clone(&reader.open(&warmup).await.unwrap().layout);
     assert!(layout.cached_builder_bound().is_none());
     let builder_bound = layout.add_builder_bound(0).unwrap();
-    let projection = rtdb_fold_persisted::persisted::ScanProjection::new(Vec::new());
+    let projection = rtdb_fold_persisted::persisted::ScanProjection::new(vec!["_id".to_owned(), "v".to_owned()]);
     for page in 0..2 {
         reader.decode_scan_page(page, &warmup, None, &projection).await.unwrap();
         assert_eq!(layout.cached_builder_bound(), Some(Some(builder_bound)));
@@ -1476,7 +1494,7 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
     let keys = [ReadKey::Point { table: table.clone(), iid: collision }].into();
     let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
     assert!(set.point(&table, collision).unwrap().is_empty());
-    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 3, "the decoded prefix is kept, so only the block is read again");
+    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 2, "the decoded prefix and verified membership block are kept");
     assert!(page_reads(&inner, &probe, &trie.data_key()).await.is_empty());
     let keys = (0x41..=0x49).map(|byte| ReadKey::Point { table: table.clone(), iid: Iid([byte; 16]) }).collect();
     let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
@@ -1781,8 +1799,9 @@ async fn buffered_primary_points_surface_a_page_fault_only_when_the_visitor_reac
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
         storage: &storage, observation: execution.scan_observation() };
     let point = Interval::at(Timestamp(150)).unwrap();
+    let system_point = Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap();
     let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
-        bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
+        bounds: TemporalBounds { valid_time: point, system_time: system_point }, memory: &memory,
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
     let mut reader = PageReader::new(&storage, key.clone());
@@ -1871,8 +1890,9 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
         storage: &storage, observation: execution.scan_observation() };
     let point = Interval::at(Timestamp(150)).unwrap();
+    let system_point = Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap();
     let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
-        bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
+        bounds: TemporalBounds { valid_time: point, system_time: system_point }, memory: &memory,
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
     let keys = [events[0].iid].into();
@@ -2117,8 +2137,9 @@ async fn point_and_gap_reads_surface_a_missing_data_file_instead_of_declining() 
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
         storage: &storage, observation: execution.scan_observation() };
     let point = Interval::at(Timestamp(150)).unwrap();
+    let system_point = Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap();
     let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
-        bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
+        bounds: TemporalBounds { valid_time: point, system_time: system_point }, memory: &memory,
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
     let keys = [events[0].iid].into();
@@ -3535,7 +3556,8 @@ async fn live_scan_admits_resolved_history_before_projecting_fragments() {
     };
     let baseline = root.used_bytes();
     let scratch = std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>()
-        + std::mem::size_of::<ColumnBatch>() + 256 + 4096 + 256;
+        + std::mem::size_of::<ColumnBatch>() + 256 + 4096 + 256
+        + std::mem::size_of::<usize>() + 256;
     let timestamp_bytes = std::mem::size_of::<Timestamp>();
     let previous_ceiling = (2 * 3 + 1) * timestamp_bytes + 256;
     let replacement_ceiling = (2 * 6 + 1) * timestamp_bytes + 256;

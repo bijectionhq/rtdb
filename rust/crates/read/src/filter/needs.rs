@@ -105,7 +105,7 @@ pub fn needed(term: &Filter) -> Option<(&Column, Needs<'_>)> {
 ))]
 pub fn discharged(by: Sought, needs: &Needs<'_>, keyed: bool) -> bool {
     match by {
-        Sought::Pinned => matches!(needs, Needs::Equal(_) | Needs::OneOf(_)),
+        Sought::Pinned => matches!(needs, Needs::Equal(_) | Needs::OneOf(_) | Needs::Null),
         Sought::Window => match needs {
             Needs::Compared(op, _) => keyed && !matches!(op, Compare::Ne),
             _ => false,

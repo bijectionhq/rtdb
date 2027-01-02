@@ -901,8 +901,10 @@ mod parameter_tests {
         let input = parameter(0, integer.clone());
         let aggregate = rtdb_plan::AggregateExpr {
             field: field(1, integer.clone()), function: rtdb_plan::AggregateFunction::Count,
-            argument: Some(Expr::unary(UnaryOp::BitNot, input.schema().fields()[0].expression())),
-            distinct: false, filter: None, order_by: vec![],
+            argument: Some(input.schema().fields()[0].expression()),
+            distinct: false,
+            filter: Some(Expr::unary(UnaryOp::IsNotNull, Expr::unary(UnaryOp::BitNot, input.schema().fields()[0].expression()))),
+            order_by: vec![],
         };
         let schema = Schema::new(vec![aggregate.field.clone()]).unwrap();
         let relation = Relation::new(schema, RelationNode::Aggregate { input, groups: vec![], aggregates: vec![aggregate] }).unwrap();

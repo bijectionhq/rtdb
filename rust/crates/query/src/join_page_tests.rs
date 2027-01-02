@@ -250,7 +250,7 @@ async fn complete_probe_page_errors_before_limit_can_publish_its_first_match() {
 #[tokio::test]
 async fn computed_join_keys_finish_first_column_before_preparing_second_column() {
     let execution = execution(1,0);let baseline = execution.context.memory.used_bytes();
-    let left = numbers(0,&[1,0]);let right = numbers(1,&[]);
+    let left = numbers(0,&[1,0]);let right = table(1,&[Value::Utf8("a".into()),Value::Utf8("b".into()),Value::Utf8("c".into())]);
     let left_key = left.schema().fields()[0].expression();
     let right_key = right.schema().fields()[0].expression();
     let first = Expr::binary(BinaryOp::Eq, inverse(left_key.clone()), right_key.clone());

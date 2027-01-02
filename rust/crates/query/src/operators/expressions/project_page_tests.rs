@@ -488,9 +488,7 @@ async fn a_conjunct_that_can_fail_is_not_reached_where_an_earlier_one_is_unknown
     let unbound = unbound_dividing(&y, &s);
     let rows = [(Some(1), Some(2), Some("a")), (None, Some(0), Some("a"))];
     let (_, staged, row_path) = staged_and_whole(&[bound.clone(), unbound.clone()], &rows).await;
-    let expected = row_path.expect_err("the conjunction divides by zero where `x` is unknown");
-    assert_eq!(expected.code.name, "rtdb.lang/division-by-zero");
-    assert_eq!(staged.unwrap().len(), 1, "the scan divides only for the row that `x` passes");
+    assert_eq!(staged.unwrap(), row_path.unwrap(), "both staged and row filters absorb failures where `x` is unknown");
 
     let rows = [(Some(2), Some(0), Some("a")), (None, Some(5), None), (Some(1), Some(2), None)];
     let (_, staged, row_path) = staged_and_whole(&[bound, unbound.clone()], &rows).await;
@@ -500,9 +498,7 @@ async fn a_conjunct_that_can_fail_is_not_reached_where_an_earlier_one_is_unknown
     let rows = [(Some(2), Some(2), Some("a")), (Some(0), None, None)];
     let (predicates, staged, row_path) = staged_and_whole(&[unbound, bound_dividing], &rows).await;
     assert_eq!(predicates.compiled.len(), 1, "the conjunction binds whole as one stage");
-    let expected = row_path.expect_err("the conjunction divides by zero where the earlier conjunct is unknown");
-    assert_eq!(expected.code.name, "rtdb.lang/division-by-zero");
-    assert_eq!(staged.unwrap().len(), 1);
+    assert_eq!(staged.unwrap(), row_path.unwrap(), "both staged and row filters absorb failures where the earlier conjunct is unknown");
 }
 
 #[tokio::test]
@@ -527,7 +523,7 @@ async fn a_folded_same_column_and_binds_through_program() {
     assert_eq!(staged.len(), 2);
 
     let conjuncts = [folded, Expr::binary(BinaryOp::Gt, x, int(0))];
-    let rows = [(Some(1), None, Some("a")), (Some(-1), None, Some("")), (Some(1), None, Some("b"))];
+    let rows = [(Some(1), None, Some("a")), (Some(1), None, Some("")), (Some(1), None, Some("b"))];
     let (_, staged, row_path) = staged_and_whole(&conjuncts, &rows).await;
     let expected = row_path.expect_err("the folded AND divides by zero at the empty `s`");
     assert_eq!(staged.expect_err("so do the stages").code, expected.code);

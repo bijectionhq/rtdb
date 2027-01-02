@@ -175,9 +175,10 @@ async fn open_zero_fetch(input: Arc<Relation>, sorted: bool, execution: &Executi
 
 #[tokio::test]
 async fn zero_fetch_preserves_child_open_errors() {
-    let execution = execution(1);
+    let mut execution = execution(1);
+    execution.parameters = Arc::new(rtdb_eval::parameters::BoundParameters::infer(vec![Value::I64(-1)], &execution.context.memory).unwrap());
     let child = Arc::new(Relation::new(schema(), RelationNode::Limit {
-        input: table(&[1]), offset: None, fetch: Some(Expr::Literal(Value::I64(-1))),
+        input: table(&[1]), offset: None, fetch: Some(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) }),
     }).unwrap());
     for sorted in [false, true] {
         let error = open_zero_fetch(Arc::clone(&child), sorted, &execution).await.err().unwrap();

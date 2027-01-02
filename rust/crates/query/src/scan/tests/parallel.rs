@@ -89,7 +89,7 @@ enum Dispatch { Parallel, Retry, FirstRow }
 async fn check_parallel_scan(mode: Dispatch) {
     use rtdb_storage_encoding::coord::Version;
     let refuse_parallel_once = matches!(mode, Dispatch::Retry);
-    let (state, table, events) = live_table();
+    let (state, table, events) = live_table_with_values((1..=3).map(|n| Value::Utf8(format!("v{n}"))));
     let captured = state.value();
     let put_fields = captured.live().tables()[&table].column_types().clone();
     let source_memory = MemoryBudget::new(1 << 20);
@@ -121,7 +121,7 @@ async fn check_parallel_scan(mode: Dispatch) {
     let mut filters = crate::operators::join_filters::PushdownBuilder::new(
         Some(&equality), &build, probe.schema(), &probe, 2, true, execution.context.as_ref(),
     ).unwrap();
-    let keys = rtdb_columnar::ColumnBatch::from_rows(&[vec![Value::I64(1)], vec![Value::I64(2)]], &memory).unwrap();
+    let keys = rtdb_columnar::ColumnBatch::from_rows(&[vec![Value::Utf8("v1".into())], vec![Value::Utf8("v2".into())]], &memory).unwrap();
     for row in 0..keys.len { filters.insert_arrow(&build, &keys, row, &memory).unwrap(); }
     drop(keys);
     let pushdowns = filters.finish(&memory).unwrap().unwrap();
@@ -138,14 +138,14 @@ async fn check_parallel_scan(mode: Dispatch) {
     let mut scan = ScanParts::new([part].into(), None, observation, Arc::clone(&memory));
     if matches!(mode, Dispatch::FirstRow) { scan.request_prefix(std::num::NonZeroUsize::MIN); }
     let first = tokio::time::timeout(std::time::Duration::from_secs(2), scan.next_batch()).await.unwrap().unwrap().unwrap();
-    assert_eq!(first.columns[0].value(0).unwrap(), Value::I64(1));
+    assert_eq!(first.columns[0].value(0).unwrap(), Value::Utf8("v1".into()));
     if matches!(mode, Dispatch::FirstRow) {
         assert!(scan.next_batch().await.unwrap().is_none());
         assert_eq!(decodes.load(Ordering::SeqCst), 1);
     } else {
         assert_eq!(decodes.load(Ordering::SeqCst), if refuse_parallel_once { 3 } else { 2 });
         let second = scan.next_batch().await.unwrap().unwrap();
-        assert_eq!(second.columns[0].value(0).unwrap(), Value::I64(2));
+        assert_eq!(second.columns[0].value(0).unwrap(), Value::Utf8("v2".into()));
         assert!(scan.next_batch().await.unwrap().is_none());
         assert_eq!(decodes.load(Ordering::SeqCst), if refuse_parallel_once { 4 } else { 2 });
     }

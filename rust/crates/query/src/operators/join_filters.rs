@@ -662,7 +662,7 @@ mod tests {
         let ty = |scale| LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale, bit_width: 128 });
         let array = Arc::new(Decimal128Array::from(vec![-1_i128]).with_precision_and_scale(38, 1).unwrap());
         let arrow = Arc::new(rtdb_columnar::to_field("_iid", &ty(400)).unwrap());
-        for (logical, scale) in [(None, 400), (Some(ty(0)), 0)] {
+        for (logical, scale) in [(None, 400), (Some(ty(1)), 1)] {
             let input = Field { id: ColumnId(0), name: "_iid".into(), qualifier: None, qualified_only: false,
                 unnamed: false, data_type: ty(scale) };
             let schema = Schema::new(vec![input.clone()]).unwrap();

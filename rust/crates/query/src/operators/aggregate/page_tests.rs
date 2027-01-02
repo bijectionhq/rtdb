@@ -1336,7 +1336,12 @@ fn aggregate_input_inline_extrema_and_boolean_fit_in_reserved_group_state() {
     for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
         for timezone in [None, Some("America/New_York".to_owned())] {
             let value = |value| Value::timestamp(value, unit, timezone.clone()).unwrap();
-            inputs.push((value(i64::MIN), value(i64::MAX)));
+            let (lo, hi) = if timezone.is_none() && unit == TimeUnit::Second {
+                (-31_557_014_135_596_800, 31_556_889_832_780_799)
+            } else {
+                (i64::MIN, i64::MAX)
+            };
+            inputs.push((value(lo), value(hi)));
         }
         let bit_width = if unit < TimeUnit::Microsecond { 32 } else { 64 };
         inputs.push((Value::Time { value: 1, unit, bit_width }, Value::Time { value: 2, unit, bit_width }));
@@ -1488,13 +1493,22 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
         assert_eq!(column.value(2).unwrap(), Value::Null);
     }
 
-    let maximum = aggregate(AggregateFunction::Max, narrow);
-    let types = super::super::reduction::aggregate_types(&maximum, input, true, EmissionMode::Execution).unwrap();
-    let mut narrowed = ScalarGroups::new(&execution.context.memory).unwrap();
-    let error = narrowed.aggregate(page, GroupMapping::Global(4), |_| true, 1,
-        Some(0), &maximum, &types, &scope, &execution.context, &execution.context.timezone).unwrap_err();
+    let maximum = aggregate(AggregateFunction::Max, narrow.clone());
+    let max_types = super::super::reduction::aggregate_types(&maximum, input.clone(), true, EmissionMode::Execution).unwrap();
+    let mut narrowed_max = ScalarGroups::new(&execution.context.memory).unwrap();
+    narrowed_max.aggregate(page, GroupMapping::Global(4), |_| true, 1,
+        Some(0), &maximum, &max_types, &scope, &execution.context, &execution.context.timezone).unwrap();
+    let (column, _charge) = finish_scalar_results(&narrowed_max.values, &maximum.function, &field(1, narrow.clone().maybe()), &execution).unwrap();
+    assert_eq!(column.value(0).unwrap(), Value::I16(i16::MAX));
+
+    let minimum = aggregate(AggregateFunction::Min, narrow.clone());
+    let min_types = super::super::reduction::aggregate_types(&minimum, input, true, EmissionMode::Execution).unwrap();
+    let mut narrowed_min = ScalarGroups::new(&execution.context.memory).unwrap();
+    narrowed_min.aggregate(page, GroupMapping::Global(4), |_| true, 1,
+        Some(0), &minimum, &min_types, &scope, &execution.context, &execution.context.timezone).unwrap();
+    let error = finish_scalar_results(&narrowed_min.values, &minimum.function, &field(1, narrow.maybe()), &execution).err().unwrap();
     assert_eq!(error.code.name, "rtdb.lang/overflow-error");
-    drop((narrowed, scope, batch));
+    drop((narrowed_max, narrowed_min, column, _charge, scope, batch));
     assert_eq!(memory.used_bytes(), baseline);
 }
 
@@ -1770,7 +1784,8 @@ async fn mixed_decimal_float_sum_rounds_each_input_to_binary32_and_sums_exactly(
     let input = positive.logical_type().join(&negative.logical_type()).maybe();
     let cursor = primitive_cursor(&execution, AggregateFunction::Sum, input.clone(), input,
         vec![vec![negative, Value::Null, positive, Value::F32(1.0)]], None);
-    assert_eq!(primitive_result(cursor).await, Value::F32(1.0));
+    // Decimal + F32 promotes to F64 under `common_type`.
+    assert_eq!(primitive_result(cursor).await, Value::F64(-1_073_741_823.0));
 }
 
 #[tokio::test]

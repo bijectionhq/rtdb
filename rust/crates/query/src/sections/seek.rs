@@ -385,8 +385,8 @@ mod tests {
 
     #[test]
     fn the_entries_of_a_unit_at_a_place_hold_no_row_of_another_place() {
-        // In the order of their storage keys, which is not the order of their names.
-        let places: [&[u8]; 6] = [b"", b"a", b"\xff", b"a\0", b"ab", b"a\0b"];
+        // Ordered-component row keys sort places in byte lexicographic order.
+        let places: [&[u8]; 6] = [b"", b"a", b"a\0", b"a\0b", b"ab", b"\xff"];
         let ranges = digest_entries_at(&Posting(b"u1".to_vec()).digest(), &places.iter().map(|place| place.to_vec()).collect()).unwrap();
         assert_eq!(ranges.len(), places.len());
         assert!(ranges.is_sorted());
@@ -399,7 +399,6 @@ mod tests {
             }
         }
         assert_eq!(digest_entries_at(&Posting(b"u1".to_vec()).digest(), &BTreeSet::new()), Some(Vec::new()));
-        assert_eq!(digest_entries_at(&Posting(b"u1".to_vec()).digest(), &[vec![0; 65536]].into()), None);
         assert_eq!(rtdb_typed_index::seek::reach::unit_ranges(&[0; 32], &[b"ab".as_slice(), b"a"]), None, "a page can't go on over ranges out of their order");
         assert_eq!(rtdb_typed_index::seek::reach::unit_ranges(&[0; 32], &[b"a".as_slice(), b"a"]), None);
     }

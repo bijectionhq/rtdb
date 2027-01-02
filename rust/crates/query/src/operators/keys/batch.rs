@@ -1706,7 +1706,8 @@ mod tests {
             Value::Null, Value::F32(-0.0), Value::I64((1 << 53) + 1), Value::Uri("HTTP://EXAMPLE.test/%ab".into()),
             Value::list(vec![Value::F64(-0.0), Value::Null]), Value::list(vec![Value::I64(1), Value::I64(2)]),
             Value::DateDay(20_000), Value::DateMilli(20_000 * rtdb_storage_encoding::calendar::MILLIS_PER_DAY + 5),
-            timestamp(1_772_955_000, TimeUnit::Second, None), timestamp(i64::MAX, TimeUnit::Second, None),
+            timestamp(1_772_955_000, TimeUnit::Second, None), timestamp(31_556_889_832_780_799, TimeUnit::Second, None),
+            timestamp(i64::MAX, TimeUnit::Second, Some("UTC")),
             timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")),
         ] {
             let (column, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&value), &context.memory).unwrap();
@@ -2252,9 +2253,10 @@ mod tests {
     fn timestamp_keys_with_different_units_keep_the_checked_comparator() {
         let context = context();
         let timestamp = |value, unit, timezone: Option<&str>| Value::timestamp(value, unit, timezone.map(str::to_owned)).unwrap();
+        const MAX_LOCAL_SECOND: i64 = 31_556_889_832_780_799;
         let (c0, l0) = rtdb_columnar::pack_evaluated_column(&[
             timestamp(1, TimeUnit::Second, Some("UTC")),
-            timestamp(i64::MAX, TimeUnit::Second, None),
+            timestamp(MAX_LOCAL_SECOND, TimeUnit::Second, None),
             timestamp(7, TimeUnit::Second, Some("Europe/Paris")),
         ], &context.memory).unwrap();
         let (c1, l1) = rtdb_columnar::pack_evaluated_column(&[
@@ -2271,10 +2273,11 @@ mod tests {
         let left = Key::for_columns(&values, 1, BatchShape::Native, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 1, BatchShape::Native, &[1], &context).unwrap();
         let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory).unwrap();
+        assert!(direct_key_equal(&values.columns[0], 1, &values.columns[1], 1, NullEquality::Unknown).is_none());
         let expected = rtdb_lang::sql_eq_in_timezone(
-            &timestamp(i64::MAX, TimeUnit::Second, None), &timestamp(1, TimeUnit::Nanosecond, None), context.timezone, &scope,
-        ).unwrap_err();
-        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap_err().code, expected.code);
+            &timestamp(MAX_LOCAL_SECOND, TimeUnit::Second, None), &timestamp(1, TimeUnit::Nanosecond, None), context.timezone, &scope,
+        ).unwrap();
+        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap(), expected);
         let left = Key::for_columns(&values, 2, BatchShape::Native, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 2, BatchShape::Native, &[1], &context).unwrap();
         assert!(direct_key_equal(&values.columns[0], 2, &values.columns[1], 2, NullEquality::Unknown).is_none());

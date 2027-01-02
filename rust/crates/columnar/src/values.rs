@@ -1085,6 +1085,17 @@ fn copy_float_components<T: arrow_array::types::ArrowPrimitiveType>(
     Ok(arrow_array::PrimitiveArray::new(values.into(), nulls))
 }
 
+fn canonicalize_float_nulls(array: ArrayRef) -> Result<ArrayRef> {
+    if array.null_count() == 0 {
+        return Ok(array);
+    }
+    match array.data_type() {
+        DataType::Float32 => Ok(Arc::new(copy_float_components(downcast::<arrow_array::Float32Array>(array.as_ref())?)?)),
+        DataType::Float64 => Ok(Arc::new(copy_float_components(downcast::<arrow_array::Float64Array>(array.as_ref())?)?)),
+        _ => Ok(array),
+    }
+}
+
 fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
     let length = values.len();
     if !values_step::numeric_components_len_fits_i32(length) { return Err(layout_error()); }
@@ -1092,7 +1103,7 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
     let DataType::Union(fields, UnionMode::Dense) = values.data_type() else {
         let mut copy = MutableArrayData::new(vec![&data], false, length);
         copy.extend(0, 0, length);
-        return Ok(make_array(copy.freeze()));
+        return canonicalize_float_nulls(make_array(copy.freeze()));
     };
     copy_dense_numeric_union(downcast::<UnionArray>(values)?, fields, &data, length)
 }
@@ -1117,17 +1128,17 @@ fn copy_dense_numeric_union(
     }
     let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
         copy_union_child_ranges(child, &taken[tag as usize])
-    }).collect();
+    }).collect::<Result<Vec<_>>>()?;
     let copied = UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(super::arrow_error)?;
     Ok(Arc::new(copied))
 }
 
-fn copy_union_child_ranges(child: &arrow_data::ArrayData, cells: &CellRanges) -> ArrayRef {
+fn copy_union_child_ranges(child: &arrow_data::ArrayData, cells: &CellRanges) -> Result<ArrayRef> {
     let mut copy = MutableArrayData::new(vec![child], false, cells.len());
     for &span in cells.spans() {
         if let CellRange::Source { start, end, .. } = span { copy.extend(0, start, end); }
     }
-    make_array(copy.freeze())
+    canonicalize_float_nulls(make_array(copy.freeze()))
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }

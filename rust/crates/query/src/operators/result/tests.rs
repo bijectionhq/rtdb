@@ -498,7 +498,7 @@ fn result_expands_a_run_end_record_child_and_keeps_sibling_backing_charged() {
     let array = copy_array(&source, &rows).unwrap().slice(1, 2);
     let owner = memory.reserve(array.get_array_memory_size() + 4096).unwrap();
     let labels = array.as_any().downcast_ref::<StructArray>().unwrap().column(0).to_data();
-    let label_buffer = labels.buffers()[1].data_ptr();
+    let label_buffer = labels.buffers()[1].as_ptr();
     drop(labels);
     let input = rtdb_columnar::ColumnBatch::settled(vec![rtdb_columnar::Column::Arrow {
         field: Arc::new(to_field("v", &source).unwrap()), logical: Some(source), array,
@@ -512,7 +512,7 @@ fn result_expands_a_run_end_record_child_and_keeps_sibling_backing_charged() {
     let result = column_batch(&schema, &memory, input).unwrap();
     let record = result.as_record_batch().column(0).as_any().downcast_ref::<StructArray>().unwrap();
     assert_eq!(record.column_names(), ["counter", "label"]);
-    assert_eq!(record.column(1).to_data().buffers()[1].data_ptr(), label_buffer);
+    assert_eq!(record.column(1).to_data().buffers()[1].as_ptr(), label_buffer);
     assert_eq!(record.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[7, 7]);
     assert_eq!(record.to_data(), copy_array(&target, &rows[1..]).unwrap().to_data());
     assert!(backing.upgrade().is_some());

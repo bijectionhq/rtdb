@@ -47,7 +47,7 @@ const WALK_KEYS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(PAGE_OCCURRENCE
 
 type Selected = (Row, Option<Occurrence>);
 
-fn primary((row, _): &Selected) -> (usize, &[u8], &[u8], i64) {
+fn primary((row, _): &Selected) -> (&[u8], &[u8], i64) {
     step::primary_key(&row.key.prefix, &row.key.suffix, row.valid.from)
 }
 
@@ -431,13 +431,13 @@ mod tests {
     fn place_ranges_follow_storage_order_and_begin_at_the_cursor_key() {
         let places = BTreeSet::from([vec![1, 1], vec![2], vec![3]]);
         let whole: Vec<_> = place_ranges(&places, None).into_iter().map(|range| range.place.unwrap()).collect();
-        assert_eq!(whole, [vec![2], vec![3], vec![1, 1]]);
+        assert_eq!(whole, [vec![1, 1], vec![2], vec![3]]);
 
-        let start = row_key(&[3], &[5]);
+        let start = row_key(&[2], &[5]);
         let resumed = place_ranges(&places, Some(&start));
-        assert_eq!(resumed.iter().map(|range| range.place.clone().unwrap()).collect::<Vec<_>>(), [vec![3], vec![1, 1]]);
-        assert_eq!(resumed[0].keys, (start, seek::place_rows(&[3]).1));
-        assert_eq!(resumed[1].keys, seek::place_rows(&[1, 1]));
+        assert_eq!(resumed.iter().map(|range| range.place.clone().unwrap()).collect::<Vec<_>>(), [vec![2], vec![3]]);
+        assert_eq!(resumed[0].keys, (start, seek::place_rows(&[2]).1));
+        assert_eq!(resumed[1].keys, seek::place_rows(&[3]));
         assert!(PrimaryWalk::new(&resumed, WALK_KEYS).is_ok());
     }
 }

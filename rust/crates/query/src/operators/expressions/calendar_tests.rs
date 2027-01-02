@@ -527,13 +527,14 @@ async fn age_prepares_nullable_casts_and_skips_deferred_casts_after_a_null() {
         });
         call("age", vec![cast, start.expression()])
     };
+    const MAX_LOCAL_SECOND: i64 = 31_556_889_832_780_799;
     let batch = |end: &Field, start_ticks| dataset(vec![
-        arrow(TimestampSecondArray::from(vec![i64::MAX]), end),
+        arrow(TimestampSecondArray::from(vec![MAX_LOCAL_SECOND]), end),
         arrow(TimestampSecondArray::from(vec![start_ticks]), &start),
     ], 1);
     let direct = age(&end);
     let oracle = |start| eval_utc(&direct, &schema,
-        &[timestamp(i64::MAX, TimeUnit::Second, None), start]);
+        &[timestamp(MAX_LOCAL_SECOND, TimeUnit::Second, None), start]);
     let mut skipped = cursor(execution("UTC"), schema.clone(), batch(&end, None), vec![direct.clone()]);
     assert_eq!(skipped.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
     assert_eq!(oracle(Value::Null).unwrap(), Value::Null);
@@ -544,7 +545,7 @@ async fn age_prepares_nullable_casts_and_skips_deferred_casts_after_a_null() {
     let nullable = Field { data_type: end.data_type.clone().maybe(), ..end.clone() };
     let schema = Schema::new(vec![nullable.clone(), start.clone()]).unwrap();
     let age = age(&nullable);
-    let values = [timestamp(i64::MAX, TimeUnit::Second, None), Value::Null];
+    let values = [timestamp(MAX_LOCAL_SECOND, TimeUnit::Second, None), Value::Null];
     let expected = eval_utc(&age, &schema, &values).unwrap_err();
     let mut eager = cursor(execution("UTC"), schema, batch(&nullable, None), vec![age]);
     assert_eq!(eager.next_batch().await.err().unwrap().code, expected.code);
@@ -585,13 +586,14 @@ async fn date_bin_demands_its_origin_cast_with_a_null_stride_and_skips_its_sourc
         timezone: CastTimezone::Local, unit: TimeUnit::Nanosecond, precision: Some(9),
     });
     let other = Expr::Literal(timestamp(0, TimeUnit::Nanosecond, None));
+    const MAX_LOCAL_SECOND: i64 = 31_556_889_832_780_799;
     let batch = || dataset(vec![
-        arrow(TimestampSecondArray::from(vec![i64::MAX]), &source),
+        arrow(TimestampSecondArray::from(vec![MAX_LOCAL_SECOND]), &source),
         arrow(IntervalMonthDayNanoArray::from(vec![None::<IntervalMonthDayNano>]), &stride),
     ], 1);
     let demanded = call("date_bin", vec![stride.expression(), other.clone(), cast.clone()]);
     let skipped = call("date_bin", vec![stride.expression(), cast, other]);
-    let values = [timestamp(i64::MAX, TimeUnit::Second, None), Value::Null];
+    let values = [timestamp(MAX_LOCAL_SECOND, TimeUnit::Second, None), Value::Null];
     let oracle = eval_utc(&demanded, &schema, &values).unwrap_err();
     let mut reached = cursor(execution("UTC"), schema.clone(), batch(), vec![demanded]);
     assert_eq!(reached.next_batch().await.err().unwrap().code, oracle.code);
@@ -704,7 +706,11 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
         let eval_mem = MemoryBudget::new(1 << 20);
         let execution = execution(timezone);
         let expected = rows.iter().map(|values| eval_in(&execution, cast, schema, values))
-            .collect::<rtdb_value::error::Result<Vec<_>>>();
+            .collect::<rtdb_value::error::Result<Vec<_>>>()
+            .and_then(|mut values| {
+                for value in &mut values { rtdb_columnar::admit_execution_value(value)?; }
+                Ok(values)
+            });
         let memory = Arc::clone(execution.context.memory());
         let mut cursor = cursor(execution, schema.clone(), input, vec![cast.clone()]);
         let page = cursor.next_batch().await;
@@ -812,11 +818,16 @@ async fn timestamp_casts_keep_observed_nulls_and_report_the_first_reached_error(
     ], 2);
     assert_projection_parity("America/New_York", &schema, nulls, &casts).await;
 
+    const MIN_LOCAL_SECOND: i64 = -31_557_014_135_596_800;
+    const MAX_LOCAL_SECOND: i64 = 31_556_889_832_780_799;
     let beyond_i32_days = 3_000_000_000 * 86_400;
-    for (seconds, days) in [([i64::MAX, beyond_i32_days], [i32::MAX, i32::MIN]), ([beyond_i32_days, i64::MIN], [i32::MIN, i32::MAX])] {
+    for (local_seconds, zoned_seconds, days) in [
+        ([MAX_LOCAL_SECOND, beyond_i32_days], [i64::MAX, beyond_i32_days], [i32::MAX, i32::MIN]),
+        ([beyond_i32_days, MIN_LOCAL_SECOND], [beyond_i32_days, i64::MIN], [i32::MIN, i32::MAX]),
+    ] {
         let overflow = || dataset(vec![
-            arrow(TimestampSecondArray::from(vec![None, Some(0), Some(seconds[0]), Some(seconds[1])]), &local),
-            arrow(TimestampSecondArray::from(vec![None, Some(0), Some(seconds[0]), Some(seconds[1])]).with_timezone("UTC"), &zoned),
+            arrow(TimestampSecondArray::from(vec![None, Some(0), Some(local_seconds[0]), Some(local_seconds[1])]), &local),
+            arrow(TimestampSecondArray::from(vec![None, Some(0), Some(zoned_seconds[0]), Some(zoned_seconds[1])]).with_timezone("UTC"), &zoned),
             arrow(Date32Array::from(vec![None, Some(0), Some(days[0]), Some(days[1])]), &day),
         ], 4);
         for timezone in ["America/New_York", "Asia/Tokyo"] {
@@ -914,7 +925,8 @@ async fn timestamp_arithmetic_keeps_observed_nulls_and_reports_the_first_reached
     ], 2);
     assert_projection_parity("UTC", &schema, nulls, &exprs).await;
 
-    for (zoned_ticks, seconds, nanos) in [([i64::MAX, i64::MIN], [i64::MAX / 1_000, i64::MIN], [i64::MIN, 0]),
+    const MIN_LOCAL_SECOND: i64 = -31_557_014_135_596_800;
+    for (zoned_ticks, seconds, nanos) in [([i64::MAX, i64::MIN], [i64::MAX / 1_000, MIN_LOCAL_SECOND], [i64::MIN, 0]),
         ([i64::MIN + 1, i64::MAX], [-i64::MAX / 86_400, i64::MAX / 1_000_000_000], [0, i64::MAX])]
     {
         let overflow = || dataset(vec![

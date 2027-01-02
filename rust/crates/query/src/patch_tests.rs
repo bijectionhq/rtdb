@@ -93,7 +93,7 @@ async fn iid_progress_crosses_page_boundaries_and_empty_pages_remain_visible() {
 async fn clipped_rows_and_raw_gap_progress_preserve_empty_and_inverted_intervals() {
     let context = context();
     for (bounds,input,expected) in [
-        ((5,5),vec![(1,0,10)],vec![(5,5,false)]),
+        ((5,10),vec![(1,0,5)],vec![(5,5,false),(5,10,true)]),
         ((2,3),vec![(1,0,1)],vec![(2,1,false),(1,3,true)]),
         ((0,10),vec![(1,20,30),(1,40,50)],vec![(0,10,true),(20,10,false),(30,10,true),(40,10,false)]),
         ((0,10),vec![(2,5,8),(1,2,4)],vec![(0,5,true),(5,8,false),(8,10,true),(0,2,true),(2,4,false),(4,10,true)]),

@@ -67,9 +67,7 @@ pub const ROW_CELL: &str = "row";
 /// The `units` entries under `digest` on the rows at `places`, one range for each place in the order of their keys: every such
 /// entry, and none of a row at another place ([`reach::unit_ranges`]). `None` for a place that no storage key can name.
 pub fn digest_entries_at(digest: &[u8; 32], places: &BTreeSet<Vec<u8>>) -> Option<Vec<KeyRange>> {
-    let mut places: Vec<&[u8]> = places.iter().map(Vec::as_slice).collect();
-    // A storage key begins with the length of its place.
-    places.sort_unstable_by_key(|place| (place.len(), *place));
+    let places: Vec<&[u8]> = places.iter().map(Vec::as_slice).collect();
     reach::unit_ranges(digest, &places)
 }
 

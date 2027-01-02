@@ -1450,13 +1450,13 @@ mod tests {
             .into(),
         );
         let memory = MemoryBudget::new(1 << 16);
-        let expected = ["_alpha", "_system_from", "_system_to", "_valid_from", "_valid_to", "A", "z"];
+        let expected = ["_system_from", "_system_to", "_valid_from", "_valid_to", "A", "_alpha", "z"];
         let order = column_order(&binding, &memory).unwrap();
         assert!(order.is_some());
         let fields = ordered_columns(&binding, &defaults, order.as_ref()).collect::<Vec<_>>();
         assert_eq!(fields.iter().map(|(name, _)| *name).collect::<Vec<_>>(), expected);
-        assert!(column_nullable(fields[2].1));
-        assert_eq!(fields[4].1, &i32_type);
+        assert!(column_nullable(fields[1].1));
+        assert_eq!(fields[3].1, &i32_type);
         drop(fields);
         drop(order);
 

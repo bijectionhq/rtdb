@@ -34,10 +34,10 @@ pub fn redemption<T>(count: usize, exact: bool, request: Option<T>) -> Result<Op
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (place@.len() as usize, place, id, start),
+    ensures out == (place, id, start),
 ))]
-pub fn primary_key<'a>(place: &'a [u8], id: &'a [u8], start: i64) -> (usize, &'a [u8], &'a [u8], i64) {
-    (place.len(), place, id, start)
+pub fn primary_key<'a>(place: &'a [u8], id: &'a [u8], start: i64) -> (&'a [u8], &'a [u8], i64) {
+    (place, id, start)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

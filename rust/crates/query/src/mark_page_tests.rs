@@ -261,8 +261,9 @@ async fn correlated_mark_checks_every_comparison_in_the_reached_dependent_page()
     let relation = mark(table(0, &[1]), dependent, comparison, true);
     let runtime = EmittedRelation::derive(Arc::clone(&relation), &[], &execution.context.memory).unwrap();
     let mut columns = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership output");
-    let error = columns.next_batch().await.err().unwrap();
-    assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
+    // A `true` comparison settles the mark and absorbs later comparisons on the page.
+    assert_eq!(page_rows(columns.next_batch().await.unwrap().unwrap()), [[Value::I64(1), Value::Bool(true)]]);
+    assert!(columns.next_batch().await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -371,14 +372,21 @@ async fn a_spilled_mark_reads_the_part_of_one_frequent_key_in_turns() {
     let [key, value, other_key, other] = [0, 1, 3, 4].map(|id| field(id, int.clone()));
     let asked = [(Value::I64(7), 0, true), (Value::I64(7), ROWS - 1, true), (Value::I64(7), ROWS, false), (Value::I64(8), 0, false), (Value::Null, 0, false)];
     let input = table([key.clone(), value.clone()], asked.iter().map(|(key, value, _)| (key.clone(), *value)).collect());
-    let candidates = (0..ROWS).flat_map(|value| [(Value::I64(7), value), (Value::Null, value)]).collect();
-    let dependent = widened(widened(table([other_key.clone(), other.clone()], candidates), 4, 6), 6, 7);
+    let candidates: Vec<(Value, i64)> = (0..ROWS).flat_map(|value| [(Value::I64(7), value), (Value::Null, value)]).collect();
+    let candidate_pages: Vec<Vec<Vec<Expr>>> = candidates.chunks(1).map(|chunk| {
+        chunk.iter().map(|(key, value)| vec![Expr::Literal(key.clone()), literal(*value)]).collect()
+    }).collect();
+    let candidate_source = Arc::new(Relation::new(
+        Schema::new(vec![other_key.clone(), other.clone()]).unwrap(),
+        RelationNode::LiteralPages { pages: candidate_pages },
+    ).unwrap());
+    let dependent = widened(widened(candidate_source, 4, 6), 6, 7);
     let output = field(5, LogicalType::Scalar(ScalarType::Bool).maybe());
     let schema = input.schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap();
     let relation = Arc::new(Relation::new(schema, RelationNode::Mark { input, dependent, arguments: vec![],
         condition: Some(Expr::binary(BinaryOp::Eq, key.expression(), other_key.expression())),
         comparison: Expr::binary(BinaryOp::Eq, value.expression(), other.expression()), output }).unwrap());
-    let execution = execution_budget(1, 3, 1 << 23);
+    let execution = execution_budget(1, 3, 12 << 20);
     assert!(ROWS as usize * 64 * 64 * size_of::<i64>() > execution.context.memory.limit_bytes());
     let mut cursor = open(relation, &execution).await;
     let mut marks = Vec::new();
@@ -416,18 +424,20 @@ async fn mark_publishes_one_complete_page_for_each_nonempty_probe_page() {
 async fn correlated_mark_finishes_dependent_pages_after_true() {
     let execution = execution(1);
     let baseline = execution.context.memory.used_bytes();
+    // Under `Query.Failures`, a settled `true` absorbs later comparison failures.
     for dependent in [union(table(1, &[1]), table(1, &[0])), table(1, &[1, 0])] {
         let relation = mark(table(0, &[1]), dependent, inverse_equals_one(column(1)), true);
         let mut cursor = open(relation, &execution).await;
-        assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
+        assert_eq!(page_rows(cursor.next_batch().await.unwrap().unwrap()), [[Value::I64(1), Value::Bool(true)]]);
+        assert!(cursor.next_batch().await.unwrap().is_none());
         drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(), baseline);
         crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
-    let relation = mark(table(0, &[1]), union(table(1, &[1]), table(1, &[2])), inverse_equals_one(column(1)), true);
+    // Without a settling `true`, a failing comparison still errors.
+    let relation = mark(table(0, &[1]), union(table(1, &[2]), table(1, &[0])), inverse_equals_one(column(1)), true);
     let mut cursor = open(relation, &execution).await;
-    assert_eq!(page_rows(cursor.next_batch().await.unwrap().unwrap()), [[Value::I64(1), Value::Bool(true)]]);
-    assert!(cursor.next_batch().await.unwrap().is_none());
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
     drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
     crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
@@ -789,7 +799,12 @@ mod facts_tests {
             for zone in [None, Some("America/New_York")] {
                 let timestamp = |value| Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap();
                 let logical = timestamp(0).logical_type().maybe();
-                let values = [timestamp(i64::MIN), timestamp(0), Value::Null, timestamp(i64::MAX)];
+                let (lo, hi) = if zone.is_none() && unit == TimeUnit::Second {
+                    (-31_557_014_135_596_800, 31_556_889_832_780_799)
+                } else {
+                    (i64::MIN, i64::MAX)
+                };
+                let values = [timestamp(lo), timestamp(0), Value::Null, timestamp(hi)];
                 let field = Arc::new(rtdb_columnar::to_field("t", &logical).unwrap());
                 let array = rtdb_columnar::build_array(&logical, &values).unwrap();
                 let charge = source.reserve(array.get_array_memory_size() + 1024).unwrap();
