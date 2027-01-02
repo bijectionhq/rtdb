@@ -16,6 +16,47 @@ async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {
 }
 
 #[tokio::test]
+async fn erasing_the_last_live_row_removes_the_census_root() -> Result<()> {
+    use crate::census::RowSize;
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
+
+    let store = rtdb_unit_store::memory::writer();
+    let keys = rtdb_keys::memory::object_name_key();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), PageCache::new(MemoryBudget::new(0)));
+    let inventory = crate::catalog::roots::base_inventory();
+    let mut meta = DbHead::genesis([1; 16]);
+    let row = (Iid::MIN, Iid([7; 16]));
+    let at = Timestamp(1);
+    let valid = Interval::new(at, Timestamp::MAX)?;
+    meta.census_fold_mut().advance(at)?;
+    meta.census_fold_mut().put(row, at, valid, RowSize { key_bytes: 8, value_bytes: 13, index_bytes: 0 })?;
+    let first = empty.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
+    let root = written(&first, &empty, &store).await;
+    let cache = PageCache::new(MemoryBudget::new(0));
+    let before = BoundedCatalog::install(root, store.clone(), keys.clone(), cache, &crate::BaseHead).await?;
+    assert!(before.root.census.page().is_some());
+    let mut meta = before.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    assert_eq!(meta.census_aggregate().table(Iid::MIN).live_keys, 1);
+
+    meta.census_fold_mut().erase(row)?;
+    let after = before.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
+    assert!(after.root.census.page().is_none());
+    let (mut removed, mut added) = (Default::default(), Default::default());
+    before.root.census.changes(&after.root.census, &mut removed, &mut added);
+    assert_eq!((removed.len(), added.len()), (1, 0));
+    let delta = after.write_delta(&before, Lsn(2))?;
+    assert_eq!(delta.life_edges()?.len(), delta.pages.len());
+    for (key, bytes) in delta.objects()? { put_unit(&store, &key, bytes).await; }
+    let cache = PageCache::new(MemoryBudget::new(0));
+    let reopened = BoundedCatalog::install(delta.root().unwrap(), store, keys, cache, &crate::BaseHead).await?;
+    let restored = reopened.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    assert_eq!(restored.census_aggregate(), meta.census_aggregate());
+    assert_eq!(restored.census_aggregate().table(Iid::MIN).live_keys, 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     use crate::census::RowSize;
     use rtdb_storage_encoding::id::Iid;
@@ -35,19 +76,21 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
         (Iid::MIN, Iid(iid))
     };
     meta.census_fold_mut().advance(at)?;
-    for n in 0..16_384 {
+    // Keep the register count on one side of the 16,384 varint boundary when erasing one key.
+    const ROWS: u32 = 16_400;
+    for n in 0..ROWS {
         meta.census_fold_mut().put(row_id(n), at, valid, size)?;
     }
     let first = empty.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
     let mut pages = Vec::new();
     first.root.census.write(&|_| true, &mut pages);
-    assert_eq!(pages.len(), 17, "one branch and sixteen leaves of 1,024 rows each");
+    assert_eq!(pages.len(), 17, "one branch and sixteen leaves");
     let root = written(&first, &empty, &store).await;
     let reopened = BoundedCatalog::install(root, store.clone(), keys.clone(), cache, &crate::BaseHead).await?;
     assert!(first.section_sizes().on(RootPage::Registers) > 0);
     assert_eq!(reopened.section_sizes(), first.section_sizes(), "an opener counts what the writer counted");
     let mut meta = reopened.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
-    assert_eq!(meta.census_aggregate().table(Iid::MIN).live_keys, 16_384);
+    assert_eq!(meta.census_aggregate().table(Iid::MIN).live_keys, u64::from(ROWS));
 
     meta.census_fold_mut().erase(row_id(4))?;
     let next = reopened.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
@@ -76,7 +119,7 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     let installed = BoundedCatalog::install(delta.root().unwrap(), store, keys, cache, &crate::BaseHead).await?;
     let restored = installed.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
     assert_eq!(restored.census_aggregate(), meta.census_aggregate());
-    assert_eq!(restored.census_aggregate().table(Iid::MIN).live_keys, 4095);
+    assert_eq!(restored.census_aggregate().table(Iid::MIN).live_keys, u64::from(ROWS - 1));
     Ok(())
 }
 

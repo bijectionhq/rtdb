@@ -1606,6 +1606,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Recovery refuses an incomplete entry, an index outside the stored caps or multiple entries for one cap.
     -- A cap without an entry has no valid-time limit.
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
+    -- Removing the last census row leaves no census root page.
     -- A census revision applies every change to a page before naming it. Unchanged paths keep their pages and removed subtrees need no new name.
     -- Catalog images and census snapshots share a 16-way tree over the row IID followed by the table IID, high nibble first.
     -- Each leaf holds at most 8,192 rows and scheduled changes in total, except that a single timeline always stays intact.

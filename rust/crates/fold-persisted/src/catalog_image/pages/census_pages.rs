@@ -138,7 +138,7 @@ impl CensusPages {
         if changes.peek().is_none() { return Ok(self.tree.clone()); }
         // A single leaf has no unchanged children to preserve. Its successor already stands in key order.
         if self.tree.as_ref().is_some_and(|root| root.children.is_empty()) {
-            return Node::pack_root(names, rows).map(Some);
+            return census_pages_step::keeps_page(rows.len()).then(|| Node::pack_root(names, rows)).transpose();
         }
         let changes = changes.map(|change| match change {
             DiffItem::Add(id, row) | DiffItem::Update { new: (id, row), .. } => (*id, Some(row)),
