@@ -32,7 +32,7 @@ pub(crate) closed spec fn stage_access_spec<D, L>(definition: Option<(D, bool)>,
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.closedReference
-pub closed spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>) -> Result<Option<T>, E> {
+pub open spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>) -> Result<Option<T>, E> {
     match read {
         Err(reason) => Err(reason),
         Ok(closed) => if closed { Ok(Some(reference)) } else { Ok(None) },

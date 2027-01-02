@@ -52,7 +52,7 @@ pub open spec fn needs_spec(capped_at: nat, inherited: bool, cap: Option<nat>, e
 
 /// Offloading a run would hold a cap or keep the edge open at the inherited cut.
 // lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.archiveWaits
-pub closed spec fn archive_waits_spec(through: nat, birth: Option<nat>, cap: Option<nat>, edged: bool) -> bool {
+pub open spec fn archive_waits_spec(through: nat, birth: Option<nat>, cap: Option<nat>, edged: bool) -> bool {
     reached(through, cap) || (edged && reached(through, birth))
 }
 

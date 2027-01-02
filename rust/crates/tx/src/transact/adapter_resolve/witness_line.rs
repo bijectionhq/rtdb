@@ -30,7 +30,7 @@ pub(super) open spec fn told(changes: Seq<Option<u64>>, through: u64, at: u64) -
 }
 
 /// `out` is the least position that `changes` tells, and none where they tell none.
-pub(super) closed spec fn first_told(changes: Seq<Option<u64>>, through: u64, out: Option<u64>) -> bool {
+pub(super) open spec fn first_told(changes: Seq<Option<u64>>, through: u64, out: Option<u64>) -> bool {
     match out {
         Some(first) => told(changes, through, first) && forall|at: u64| #[trigger] told(changes, through, at) ==> first <= at,
         None => forall|at: u64| !(#[trigger] told(changes, through, at)),

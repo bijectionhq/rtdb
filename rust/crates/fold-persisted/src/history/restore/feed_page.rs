@@ -102,6 +102,7 @@ proof fn last_picked(history: Seq<UndoneSpan>, asked: Asked, end: int) -> (i: in
 }
 
 /// A later restore of a chain has the later marker, and its cap survived the earlier one.
+#[verifier::spinoff_prover]
 proof fn in_order(rows: Seq<Named>, i: int, j: int)
     requires legal(rows), 0 <= i < j < rows.len(),
     ensures

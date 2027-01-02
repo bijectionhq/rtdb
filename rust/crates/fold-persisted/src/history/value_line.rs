@@ -235,7 +235,7 @@ pub proof fn kept_from<T>(entries: Seq<(Version, T)>, floor: u64, count: int)
 }
 
 /// What [`ValueLine::rise`] answers.
-pub closed spec fn rise_of(entries: Seq<(Version, u64)>, at: u64, value: u64) -> Rise {
+pub open spec fn rise_of(entries: Seq<(Version, u64)>, at: u64, value: u64) -> Rise {
     if at == 0 { Rise::Late }
     else if entries.len() == 0 { Rise::Higher }
     else if at < entries.last().0.0 { Rise::Late }

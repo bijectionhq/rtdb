@@ -31,7 +31,11 @@
     "stepped_line_first_in_base": {
       "defect": "The first change leaves the history without advancing the base.",
       "mutate": [{"file": "verification/verus/stepped_line/laws.rs", "find": "stepped(step(base, changes[0].1), changes.skip(1), step)", "replace": "stepped(base, changes.skip(1), step)"}],
-      "expect": [{"file": "verification/verus/stepped_line/laws.rs", "function": "first_in_base", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/stepped_line/laws.rs", "function": "a_change_that_leaves_still_counts", "category": "assertion failed"},
+        {"file": "verification/verus/stepped_line/laws.rs", "function": "a_change_that_leaves_still_counts", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/stepped_line/laws.rs", "function": "first_in_base", "category": "postcondition not satisfied"}
+      ]
     },
     "stepped_line_first_is_reached": {
       "defect": "Reaching the first change requires reaching a second change.",

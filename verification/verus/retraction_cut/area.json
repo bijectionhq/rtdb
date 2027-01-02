@@ -179,12 +179,18 @@
     "an_inserted_delta_hides_before_its_version": {
       "defect": "Hide a sample by an inserted delta that is newer than the cut.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "(names(delta.1) && delta.0.0 <= cut)),", "replace": "names(delta.1)),"}],
-      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "an_inserted_delta_hides", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "an_inserted_delta_hides", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "record", "category": "assertion failed"}
+      ]
     },
     "a_merged_delta_hides_before_its_version": {
       "defect": "Hide a sample by a merged delta that is newer than the cut.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "(names(delta) && deltas[at].0.0 <= cut)),", "replace": "names(delta)),"}],
-      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "a_merged_delta_hides", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "a_merged_delta_hides", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "record", "category": "assertion failed"}
+      ]
     },
     "a_retraction_at_the_cut_hides_nothing": {
       "defect": "Promise that a delta that hides lies below the cut and never at it.",
@@ -411,6 +417,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "new",

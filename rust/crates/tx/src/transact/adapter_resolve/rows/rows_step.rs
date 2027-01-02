@@ -18,12 +18,12 @@ pub(crate) open spec fn committed(position: u64, head: u64) -> bool {
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.prefixSpan
-pub closed spec fn prefix_span_spec(since: u64, through: u64, head: u64, eligible: bool) -> Option<(u64, u64)> {
+pub open spec fn prefix_span_spec(since: u64, through: u64, head: u64, eligible: bool) -> Option<(u64, u64)> {
     if eligible && since <= through && through <= head { Some((since, through)) } else { None }
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.absencePrefix
-pub closed spec fn absence_prefix_spec(through: u64, head: u64, eligible: bool, defined: bool, restored: bool) -> bool {
+pub open spec fn absence_prefix_spec(through: u64, head: u64, eligible: bool, defined: bool, restored: bool) -> bool {
     through <= head && eligible && defined && !restored
 }
 

@@ -94,6 +94,7 @@ fn read(log: &Vec<Row>, marker: u64, Ghost(rows): Ghost<Seq<Row>>) -> (out: Row)
     log[i]
 }
 
+#[verifier::spinoff_prover]
 proof fn ascending(rows: Seq<Row>, i: int, j: int)
     requires recorded(rows), 0 <= i < j < rows.len(),
     ensures rows[i].slot < rows[j].slot,
@@ -107,6 +108,7 @@ proof fn applied(rows: Seq<Row>, end: u64)
     requires recorded(rows), rows.len() > 0 ==> rows.last().slot <= end,
     ensures above(rows, rows.len() as int, end),
 {
+    hide(recorded);
     assert forall|i: int| 0 <= i < rows.len() implies (#[trigger] rows[i]).slot <= end by {
         if i < rows.len() - 1 { ascending(rows, i, rows.len() - 1); }
     }

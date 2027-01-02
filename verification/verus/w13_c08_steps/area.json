@@ -164,7 +164,7 @@
         {
           "file": "rust/crates/tx-derive/src/family/request/request_step.rs",
           "function": "canonical_bytes",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },

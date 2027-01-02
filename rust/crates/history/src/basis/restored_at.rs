@@ -15,7 +15,7 @@ use super::interval::RestoreMark;
 verus! {
 
 /// `scoped` is what a scope recorded of its cut, `None` for a restore without a scope. The least time stands for no time.
-pub closed spec fn goes_back_to(cap: i64, scoped: Option<Option<i64>>) -> Option<i64> {
+pub open spec fn goes_back_to(cap: i64, scoped: Option<Option<i64>>) -> Option<i64> {
     match scoped {
         Some(cut) => cut,
         None => if cap == i64::MIN { None } else { Some(cap) },

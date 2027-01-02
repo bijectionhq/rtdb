@@ -7,7 +7,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) closed spec fn requires_frame_spec(receipt: bool, settlement: bool, release: bool, globals: bool, counter: bool) -> bool {
+pub(super) open spec fn requires_frame_spec(receipt: bool, settlement: bool, release: bool, globals: bool, counter: bool) -> bool {
     receipt || (settlement && !release) || globals || counter
 }
 

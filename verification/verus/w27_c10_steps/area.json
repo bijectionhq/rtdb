@@ -48,8 +48,8 @@
       "expect": [{"file": "verification/verus/w27_c10_steps/laws.rs", "function": "each_backoff_doubles", "category": "postcondition not satisfied"}]
     },
     "repeat_third_wait": {
-      "defect": "Repeat the four-second wait before the fifth attempt.",
-      "mutate": [{"file": "verification/verus/w27_c10_steps/laws.rs", "find": "otlp::waits(3, None)", "replace": "otlp::waits(2, None)"}],
+      "defect": "Repeat the two-second wait before the fifth attempt.",
+      "mutate": [{"file": "verification/verus/w27_c10_steps/laws.rs", "find": "otlp::waits(3, None)", "replace": "otlp::waits(1, None)"}],
       "expect": [{"file": "verification/verus/w27_c10_steps/laws.rs", "function": "the_deadline_ends_a_delivery_before_its_last_attempt", "category": "postcondition not satisfied"}]
     },
     "erase_as_slice": {

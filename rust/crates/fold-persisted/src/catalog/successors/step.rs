@@ -55,12 +55,12 @@ pub(super) fn puncture_error<E>(punctured: E, missing: Option<E>) -> E {
 verus! {
 
 // lean-link: erase_review = RTDB.Erase.Review.replacementData
-pub(super) closed spec fn replacement_data_spec<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {
+pub(super) open spec fn replacement_data_spec<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {
     match patch { Some(replacement) => Some(replacement), None => previous }
 }
 
 // lean-link: erase_review = RTDB.Erase.Review.overlayAfter
-pub(super) closed spec fn overlay_after_spec<T>(previous: Option<T>, patch: Option<T>, writes_data: bool) -> Option<T> {
+pub(super) open spec fn overlay_after_spec<T>(previous: Option<T>, patch: Option<T>, writes_data: bool) -> Option<T> {
     if writes_data { None } else {
         match patch { Some(current) => Some(current), None => previous }
     }

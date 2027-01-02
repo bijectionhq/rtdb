@@ -315,7 +315,7 @@
     "the_replay_sample_is_not_mixed": {
       "defect": "The replay sample takes the high bits of the raw seed, so small seeds are always chosen.",
       "mutate": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "find": "    let mixed = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64);", "replace": "    let mixed = seed;"}],
-      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "replay_fraction", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/guidance/src/replay/replay_step.rs", "function": "replay_fraction", "category": "assertion failed"}]
     },
     "the_replay_sample_is_inverted": {
       "defect": "Replay takes the seeds at or above the cutoff.",

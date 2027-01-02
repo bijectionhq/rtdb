@@ -31,7 +31,7 @@ pub(super) open spec fn tag(kind: ChangeKind) -> u8 {
 }
 
 // lean-link: scope_verdict = RTDB.Writer.SuspensionKind.routerKind
-pub(super) closed spec fn router_erases_spec(kind: ChangeKind) -> bool {
+pub(super) open spec fn router_erases_spec(kind: ChangeKind) -> bool {
     kind is Taint || kind is Retire
 }
 

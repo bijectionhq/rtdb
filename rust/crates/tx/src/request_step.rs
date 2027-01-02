@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub closed spec fn encoded_part(part: u64) -> Option<u64> {
+pub open spec fn encoded_part(part: u64) -> Option<u64> {
     if part == 0 { None } else { Some(part) }
 }
 

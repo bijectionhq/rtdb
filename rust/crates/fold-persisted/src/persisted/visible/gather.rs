@@ -339,7 +339,7 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(offer == view(event)); }
     if events.is_empty() && (offer.erases || (offer.lo <= from && to <= offer.hi) || from >= to) {
-        events.reserve_exact(1);
+        *events = Vec::with_capacity(1);
         events.push(event);
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {

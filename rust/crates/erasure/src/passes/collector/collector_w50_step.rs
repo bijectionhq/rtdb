@@ -40,7 +40,7 @@ pub(super) fn review_holds<T, E>(settled: Result<T, (E, bool)>) -> Result<(), E>
         out.0 <==> unreadable == 0 && !owes,
         out.1 <==> missing_mark || unreadable != 0,
 ))]
-pub(in crate::passes) fn publication_facts(missing_mark: bool, unreadable: usize, owes: bool) -> (bool, bool) {
+pub(crate) fn publication_facts(missing_mark: bool, unreadable: usize, owes: bool) -> (bool, bool) {
     (unreadable == 0 && !owes, missing_mark || unreadable > 0)
 }
 

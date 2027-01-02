@@ -75,7 +75,7 @@ pub(crate) open spec fn reflects(line: Seq<(u64, u64)>, erase: u64, i: int) -> b
 }
 
 /// `at` is the newest version at which an erase through `through` can have taken effect.
-pub(crate) closed spec fn is_last_effect(shared: Option<u64>, through: u64, reflected: Option<u64>, at: Option<u64>) -> bool {
+pub(crate) open spec fn is_last_effect(shared: Option<u64>, through: u64, reflected: Option<u64>, at: Option<u64>) -> bool {
     match shared {
         None => at == reflected,
         Some(shared) => if through <= shared { at == Some(through) } else {

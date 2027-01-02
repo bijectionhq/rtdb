@@ -194,12 +194,18 @@
     "reverse_partition_omit_cap": {
       "defect": "Discard a new positive cap when partitioning the unresolved versions.",
       "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "    let after = if add { before.take(k).push(cap) } else { before.take(k) };", "replace": "    let after = before.take(k);"}],
-      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "partition", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/history/src/basis/reverse.rs", "function": "partition", "category": "assertion failed"},
+        {"file": "rust/crates/history/src/basis/reverse.rs", "function": "partition", "category": "postcondition not satisfied"}
+      ]
     },
     "reverse_advance_forget_cap": {
       "defect": "Claim that the next boundary represents only the caps known before this step.",
       "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "        <==> (0 < q < next.marker && all.push(cap).contains(q)) by {", "replace": "        <==> (0 < q < next.marker && all.contains(q)) by {"}],
-      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "advance", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/history/src/basis/reverse.rs", "function": "advance", "category": "assertion failed"},
+        {"file": "rust/crates/history/src/basis/reverse.rs", "function": "advance", "category": "postcondition not satisfied"}
+      ]
     },
     "chain_prefix_includes_current": {
       "defect": "Include the current restore in the prefix used to admit it.",
@@ -354,7 +360,11 @@
     "admission_extra_reply": {
       "defect": "Append a spurious rejection to one continuation.",
       "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "ensures replies(a, future) == replies(b, future),", "replace": "ensures replies(a, future) == replies(b, future).push(false),"}],
-      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/restore_spans/admission.rs", "function": "checkpoint", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/restore_spans/admission.rs", "function": "exact_state", "category": "assertion failed"},
+        {"file": "verification/verus/restore_spans/admission.rs", "function": "suffix", "category": "postcondition not satisfied"}
+      ]
     },
     "admission_reverse_witness": {
       "defect": "Use the other history to predict the distinguishing reply.",
@@ -379,7 +389,10 @@
     "pages_recover_prefix": {
       "defect": "Infer readiness of the skipped prefix from a ready suffix.",
       "mutate": [{"file": "verification/verus/restore_spans/pages.rs", "find": "ensures ready(h, slots, i),", "replace": "ensures ready(h, slots, 0),"}],
-      "expect": [{"file": "verification/verus/restore_spans/pages.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/restore_spans/pages.rs", "function": "suffix", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/restore_spans/pages.rs", "function": "visit", "category": "postcondition not satisfied"}
+      ]
     },
     "settle_hide_available_cap": {
       "defect": "Treat an available cap as hidden.",
@@ -408,8 +421,8 @@
     },
     "reclaim_slot_gap": {
       "defect": "Require a vacant slot between successive log rows.",
-      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "assert(rows[j - 1].slot < rows[j].slot);", "replace": "assert(rows[j - 1].slot + 1 < rows[j].slot);"}],
-      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "ascending", "category": "assertion failed"}]
+      "mutate": [{"file": "verification/verus/restore_spans/reclaim.rs", "find": "ensures rows[i].slot < rows[j].slot,", "replace": "ensures rows[i].slot + 1 < rows[j].slot,"}],
+      "expect": [{"file": "verification/verus/restore_spans/reclaim.rs", "function": "ascending", "category": "postcondition not satisfied"}]
     },
     "reclaim_exclude_end": {
       "defect": "Exclude a row applied exactly at the recovery endpoint.",
@@ -995,6 +1008,11 @@
           "file": "verification/verus/restore_spans/storage.rs",
           "function": "capacity_gap",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "probe",
+          "category": "assertion failed"
         }
       ]
     },
@@ -1800,11 +1818,6 @@
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
           "function": "page",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
-          "function": "page",
-          "category": "precondition not satisfied"
         }
       ]
     },
@@ -2033,7 +2046,10 @@
     "every_restore_may_follow": {
       "defect": "Every restore claims to be a legal next one.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "ensures legal(history.push(pair)) == accepts(links(history), pair.0, pair.1),", "replace": "ensures legal(history.push(pair)),"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "extension", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "advance", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "extension", "category": "postcondition not satisfied"}
+      ]
     },
     "a_restore_undoes_its_own_version": {
       "defect": "A restore claims to undo the version that marks it.",

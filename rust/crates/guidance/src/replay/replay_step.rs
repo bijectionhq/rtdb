@@ -16,7 +16,10 @@ use vstd::prelude::*;
 pub fn replay_fraction(seed: u64) -> u64 {
     let mixed = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(mixed >> 11u64 < 0x20_0000_0000_0000u64) by (bit_vector); }
+    proof! {
+        assert(mixed == seed.wrapping_mul(0x9e37_79b9_7f4a_7c15u64));
+        assert(mixed >> 11u64 < 0x20_0000_0000_0000u64) by (bit_vector);
+    }
     mixed >> 11u64
 }
 
