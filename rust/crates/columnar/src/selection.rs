@@ -76,6 +76,13 @@ impl PredicateSelection {
 
     pub fn contains(&self, row: usize) -> bool { self.mask.value(row) }
 
+    pub fn intersect(&self, other: &Self, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        self.validate_len(other.mask.len())?;
+        let reservation = memory.reserve(Self::bitmap_bound(self.mask.len()))?;
+        let values = self.mask.values() & other.mask.values();
+        Self::settled(values, reservation)
+    }
+
     pub fn contiguous_span(&self) -> Option<Range<usize>> {
         self.contiguous_prefix(self.count)
     }
@@ -140,5 +147,19 @@ mod tests {
             assert_eq!(result.err().unwrap().code, crate::errors::COLUMN_FILTER);
             assert_eq!(memory.used_bytes(), 0);
         }
+    }
+
+    #[test]
+    fn intersect_combines_selection_bitmaps_and_rejects_mismatched_lengths() {
+        let memory = MemoryBudget::new(4096);
+        let a = PredicateSelection::from_bits([true, true, false, true, false].into_iter(), &memory).unwrap();
+        let b = PredicateSelection::from_bits([false, true, true, true, false].into_iter(), &memory).unwrap();
+        let both = a.intersect(&b, &memory).unwrap();
+        assert_eq!(both.count(), 2);
+        assert_eq!((0..5).map(|i| both.contains(i)).collect::<Vec<_>>(), vec![false, true, false, true, false]);
+        let shorter = PredicateSelection::from_bits([true, true].into_iter(), &memory).unwrap();
+        assert_eq!(a.intersect(&shorter, &memory).err().unwrap().code, crate::errors::COLUMN_FILTER);
+        drop((a, b, both, shorter));
+        assert_eq!(memory.used_bytes(), 0);
     }
 }

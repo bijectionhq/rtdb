@@ -1214,12 +1214,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     None => return Ok(None),
                     Some(ResolvedScanTask::Groups(task)) => (task, 0),
                     Some(ResolvedScanTask::Stored { mut groups, _reservation }) => {
-                        let group = groups.next().ok_or_else(row_past_page)?;
-                        let output = self.gather_stored_group(group)?;
-                        self.read.evaluator.check_cancelled()?;
+                        let Some(group) = groups.next() else { continue; };
                         if groups.len() != 0 {
                             self.prefetched.push_front(Ok(ResolvedScanTask::Stored { groups, _reservation }));
                         }
+                        let Some(output) = self.gather_stored_group(group).await? else { continue; };
+                        self.read.evaluator.check_cancelled()?;
                         return Ok(Some(output));
                     }
                     Some(ResolvedScanTask::Predicate { rows, window, input, _reservation }) => {
@@ -1694,7 +1694,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     return Ok(ResolvedScanTask::stored_histories(a, b, reservation));
                 }
                 (Some(a), Some(b)) => {
-                    return self.resolve_put_pair(a, b, self.empty_groups(active.len(), reservation)?);
+                    return self.resolve_put_pair(a, b, active.len(), reservation);
                 }
                 (Some(run), None) if self.future_puts(active, caps, right) => {
                     return self.resolve_put_run(run, active.len(), reservation);
@@ -2662,14 +2662,29 @@ mod pruning_tests {
         };
         Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(1);
         assert!(scan.future_puts(&active, &caps, &original[1]));
-        assert_eq!(winners(pair(&scan, &caps)), [vec![(1, 1), (2, 1), (4, 1)], vec![]]);
+        let ResolvedScanTask::Projected(batch) = pair(&scan, &caps) else { panic!("expected projected rows") };
+        assert_eq!(batch.len, 3);
+        for (at, id) in [1, 2, 4].into_iter().enumerate() {
+            assert_eq!(batch.columns[0].value(at).unwrap(), Value::I64(id));
+        }
         caps[1].cap = Some(ForkCap { at: 4, position: 4, system_time: Timestamp(4), valid_time: None });
         assert!(!scan.future_puts(&active, &caps, &original[1]));
         caps[1].cap = None;
         Arc::get_mut(&mut scan.read).unwrap().bounds = TemporalBounds { valid_time: Interval::ALL, ..bounds(2) };
         assert!(scan.shared_valid_span(&active, &original[0], &original[1]));
         assert!(!scan.shared_valid_span(&active, &original[2], &original[3]));
-        assert_eq!(winners(pair(&scan, &caps)), [vec![(2, 1), (4, 1)], vec![(1, 2), (3, 2), (5, 2)]]);
+        let overlapping = pair(&scan, &caps);
+        assert!(matches!(overlapping, ResolvedScanTask::Stored { .. }));
+        scan.prefetched.clear();
+        scan.prefetched.push_back(Ok(overlapping));
+        for expected in [vec![2, 4], vec![1, 3, 5]] {
+            let batch = scan.next_batch().await.unwrap().unwrap();
+            assert_eq!(batch.len, expected.len());
+            for (at, id) in expected.into_iter().enumerate() {
+                assert_eq!(batch.columns[0].value(at).unwrap(), Value::I64(id));
+            }
+        }
+        assert!(scan.prefetched.is_empty());
         Arc::get_mut(&mut scan.read).unwrap().bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
         let history = pair(&scan, &caps);
         assert!(matches!(history, ResolvedScanTask::Stored { .. }));

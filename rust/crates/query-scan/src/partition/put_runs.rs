@@ -4,7 +4,8 @@
 use std::{cmp::Reverse, collections::{BinaryHeap, binary_heap::PeekMut}, sync::Arc};
 
 use crate::partition_step::PutWindow;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::PredicateSelection;
 use rtdb_storage_encoding::time::row_rank::precedes;
 
 use super::{
@@ -32,12 +33,13 @@ pub(super) struct PutRun<'a> {
 pub(super) struct StoredGroup {
     rows: ActiveRows,
     range: std::ops::Range<usize>,
+    mask: Option<PredicateSelection>,
 }
 
 impl ResolvedScanTask {
     pub(super) fn stored_histories(left: PutRun<'_>, right: PutRun<'_>, reservation: Arc<MemoryReservation>) -> Self {
         let (first, last) = if left.place < right.place { (left, right) } else { (right, left) };
-        let group = |run: PutRun<'_>| StoredGroup { rows: run.rows.clone(), range: run.at..run.end };
+        let group = |run: PutRun<'_>| StoredGroup { rows: run.rows.clone(), range: run.at..run.end, mask: None };
         let groups = vec![group(first), group(last)].into_iter();
         Self::Stored { groups, _reservation: reservation }
     }
@@ -149,19 +151,58 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             && !self.observation.observes_projection() && crate::projection::stored_only(&self.read.scan.columns))
     }
 
-    pub(super) fn gather_stored_group(&self, group: StoredGroup) -> Result<ColumnBatch> {
-        let StoredGroup { rows, range } = group;
-        let count = range.len().min(self.output_limit());
-        if self.read.scan.columns.is_empty() {
-            return Ok(ColumnBatch::sharing(Vec::new(), count, self.read.evaluator.memory().reserve(256)?));
+    pub(super) async fn gather_stored_group(&mut self, group: StoredGroup) -> Result<Option<ColumnBatch>> {
+        let StoredGroup { rows, range, mask } = group;
+        if range.is_empty() { return Ok(None); }
+        if let Some(filter) = self.filter.as_deref() {
+            let fields = filter.schema().fields();
+            let input = match self.put_columns(&rows, PutWindow::Rows(range.start), range.len(), fields)? {
+                Some(batch) => batch,
+                None => self.gather_put_positions_for(&rows, range.len(), range.clone().enumerate().map(|(i, at)| {
+                    self.read.evaluator.check_cancelled_at(i)?;
+                    rows.location(at)
+                }), fields)?,
+            };
+            return self.filter_puts_with_mask(&rows, PutWindow::Rows(range.start), input, mask.as_ref()).await;
         }
-        if let Some(output) = self.put_columns(&rows, PutWindow::Rows(range.start), count, &self.read.scan.columns)? {
-            return Ok(output);
+        let memory = self.read.evaluator.memory();
+        let columns = &self.read.scan.columns;
+        let Some(mask) = mask else {
+            let count = range.len().min(self.output_limit());
+            if count == 0 { return Ok(None); }
+            if columns.is_empty() {
+                return Ok(Some(ColumnBatch::sharing(Vec::new(), count, memory.reserve(256)?)));
+            }
+            if let Some(output) = self.put_columns(&rows, PutWindow::Rows(range.start), count, columns)? {
+                return Ok(Some(output));
+            }
+            return self.gather_put_positions(&rows, count, range.take(count).enumerate().map(|(i, at)| {
+                self.read.evaluator.check_cancelled_at(i)?;
+                rows.location(at)
+            })).map(Some);
+        };
+        mask.validate_len(range.len())?;
+        let count = mask.count().min(self.output_limit());
+        if count == 0 { return Ok(None); }
+        if columns.is_empty() {
+            return Ok(Some(ColumnBatch::sharing(Vec::new(), count, memory.reserve(256)?)));
         }
-        self.gather_put_positions(&rows, count, range.take(count).enumerate().map(|(i, at)| {
+        let span = mask.contiguous_prefix(count);
+        if let Some(span) = &span
+            && let Some(start) = range.start.checked_add(span.start)
+            && let Some(output) = self.put_columns(&rows, PutWindow::Rows(start), count, columns)?
+        {
+            return Ok(Some(output));
+        }
+        if count == mask.count()
+            && let Some(batch) = self.put_columns(&rows, PutWindow::Rows(range.start), range.len(), columns)?
+        {
+            return batch.select_predicate(&mask, memory).map(Some);
+        }
+        self.gather_put_positions(&rows, count, mask.mask().values().set_indices().take(count).enumerate().map(|(i, offset)| {
             self.read.evaluator.check_cancelled_at(i)?;
-            rows.location(at)
-        }))
+            rows.location(range.start.checked_add(offset).ok_or_else(row_past_page)?)
+        })).map(Some)
     }
 
     /// The other page already passed the cut. A strictly ordered page of
@@ -315,6 +356,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub(super) async fn filter_puts(
         &mut self, active: &ActiveRows, window: PutWindow, input: ColumnBatch,
     ) -> Result<Option<ColumnBatch>> {
+        self.filter_puts_with_mask(active, window, input, None).await
+    }
+
+    async fn filter_puts_with_mask(
+        &mut self, active: &ActiveRows, window: PutWindow, input: ColumnBatch, mask: Option<&PredicateSelection>,
+    ) -> Result<Option<ColumnBatch>> {
         let filter = self.filter.as_deref().ok_or_else(|| {
             invalid(crate::errors::FRAGMENT_PREDICATE, "A scan lost the predicate for a prepared page")
         })?;
@@ -323,6 +370,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         evaluator.check_cancelled()?;
         let winners = input.len;
         selection.validate_len(winners)?;
+        let selection = match mask {
+            Some(mask) => selection.intersect(mask, evaluator.memory())?,
+            None => selection,
+        };
         let count = selection.count().min(self.output_limit());
         if count == 0 { return Ok(None); }
         let columns = &self.read.scan.columns;
@@ -378,6 +429,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     fn gather_put_positions(
         &self, active: &ActiveRows, count: usize, positions: impl Iterator<Item = Result<(u32, u32)>>,
     ) -> Result<ColumnBatch> {
+        self.gather_put_positions_for(active, count, positions, &self.read.scan.columns)
+    }
+
+    fn gather_put_positions_for(
+        &self, active: &ActiveRows, count: usize, positions: impl Iterator<Item = Result<(u32, u32)>>,
+        columns: &[Field],
+    ) -> Result<ColumnBatch> {
         let batches = match active {
             ActiveRows::Live { table, .. } => table.relation().len(),
             ActiveRows::File(_) => 1,
@@ -387,17 +445,22 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             ActiveRows::Live { table, .. } => table.relation().get(slot).map(|(_, batch)| batch.as_ref()),
             ActiveRows::File(batch) if slot == 0 => Some(batch.as_ref()),
             _ => None,
-        }, &self.read.scan.columns, self.read.evaluator.memory())
+        }, columns, self.read.evaluator.memory())
     }
 
     pub(super) fn resolve_put_pair<'a>(
-        &self, mut left: PutRun<'a>, mut right: PutRun<'a>, mut task: ResolvedGroups,
+        &self, mut left: PutRun<'a>, mut right: PutRun<'a>, groups: usize, reservation: Arc<MemoryReservation>,
     ) -> Result<ResolvedScanTask> {
         let count_only = partition_step::count_only(self.filter.is_some(), self.read.scan.columns.len());
         if count_only {
             let count = self.count_put_pair(left, right)?;
-            return count_rows(task, count);
+            let charge = self.read.evaluator.memory().reserve(256)?;
+            return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
         }
+        if let Some(stored) = self.stored_put_pair(&left, &right, Arc::clone(&reservation))? {
+            return Ok(stored);
+        }
+        let mut task = self.empty_groups(groups, reservation)?;
         let mut visited = 0;
         while let Some((run, at)) = PutRun::take_first(&mut left, &mut right)? {
             self.read.evaluator.check_cancelled_at(visited)?;
@@ -405,6 +468,73 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             visited += 1;
         }
         Ok(ResolvedScanTask::Groups(task))
+    }
+
+    /// Two distinct put runs with strictly separated system times admit every row of the newer run
+    /// and every non-superseded row of the older run directly from their backing Arrow columns.
+    fn stored_put_pair(
+        &self, left: &PutRun<'_>, right: &PutRun<'_>, reservation: Arc<MemoryReservation>,
+    ) -> Result<Option<ResolvedScanTask>> {
+        if !left.every_row() || !right.every_row() || left.history || right.history
+            || !self.read.scan.nullness.is_empty()
+            || self.observation.observes_projection()
+            || !crate::projection::stored_only(&self.read.scan.columns)
+        {
+            return Ok(None);
+        }
+        if let Some(filter) = self.filter.as_deref()
+            && (filter.text_predicate().is_some() || !crate::projection::stored_only(filter.schema().fields()))
+        {
+            return Ok(None);
+        }
+        let (Some(left_puts), Some(right_puts)) = (left.rows.puts(), right.rows.puts()) else {
+            return Ok(None);
+        };
+        let left_newer = if left_puts.oldest.system_from > right_puts.newest.system_from {
+            true
+        } else if right_puts.oldest.system_from > left_puts.newest.system_from {
+            false
+        } else {
+            return Ok(None);
+        };
+        let (Some(left_iids), Some(right_iids)) = (DistinctIids::of(left), DistinctIids::of(right)) else {
+            return Ok(None);
+        };
+        let (older_iids, newer_iids) = if left_newer { (right_iids, left_iids) } else { (left_iids, right_iids) };
+        let older_survivors = surviving_older_mask(
+            older_iids, newer_iids, self.read.evaluator.memory(),
+            |step| self.read.evaluator.check_cancelled_at(step),
+        )?;
+        let (left_keep, right_keep) = if left_newer {
+            (OlderSurvivors::All, older_survivors)
+        } else {
+            (older_survivors, OlderSurvivors::All)
+        };
+        let mut groups = Vec::with_capacity(2);
+        let push_group = |groups: &mut Vec<StoredGroup>, run: &PutRun<'_>, keep: OlderSurvivors| {
+            if run.at == run.end { return; }
+            match keep {
+                OlderSurvivors::None => {}
+                OlderSurvivors::All => groups.push(StoredGroup {
+                    rows: run.rows.clone(),
+                    range: run.at..run.end,
+                    mask: None,
+                }),
+                OlderSurvivors::Some(mask) => groups.push(StoredGroup {
+                    rows: run.rows.clone(),
+                    range: run.at..run.end,
+                    mask: Some(mask),
+                }),
+            }
+        };
+        if left.place < right.place {
+            push_group(&mut groups, left, left_keep);
+            push_group(&mut groups, right, right_keep);
+        } else {
+            push_group(&mut groups, right, right_keep);
+            push_group(&mut groups, left, left_keep);
+        }
+        Ok(Some(ResolvedScanTask::Stored { groups: groups.into_iter(), _reservation: reservation }))
     }
 
     fn count_put_pair(&self, mut left: PutRun<'_>, mut right: PutRun<'_>) -> Result<usize> {
@@ -596,6 +726,85 @@ fn count_distinct_union(
     Ok(count + (small_len - i) + (large_len - j))
 }
 
+enum OlderSurvivors {
+    All,
+    None,
+    Some(PredicateSelection),
+}
+
+fn surviving_older_mask(
+    older: DistinctIids<'_>,
+    newer: DistinctIids<'_>,
+    memory: &Arc<MemoryBudget>,
+    mut check_cancelled: impl FnMut(usize) -> Result<()>,
+) -> Result<OlderSurvivors> {
+    let (older_len, newer_len) = (older.len(), newer.len());
+    if older_len == 0 {
+        return Ok(OlderSurvivors::None);
+    }
+    if newer_len == 0 {
+        return Ok(OlderSurvivors::All);
+    }
+    let (Some(old_first), Some(old_last)) = (older.get(0), older.get(older_len - 1)) else {
+        return Ok(OlderSurvivors::None);
+    };
+    let (Some(new_first), Some(new_last)) = (newer.get(0), newer.get(newer_len - 1)) else {
+        return Ok(OlderSurvivors::All);
+    };
+    if new_last < old_first || new_first > old_last {
+        return Ok(OlderSurvivors::All);
+    }
+    let reservation = memory.reserve(PredicateSelection::bitmap_bound(older_len))?;
+    let mut bits = arrow_buffer::BooleanBufferBuilder::new(older_len);
+    bits.append_n(older_len, true);
+    let mut superseded = 0usize;
+    if newer_len.saturating_mul(6) < older_len {
+        let mut base = 0usize;
+        for i in 0..newer_len {
+            check_cancelled(i)?;
+            let Some(key) = newer.get(i) else { break };
+            let tail = older.slice_from(base);
+            let offset = tail.partition_point(&key);
+            let pos = base + offset;
+            if older.get(pos) == Some(key) {
+                bits.set_bit(pos, false);
+                superseded += 1;
+                base = pos + 1;
+            } else {
+                base = pos;
+            }
+            if base >= older_len {
+                break;
+            }
+        }
+    } else {
+        let (mut i, mut j, mut step) = (0usize, 0usize, 0usize);
+        while let (Some(old_key), Some(new_key)) = (older.get(i), newer.get(j)) {
+            check_cancelled(step)?;
+            step += 1;
+            match old_key.cmp(&new_key) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    bits.set_bit(i, false);
+                    superseded += 1;
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+    }
+    if superseded == 0 {
+        return Ok(OlderSurvivors::All);
+    }
+    if superseded == older_len {
+        return Ok(OlderSurvivors::None);
+    }
+    let selection = PredicateSelection::settled(bits.finish(), reservation)?;
+    selection.validate_len(older_len)?;
+    Ok(OlderSurvivors::Some(selection))
+}
+
 #[cfg(test)]
 mod count_distinct_tests {
     use std::collections::BTreeSet;
@@ -642,5 +851,42 @@ mod count_distinct_tests {
         let small_mixed: Vec<_> = (0u128..100).map(|v| header(v * 10 + 1)).collect();
         assert_eq!(count_distinct_union(DistinctIids::Plain(&large), DistinctIids::Headers(&small_hits), |_| Ok(())).unwrap(), 1000);
         assert_eq!(count_distinct_union(DistinctIids::Plain(&large), DistinctIids::Headers(&small_mixed), |_| Ok(())).unwrap(), 1100);
+    }
+
+    #[test]
+    fn surviving_older_mask_matches_set_difference_across_all_paths() {
+        let memory = MemoryBudget::new(1 << 20);
+        let check_case = |older_ids: &[u128], newer_ids: &[u128]| {
+            let older_plain: Vec<_> = older_ids.iter().copied().map(iid_bytes).collect();
+            let newer_hdr: Vec<_> = newer_ids.iter().copied().map(header).collect();
+            let newer_set: BTreeSet<u128> = newer_ids.iter().copied().collect();
+            let expected: Vec<bool> = older_ids.iter().map(|id| !newer_set.contains(id)).collect();
+            let result = surviving_older_mask(
+                DistinctIids::Plain(&older_plain),
+                DistinctIids::Headers(&newer_hdr),
+                &memory,
+                |_| Ok(()),
+            ).unwrap();
+            match result {
+                OlderSurvivors::All => assert!(expected.iter().all(|&keep| keep)),
+                OlderSurvivors::None => assert!(expected.iter().all(|&keep| !keep)),
+                OlderSurvivors::Some(mask) => {
+                    let actual: Vec<bool> = (0..older_ids.len()).map(|i| mask.contains(i)).collect();
+                    assert_eq!(actual, expected);
+                }
+            }
+        };
+        check_case(&[], &[1, 2]);
+        check_case(&[1, 2, 3], &[]);
+        check_case(&[1, 2, 3], &[10, 11]);
+        check_case(&[10, 11], &[1, 2, 3]);
+        check_case(&[1, 2, 3], &[1, 2, 3]);
+        check_case(&[1, 3, 5, 7], &[2, 3, 6, 7, 8]);
+        let large: Vec<u128> = (0..500).map(|v| v * 2).collect();
+        let small_overlap: Vec<u128> = (0..25).map(|v| v * 20).collect();
+        let small_disjoint: Vec<u128> = (0..25).map(|v| v * 20 + 1).collect();
+        check_case(&large, &small_overlap);
+        check_case(&large, &small_disjoint);
+        assert_eq!(memory.used_bytes(), 0);
     }
 }
