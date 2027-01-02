@@ -1850,7 +1850,11 @@ impl IidReader for PointIids<'_> {
         }
         let (index, offset) = self.table.locate_row(row)?;
         let (start, batch) = self.table.relation.get(index).ok_or_else(|| invalid("Live table chunk is absent"))?;
-        self.batch.set((index + 1, *start, batch.headers()));
+        let headers = batch.headers();
+        self.batch.set((index + 1, *start, headers));
+        if let Some(header) = headers.get(offset as usize) {
+            return Ok(header.iid);
+        }
         batch.header(offset as usize).map(|header| header.iid)
     }
 }
