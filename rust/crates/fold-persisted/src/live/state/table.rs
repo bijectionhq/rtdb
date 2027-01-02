@@ -839,7 +839,7 @@ impl LiveTable {
         let leaf = self.leaf_for_iid(iid)?;
         let rows = match table_step::iid_lookup_step(leaf, prepaid) {
             IidLookup::Absent => None,
-            IidLookup::Prepaid(leaf, memory) => Some(self.located_rows_in(leaf, memory)?),
+            IidLookup::Prepaid(leaf, memory) => Some(self.locate_iid_rows(leaf, [iid], Some(memory))?),
             IidLookup::Shared(leaf) => match self.cached_located_rows(leaf)? {
                 Some(rows) => Some(rows),
                 None => self.probe_iids(leaf, [iid])?,

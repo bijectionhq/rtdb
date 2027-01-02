@@ -916,6 +916,33 @@ use arrow_array::Array;
     }
 
     #[test]
+    fn a_prepaid_point_funds_only_its_history_and_cannot_borrow_cached_rows() {
+        let docs = TableRef::new("public", "docs");
+        let memory = MemoryBudget::new(1 << 26);
+        let mut live = LiveTable::new(docs.clone(), TrieConfig::default());
+        for id in 0..66 { live = live.append(&put(id, &memory), Timestamp(id)).unwrap(); }
+        let cached = live.located_rows(live.trie().leaves()[0]).unwrap();
+        let held = memory.used_bytes();
+        let private = memory.prepay(1024).unwrap();
+        let denied = memory.prepay(1).unwrap();
+        for id in [7, 65, 99] {
+            let iid = test_iid(&docs, &EntityId::Integer(id));
+            let (rows, range) = live.iid_rows(iid, Some(&private)).unwrap();
+            let rows = rows.unwrap();
+            assert!(!Arc::ptr_eq(&rows, &cached));
+            assert_eq!(rows.headers.len(), usize::from(id != 99));
+            assert_eq!(&rows.headers[range], live.iid_headers(iid).unwrap().collect::<Vec<_>>().as_slice());
+            assert!(private.used_bytes() > 0);
+            drop(rows);
+            assert_eq!(private.used_bytes(), 0);
+            assert!(live.iid_rows(iid, Some(&denied)).is_err_and(|error| error.is_memory_exhausted()));
+            assert_eq!(denied.used_bytes(), 0);
+        }
+        drop((private, denied));
+        assert_eq!(memory.used_bytes(), held);
+    }
+
+    #[test]
     fn sparse_writer_probes_keep_pending_history_and_reuse_only_funded_rows() {
         let docs = TableRef::new("public", "docs");
         let iid = |id| test_iid(&docs, &EntityId::Integer(id));
