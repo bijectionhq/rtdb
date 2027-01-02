@@ -8,7 +8,6 @@
 //! holds no object, and what it says of an upload is synced where it is told.
 
 use std::{
-    collections::BTreeSet,
     fs::{self, File},
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -65,12 +64,49 @@ pub(crate) struct RootLock {
     _holder: File,
 }
 
+/// Keep a single directory inline. A larger inventory needs membership checks only.
+#[derive(Default)]
+enum SyncedDirectories {
+    #[default]
+    Empty,
+    One(PathBuf),
+    #[allow(clippy::disallowed_types, reason = "The sync decision never depends on traversal order.")]
+    Many(std::collections::HashSet<PathBuf>),
+}
+
+impl SyncedDirectories {
+    fn contains(&self, directory: &Path) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::One(path) => path == directory,
+            Self::Many(paths) => paths.contains(directory),
+        }
+    }
+
+    fn insert(&mut self, directory: PathBuf) {
+        match self {
+            Self::Empty => *self = Self::One(directory),
+            Self::One(path) if *path == directory => {}
+            Self::One(path) => *self = Self::Many([std::mem::take(path), directory].into()),
+            Self::Many(paths) => { paths.insert(directory); }
+        }
+    }
+
+    fn remove(&mut self, directory: &Path) {
+        match self {
+            Self::One(path) if path == directory => *self = Self::Empty,
+            Self::Many(paths) => { paths.remove(directory); }
+            _ => {}
+        }
+    }
+}
+
 /// The directories that this handle found durable.
 #[derive(Default)]
 struct Names {
     /// The count of changes for which `directories` holds.
     count: u64,
-    directories: BTreeSet<PathBuf>,
+    directories: SyncedDirectories,
 }
 
 impl RootLock {
@@ -276,7 +312,7 @@ impl RootGuard<'_> {
         let count = decode_change_count(bytes).ok_or_else(invalid)?;
         let mut names = self.names.lock();
         if is_changed(names.count, count) {
-            *names = Names { count, directories: BTreeSet::new() };
+            *names = Names { count, directories: Default::default() };
         }
         Ok(())
     }
@@ -540,6 +576,27 @@ mod tests {
         two.lock(Custody::Durable).unwrap().create(&key, staged(root, &key)).unwrap();
         assert!(observe(), "the other handle invalidated this observation");
         assert!(!observe());
+    }
+
+    #[test]
+    fn directory_invalidation_follows_path_components_and_leaves_siblings_alone() {
+        let disk = tempfile::tempdir().unwrap();
+        let lock = RootLock::open(disk.path(), FSYNC).unwrap();
+        let branch = disk.path().join("tree");
+        let alias = branch.join("./branch/");
+        let target = branch.join("branch");
+        let sibling = branch.join("branch-2");
+        fs::create_dir_all(&target).unwrap();
+        fs::create_dir(&sibling).unwrap();
+        let mut guard = lock.lock(Custody::Durable).unwrap();
+        for directory in [&target, &sibling] {
+            guard.settle(directory, Unsettled::new((), false, Step::Before)).unwrap();
+        }
+        assert!(lock.synced_at(&alias).is_some());
+        guard.announce(&alias).unwrap();
+        assert_eq!(lock.synced_at(&target), None);
+        assert!(lock.synced_at(&sibling).is_some());
+        assert!(syncing(|| guard.settle(&target, Unsettled::new((), false, Step::Before)).unwrap()).1);
     }
 
     #[test]
