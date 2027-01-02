@@ -2195,12 +2195,12 @@ async fn delivery_replays_a_lagging_prefix_only_for_an_assigned_follower() {
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let mut writer = cell.writer(DATABASE, 1).await;
     let mut reader = cell.reader(DATABASE).await;
     let owner = std::sync::Arc::new(());
     reader.assign_follower(&owner).await.unwrap();
     let before = reader.state().head;
-    writer.transact(put(1, 1, "first")).await.unwrap();
+    writer.writes().transact(&put(1, 1, "first")).await.unwrap();
     let advanced = cell.committed(DATABASE).await;
     assert!(advanced > before);
     reader.refresh_for_delivery().await.unwrap();
@@ -2208,7 +2208,7 @@ async fn delivery_replays_a_lagging_prefix_only_for_an_assigned_follower() {
     assert!(reader.seat.phase.writer().is_none());
 
     drop(owner);
-    writer.transact(put(2, 2, "second")).await.unwrap();
+    writer.writes().transact(&put(2, 2, "second")).await.unwrap();
     let refused = reader.refresh_for_delivery().await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::no_writer().code);
     assert_eq!(reader.state().head, advanced);
