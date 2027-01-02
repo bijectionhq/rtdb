@@ -66,7 +66,7 @@
         "lineage opening derives from the requested secret": "fn of\\(secret: &dyn LineageSecret\\) -> Result<Self> \\{ Self::derive\\(&\\*secret\\.lineage_secret\\(\\)\\.await\\?\\) \\}",
         "the absence of the place inventory stays distinct from a missing table": "lineage_step::place_reached\\(self\\.recorded\\.as_ref\\(\\)\\.map\\(\\|recorded\\| \\{\\s*recorded\\.get\\(table\\)\\.is_some_and\\(\\|places\\| places\\.contains\\(&self\\.keys\\.change_place\\(table, place\\)\\)\\)\\s*\\}\\)\\)",
         "the table must supply a row at home or at a matching placement": "lineage_step::row_reached\\(self\\.rows\\.get\\(table\\)\\.map\\(\\|rows\\| \\{\\s*let names = self\\.keys\\.row_at_any_place\\(table, key\\);\\s*rows\\.iter\\(\\)\\.any\\(names\\)\\s*\\}\\)\\)",
-        "the lineage row coordinate and stored iid use the same derived key": "self\\.iid\\.iid\\(table, tag, payload\\)[\\s\\S]*?self\\.0\\.ids\\.iid\\.row_coordinate\\(table, key\\)"
+        "the lineage row coordinate and stored iid use the same derived key": "self\\.iid\\.iid\\(table, tag, payload\\)[\\s\\S]*?pub fn row_coordinate\\(&self, table: &TableRef, key: &\\[u8\\]\\) -> u32 \\{\\s*let iid = self\\.binary_iid\\(table, key\\);\\s*u32::from_be_bytes\\(\\[iid\\.0\\[0\\], iid\\.0\\[1\\], iid\\.0\\[2\\], iid\\.0\\[3\\]\\]\\)"
       }
     }
   ]
