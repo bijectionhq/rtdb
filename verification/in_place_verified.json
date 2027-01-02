@@ -254010,11 +254010,11 @@
       }
     },
     "rust/crates/changes": {
-      "revision": "c08c745cf938240aeca7d1fcfef6b0a77f75096b",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "74560606c6e2fd2b871e486e1deb0e61a3fa0d829e103e840ec96c8e51b1c1a7",
-      "interface": "b530115ec92b9b79e796f1ee5dc36807c0f10699cf824b86f7b877f48da89031",
-      "proof_interface": "d14726de189049d592d327bd899e24609dd869897103eeaf05c7a75ad4d7ac82",
+      "source": "4161c390d3c6165038cb6292448f938fe37f310c8284bbf96b85c14a80c0ca8c",
+      "interface": "ef8a53eb44442e909a335271df6ba786b9c62d3a9af915ed960deeaa0cfb9af8",
+      "proof_interface": "9660515a22e1b253881c6c954492c48aafa7768235b4e6e6d045e4c3dd4522bf",
       "modules": {
         "changes::action_step": {
           "body": "32c9a5071009d33900a349cc45b4beef7cc7817eb273c6818f4aa2692bd9e197",
@@ -355904,11 +355904,11 @@
       }
     },
     "rust/crates/columnar": {
-      "revision": "42e6fb2daca5ddb1bd8dfd3522ab074c1c6a0626",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "8885c1eae093944427bfd1553d913831d8a591aba664d509f243e1169dd4de5c",
-      "interface": "6bd37de0a520ba51ba08758210cad50ed75b207f38d698b0807d404a35b7fbc1",
-      "proof_interface": "a221f3d272db662853b4e28b72ab24af4a81c0efad759d216a27ca039b5c6bb7",
+      "source": "42829b78be17731d4c898929c1c1911cf68b6dfff1d45090d58d669438a53e6c",
+      "interface": "4eb4e9e85194cba41a20cd9693b5170c97ffed3f92ee963bede69fa902a9cdac",
+      "proof_interface": "90f3bfec79581d09dd5ddf065bcf2d01379b7e79fa7fd9ea3689dff1ea6c9ae2",
       "modules": {
         "apply::apply_step": {
           "body": "c763e138e5051b7356b3f02bcbcd5c20f5b47236240f8a487e25dde89d891765",
@@ -363530,11 +363530,11 @@
       }
     },
     "rust/crates/cow-tree": {
-      "revision": "42e6fb2daca5ddb1bd8dfd3522ab074c1c6a0626",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "2ae705f5b65995d57daf19257091640eb63e6992a1400e023c18a8f410329fee",
-      "interface": "9cf576f31171e39083deba5c910d2754afdafc7d50ab15e2524545116f2da175",
-      "proof_interface": "1cad9a952cd662336b7ebcde915a2564c9c0a7b15fe4e5252ef16cade3e21b36",
+      "source": "683f6bfe6b4743d694f6dbe45aa47ae1d671b8fffa2d3101b6499123cbd81e43",
+      "interface": "339bf0a9a6575daea8e2d0b123f7ae69829ac08fd50bcccadc402b5f0f0143b2",
+      "proof_interface": "60e335a9506d3573cfeac593e465d50fcb8b765ff2482cd92109072aa155809c",
       "modules": {
         "cow_page::cow_page_step": {
           "body": "86415ae7cf5696b872eaa334a9045f8286bcd6cd730da8adf4a9f7f39fc9aca3",
@@ -741653,11 +741653,11 @@
       }
     },
     "rust/crates/fold-core": {
-      "revision": "7cad3d6d8feed5a7d9c578eb5245135de23be41c",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "f533676a841ff953f8854b9e1ce52c4fc864584bb4d51abd5bb7996de19b6735",
-      "interface": "debcbf38f2d208dba99f484894ccbddefc3d5e9216cb9ab8ca3cebd13b3ec96b",
-      "proof_interface": "2174a27d6641bcd87c8d2429ee414baa13525d38a81910584d1080082501acab",
+      "source": "a87c14e96c3d25bc593a2f053c465ada49f30253129a67ca0c71985e729f51a4",
+      "interface": "6833ae86d0c0044c6456b92e9ce0b11f4384152f56a9b778c36817e8c862e85e",
+      "proof_interface": "8609ea42cdc0804e07ecea1ccd19311d1ab2b2a6aa1aa2130c51fbfb2e17fa34",
       "modules": {
         "ancestry": {
           "body": "5757cd1f10d8b9258bbb9e3eb92e8597f9d1fc069afc3a82e4cad1da0cafcb95",
@@ -780459,11 +780459,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "f4a08fe3485492c42c2fb6fcef36b55e746f70f7",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "44690ca2cd36560f96717962b56b2caeda66db53d8a9601a64f07882a5b48db9",
-      "interface": "9ef2400f60d92e2164a8df56ad6c183c3ee64e5c45fa5dee607f5be61d6cc2de",
-      "proof_interface": "bf4bacab492c8ba546f2ea6368552b26fd87275148ff53837950d5035848708d",
+      "source": "80506e2b818964fbf6d5eb43f1625a628751326611dc780949035d2720863313",
+      "interface": "f03110e07db8c06ce526552dd1cc73d7b408e3fc018ed684d57cbc81a16d8b1f",
+      "proof_interface": "229c7e76fd2a79fca3a29558f53f3d9348091c2be69e48eaeef9d2441cbc5fe4",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -1016667,11 +1016667,11 @@
       }
     },
     "rust/crates/keys": {
-      "revision": "1e3ee70a584c9ffe75f5b48e0e5126367883ac8f",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0c19bb5a16f946677d43bc4358d5d28c718b7ab97e8ef945a7a84d463c4ae563",
-      "interface": "168304800953e5dd2f6c14817bba685edbac58d07adc354a47074804affdabae",
-      "proof_interface": "21c2748efc62efa184e5e63ba2491c7ee733a572e0110d7c2ebc1ca05f710942",
+      "source": "2ffb02f18c2dd77277b14606da6f9a3054a93bf09d973e6f7999ce1bc5cecf05",
+      "interface": "a5c9fc66e3b4a1edf9385dd6cab45a3d9b92e95f7cf05c9b33003e4992dd004c",
+      "proof_interface": "4ca5403178f7c88dc6fb67b549cce142d02bc47c483b7f00ea217b49387cf3bc",
       "modules": {
         "bucket::end_runs": {
           "body": "354547c5cfe28802be8395d8f920314cce8ad2b8fc0f5d6eca361a4fdb4ea0d4",
@@ -1023866,11 +1023866,11 @@
       }
     },
     "rust/crates/keys-fs": {
-      "revision": "1e3ee70a584c9ffe75f5b48e0e5126367883ac8f",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "68e01ef3d1a00d76358023a9c4a013e1760b80aac9fa88c0aef89c7df732408c",
-      "interface": "6c1e937b077967a090a517093e9797f9d9ecad5f387868eb4d5df3e3a8dd7807",
-      "proof_interface": "b34dcc953d653129ba73b8ea3f02e7dd91de36efaccb44f6874eda314a02100a",
+      "source": "832a4df7d6e1c90cfb19b9bd6814f440321ff0b5a687be79cd9acf6827ee0965",
+      "interface": "1f55e5a5570c7a003f2f7e8a516bd3a25d18fed98a00e183258ba586244dc16a",
+      "proof_interface": "dc16f0d28e51c12def4660172cb9bc763121bf5b8e87bc8280be85ac43dec3d8",
       "modules": {
         "file_step": {
           "body": "b1e44ac681bc2c09e2d8068cee0466f798f1a67af32fa25432f9ccc0950bd74c",
@@ -1030423,11 +1030423,11 @@
       }
     },
     "rust/crates/lang": {
-      "revision": "b36324e2f2d08e4706e6761688a75e5003dcaf3a",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0be041e695f75d8b134d7e79fb75d1059ce86f5b189037a40178d24a32507a0f",
-      "interface": "ea8231420268633d52b6d719918eb3f15053796bce2bcc9237f96d3e6ba27630",
-      "proof_interface": "f17bda3680422927ebe3ee47586b7909026fb994fa6387db0caf38a29dc29486",
+      "source": "946e016e556fcf32a8d8d1395fd609e73cd04ee0e13882fc3908ff646bf27e2a",
+      "interface": "83854db96a31cbefbf8cf6e060d100b723ca185f3ccdf034faa5d4b3fbf91f7c",
+      "proof_interface": "e8d5c3a1088b30fb00c9a6839940495b6562e96a96667f235b5f0daf23f20f92",
       "modules": {
         "aggregate::spatial": {
           "body": "3f40a7e25427602a44fd7042c0cf12085a7d85caf97c047959ddc0783b678238",
@@ -1292129,11 +1292129,11 @@
       }
     },
     "rust/crates/read": {
-      "revision": "c08c745cf938240aeca7d1fcfef6b0a77f75096b",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "58bf72d74c260c8259c5022adf1f26fc71873f9c5ce7e7ee2698f85d9ea040a0",
-      "interface": "8353bf94fbc0e3e182a6b770a63791f31fa1415bf12172471d7788c39479e3f3",
-      "proof_interface": "954540036ae1b90b93504e870b1862a1d22407e342c01f02a3f7d99f1527ebae",
+      "source": "81a73903465e7a818f22f3ab2cc203527f89ca1f0037b04071a5cf634545224b",
+      "interface": "cc42ae5cd0aca8fc01447ee9ca1672b625ca3f9524268ea4ac2bf7a5f1183a70",
+      "proof_interface": "854631adef09592465901c39fa96ada5e839fd385d71e74246e3fffadd2115a6",
       "modules": {
         "aggregate::aggregate_prefix::image": {
           "body": "51b93b051af5e814370729a5583c38ce6ad0f625228b1fbcdcedb63da10d58e9",
@@ -1300586,11 +1300586,11 @@
       }
     },
     "rust/crates/read-tiers": {
-      "revision": "51948991fc2fe8424922ebe0a9640687d78caeca",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "f1b3bac47d68e90ca96c5b51cf4b6bf6475d3d60788e13924959831080fc23eb",
-      "interface": "2e66c41eecc44cacaa33abe0118f42bd8f6050592ad74f1c3bc9d4d0dc028f1f",
-      "proof_interface": "90a7eeb42b084e1dcb257c7336b6dcf90f4981d0940648e4c9b7c82b67774d87",
+      "source": "baa26197293cbe923e320c9b112bb2857b83ae3030915629cc32f360c427921f",
+      "interface": "99a48e8858f8ba1f4e2c475308e7ac818f09459d6fe5b3b7654072e7466b5259",
+      "proof_interface": "3773f5c541f87086041755a78df5a7d6ab0998fb9d7cacfe60442b7889963f5e",
       "modules": {
         "cache_step": {
           "body": "0c0a83bbef6ee7013f8568da01a94c740bfff5976d7b821d5830edda3f389b82",
@@ -1310164,11 +1310164,11 @@
       }
     },
     "rust/crates/reclaim": {
-      "revision": "c08c745cf938240aeca7d1fcfef6b0a77f75096b",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "3c11732a17bd2eead43af610c4a37907481b8583e79533559d3185aaa3cd2eb5",
-      "interface": "e88f4ce55e2428a3f6f4316c361b967b43c4fda5ec32e69046d94e8510f75060",
-      "proof_interface": "9abc62e24dc8bb1ccab58f6202482c5a2322ba3ac530558e2c805f3a799d954d",
+      "source": "ef804b00f24e4f2b90328c070f94cfabac18041804da5426d8d22a4054b51439",
+      "interface": "bbfad28ddf44e9e8c5ee0cff009167fd79fc17c43d411a1960e8f04f9a4cbdce",
+      "proof_interface": "c930250e9d65f2d8cfed0755d930d52540f558b5f85f8bb8bf8675f5c8fe0b89",
       "modules": {
         "admission_step": {
           "body": "93e68d40a515032c073646bfd9632fe86f3b474ee4f55b27f64986ba4d703510",
@@ -1400289,11 +1400289,11 @@
       }
     },
     "rust/crates/series": {
-      "revision": "fd7fc6887ed21a5ef5c6f4b882a2776104e3fba1",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "869a084949d8da8f95a9a81fb97138779bb13f32982fc108e361bec4c8e47dfa",
-      "interface": "3c3500001e6372f7c2d23741d1e5dd2f1ce5fd35963a727f618a8a6910efe327",
-      "proof_interface": "31140bcf838a0b9a4643874f47d10a3c282632c6c1c3ed50b5e6d51c6d589e88",
+      "source": "9c306545d5e9d000577986fbfa81af980c8f102a6bf5d06d6e0f1f43a867f083",
+      "interface": "4a128359e6e238ca72ae1799b6862225d39a5cf4a72884ab578dcc38d88110ed",
+      "proof_interface": "a5d98c0942ed1f6fb686d1ee3449b7ef5d08ec17f9191c61445adbf7d3416e5a",
       "modules": {
         "bucket_step": {
           "body": "117801149baee4e275061eef5914a03068e2c4cb82a0881dfb62a5df184a7f6b",
@@ -1483588,11 +1483588,11 @@
       }
     },
     "rust/crates/sql-syntax": {
-      "revision": "389fe4f90b7947511eadaa509c2e2501c26db138",
+      "revision": "de19aca216389b010d918f3b65509037dcd10a4f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "eb5a0760eab6af9f700b171b01f0a35d86fbd09911a8533d26780caeb796ee25",
-      "interface": "11da9e53e09fee3b27876080d5b055e232fa595d5ed71efd3c0080eba87b9643",
-      "proof_interface": "99e43ee8034bdeb007b32b03ad7cca08eb457287ca1a35e71099ffc25911b201",
+      "source": "e203adbe2a88b05d4b36c294f4ef2b68baf562415084a1cf0e403759ad98d182",
+      "interface": "510a5dbbebbdbc5a280329d340cd79ed551af62b4c5fe64f02c406104dfd5897",
+      "proof_interface": "4c6d5c8ab37941bcf877248ee1ec1eb882548ac3ae6782d0d2dd29d2ed8d3744",
       "modules": {
         "ident::lexicon": {
           "body": "48c931287e7406508b0292e2b8ba31c9b0a97dd60cf9896df5204d067f13701f",
