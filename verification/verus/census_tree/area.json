@@ -1,5 +1,5 @@
 {
-  "summary": "The shape of a census tree, by which its two writers cut a page and its two readers admit one. A leaf holds one indivisible row or at most 512 rows and scheduled changes in total, a branch cuts by the next hexadecimal digit of the row key, a row lies under exactly one child, and the whole key names one row.",
+  "summary": "The shape of a census tree, by which its two writers cut a page and its two readers admit one. A leaf holds one indivisible row or at most 8,192 rows and scheduled changes in total, a branch cuts by the next hexadecimal digit of the row key, a row lies under exactly one child, and the whole key names one row.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs"
   ],
@@ -52,12 +52,12 @@
       ]
     },
     "a_full_leaf_is_cut": {
-      "defect": "A writer splits a leaf with exactly 512 slots in use.",
+      "defect": "A writer splits a leaf with exactly 8,192 slots in use.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "changes > 512 - rows",
-          "replace": "changes >= 512 - rows"
+          "find": "changes > LEAF_SLOTS - rows",
+          "replace": "changes >= LEAF_SLOTS - rows"
         }
       ],
       "expect": [

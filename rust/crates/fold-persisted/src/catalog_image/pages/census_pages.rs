@@ -26,7 +26,7 @@ use super::{delta_bytes, walk};
 mod census_pages_step;
 use census_pages_step::{LeafEdit, Renaming, Revision};
 
-const SNAPSHOT_FORMAT: u32 = 8;
+const SNAPSHOT_FORMAT: u32 = 9;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {
@@ -126,7 +126,7 @@ impl CensusPages {
     pub(super) fn revised(&self, rows: &OrdMap<RowId, Row>, names: &mut impl PageNames) -> Result<Self> {
         let tree = match census_pages_step::revision(self.tree.is_some(), rows.len()) {
             Revision::Empty => None,
-            Revision::Pack => Some(Node::pack(names, 0, rows.iter().map(|(&id, row)| (id, row.clone())).collect())?),
+            Revision::Pack => Some(Node::pack_root(names, rows)?),
             Revision::Edit => self.edited(rows, names)?,
         };
         Ok(Self { rows: rows.clone(), tree })
@@ -134,11 +134,16 @@ impl CensusPages {
 
     /// Route the whole difference together. Name a changed page only after applying every edit below it.
     fn edited(&self, rows: &OrdMap<RowId, Row>, names: &mut impl PageNames) -> Result<Option<Arc<Node>>> {
-        let changes: Vec<_> = self.rows.diff(rows).map(|change| match change {
+        let mut changes = self.rows.diff(rows).peekable();
+        if changes.peek().is_none() { return Ok(self.tree.clone()); }
+        // A single leaf has no unchanged children to preserve. Its successor already stands in key order.
+        if self.tree.as_ref().is_some_and(|root| root.children.is_empty()) {
+            return Node::pack_root(names, rows).map(Some);
+        }
+        let changes = changes.map(|change| match change {
             DiffItem::Add(id, row) | DiffItem::Update { new: (id, row), .. } => (*id, Some(row)),
             DiffItem::Remove(id, _) => (*id, None),
         }).collect();
-        if changes.is_empty() { return Ok(self.tree.clone()); }
         Node::update(self.tree.as_deref(), names, 0, changes)
     }
 
@@ -205,6 +210,10 @@ impl Node {
         Self::record(names, CensusPage::Branch(wire), children)
     }
 
+    fn pack_root(names: &mut impl PageNames, rows: &OrdMap<RowId, Row>) -> Result<Arc<Self>> {
+        Self::pack(names, 0, rows.iter().map(|(&id, row)| (id, row.clone())).collect())
+    }
+
     fn pack(names: &mut impl PageNames, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Arc<Self>> {
         if fits_leaf(&rows) {
             return Self::record(names, CensusPage::Leaf(rows), BTreeMap::new());
@@ -240,21 +249,23 @@ impl Node {
     }
 
     fn update_leaf(
-        names: &mut impl PageNames, depth: usize, mut rows: Vec<(RowId, Row)>, changes: Vec<Change<'_>>,
+        names: &mut impl PageNames, depth: usize, rows: Vec<(RowId, Row)>, mut changes: Vec<Change<'_>>,
     ) -> Result<Option<Arc<Self>>> {
+        // A map difference delivers one change per key. Merge in key order so a batch shifts no suffix twice.
+        changes.sort_unstable_by_key(|(id, _)| *id);
+        let mut revised = Vec::with_capacity(rows.len() + changes.len());
+        let mut prior = rows.into_iter().peekable();
         for (id, after) in changes {
-            let (found, index) = match rows.binary_search_by_key(&id, |(id, _)| *id) {
-                Ok(index) => (true, index),
-                Err(index) => (false, index),
-            };
+            while let Some(row) = prior.next_if(|(key, _)| *key < id) { revised.push(row); }
+            let found = prior.next_if(|(key, _)| *key == id).is_some();
             match (census_pages_step::leaf_edit(found, after.is_some()), after) {
-                (LeafEdit::Replace, Some(row)) => if let Some((_, held)) = rows.get_mut(index) { held.clone_from(row); },
-                (LeafEdit::Insert, Some(row)) => rows.insert(index, (id, row.clone())),
-                (LeafEdit::Remove, _) => { rows.remove(index); }
+                (LeafEdit::Replace | LeafEdit::Insert, Some(row)) => revised.push((id, row.clone())),
+                (LeafEdit::Remove, None) => {}
                 _ => return Err(corrupt("A census continuation lost a row")),
             }
         }
-        census_pages_step::keeps_page(rows.len()).then(|| Self::pack(names, depth, rows)).transpose()
+        revised.extend(prior);
+        census_pages_step::keeps_page(revised.len()).then(|| Self::pack(names, depth, revised)).transpose()
     }
 
     fn read<'a>(

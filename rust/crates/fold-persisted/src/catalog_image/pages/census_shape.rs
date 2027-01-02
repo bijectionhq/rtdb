@@ -13,7 +13,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The slot budget of a leaf containing more than one row.
-pub(super) open spec fn most() -> int { 512 }
+pub(super) open spec fn most() -> int { 8_192 }
 
 pub(super) open spec fn key(iid: [u8; 16], table: [u8; 16]) -> Seq<u8> {
     let source = iid@ + table@;
@@ -27,12 +27,15 @@ pub(super) open spec fn under(key: Seq<u8>, path: Seq<u8>) -> bool {
 
 }
 
+// Allow a full extra radix digit of compact rows before splitting a page into sixteen durable objects.
+const LEAF_SLOTS: usize = 8_192;
+
 /// Charge a slot per row and per future change. A single timeline is indivisible.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (rows > 1 && rows as int + changes as int > most()),
 ))]
 pub(super) fn splits(rows: usize, changes: usize) -> bool {
-    rows > 1 && (rows > 512 || changes > 512 - rows)
+    rows > 1 && (rows > LEAF_SLOTS || changes > LEAF_SLOTS - rows)
 }
 
 /// Whether a leaf can hold these rows and their scheduled changes.
@@ -85,10 +88,10 @@ mod tests {
     #[test]
     fn a_page_is_a_leaf_or_is_cut() {
         assert!(!is_leaf(0, 0) && !splits(0, 0));
-        for (rows, changes) in [(1, usize::MAX), (2, 510), (512, 0)] {
+        for (rows, changes) in [(1, usize::MAX), (2, 8_190), (8_192, 0)] {
             assert!(is_leaf(rows, changes) && !splits(rows, changes));
         }
-        for (rows, changes) in [(2, 511), (512, 1), (513, 0), (usize::MAX, usize::MAX)] {
+        for (rows, changes) in [(2, 8_191), (8_192, 1), (8_193, 0), (usize::MAX, usize::MAX)] {
             assert!(!is_leaf(rows, changes) && splits(rows, changes));
         }
     }

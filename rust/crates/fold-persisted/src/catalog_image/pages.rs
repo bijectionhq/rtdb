@@ -113,7 +113,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 use rtdb_catalog::page_names::{address, database_id, is_top, object_key, page_directory, page_key, readback, root_key, root_name};
 #[cfg(test)]
 use rtdb_catalog::page_names::{readback::{LEAF_PAGE_SEQ, TOP_PAGE_SEQ}, root_ref};
-const PAGE_FORMAT: u32 = 42;
+const PAGE_FORMAT: u32 = 43;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 

@@ -87599,9 +87599,9 @@
         "fold_catalog_pages_census_shape_late_split": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::splits",
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "rows > 512 || changes > 512 - rows",
-          "replace": "rows > 513 || changes > 513 - rows",
-          "defect": "Leave a 513-slot census page unsplit."
+          "find": "rows > LEAF_SLOTS || changes > LEAF_SLOTS - rows",
+          "replace": "rows > LEAF_SLOTS + 1 || changes > LEAF_SLOTS + 1 - rows",
+          "defect": "Leave an 8,193-slot census page unsplit."
         },
         "fold_catalog_pages_census_shape_reject_singleton": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_leaf",

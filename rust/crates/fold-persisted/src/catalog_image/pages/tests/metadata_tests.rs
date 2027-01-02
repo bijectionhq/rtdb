@@ -35,19 +35,19 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
         (Iid::MIN, Iid(iid))
     };
     meta.census_fold_mut().advance(at)?;
-    for n in 0..4096 {
+    for n in 0..16_384 {
         meta.census_fold_mut().put(row_id(n), at, valid, size)?;
     }
     let first = empty.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
     let mut pages = Vec::new();
     first.root.census.write(&|_| true, &mut pages);
-    assert_eq!(pages.len(), 17, "one branch and sixteen leaves of 256 rows each");
+    assert_eq!(pages.len(), 17, "one branch and sixteen leaves of 1,024 rows each");
     let root = written(&first, &empty, &store).await;
     let reopened = BoundedCatalog::install(root, store.clone(), keys.clone(), cache, &crate::BaseHead).await?;
     assert!(first.section_sizes().on(RootPage::Registers) > 0);
     assert_eq!(reopened.section_sizes(), first.section_sizes(), "an opener counts what the writer counted");
     let mut meta = reopened.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
-    assert_eq!(meta.census_aggregate().table(Iid::MIN).live_keys, 4096);
+    assert_eq!(meta.census_aggregate().table(Iid::MIN).live_keys, 16_384);
 
     meta.census_fold_mut().erase(row_id(4))?;
     let next = reopened.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
@@ -82,6 +82,15 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
 
 #[tokio::test]
 async fn a_census_batch_allocates_only_the_pages_in_its_delta() -> Result<()> {
+    check_census_batch(8_256).await
+}
+
+#[tokio::test]
+async fn revising_a_single_census_leaf_preserves_unchanged_rows_without_allocating_branches() -> Result<()> {
+    check_census_batch(640).await
+}
+
+async fn check_census_batch(per_prefix: u16) -> Result<()> {
     use crate::census::RowSize;
     use rtdb_storage_encoding::id::Iid;
     use rtdb_value::time::Interval;
@@ -102,7 +111,7 @@ async fn a_census_batch_allocates_only_the_pages_in_its_delta() -> Result<()> {
         (Iid::MIN, Iid(iid))
     };
     for prefix in [0x10, 0x30, 0x50] {
-        for n in 0..640 {
+        for n in 0..per_prefix {
             meta.census_fold_mut().put(row_id(prefix, n), Timestamp(1), valid, size)?;
         }
     }
@@ -110,15 +119,27 @@ async fn a_census_batch_allocates_only_the_pages_in_its_delta() -> Result<()> {
     let root = written(&base, &empty, &store).await;
     let base = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache), &crate::BaseHead).await?;
 
-    // Drop one branch, change another, keep one untouched and add a new branch.
+    // Drop one prefix, change another, keep one untouched and add a new prefix.
     let larger = RowSize { value_bytes: 21, ..size };
-    for n in 0..640 {
+    for n in 0..per_prefix {
         meta.census_fold_mut().erase(row_id(0x10, n))?;
-        meta.census_fold_mut().put(row_id(0x30, n), Timestamp(2), valid, larger)?;
+        match n % 3 {
+            0 => {
+                meta.census_fold_mut().erase(row_id(0x30, n))?;
+                meta.census_fold_mut().put(row_id(0x30, n + per_prefix), Timestamp(2), valid, size)?;
+            }
+            1 => { meta.census_fold_mut().put(row_id(0x30, n), Timestamp(2), valid, larger)?; }
+            _ => {}
+        }
         meta.census_fold_mut().put(row_id(0x70, n), Timestamp(2), valid, size)?;
     }
     let next = base.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
     let delta = next.write_delta(&base, Lsn(2))?;
+    if per_prefix == 640 {
+        let mut pages = Vec::new();
+        next.root.census.write(&|_| true, &mut pages);
+        assert_eq!(pages.len(), 1);
+    }
     // The top page takes its name from the cut. Only the other pages take ordinals.
     assert_eq!(next.next_page() - base.next_page(), (delta.pages.len() - 1) as u64);
     let unchanged = next.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
@@ -150,13 +171,13 @@ async fn scheduled_census_changes_split_a_page_even_at_the_last_table_digit() ->
     for suffix in [1, 2] {
         let mut table = [0; 16];
         table[15] = suffix;
-        for n in 0..130 {
+        for n in 0..2_048 {
             let from = 20 + 2 * n;
             let valid = Interval::new(Timestamp(from), Timestamp(from + 1))?;
             census.put((Iid(table), Iid::MIN), at, valid, size)?;
         }
     }
-    assert!(census.rows().values().all(|row| row.scheduled_changes() == 260));
+    assert!(census.rows().values().all(|row| row.scheduled_changes() == 4_096));
     let (digest, written) = write_census_snapshot(db, &census, &keys, &unit_store).await?;
     // One root, 64 branch labels and two distinct leaves.
     assert_eq!(written.len(), 67);
@@ -208,7 +229,7 @@ fn compact_census_leaves_repeat_only_the_immediately_preceding_fields() -> Resul
         bad[index] = (table, fields[index].1, row);
         assert!(decode_census::<CensusPage>(&encode_census(&Wire::Leaf(bad))?).is_err());
     }
-    for invalid in [Vec::new(), vec![fields[0].clone(); 513]] {
+    for invalid in [Vec::new(), vec![fields[0].clone(); 8_193]] {
         assert!(decode_census::<CensusPage>(&encode_census(&Wire::Leaf(invalid))?).is_err());
     }
     let mut extra = encoded.to_vec();
@@ -236,7 +257,7 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     let valid = Interval::new(at, Timestamp::MAX)?;
     let size = RowSize { key_bytes: 9, value_bytes: 17, index_bytes: 0 };
     census.advance(at)?;
-    for n in 0..2048u32 {
+    for n in 0..8_193u32 {
         let mut iid = [0; 16];
         iid[..4].copy_from_slice(&n.to_le_bytes());
         census.put((Iid::MIN, Iid(iid)), at, valid, size)?;
@@ -251,8 +272,8 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&digest))))?;
     let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
     // The root variant and format each occupy one byte in the compact encoding.
-    assert_eq!(&wrong[..2], &[2, 8]);
-    wrong[1] = 7;
+    assert_eq!(&wrong[..2], &[2, 9]);
+    wrong[1] = 8;
     let wrong_digest = sha256(&wrong);
     let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
     put_unit(&raw_store, &wrong_key, Bytes::from(wrong)).await;
