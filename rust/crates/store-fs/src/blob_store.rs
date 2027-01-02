@@ -319,10 +319,9 @@ fn fork_stage_id(token: &ForkUploadToken, namespace: &NamespaceId) -> Result<Uui
 }
 
 /// What has the name `prefix`. `None`: nothing, as the directory shows that is given with it.
-fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<(PathBuf, Option<fs::FileType>)> {
-    let mut path = PathBuf::with_capacity(root.as_os_str().len().saturating_add(1).saturating_add(prefix.as_str().len()));
-    path.push(root);
-    let mut components = prefix.as_str().split('/').peekable();
+fn inventory_kind(lock: &RootLock, prefix: &ObjectKey) -> Result<(PathBuf, Option<fs::FileType>)> {
+    let (mut path, remaining) = lock.inventory_start(prefix);
+    let mut components = remaining.split('/').peekable();
     while let Some(component) = components.next() {
         path.push(component);
         let observed = optional_path(&path, fs::symlink_metadata(&path))?
@@ -455,7 +454,7 @@ impl Inventory<'_> {
     }
 
     fn list_prefix(&mut self, prefix: ObjectKey) -> Result<()> {
-        let (directory, kind) = inventory_kind(self.root, &prefix)?;
+        let (directory, kind) = inventory_kind(self.cas_lock, &prefix)?;
         match kind.map(|kind| (kind.is_dir(), kind.is_file(), kind)) {
             Some((true, _, _)) => self.directory(Some(&prefix)),
             Some((false, true, kind)) => {
@@ -464,7 +463,7 @@ impl Inventory<'_> {
                 self.objects(&mut files)
             }
             Some((false, false, _)) => Err(Error::InvalidKey(prefix.to_string())),
-            None => self.cas_lock.lock(self.custody)?.settle(&directory, Unsettled::new((), false, Step::Before)),
+            None => self.cas_lock.confirm_absence(&directory, self.custody),
         }
     }
 }
@@ -1644,12 +1643,29 @@ mod tests {
         assert!(inventory.entries.iter().map(|m| m.key.as_str()).eq(["a", "c"]));
     }
 
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn inventory_checks_a_remembered_parent_for_new_links() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        let lock = RootLock::open(&root, AppleSync::Fsync).unwrap();
+        lock.confirm_absence(&root.join("a/b/c"), Custody::Durable).unwrap();
+        let key = ObjectKey::new("a/b/c/missing").unwrap();
+        assert_eq!(lock.inventory_start(&key), (root.join("a/b/c"), "missing"));
+        fs::rename(root.join("a/b"), root.join("a/old")).unwrap();
+        std::os::unix::fs::symlink("old", root.join("a/b")).unwrap();
+        assert!(matches!(inventory_kind(&lock, &key), Err(Error::InvalidKey(_))));
+    }
+
     #[test]
     fn inventory_returns_the_parent_whose_entry_decided_each_prefix() {
         let disk = tempfile::tempdir().unwrap();
         let root = disk.path();
         fs::create_dir_all(root.join("a/b/c")).unwrap();
         fs::write(root.join("a/b/c/file"), []).unwrap();
+        let lock = RootLock::open(root, AppleSync::Fsync).unwrap();
+        lock.confirm_absence(&root.join("a/b/c"), Custody::Durable).unwrap();
         for (prefix, parent, kind) in [
             ("missing/a/b", "", None),
             ("a/b/missing/d", "a/b", None),
@@ -1657,7 +1673,7 @@ mod tests {
             ("a/b/c", "a/b", Some(true)),
             ("a/b/c/file", "a/b/c", Some(false)),
         ] {
-            let (path, found) = inventory_kind(root, &ObjectKey::new(prefix).unwrap()).unwrap();
+            let (path, found) = inventory_kind(&lock, &ObjectKey::new(prefix).unwrap()).unwrap();
             assert_eq!(path, root.join(parent));
             assert_eq!(found.map(|kind| kind.is_dir()), kind);
         }

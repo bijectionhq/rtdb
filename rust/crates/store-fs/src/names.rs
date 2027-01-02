@@ -140,6 +140,36 @@ impl RootLock {
         self.lock(custody)?.find(key, caller, Step::Before)
     }
 
+    /// A remembered parent is a lookup hint only. Skip its components only
+    /// after a fresh check of the entire directory path without any links.
+    pub(crate) fn inventory_start<'a>(&self, prefix: &'a ObjectKey) -> (PathBuf, &'a str) {
+        let name = prefix.as_str();
+        let mut path = PathBuf::with_capacity(self.root.as_os_str().len().saturating_add(1).saturating_add(name.len()));
+        // Try the parent and its parent. The decision can be one level up
+        // when a whole subtree is absent. Keep the work bounded on a cold miss.
+        #[cfg(target_vendor = "apple")]
+        for (split, _) in name.rmatch_indices('/').take(2) {
+            let parent = &name[..split];
+            if !parent.contains('/') { break; }
+            path.push(&self.root);
+            path.push(parent);
+            let remembered = self.names.lock().directories.contains(&path);
+            if remembered && member_directory::checked_directory(&path) {
+                return (path, &name[split + 1..]);
+            }
+            path.clear();
+        }
+        path.push(&self.root);
+        (path, name)
+    }
+
+    /// Settle the absence observed by a prefix walk. Use the same post-read
+    /// count check as an exact read of a name in this directory.
+    pub(crate) fn confirm_absence(&self, directory: &Path, custody: Custody) -> Result<()> {
+        if custody == Custody::Durable && self.is_durable(directory) { return Ok(()); }
+        self.lock(custody)?.settle(directory, Unsettled::new((), false, Step::Before))
+    }
+
     /// Whether this handle found `directory` durable and nobody announced a change since. Without the lock a count that is
     /// being written can be read, or none at all: then the answer is no, or the change is one that nobody has seen yet.
     /// Premise: the file system shows the eight bytes of one write as a whole. A mix of an old and a new count could equal the
@@ -464,6 +494,23 @@ mod tests {
     }
 
     #[test]
+    fn inventory_settles_an_absence_again_after_another_handle_changes_a_sibling() {
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let one = RootLock::open(root, FSYNC).unwrap();
+        let two = RootLock::open(root, FSYNC).unwrap();
+        let directory = root.join("a");
+        fs::create_dir(&directory).unwrap();
+        let observe = || syncing(|| one.confirm_absence(&directory, Custody::Durable).unwrap()).1;
+        assert!(observe());
+        assert!(!observe());
+        let key = ObjectKey::new("a/sibling").unwrap();
+        two.lock(Custody::Durable).unwrap().create(&key, staged(root, &key)).unwrap();
+        assert!(observe(), "the other handle invalidated this observation");
+        assert!(!observe());
+    }
+
+    #[test]
     fn a_read_of_a_known_directory_waits_for_no_writer() {
         let disk = tempfile::tempdir().unwrap();
         let lock = RootLock::open(disk.path(), FSYNC).unwrap();
@@ -474,6 +521,8 @@ mod tests {
         let mut writer = lock.lock(Custody::Durable).unwrap();
         let read = syncing(|| lock.find(&key, &worker, Custody::Durable).unwrap().is_some());
         assert_eq!(read, (true, false), "it neither syncs nor takes the lock that this thread holds");
+        let absent = syncing(|| lock.confirm_absence(&disk.path().join("a"), Custody::Durable).unwrap());
+        assert!(!absent.1, "an inventory absence needs no writer lock either");
         writer.announce(&disk.path().join("a")).unwrap();
         assert!(!lock.is_durable(&disk.path().join("a")), "an announced change ends that");
     }

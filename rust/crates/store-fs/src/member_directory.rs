@@ -30,6 +30,11 @@ mod platform {
     #[cfg(target_vendor = "apple")]
     const NO_LINKS: AtFlags = AtFlags::from_bits_retain(0x0800);
 
+    #[cfg(target_vendor = "apple")]
+    pub(crate) fn checked_directory(path: &Path) -> bool {
+        statat(rustix::fs::CWD, path, NO_LINKS).is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode).is_dir())
+    }
+
     pub(crate) struct Directory {
         stream: Dir,
         identity: (u64, u64),
@@ -705,5 +710,7 @@ mod platform {
 }
 
 pub(crate) use platform::{Directory, Entry, open_regular};
+#[cfg(target_vendor = "apple")]
+pub(crate) use platform::checked_directory;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 pub(crate) use platform::visit_siblings;
