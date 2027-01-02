@@ -205,7 +205,7 @@ pub(crate) use batch::{joined_nullable, joined_union};
 pub use cells::{expression_value, periods};
 pub use float_vector::{FloatVector, nonnull, relayout};
 pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors};
-pub use gather::coalesce_uniform_batches;
+pub use gather::{coalesce_uniform_batches, gather_single_batch};
 pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
 pub use layout::{
     can_interleave_layout, captured_list_child, compact_arrow_rows, flat, may_have_date64,

@@ -602,6 +602,144 @@ pub fn coalesce_uniform_batches(
     ColumnBatch::settled(columns, total_rows, reservation).map(Some)
 }
 
+
+#[allow(clippy::indexing_slicing, reason = "Caller validated every index in `rows` is strictly below `slice.len()`.")]
+fn take_non_null_primitive_indices<T: arrow_array::ArrowPrimitiveType>(
+    array: &dyn Array,
+    rows: &[usize],
+    data_type: &DataType,
+) -> Option<ArrayRef> {
+    if array.null_count() != 0 {
+        return None;
+    }
+    let slice = array.as_any().downcast_ref::<arrow_array::PrimitiveArray<T>>()?.values().as_ref();
+    let out: Vec<T::Native> = rows.iter().map(|&row| slice[row]).collect();
+    let built = arrow_array::PrimitiveArray::<T>::new(arrow_buffer::ScalarBuffer::from(out), None)
+        .with_data_type(data_type.clone());
+    Some(Arc::new(built))
+}
+
+fn take_non_null_scalar_indices(
+    array: &dyn Array,
+    rows: &[usize],
+    ty: &DataType,
+    u32_indices: &mut Option<arrow_array::UInt32Array>,
+) -> Result<Option<ArrayRef>> {
+    use arrow_array::types::{
+        Date32Type, Date64Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
+        TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+        TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type,
+    };
+    use arrow_schema::TimeUnit;
+
+    if array.null_count() != 0 {
+        return Ok(None);
+    }
+    if *ty == DataType::Utf8 && array.len() <= u32::MAX as usize {
+        let indices = u32_indices.get_or_insert_with(|| {
+            arrow_array::UInt32Array::from(rows.iter().map(|&row| row as u32).collect::<Vec<_>>())
+        });
+        return arrow_select::take::take(array, indices, None)
+            .map(Some)
+            .map_err(crate::arrow_error);
+    }
+    let fast = match ty {
+        DataType::Int64 => take_non_null_primitive_indices::<Int64Type>(array, rows, ty),
+        DataType::Int32 => take_non_null_primitive_indices::<Int32Type>(array, rows, ty),
+        DataType::Int16 => take_non_null_primitive_indices::<Int16Type>(array, rows, ty),
+        DataType::Int8 => take_non_null_primitive_indices::<Int8Type>(array, rows, ty),
+        DataType::UInt64 => take_non_null_primitive_indices::<UInt64Type>(array, rows, ty),
+        DataType::UInt32 => take_non_null_primitive_indices::<UInt32Type>(array, rows, ty),
+        DataType::UInt16 => take_non_null_primitive_indices::<UInt16Type>(array, rows, ty),
+        DataType::UInt8 => take_non_null_primitive_indices::<UInt8Type>(array, rows, ty),
+        DataType::Float64 => take_non_null_primitive_indices::<Float64Type>(array, rows, ty),
+        DataType::Float32 => take_non_null_primitive_indices::<Float32Type>(array, rows, ty),
+        DataType::Date32 => take_non_null_primitive_indices::<Date32Type>(array, rows, ty),
+        DataType::Date64 => take_non_null_primitive_indices::<Date64Type>(array, rows, ty),
+        DataType::Timestamp(TimeUnit::Second, _) => take_non_null_primitive_indices::<TimestampSecondType>(array, rows, ty),
+        DataType::Timestamp(TimeUnit::Millisecond, _) => take_non_null_primitive_indices::<TimestampMillisecondType>(array, rows, ty),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => take_non_null_primitive_indices::<TimestampMicrosecondType>(array, rows, ty),
+        DataType::Timestamp(TimeUnit::Nanosecond, _) => take_non_null_primitive_indices::<TimestampNanosecondType>(array, rows, ty),
+        _ => None,
+    };
+    Ok(fast)
+}
+
+/// Gathers `rows` from a single [`ColumnBatch`] without constructing `(0, row)` pick tuples or
+/// repeating per-column bounds validation. Falls back per column for nullable or non-scalar columns.
+pub fn gather_single_batch(
+    source: &ColumnBatch,
+    rows: &[usize],
+    positions: &[usize],
+    memory: &Arc<MemoryBudget>,
+) -> Result<ColumnBatch> {
+    if !rows.iter().all(|&row| row < source.len)
+        || !positions.iter().all(|&position| position < source.columns.len())
+    {
+        return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch"));
+    }
+    let mut reservation = memory.reserve(batch_step::gather_header(positions.len()))?;
+    let mut columns = Vec::with_capacity(positions.len());
+    let mut u32_indices: Option<arrow_array::UInt32Array> = None;
+    let mut fallback_pairs: Option<Vec<(usize, usize)>> = None;
+
+    for &position in positions {
+        if let Some(Column::Arrow { array, field, logical }) = source.columns.get(position)
+            && array.len() == source.len
+            && array.data_type() == field.data_type()
+            && array.null_count() == 0
+        {
+            let ty = field.data_type();
+            if *ty != DataType::Null && scalar_layout(ty) {
+                let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+                let payload = match ty {
+                    DataType::Utf8 => {
+                        let Some(s) = array.as_any().downcast_ref::<arrow_array::StringArray>() else {
+                            return Err(invalid(crate::errors::COLUMN_GATHER, "Expected Utf8 StringArray"));
+                        };
+                        let offs = s.value_offsets();
+                        let mut bytes = gather_step::scalar_offsets(rows.len()).ok_or_else(size_error)?;
+                        for &row in rows {
+                            let Some(span) = crate::page::row_span(offs, row, s.value_data().len()) else {
+                                return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch"));
+                            };
+                            bytes = bytes.checked_add(span.len()).ok_or_else(size_error)?;
+                        }
+                        Some(bytes)
+                    }
+                    _ => ty.primitive_width().map(|w| arguments_step::all_of(rows.len(), w).ok_or_else(size_error)).transpose()?,
+                };
+                if let Some(payload) = payload {
+                    let index_bytes = if *ty == DataType::Utf8 && u32_indices.is_none() {
+                        rows.len().checked_mul(size_of::<u32>()).ok_or_else(size_error)?
+                    } else {
+                        0
+                    };
+                    let bound = gather_step::metadata_after(4096, index_bytes, logical_bytes)
+                        .and_then(|b| gather_step::metadata_after(b, gather_step::validity_bytes(rows.len()), payload))
+                        .ok_or_else(size_error)?;
+                    let mut scratch = memory.reserve(bound)?;
+                    if let Some(built) = take_non_null_scalar_indices(array.as_ref(), rows, ty, &mut u32_indices)? {
+                        let column = Column::Arrow { array: built, field: Arc::clone(field), logical: logical.clone() };
+                        let charge = sole_charge(&mut scratch)?;
+                        charge.settle_to(column.retained_bytes()?)?;
+                        sole_charge(&mut reservation)?.absorb(charge)?;
+                        columns.push(column);
+                        continue;
+                    }
+                }
+            }
+        }
+        let pairs = fallback_pairs.get_or_insert_with(|| rows.iter().map(|&row| (0, row)).collect());
+        let (column, mut scratch) = gather_column(&[source], pairs, position, GatherCustody::Compact, memory)?;
+        let charge = sole_charge(&mut scratch)?;
+        charge.settle_to(column.retained_bytes()?)?;
+        sole_charge(&mut reservation)?.absorb(charge)?;
+        columns.push(column);
+    }
+    ColumnBatch::settled(columns, rows.len(), reservation)
+}
+
 #[cfg(test)]
 mod gather_remapped_tests {
     use super::*;
@@ -724,5 +862,45 @@ mod gather_remapped_tests {
         // Tight budget returns Ok(None) without erroring
         let tiny = MemoryBudget::new(64);
         assert!(coalesce_uniform_batches(&[&b0, &b2], &tiny).unwrap().is_none());
+    }
+
+    #[test]
+    fn gather_single_batch_matches_gather_rows_across_primitives_utf8_and_nulls() {
+        use arrow_array::{Int64Array, StringArray};
+        use rtdb_storage_encoding::logical::ScalarType;
+
+        let budget = MemoryBudget::new(16 << 20);
+        let i_ty = LogicalType::Scalar(ScalarType::I64);
+        let s_ty = LogicalType::Scalar(ScalarType::Utf8);
+        let ni_ty = i_ty.clone().maybe();
+        let batch = ColumnBatch::settled(vec![
+            Column::Arrow {
+                array: Arc::new(Int64Array::from(vec![10, 20, 30, 40])),
+                field: Arc::new(crate::to_field("id", &i_ty).unwrap()),
+                logical: Some(i_ty),
+            },
+            Column::Arrow {
+                array: Arc::new(StringArray::from(vec!["zero", "one", "two", "three"])),
+                field: Arc::new(crate::to_field("tag", &s_ty).unwrap()),
+                logical: Some(s_ty),
+            },
+            Column::Arrow {
+                array: Arc::new(Int64Array::from(vec![Some(1), None, Some(3), Some(4)])),
+                field: Arc::new(crate::to_field("opt", &ni_ty).unwrap()),
+                logical: Some(ni_ty),
+            },
+        ], 4, budget.reserve(4096).unwrap()).unwrap();
+
+        let order = [3usize, 1, 0, 3, 2];
+        let pairs: Vec<(usize, usize)> = order.iter().map(|&r| (0, r)).collect();
+        let fast = gather_single_batch(&batch, &order, &[0, 1, 2], &budget).unwrap();
+        let general = gather_rows(&[&batch], &pairs, &[0, 1, 2], GatherCustody::Compact, &budget).unwrap();
+        assert_eq!(fast.len, general.len);
+        for col in 0..3 {
+            for row in 0..order.len() {
+                assert_eq!(fast.columns[col].value(row).unwrap(), general.columns[col].value(row).unwrap());
+            }
+        }
+        assert!(gather_single_batch(&batch, &[4], &[0], &budget).is_err());
     }
 }

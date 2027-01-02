@@ -597,6 +597,7 @@ impl TopKHeap {
         lease.settle_to(charge)?;
         lease.absorb(super::super::sole(&mut output)?)?;
         Ok(MemoryRun {
+            single_identity: false,
             batches: self.sources,
             positions,
             order: order.into_iter(),

@@ -763,10 +763,13 @@ impl Block {
             Self::prune_unselected_sources(&mut batches, &positions, &order)?;
         }
         Self::settle_ordered_scratch(&mut scratch, positions.capacity(), order.capacity(), batches.capacity())?;
+        let single_identity = batches.len() == 1
+            && batches.first().and_then(Option::as_ref).is_some_and(|s| s.batch.len == positions.len());
         Ok(MemoryRun {
             batches,
             positions,
             order: order.into_iter(),
+            single_identity,
             _scratch: scratch,
         })
     }
@@ -947,6 +950,7 @@ pub(super) struct MemoryRun {
     pub(super) batches: Vec<Option<Source>>,
     pub(super) positions: Vec<(usize, usize)>,
     pub(super) order: std::vec::IntoIter<usize>,
+    pub(super) single_identity: bool,
     pub(super) _scratch: Arc<MemoryReservation>,
 }
 
@@ -1070,6 +1074,22 @@ impl MemoryRun {
         }
         let context = plan.work.as_ref();
         let count = batches_step::memory_run_next_count(self.order.len(), maximum);
+        if self.single_identity
+            && let Some(Some(source)) = self.batches.first()
+        {
+            let order_slice = &self.order.as_slice()[..count];
+            let batch = rtdb_columnar::gather_single_batch(&source.batch, order_slice, columns, context.memory())?;
+            for _ in self.order.by_ref().take(count) {}
+            if let Some(slot) = self.batches.first_mut()
+                && let Some(page) = slot.as_mut()
+            {
+                page.remaining = page.remaining.saturating_sub(count);
+                if page.remaining == 0 {
+                    *slot = None;
+                }
+            }
+            return Ok(Some(batch));
+        }
         let _scratch = context.memory().reserve(256 + count.saturating_mul(2 * std::mem::size_of::<(usize, usize)>()))?;
         #[allow(clippy::indexing_slicing, reason = "`order` holds places in `positions`.")]
         let positions: Vec<_> = self.order.as_slice().iter().take(count).map(|&index| self.positions[index]).collect();
