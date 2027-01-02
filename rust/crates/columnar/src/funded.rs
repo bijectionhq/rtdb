@@ -717,6 +717,38 @@ impl FundedColumn {
         Ok((Self::from_parts(make_array(wrapped), owners), residual))
     }
 
+    fn settle_relayout_grant(
+        grant: &mut Arc<MemoryReservation>, descriptors: usize, new_buffer_bytes: usize, buffers: usize,
+    ) -> Result<()> {
+        let settled_bytes = charge_step::settled(descriptors, new_buffer_bytes, buffers).ok_or_else(builder_overflow)?;
+        let lease = Arc::get_mut(grant).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Result column construction grant escaped")
+        })?;
+        lease.settle_to(settled_bytes)
+    }
+
+    /// Every slice keeps its own immutable view and the same charge. Count backed buffers for the descriptor grant,
+    /// without building a second collection of those views in the owner.
+    fn admit_shared_relayout(
+        array: ArrayRef, data: ArrayData, grant: &mut Arc<MemoryReservation>, source: &Arc<MemoryReservation>, descriptors: usize,
+    ) -> Result<Self> {
+        let mut buffers = 0;
+        visit_data_buffers(&data, &mut |buffer| {
+            if funded_step::buffer_has_backing(buffer.capacity()) {
+                buffers = funded_step::next_buffer_count(buffers);
+            }
+        });
+        Self::settle_relayout_grant(grant, descriptors, 0, buffers)?;
+        if buffers == 0 { return Ok(Self { array, owners: empty_owners() }); }
+        let owner = FundedAllocation::adopt_reservation(Arc::clone(source), None);
+        let array = if array.data_type().is_primitive() || matches!(array.data_type(), DataType::Boolean | DataType::FixedSizeBinary(_)) {
+            rewrap_array_with_owner(&array, &owner)?
+        } else {
+            make_array(rewrap_array_data(data, &mut |_| Some(&owner))?)
+        };
+        Ok(Self { array, owners: Arc::from([owner]) })
+    }
+
     /// Settles a newly constructed or relayouted Arrow array produced under `grant`, classifying
     /// non-zero-capacity buffers against `source_array` so pass-through buffers keep source
     /// ownership without double-charging while newly allocated buffers take ownership of the
@@ -732,19 +764,19 @@ impl FundedColumn {
         source_reservation: Option<&Arc<MemoryReservation>>,
         share_all: bool,
     ) -> Result<(Self, Option<Arc<MemoryReservation>>)> {
-        let source_bases = Self::collect_relayout_source_bases(source_array, share_all);
         let data = array.to_data();
         let descriptors = funded_step::relayout_descriptors_bytes(
             array.get_array_memory_size(),
             array.get_buffer_memory_size(),
         );
+        if share_all && source_owners.is_empty() && let Some(source) = source_reservation {
+            let column = Self::admit_shared_relayout(array, data, &mut grant, source, descriptors)?;
+            return Ok((column, Some(grant)));
+        }
+        let source_bases = Self::collect_relayout_source_bases(source_array, share_all);
         let (shared_bufs, new_bufs, new_buffer_bytes, buffers) =
             Self::partition_relayout_buffers(&data, share_all, &source_bases)?;
-        let settled_bytes = charge_step::settled(descriptors, new_buffer_bytes, buffers).ok_or_else(builder_overflow)?;
-        let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Result column construction grant escaped")
-        })?;
-        lease.settle_to(settled_bytes)?;
+        Self::settle_relayout_grant(&mut grant, descriptors, new_buffer_bytes, buffers)?;
         if !funded_step::relayout_has_any_buffers(shared_bufs.is_empty(), new_bufs.is_empty()) {
             return Ok((Self { array, owners: Arc::from([]) }, Some(grant)));
         }

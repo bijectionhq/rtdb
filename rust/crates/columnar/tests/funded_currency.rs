@@ -418,6 +418,52 @@ fn column_batch_from_funded_reports_adopted_backing_in_working_set_bytes() {
 }
 
 #[test]
+fn shared_relayout_preserves_a_sliced_column_and_its_charge_until_the_last_view_drops() {
+    let budget = MemoryBudget::new(1 << 20);
+    let source = budget.reserve(4096).unwrap();
+    let weak = Arc::downgrade(&source);
+    let input: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(3), Some(4)]));
+    let sliced = input.slice(1, 2);
+    let before = sliced.to_data();
+    let descriptors = sliced.get_array_memory_size() - sliced.get_buffer_memory_size();
+    let grant = budget.reserve(8192).unwrap();
+    let (column, residual) = FundedColumn::admit_relayout(sliced, grant, None, &[], Some(&source), true).unwrap();
+    let residual = residual.unwrap();
+    assert_eq!(residual.bytes(), descriptors + 2 * 128 + 256);
+    assert_eq!(column.owners().len(), 1);
+    assert_eq!(column.retained_bytes(), 4096);
+    let after = column.array().to_data();
+    assert_eq!(before, after);
+    assert_eq!(before.buffers()[0].as_ptr(), after.buffers()[0].as_ptr());
+    let validity = after.nulls().unwrap().buffer().clone();
+    drop((source, residual, column, after, before, input));
+    assert!(weak.upgrade().is_some());
+    assert_eq!(budget.used_bytes(), 4096);
+    drop(validity);
+    assert!(weak.upgrade().is_none());
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn shared_relayout_keeps_no_owner_for_nulls_and_refuses_an_escaped_grant() {
+    use arrow_array::NullArray;
+
+    let budget = MemoryBudget::new(1 << 20);
+    let source = budget.reserve(4096).unwrap();
+    let array: ArrayRef = Arc::new(NullArray::new(3));
+    let grant = budget.reserve(8192).unwrap();
+    let escaped = Arc::clone(&grant);
+    assert!(FundedColumn::admit_relayout(Arc::clone(&array), escaped, None, &[], Some(&source), true).is_err());
+    assert_eq!(grant.bytes(), 8192);
+    let (column, residual) = FundedColumn::admit_relayout(array, grant, None, &[], Some(&source), true).unwrap();
+    assert!(column.owners().is_empty());
+    assert!(residual.is_some());
+    drop((source, residual));
+    assert_eq!(budget.used_bytes(), 0);
+    assert_eq!(column.len(), 3);
+}
+
+#[test]
 fn funded_column_admit_relayout_separates_shared_source_and_new_buffers() {
     use arrow_array::{Array, Int64Array, StructArray};
     use arrow_schema::{DataType, Field};
