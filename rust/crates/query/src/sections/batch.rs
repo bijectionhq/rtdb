@@ -83,7 +83,7 @@ impl<'a> TypedBatch<'a> {
     fn admits_direct(&self, query: &Query) -> Option<&'a Defined> {
         let Predicate { table, partition_prefixes: families, .. } = &query.predicate;
         let defined = self.definitions.get(table)?;
-        let direct = self.max_page_bytes.is_none() && !query.is_describe() && query.check(&defined.def).is_ok()
+        let direct = self.max_page_bytes.is_none() && !query.is_describe()
             && batch_step::independent_query(families.len(), query.predicate.has_membership());
         direct.then_some(defined)
     }
@@ -117,7 +117,7 @@ async fn direct_answers<V: TypedReadView>(
         let answer = match batch.admits_direct(query) {
             Some(defined) => {
                 let read = DirectRead { index, query, defined, batch };
-                if view.may_answer_direct(&read) {
+                if view.may_answer_direct(&read) && query.check(&defined.def).is_ok() {
                     Box::pin(view.direct(read, budget)).await
                 } else {
                     Ok(None)

@@ -1895,9 +1895,30 @@ fn newest_events<E>(
     Ok(newest)
 }
 
-/// The typed registry read directly from the fork's retained pages.
+/// The typed registry read directly from the fork's retained pages without materializing compact batches into Arrow.
 pub fn registry_live_definitions(live: &rtdb_fold_persisted::live::LiveTable) -> Result<BTreeMap<TableName, Defined>> {
-    registry_from_pages(live_event_refs(live))
+    let mut newest: BTreeMap<Iid, (rtdb_storage_encoding::time::EventHeader, &rtdb_fold_persisted::live::IndexBatch, usize)> = BTreeMap::new();
+    for batch in live.batches() {
+        for (row, &candidate) in batch.headers().iter().enumerate() {
+            let existing = newest.get(&candidate.iid);
+            if derive_step::event_replaces_newest(
+                existing.is_some(),
+                existing.is_some_and(|(held, _, _)| held.precedence() < candidate.precedence()),
+            ) {
+                newest.insert(candidate.iid, (candidate, batch, row));
+            }
+        }
+    }
+    let mut defs = BTreeMap::new();
+    for (header, batch, row) in newest.into_values() {
+        if header.op != EventOp::Put {
+            continue;
+        }
+        let bytes = batch.put_binary_cell(row, cells::DEFINITION_CELL)?;
+        let defined = cells::decode_definition_bytes(bytes)?;
+        defs.insert(defined.def.table.clone(), defined);
+    }
+    Ok(defs)
 }
 
 fn registry_from_pages<'a>(events: impl Iterator<Item = Result<EventRef<'a>>>) -> Result<BTreeMap<TableName, Defined>> {

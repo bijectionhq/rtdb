@@ -3,7 +3,6 @@
 //! No file is ever flushed here, so no maintenance builds their sections later. The declaration cut builds them in memory, from
 //! the rows alone, and an opening builds them again. Each such index is then activated by a decision of its own.
 use rtdb_fold_persisted::{index::{Repair, build_live_sections, section_coverage}, persisted::whole_rows_at_cut};
-use rtdb_storage_encoding::coord::LogId;
 use rtdb_submit::submit::Submit;
 use rtdb_tx::typed::{cells, derive::{TypedDerivation, registry_live_definitions}};
 use rtdb_value::error::Result;
@@ -50,7 +49,7 @@ impl Engine {
     pub(crate) async fn activations(&self) -> Result<Vec<Submit>> {
         let mut attempt = [0; 32];
         attempt[..8].copy_from_slice(&self.cut().basis.position().to_be_bytes());
-        let database = LogId::of(self.id()).bytes();
+        let database = self.log_id_bytes();
         self.definitions().await?.definitions.values().filter_map(|defined| {
             let stage = fold_step::activation_stage(&defined.staged)?;
             Some(stage.activation(&defined.def.table).map(|work| Submit::activate_index_stage(database, work, attempt)))

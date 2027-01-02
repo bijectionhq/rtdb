@@ -303,9 +303,10 @@ fn check_receipt_image(
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     check_manifest(tx, adapter, frame, order)?;
+    let frame_digest = tx.opened.author_frame_digest().unwrap_or_else(|| adapter::batch_digest(frame_bytes));
     require_record(record_step::receipt_agrees(
         frame.principal() == principal, frame.retry_key() == &submit.retry_key,
-        frame.fingerprint() == &tx.fingerprint, receipt.adapter == Some(frame.evidence(adapter::batch_digest(frame_bytes))),
+        frame.fingerprint() == &tx.fingerprint, receipt.adapter == Some(frame.evidence(frame_digest)),
     ))
 }
 

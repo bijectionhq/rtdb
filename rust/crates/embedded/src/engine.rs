@@ -75,6 +75,7 @@ struct Storage {
     keys: Arc<LocalKeys>,
     tokens: ReadTokens,
     answers: HeldAnswers,
+    log_id: [u8; 32],
 }
 
 impl ClaimVerifier for Storage {
@@ -174,11 +175,14 @@ impl Engine {
         let keys = Arc::new(LocalKeys(TokenKeyMaterial { generation: 1, key: token_key }));
         let answers = HeldAnswers::new(units.ephemeral_custody(), database.uuid(), names.clone());
         let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy().clone(), names);
+        let log_id = LogId::of(database).bytes();
         Ok(Self {
-            state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens }),
+            state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens, log_id }),
             commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), imaged: Version(0), erases: Default::default(), erased: Default::default(), key,
         })
     }
+
+    pub(crate) fn log_id_bytes(&self) -> [u8; 32] { self.storage.log_id }
 
     pub(crate) fn cut(&self) -> TimedCut { self.state.cut() }
     pub(crate) fn id(&self) -> DatabaseId { DatabaseId(self.cut().basis.database_id()) }
@@ -244,12 +248,82 @@ impl Engine {
     pub(crate) fn decide(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Evidence> {
-        match inline(self.route_write(request, principal, scope, now))? {
+        match self.route_write_inline(request, principal, scope, now)? {
             RawDecision::Answer(evidence) => Ok(evidence),
             RawDecision::Prepared(prepared) => {
                 let digest = prepared.record().digest_encoded(self.commit_prefix(prepared.cut()))?;
                 self.install_prepared_in_place(prepared, digest)
             }
+        }
+    }
+
+    pub(crate) fn prepare_inline(
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<Decision> {
+        match self.route_write_inline(submit, principal, scope, now)? {
+            RawDecision::Answer(evidence) => Ok(Decision::Answer(evidence)),
+            RawDecision::Prepared(prepared) => {
+                let bytes = Vec::from(prepared.record().encode()?);
+                let mut next = self.clone();
+                let receipt = next.state.adopt_prepared(&prepared)?;
+                let evidence = receipt.adapter.ok_or_else(invalid)?;
+                next.record(&bytes, &evidence)?;
+                Ok(Decision::Append { next: Box::new(next), bytes, evidence, prepared: Box::new(prepared) })
+            }
+        }
+    }
+
+    pub(crate) fn route_write_inline(
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<RawDecision> {
+        let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
+        let expired = submit.retry_key.expired(Some(Timestamp(times.lower)));
+        match fold_step::submit_route(submit.database_id == self.storage.log_id, expired) {
+            SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
+            SubmitRoute::Expired => return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::KeyExpired))),
+            SubmitRoute::Prepare => {}
+        }
+        if submit.prepare_local(false, false).is_none() && !inline(self.occupied(principal, submit))? {
+            return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
+        }
+        let local = fold_step::local_write(self.cut().basis.position(), self.retained_floor().0);
+        let mut write = GuardedWriteOf::adapter_borrowed(principal, submit, scope.clone());
+        let has_witness_guard = submit.all_guards().any(|guard| matches!(
+            guard,
+            rtdb_submit::submit::Guard::Witnessed { .. } | rtdb_submit::submit::Guard::Query(_)
+        ));
+        let write = if has_witness_guard {
+            crate::run_inline(rtdb_tx::transact::open_adapter_witnesses_of(
+                write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, AnswerFloor::at(local.answer_floor), local.writer_bound,
+            )).map_err(|_| invalid())?
+        } else {
+            if let Some(adapter) = &mut write.adapter {
+                adapter.answer_floor = AnswerFloor::at(local.answer_floor);
+            }
+            write
+        };
+        let position = Version(local.position.ok_or_else(invalid)?);
+        let frame = Frame::at(position).granted(GrantedTime {
+            predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(times.observed), lead: None,
+        }).with_census_moment(Timestamp(times.census))
+            .with_witnessed_lower(Timestamp(times.lower)).with_witnessed_upper(Timestamp(times.upper));
+        let memory = self.state.memory();
+        let replays = AnswerReplays::new(memory);
+        let context = WriteContext::new(&[], self.storage.as_ref(), None)
+            .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(local.counter_epoch))
+            .with_visibility(Some(scope)).with_answer_replays(&replays);
+        let context = DecisionContext::for_write(frame, Timestamp(times.lower), context);
+        let mut admission = Admission::read(memory)?;
+        let keys = read_keys_for_write(self.head(), &write, None)?;
+        let mut reads = inline(prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission))?;
+        loop {
+            let dispatched = dispatch_adapter_write(self.head(), memory, &reads, &write, context)?;
+            let more = match Self::dispatch_result(dispatched)? {
+                std::ops::ControlFlow::Break(decision) => return Ok(decision),
+                std::ops::ControlFlow::Continue(more) => more,
+            };
+            inline(replays.read_pending(self.buffers(), &mut admission))?;
+            reads = inline(prefetch(self.head(), self.buffers(), &more, reads, &mut admission))?;
         }
     }
 
@@ -274,7 +348,7 @@ impl Engine {
     ) -> Result<RawDecision> {
         let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
         let expired = submit.retry_key.expired(Some(Timestamp(times.lower)));
-        match fold_step::submit_route(submit.database_id == LogId::of(self.id()).bytes(), expired) {
+        match fold_step::submit_route(submit.database_id == self.storage.log_id, expired) {
             SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
             SubmitRoute::Expired => return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::KeyExpired))),
             SubmitRoute::Prepare => {}
@@ -417,6 +491,107 @@ impl Engine {
         &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> std::result::Result<Page, ReadRefusal> {
         self.read_with_options(queries, at, scope, budget, ReadOptions::default(), now, clock).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn read_with_options_inline(
+        &self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
+        clock: Option<WorkClock<'_>>,
+    ) -> std::result::Result<std::result::Result<Page, ReadRefusal>, crate::Suspended> {
+        let report = ReadReport::from(clock.is_some());
+        match self.evaluate_inline(queries, at, scope, budget, options, now, &report) {
+            Ok(Ok(page)) => Ok(Ok(page)),
+            Ok(Err(reason)) => Ok(Err(report.refusal(reason))),
+            Err(suspended) => Err(suspended),
+        }
+    }
+
+    fn stamp_inline(&self, at: Version) -> std::result::Result<Result<TimedCut>, crate::Suspended> {
+        let source = match fold_step::stamp_source(at.0, self.cut().basis.position()) {
+            Some(source) => source,
+            None => return Ok(Err(basis_ahead())),
+        };
+        if let Err(error) = rtdb_adapter_feeds::read::require_floor(self.retained_floor().0, at.0) {
+            return Ok(Err(error));
+        }
+        let system_time = match source {
+            Stamp::Head => return Ok(Ok(self.cut())),
+            Stamp::Genesis => Timestamp::MIN,
+            Stamp::Batch => match crate::run_inline(self.commit_time(at))? {
+                Ok(time) => time,
+                Err(error) => return Ok(Err(error)),
+            },
+        };
+        Ok(Ok(TimedCut { basis: Cut::new(self.id().0, at.0), system_time }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_inline(
+        &self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        now: Timestamp, report: &ReadReport,
+    ) -> std::result::Result<Result<Page>, crate::Suspended> {
+        let version = Version(fold_step::table_check_version(at, self.cut().basis.position()));
+        let cut = match self.stamp_inline(version)? {
+            Ok(cut) => cut,
+            Err(error) => return Ok(Err(error)),
+        };
+        if crate::turn_step::empty_read(queries.queries().len(), matches!(options.witness, AnswerWitness::Unasked), at.is_some()) {
+            return Ok(Ok(Page::empty(cut)));
+        }
+        self.evaluate_at_inline(queries, cut, at.is_some(), scope, budget, options, now, report)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_at_inline(
+        &self, queries: &(impl ReadQueries + ?Sized), cut: TimedCut, historical: bool, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        now: Timestamp, report: &ReadReport,
+    ) -> std::result::Result<Result<Page>, crate::Suspended> {
+        let head = match self.capture(cut) {
+            Ok(head) => head,
+            Err(error) => return Ok(Err(error)),
+        };
+        let files = self.read_files(budget);
+        let tokens = &self.storage.tokens;
+        let (recorded, seal) = Self::answer_work(options.witness);
+        let admission = if recorded {
+            match crate::run_inline(tokens.admit_answers())? {
+                Ok(admission) => Some(admission),
+                Err(error) => return Ok(Err(error)),
+            }
+        } else {
+            None
+        };
+        let settings = TypedReadOptions {
+            request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
+        };
+        let historical_tokens = historical.then_some(tokens);
+        let mut rows = match queries.contiguous() {
+            Some(slice) => match crate::run_inline(read_typed_at(&head, &files, slice, cut, scope, settings, historical_tokens, report))? {
+                Ok(rows) => rows,
+                Err(error) => return Ok(Err(error)),
+            },
+            None => match crate::run_inline(AdapterRows::read_prefetch_at(&head, &files, queries.queries(), cut, scope, settings, historical_tokens, report))? {
+                Ok(rows) => rows,
+                Err(error) => return Ok(Err(error)),
+            },
+        };
+        let (holds, query_dependencies) = match admission {
+            Some(admission) => match crate::run_inline(rows.record_local_answers(tokens, admission, &head))? {
+                Ok(recorded) => recorded,
+                Err(error) => return Ok(Err(error)),
+            },
+            None => (Vec::new(), Vec::new()),
+        };
+        let witnesses = if seal {
+            match crate::run_inline(self.seal_answers(&rows, queries, seal, cut, scope, now))? {
+                Ok(witnesses) => witnesses,
+                Err(error) => return Ok(Err(error)),
+            }
+        } else {
+            Vec::new()
+        };
+        let result = ReadResult { answers: rows.answers, fuse_inputs: BTreeMap::new(), work: rows.work };
+        Ok(Ok(Page { cut, result, witnesses, query_dependencies, holds }))
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -564,7 +564,7 @@ impl Local {
         if !self.log.records_bytes() {
             return self.decide_volatile(request, principal, scope, now);
         }
-        let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
+        let prepared = self.db.prepare_inline(request, principal, scope, now).map_err(SubmitError::Rejected)?;
         let (outcome, held) = match prepared {
             Prepared::Answer(evidence) => (evidence, None),
             Prepared::Append { next, bytes, evidence, prepared } => {
@@ -584,7 +584,7 @@ impl Local {
     fn decide_volatile(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<WitnessedSubmission, SubmitError> {
-        let raw = inline(self.db.route_write(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
+        let raw = self.db.route_write_inline(request, principal, scope, now).map_err(SubmitError::Rejected)?;
         match raw {
             RawDecision::Answer(evidence) => Ok(WitnessedSubmission { outcome: Ok(evidence), held: None }),
             RawDecision::Prepared(prepared) => {
@@ -616,6 +616,23 @@ impl Local {
                 Ok(WitnessedSubmission { outcome: Ok(evidence), held: Some(expected) })
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_with_options_inline(
+        &mut self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
+        clock: Option<WorkClock<'_>>,
+    ) -> std::result::Result<io::Result<Result<Page, ReadRefusal>>, crate::Suspended> {
+        let mut result = self.db.read_with_options_inline(queries, at, scope, budget, options, now, clock)?;
+        if let Ok(page) = &mut result && !page.holds.is_empty() {
+            if let Err(error) = self.retain_answers(page) {
+                return Ok(Err(error));
+            }
+        }
+        if let Err(error) = self.guard() {
+            return Ok(Err(error));
+        }
+        Ok(Ok(result))
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -291,7 +291,7 @@ impl EmbeddedDatabase {
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
             let versions = versions(database, request.expect_versions.as_ref(), asked)?;
-            let read = run_inline(database.read(queries, session_step::exact(asked), &self.scope, budget, options, None))
+            let read = database.read_inline(queries, session_step::exact(asked), &self.scope, budget, options, None)
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;

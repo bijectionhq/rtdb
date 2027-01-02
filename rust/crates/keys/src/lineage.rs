@@ -87,12 +87,13 @@ struct DerivedKeys {
 
 struct LineageIdKeys {
     key_id: [u8; 16],
+    key_seed: u64,
     iid: RowIidKey,
     /// `K_place` (SHARD-v1 §7).
     place: LineageKeyMaterial,
 }
 
-const IID_CACHE_SLOTS: usize = 1024;
+const IID_CACHE_SLOTS: usize = 512;
 const IID_CACHE_MAX_BYTES: usize = 160;
 const CHANGE_PLACE_TAG: u8 = 0xFE;
 const PLACE_CACHE_SLOTS: usize = 64;
@@ -100,6 +101,7 @@ const PLACE_CACHE_MAX_BYTES: usize = 96;
 
 #[derive(Clone, Copy)]
 struct IidCacheSlot {
+    hash: u64,
     key_id: [u8; 16],
     schema_len: u8,
     table_len: u8,
@@ -112,6 +114,7 @@ struct IidCacheSlot {
 
 impl IidCacheSlot {
     const EMPTY: Self = Self {
+        hash: 0,
         key_id: [0; 16],
         schema_len: 0,
         table_len: 0,
@@ -125,6 +128,7 @@ impl IidCacheSlot {
 
 #[derive(Clone, Copy)]
 struct PlaceCacheSlot {
+    hash: u64,
     key_id: [u8; 16],
     group_len: u8,
     payload_len: u8,
@@ -136,6 +140,7 @@ struct PlaceCacheSlot {
 
 impl PlaceCacheSlot {
     const EMPTY: Self = Self {
+        hash: 0,
         key_id: [0; 16],
         group_len: 0,
         payload_len: 0,
@@ -146,13 +151,34 @@ impl PlaceCacheSlot {
     };
 }
 
-#[inline]
-fn fnv_mix(mut h: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+const FX_K: u64 = 0x517c_c1b7_2722_0a95;
+
+#[inline(always)]
+fn fx_mix_u64(h: u64, word: u64) -> u64 {
+    (h.rotate_left(5) ^ word).wrapping_mul(FX_K)
+}
+
+#[inline(always)]
+fn hash_bytes(mut h: u64, mut bytes: &[u8]) -> u64 {
+    while bytes.len() >= 8 {
+        let (chunk, rest) = bytes.split_at(8);
+        let word = u64::from_ne_bytes([
+            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+        ]);
+        h = fx_mix_u64(h, word);
+        bytes = rest;
     }
-    h
+    if bytes.len() >= 4 {
+        let (chunk, rest) = bytes.split_at(4);
+        let word = u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        h = fx_mix_u64(h, u64::from(word));
+        bytes = rest;
+    }
+    let mut tail = 0u64;
+    for &b in bytes {
+        tail = (tail << 8) | u64::from(b);
+    }
+    fx_mix_u64(h, tail)
 }
 
 impl LineageIdKeys {
@@ -164,26 +190,34 @@ impl LineageIdKeys {
         if total > IID_CACHE_MAX_BYTES {
             return compute();
         }
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        h = fnv_mix(h, &self.key_id);
-        h = fnv_mix(h, &[tag, sb.len() as u8, tb.len() as u8]);
-        h = fnv_mix(h, sb);
-        h = fnv_mix(h, tb);
-        h = fnv_mix(h, payload);
+        let meta = u64::from(tag)
+            | (u64::from(sb.len() as u8) << 8)
+            | (u64::from(tb.len() as u8) << 16)
+            | (u64::from(payload.len() as u8) << 24);
+        let mut h = fx_mix_u64(self.key_seed, meta);
+        h = hash_bytes(h, sb);
+        h = hash_bytes(h, tb);
+        h = hash_bytes(h, payload);
         let idx = (h as usize) & (IID_CACHE_SLOTS - 1);
         std::thread_local! {
-            static IID_CACHE: std::cell::RefCell<Box<[IidCacheSlot]>> =
-                std::cell::RefCell::new(vec![IidCacheSlot::EMPTY; IID_CACHE_SLOTS].into_boxed_slice());
+            static IID_CACHE: std::cell::RefCell<Box<[IidCacheSlot; IID_CACHE_SLOTS]>> = {
+                let boxed: Box<[IidCacheSlot; IID_CACHE_SLOTS]> = vec![IidCacheSlot::EMPTY; IID_CACHE_SLOTS]
+                    .into_boxed_slice()
+                    .try_into()
+                    .unwrap_or_else(|_| unreachable!());
+                std::cell::RefCell::new(boxed)
+            };
         }
         IID_CACHE.with(|cache| {
             let mut slots = cache.borrow_mut();
             let slot = &mut slots[idx];
-            if slot.valid
-                && slot.key_id == self.key_id
+            if slot.hash == h
+                && slot.valid
                 && slot.tag == tag
                 && usize::from(slot.schema_len) == sb.len()
                 && usize::from(slot.table_len) == tb.len()
                 && usize::from(slot.payload_len) == payload.len()
+                && slot.key_id == self.key_id
                 && &slot.buf[..sb.len()] == sb
                 && &slot.buf[sb.len()..st] == tb
                 && &slot.buf[st..total] == payload
@@ -191,6 +225,7 @@ impl LineageIdKeys {
                 return slot.iid;
             }
             let iid = compute();
+            slot.hash = h;
             slot.key_id = self.key_id;
             slot.schema_len = sb.len() as u8;
             slot.table_len = tb.len() as u8;
@@ -217,11 +252,12 @@ impl LineageIdKeys {
                 &self.place.hmac, LineageKeys::PLACE_DOMAIN, gb, tag, payload,
             ));
         }
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        h = fnv_mix(h, &self.key_id);
-        h = fnv_mix(h, &[tag, gb.len() as u8]);
-        h = fnv_mix(h, gb);
-        h = fnv_mix(h, payload);
+        let meta = u64::from(tag)
+            | (u64::from(gb.len() as u8) << 8)
+            | (u64::from(payload.len() as u8) << 16);
+        let mut h = fx_mix_u64(self.key_seed, meta);
+        h = hash_bytes(h, gb);
+        h = hash_bytes(h, payload);
         let idx = (h as usize) & (PLACE_CACHE_SLOTS - 1);
         std::thread_local! {
             static PLACE_CACHE: std::cell::RefCell<[PlaceCacheSlot; PLACE_CACHE_SLOTS]> =
@@ -230,11 +266,12 @@ impl LineageIdKeys {
         PLACE_CACHE.with(|cache| {
             let mut slots = cache.borrow_mut();
             let slot = &mut slots[idx];
-            if slot.valid
-                && slot.key_id == self.key_id
+            if slot.hash == h
+                && slot.valid
                 && slot.tag == tag
                 && usize::from(slot.group_len) == gb.len()
                 && usize::from(slot.payload_len) == payload.len()
+                && slot.key_id == self.key_id
                 && &slot.buf[..gb.len()] == gb
                 && &slot.buf[gb.len()..total] == payload
             {
@@ -243,6 +280,7 @@ impl LineageIdKeys {
             let prefix = keyed_message::first_four(keyed_message::place(
                 &self.place.hmac, LineageKeys::PLACE_DOMAIN, gb, tag, payload,
             ));
+            slot.hash = h;
             slot.key_id = self.key_id;
             slot.group_len = gb.len() as u8;
             slot.payload_len = payload.len() as u8;
@@ -296,8 +334,10 @@ impl LineageKeys {
         let iid = RowIidKey::derive(lineage_secret).map_err(|_| key_derivation())?;
         let place = LineageKeyMaterial::derive(lineage_secret, Self::PLACE_INFO)?;
         let key_id = iid.iid(&TableRef::new("", ""), 0, b"rtdb/cache-id/v1").0;
+        let key_seed = u64::from_ne_bytes([key_id[0], key_id[1], key_id[2], key_id[3], key_id[4], key_id[5], key_id[6], key_id[7]])
+            ^ u64::from_ne_bytes([key_id[8], key_id[9], key_id[10], key_id[11], key_id[12], key_id[13], key_id[14], key_id[15]]);
         Ok(Self(std::sync::Arc::new(DerivedKeys {
-            ids: std::sync::Arc::new(LineageIdKeys { key_id, iid, place }),
+            ids: std::sync::Arc::new(LineageIdKeys { key_id, key_seed, iid, place }),
             stats: derive_stats_seed(lineage_secret)?,
             text_statistics: LineageKeyMaterial::derive(lineage_secret, b"rtdb/text-statistics/v1")?,
             object_names: ObjectNameKey::derive(lineage_secret)?,

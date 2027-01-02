@@ -302,7 +302,8 @@ fn append_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
     };
     let (recorded, frame) = seal_batch(&mut batch, request, &metadata, time, commitments, arm_bytes)?;
     let requested_bytes = recorded.as_bytes().len().saturating_add(submit.guards.len().saturating_mul(128));
-    let evidence = batch.evidence(adapter::batch_digest(&frame));
+    let frame_digest = adapter::batch_digest(&frame);
+    let evidence = batch.evidence(frame_digest);
     let receipt = batch_receipt(input, cut, &effects, outcome, evidence)?;
     let census_moment = Timestamp(judgment_step::census_time(
         input.census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,
@@ -311,7 +312,7 @@ fn append_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
     // A scope the answer names is the denied arm's, whose rows no effect carries.
     let receipt_units = submit.denied_units(batch.outcome());
     let left = batch_left_counts(predecessor, batch.outcome(), cut.system_time);
-    let opened = super::super::opened::Opened::preopened_author(requested_bytes, batch, commitments.cloned()).leaving(left);
+    let opened = super::super::opened::Opened::preopened_author(requested_bytes, batch, commitments.cloned(), frame_digest).leaving(left);
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: input.now, census_moment,
         receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),

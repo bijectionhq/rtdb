@@ -31,6 +31,8 @@ pub(super) struct Opened {
     /// Lets `BeforeAppend` checks and `acknowledges_only` verify directly against the live
     /// `GuardedWrite` without cloning `submit.ops` or protobuf-decoding the bytes just encoded.
     author_commitments: Option<rtdb_submit::submit::Commitments>,
+    /// Author-side `batch_digest(&frame)` computed when sealing `adapter_frame` (reset on `Clone` and `reframe`).
+    author_frame_digest: Option<rtdb_storage_encoding::hash::Digest>,
 }
 
 impl Clone for Opened {
@@ -42,6 +44,7 @@ impl Clone for Opened {
             requested: self.requested,
             left: self.left.clone(),
             author_commitments: None,
+            author_frame_digest: None,
         }
     }
 }
@@ -60,11 +63,16 @@ impl Opened {
 
     pub(super) fn preopened_author(
         bytes: usize, frame: SubmitFrame, commitments: Option<rtdb_submit::submit::Commitments>,
+        frame_digest: rtdb_storage_encoding::hash::Digest,
     ) -> Self {
         Self {
             frame: OnceLock::from(Box::new(frame)), requested: Some(bytes),
-            author_commitments: commitments, ..Self::default()
+            author_commitments: commitments, author_frame_digest: Some(frame_digest), ..Self::default()
         }
+    }
+
+    pub(super) fn author_frame_digest(&self) -> Option<rtdb_storage_encoding::hash::Digest> {
+        self.author_frame_digest
     }
 
     pub(super) fn author_has_premises(&self) -> bool {
@@ -80,7 +88,10 @@ impl Opened {
     }
 
     /// The record took another submit frame.
-    pub(super) fn reframe(&mut self) { self.frame = OnceLock::new(); }
+    pub(super) fn reframe(&mut self) {
+        self.frame = OnceLock::new();
+        self.author_frame_digest = None;
+    }
 }
 
 fn once<T>(slot: &OnceLock<T>, read: impl FnOnce() -> Result<T>) -> Result<&T> {

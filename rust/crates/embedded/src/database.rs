@@ -386,6 +386,26 @@ impl Standalone {
     /// A detached copy with every read of the typed engine. It shares what it can with the database.
     pub fn snapshot(&self) -> io::Result<Engine> { self.running()?.local.snapshot() }
 
+    /// Synchronous inline fast path for [`Self::read`], avoiding outer async state machines.
+    pub fn read_inline(
+        &mut self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        clock: Option<WorkClock<'_>>,
+    ) -> std::result::Result<io::Result<Result<Page, ReadRefusal>>, crate::Suspended> {
+        let Running { local, client } = match self.resumed() {
+            Ok(running) => running,
+            Err(error) => return Ok(Err(error)),
+        };
+        let now = if matches!(options.witness, rtdb_query::sections::read::AnswerWitness::Inline) {
+            match client.clock() {
+                Ok(reading) => reading.now,
+                Err(error) => return Ok(Err(error)),
+            }
+        } else {
+            Timestamp(0)
+        };
+        local.read_with_options_inline(queries, at, scope, budget, options, now, clock)
+    }
+
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
         &mut self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
