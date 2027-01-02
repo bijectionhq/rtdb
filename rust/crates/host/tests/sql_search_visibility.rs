@@ -124,8 +124,7 @@ async fn open(snapshot: &Snapshot, sql: &str, publish: bool) -> Result<(rtdb_que
         ]))?;
         meta.install_text_epochs(key, Vec::new(), epochs);
     }
-    let governed = snapshot.clone().with_label_columns(Arc::new([(docs(), "label".into())].into()));
-    let read = read::read(&head.with_snapshot(governed).with_meta(Arc::new(meta)), None, cut)?;
+    let read = read::read(&head.with_snapshot(snapshot.clone()).with_meta(Arc::new(meta)), None, cut)?;
     let catalog = CatalogSnapshot::new(
         "rtdb",
         BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
@@ -164,7 +163,7 @@ async fn label_selection_uses_an_ordinary_predicate() -> Result<()> {
     let mixed = history(true)?;
     let rows = query(&mixed, "SELECT _id FROM docs ORDER BY _id").await?;
     assert_eq!(rows.len(), 2);
-    let filtered = query(&mixed, "SELECT _id FROM docs WHERE label IN (X'01')").await?;
+    let filtered = query(&mixed, "SELECT _id FROM docs WHERE label IN (X('01'))").await?;
     assert_eq!(filtered, rows[..1]);
     Ok(())
 }

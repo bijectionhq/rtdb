@@ -107,8 +107,18 @@ fn schemas_context(scope: rtdb_domain::scope::ScopeFilter) -> Arc<QueryContext> 
         tx.put(table, StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
     }
     state.apply(&tx.stage().unwrap()).unwrap();
-    let snapshot = state.value().snapshot().with_label_columns(Arc::new([(TableRef::new("vault", "secrets"), "label".into())].into()));
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    // Read admission derives the label column from the definition at the cut.
+    let head = rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot()).into_head();
+    let cut = rtdb_storage_encoding::coord::TimedCut {
+        basis: rtdb_storage_encoding::coord::Cut::new([0; 16], 1), system_time: Timestamp(1),
+    };
+    let definition = rtdb_fold_persisted::meta::BranchTable {
+        visibility: Some(rtdb_domain::scope::ScopeTagColumn { column: "label".into() }),
+        ..Default::default()
+    };
+    let meta = head.meta.advance(cut).unwrap().define(TableRef::new("vault", "secrets"), definition, Timestamp::MIN).unwrap();
+    let read = rtdb_fold_persisted::read::read(&head.with_meta(Arc::new(meta)), None, cut).unwrap();
+    let database = DatabaseSnapshot::new(vec![read], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, memory, Timestamp(10), "UTC", scope, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
