@@ -1182,18 +1182,24 @@ impl ProtocolSession {
         let PortalState::Query(query) = &mut portal.state else { return Err(protocol("Query portal has no cursor").into()); };
         let environment = self.environment()?; let mut emitted = 0;
         let memory = self.host.node().query_memory();
-        while limit == 0 || emitted < limit {
-            if matches!(query.page, PortalPage::Pending) {
+        let suspended = loop {
+            let at_limit = limit != 0 && emitted == limit;
+            if !at_limit && matches!(query.page, PortalPage::Pending) {
                 if let Err(lost) = query.advance(self.host.memory()).await {
                     return Err(judged_loss(lost, &query.cursor.statement_read()).await.into());
                 }
+                // This call already required the cursor's own guard before sending
+                // rows. The EOF pull just checked it again after their last flush.
+                // An empty or resumed portal still needs its first delivery check.
+                if emitted != 0 && matches!(query.page, PortalPage::Exhausted) { break false; }
             }
-            let PortalPage::Rows { batch, row } = &query.page else { break; };
+            query.cursor.check_delivery().await?;
+            if at_limit { break true; }
+            let PortalPage::Rows { batch, row } = &query.page else { break false; };
             let row = *row;
             let layout = query.layout.as_ref().ok_or_else(|| protocol("Query portal has no result layout"))?;
             let rows = (batch.num_rows() - row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
-            query.cursor.check_delivery().await?;
             let consumption: Step<()> = async {
                 self.session.check_read_access(token).await?;
                 crate::wire::while_sending(token, async {
@@ -1208,11 +1214,10 @@ impl ProtocolSession {
             query.page.delivered(rows);
             query.sent = query.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
             emitted += rows;
-        }
-        query.cursor.check_delivery().await?;
+        };
         self.session.check_read_access(token).await?;
         crate::wire::while_sending(token, async {
-            if limit != 0 && emitted == limit {
+            if suspended {
                 writer.empty(b's').await?;
                 writer.flush().await
             } else {

@@ -3998,6 +3998,17 @@ async fn long_reads(effects: &rtdb_effects::Effects) -> (Running, Arc<fixtures::
     (running, reads)
 }
 
+async fn erase_first_note_and_expire_reads(running: &Running) {
+    use fixtures::authz::{PlacedRole, placed_principal};
+    use rtdb_session::session::AutonomousTxOptions;
+    use rtdb_tx_contract::values::TxOp;
+
+    let mut eraser = running.node.session("rtdb", placed_principal(PlacedRole::Eraser).await).unwrap();
+    let erase = TxOp::sql("ERASE FROM notes WHERE _id = 1".into(), None);
+    assert!(eraser.state_mut().execute_tx(vec![erase], AutonomousTxOptions::default()).await.unwrap().committed());
+    running.run_last_erase_out().await;
+}
+
 async fn in_memory_client(running: &Running) -> Client<tokio::io::DuplexStream> { client_over(running, 1 << 16).await }
 
 /// A client whose stream holds `capacity` bytes each way.
@@ -4010,9 +4021,8 @@ async fn client_over(running: &Running, capacity: usize) -> Client<tokio::io::Du
 }
 
 fn on_virtual_time<F: std::future::Future<Output = ()>>(test: impl FnOnce(rtdb_effects::Effects) -> F) {
-    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    let epoch = bijection_effects::WallTime::from_micros(1_000_000);
-    let det = DeterministicEffects::with_host_sockets(Seed(14), epoch, FaultPlan::empty()).unwrap();
+    use rtdb_effects::deterministic::{DEFAULT_EPOCH, DeterministicEffects, FaultPlan, Seed};
+    let det = DeterministicEffects::with_host_sockets(Seed(14), DEFAULT_EPOCH, FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(Box::pin(test(effects)));
 }
@@ -4024,7 +4034,7 @@ fn a_statement_longer_than_a_held_read_goes_unjudged_passes_and_its_transaction_
     on_virtual_time(|effects| async move {
         let (running, reads) = long_reads(&effects).await;
         let mut client = in_memory_client(&running).await;
-        assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
+        assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
         assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"2".to_vec())]]);
         let long = 3 * rtdb_session::HeldJudgement::UNJUDGED;
         reads.next_takes(long);
@@ -4050,15 +4060,13 @@ fn an_erase_that_runs_out_during_a_long_statement_ends_it_and_asks_for_a_new_tra
     on_virtual_time(|effects| async move {
         let (running, reads) = long_reads(&effects).await;
         let mut client = in_memory_client(&running).await;
-        let mut eraser = in_memory_client(&running).await;
         assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
         assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"2".to_vec())]]);
         reads.next_takes(Duration::from_secs(3600));
         client.send(b'Q', &cstring(LONG_READ)).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(reads.begun.load(std::sync::atomic::Ordering::SeqCst), 1, "the statement is in the long read");
-        assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
-        running.run_last_erase_out().await;
+        erase_first_note_and_expire_reads(&running).await;
         tokio::time::sleep(rtdb_session::HeldJudgement::EVERY + Duration::from_secs(5)).await;
         let answer = client.through(b'Z').await;
         let (_, refusal) = answer.iter().find(|frame| frame.0 == b'E').expect("the statement is ended");
@@ -4067,7 +4075,33 @@ fn an_erase_that_runs_out_during_a_long_statement_ends_it_and_asks_for_a_new_tra
         assert_eq!(answer.last().unwrap().1, b"E", "its transaction has failed");
         let ended = client.query("ROLLBACK").await;
         assert_eq!((tags(&ended), ended.last().unwrap().1.as_slice()), (b"CZ".to_vec(), b"I".as_slice()));
-        drop((client, eraser));
+        drop(client);
+        running.stop().await;
+    });
+}
+
+#[test]
+fn resuming_after_the_last_row_still_refuses_an_expired_erase_bound() {
+    on_virtual_time(|effects| async move {
+        let (running, _) = long_reads(&effects).await;
+        let mut client = in_memory_client(&running).await;
+        client.parse("s", "SELECT _id FROM notes ORDER BY _id", &[]).await;
+        client.bind("p", "s").await;
+        client.execute("p", 2).await;
+        client.send(b'H', &[]).await;
+        let first = client.through(b's').await;
+        assert_eq!(tags(&first), b"12DDs");
+        assert_eq!(rows(&first), [[Some(b"1".to_vec())], [Some(b"2".to_vec())]]);
+
+        erase_first_note_and_expire_reads(&running).await;
+        client.execute("p", 0).await;
+        client.send(b'S', &[]).await;
+        let resumed = client.through(b'Z').await;
+        assert_eq!(tags(&resumed), b"EZ");
+        let (state, _, detail) = error_fields(&resumed[0].1);
+        assert_eq!(state, "55000");
+        assert_eq!(detail["code"], "rtdb/erased-since-basis");
+        drop(client);
         running.stop().await;
     });
 }
@@ -4080,14 +4114,14 @@ fn a_repeatable_read_that_an_erase_overtook_is_told_once_to_begin_a_new_transact
         let mut asks = in_memory_client(&running).await;
         let mut waits = in_memory_client(&running).await;
         let mut commits = in_memory_client(&running).await;
-        let mut eraser = in_memory_client(&running).await;
-        for client in [&mut asks, &mut waits, &mut commits] {
-            assert_eq!(tags(&client.query("BEGIN ISOLATION LEVEL REPEATABLE READ").await), b"CZ");
+        let read = "BEGIN ISOLATION LEVEL REPEATABLE READ";
+        let write = "BEGIN ISOLATION LEVEL REPEATABLE READ, READ WRITE";
+        for (client, begin) in [(&mut asks, read), (&mut waits, read), (&mut commits, write)] {
+            assert_eq!(tags(&client.query(begin).await), b"CZ");
             assert_eq!(rows(&client.query(COUNT).await), [[Some(b"2".to_vec())]]);
         }
         assert_eq!(tags(&commits.query("INSERT INTO notes (_id, title) VALUES (3, 'refused')").await), b"CZ");
-        assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
-        running.run_last_erase_out().await;
+        erase_first_note_and_expire_reads(&running).await;
 
         let refused = |answer: Vec<(u8, Vec<u8>)>, phase: &[u8]| {
             assert_eq!((tags(&answer), answer.last().unwrap().1.as_slice()), (b"EZ".to_vec(), phase));
@@ -4110,7 +4144,7 @@ fn a_repeatable_read_that_an_erase_overtook_is_told_once_to_begin_a_new_transact
         assert_eq!(waits.query("ROLLBACK").await.last().unwrap().1, b"I");
         refused(commits.query("COMMIT").await, b"I");
         assert_eq!(rows(&commits.query(COUNT).await), [[Some(b"1".to_vec())]], "nothing of it was written");
-        drop((asks, waits, commits, eraser));
+        drop((asks, waits, commits));
         running.stop().await;
     });
 }
@@ -4122,7 +4156,7 @@ fn an_erase_that_runs_out_while_a_client_sends_and_never_reads_ends_its_connecti
     on_virtual_time(|effects| async move {
         let (running, _) = long_reads(&effects).await;
         let mut client = client_over(&running, 1 << 10).await;
-        let mut eraser = in_memory_client(&running).await;
+        let mut observer = in_memory_client(&running).await;
         assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
         assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"2".to_vec())]]);
         let text = cstring("SET TIME ZONE 'UTC'");
@@ -4135,8 +4169,7 @@ fn an_erase_that_runs_out_while_a_client_sends_and_never_reads_ends_its_connecti
         };
         let erases = async {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
-            running.run_last_erase_out().await;
+            erase_first_note_and_expire_reads(&running).await;
             assert_eq!(running.server.status().active_connections, 2, "nothing ended the client before");
             effects.monotonic().now()
         };
@@ -4147,8 +4180,8 @@ fn an_erase_that_runs_out_while_a_client_sends_and_never_reads_ends_its_connecti
         assert!(unread.len() <= 1 << 10, "only what the stream already held");
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(running.server.status().active_connections, 1, "its session went with its connection");
-        assert_eq!(rows(&eraser.query("SELECT _id FROM notes").await), [[Some(b"2".to_vec())]]);
-        drop((client, eraser));
+        assert_eq!(rows(&observer.query("SELECT _id FROM notes").await), [[Some(b"2".to_vec())]]);
+        drop((client, observer));
         running.stop().await;
     });
 }

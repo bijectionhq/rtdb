@@ -498,6 +498,9 @@ use "./history.allium" as history
 -- CPU allowance gates the start of a measured poll and cannot bound its finishing charge.
 -- The encoding of a batch, and the digest of the rows that a native page passes over, are charged to the same allowance, and a use of it all refuses the next poll.
 -- A page requires separate live delivery authority after the pull and encoding, and does not prove receipt.
+-- Each PostgreSQL Execute checks its own guard before sending rows, suspending or completing an empty result.
+-- Once the call has sent guarded rows, the end-of-stream pull checks that guard again after the last flush.
+-- Its fresh judgement covers immediate completion only. Completion still requires live read access.
 
 enum Readiness {
     regressed
